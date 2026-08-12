@@ -72,6 +72,14 @@ function defaultDbPath(): string {
   return './data/poly-bot.db';
 }
 
+function normalizeDbPath(path: string): string {
+  if (!process.env.VERCEL) return path;
+  if (path.startsWith('/tmp/')) return path;
+  if (path === '/tmp') return '/tmp/poly-bot.db';
+  console.warn(`WARN  [config] DB_PATH="${path}" is not writable on Vercel, using /tmp/poly-bot.db instead`);
+  return '/tmp/poly-bot.db';
+}
+
 function parseWallets(): string[] {
   const entries = list(str('TARGET_WALLETS'));
   if (entries.length === 0) throw new ConfigError('TARGET_WALLETS is empty');
@@ -160,7 +168,7 @@ export function loadConfig(): Config {
     overlapWindowMs: num('OVERLAP_WINDOW_MS', 3_600_000, 60_000, 30 * 86_400_000),
     backfillOnStart: bool('BACKFILL_ON_START', false),
     maxTradeAgeMs: num('MAX_TRADE_AGE_MS', 21_600_000, 0, 30 * 86_400_000),
-    dbPath: str('DB_PATH', defaultDbPath()),
+    dbPath: normalizeDbPath(str('DB_PATH', defaultDbPath())),
     logLevel,
     timezone,
     timezoneLabel,
