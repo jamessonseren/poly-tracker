@@ -184,6 +184,24 @@ rather than replaying everything since.
 `data/poly-bot.db` holds all state — back it up if you care about consensus history across
 reinstalls. Deleting it makes the bot re-bootstrap silently (no replayed alerts).
 
+### Vercel (cron, not 24/7)
+
+This repo includes a Vercel cron handler at `/api/cron` that runs **one poll cycle per
+invocation** instead of the long-running loop. It is fine for light use, but polling is limited
+to once per minute and fill merging only happens within a single invocation — for live tracking
+prefer a VPS below.
+
+1. Import the GitHub repo in Vercel.
+2. Copy every variable from `.env.example` into **Project → Settings → Environment Variables**
+   (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TARGET_WALLETS`, …). `.env` is not deployed.
+3. Optionally set `CRON_SECRET` — Vercel attaches it to scheduled cron requests automatically.
+4. Deploy. The root URL serves a static page; `/api/health` returns JSON status.
+
+On Vercel the SQLite database defaults to `/tmp/poly-bot.db` (the only writable path). It
+survives warm invocations but can reset on cold starts — use a VPS if you need durable state.
+
+### VPS / pm2 (recommended)
+
 With pm2:
 
 ```bash

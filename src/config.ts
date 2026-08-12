@@ -66,6 +66,12 @@ function list(value: string): string[] {
     .filter((s) => s.length > 0);
 }
 
+/** Vercel lambdas only have a writable /tmp; project dir is read-only. */
+function defaultDbPath(): string {
+  if (process.env.VERCEL) return '/tmp/poly-bot.db';
+  return './data/poly-bot.db';
+}
+
 function parseWallets(): string[] {
   const entries = list(str('TARGET_WALLETS'));
   if (entries.length === 0) throw new ConfigError('TARGET_WALLETS is empty');
@@ -154,7 +160,7 @@ export function loadConfig(): Config {
     overlapWindowMs: num('OVERLAP_WINDOW_MS', 3_600_000, 60_000, 30 * 86_400_000),
     backfillOnStart: bool('BACKFILL_ON_START', false),
     maxTradeAgeMs: num('MAX_TRADE_AGE_MS', 21_600_000, 0, 30 * 86_400_000),
-    dbPath: str('DB_PATH', './data/poly-bot.db'),
+    dbPath: str('DB_PATH', defaultDbPath()),
     logLevel,
     timezone,
     timezoneLabel,
