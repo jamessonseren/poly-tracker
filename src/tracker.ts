@@ -1,7 +1,7 @@
-import { FillAggregator, tradeKey } from './aggregator.js';
+import { FillAggregator, isKnownOutcomeIndex, tradeKey } from './aggregator.js';
 import type { Config } from './config.js';
 import { EsportsClassifier } from './esports.js';
-import { type PositionContext, renderAlert, renderStartup, walletLabel } from './format.js';
+import { type PositionContext, renderAlert, renderProvisionalAlert, renderStartup, walletLabel } from './format.js';
 import { logger } from './logger.js';
 import { findConsensus } from './overlap.js';
 import { fetchTrades } from './polymarket.js';
@@ -23,6 +23,8 @@ const PRUNE_INTERVAL_MS = 3_600_000;
  * "who still holds this?" of every target and the answer must be current.
  */
 const POSITION_CACHE_MS = 30_000;
+/** Ceiling on provisional alerts per tick, so they cannot starve real ones. */
+const MAX_FAST_ALERTS_PER_TICK = 5;
 
 const BOOTSTRAP_KEY = 'bootstrapped_at';
 const TRACKING_SINCE_KEY = 'tracking_since_ms';
@@ -70,6 +72,11 @@ export class Tracker {
   private readonly aggregator: FillAggregator;
   private readonly classifier: EsportsClassifier;
   private readonly positions = new PositionTracker(POSITION_CACHE_MS);
+  /**
+   * Groups already posted to the channel while still filling, keyed by group
+   * key, so the flush can edit that message instead of sending a second one.
+   */
+  private readonly live = new Map<string, { messageId: number; size: number }>();
   /** Unix ms; trades older than this are never alerted. See `alertCutoffMs`. */
   private trackingSince = 0;
   private lastPrunedAt = 0;
@@ -290,6 +297,7 @@ export class Tracker {
       if (event.usd < this.cfg.minTradeUsd) {
         log.debug(`skipping ${event.eventTitle} - $${event.usd.toFixed(2)} below MIN_TRADE_USD`);
         this.store.markSeen(event.tradeKeys);
+        this.live.delete(event.key);
         continue;
       }
 
@@ -304,9 +312,11 @@ export class Tracker {
             `(${this.cfg.maxBuyPrice})`,
         );
         this.store.markSeen(event.tradeKeys);
+        this.live.delete(event.key);
         continue;
       }
 
+      await this.resolveOutcomeIndex(event);
       this.store.recordActivity(event);
       notifiable.push(event);
     }
@@ -324,8 +334,55 @@ export class Tracker {
         `${event.side} ${event.outcome} · ${event.size.toFixed(2)} sh @ ${event.avgPrice.toFixed(3)} ` +
           `($${event.usd.toFixed(2)}) · ${walletLabel(event.wallet, this.cfg)} · ${event.eventTitle}`,
       );
-      await this.notifier.send(renderAlert(event, consensus, this.cfg, ctx));
+
+      const text = renderAlert(event, consensus, this.cfg, ctx);
+      const posted = this.live.get(event.key);
+      this.live.delete(event.key);
+
+      // Completing the message already in the channel keeps this to one
+      // notification. Only if that edit fails does a fresh message go out,
+      // so a failed edit costs a duplicate rather than a lost alert.
+      if (posted) {
+        const edited = await this.notifier.edit(posted.messageId, text);
+        if (edited) continue;
+        log.warn('final edit failed, sending the completed alert as a new message');
+      }
+      await this.notifier.send(text);
     }
+  }
+
+  /**
+   * Give an event a real outcome index before it is written to the database.
+   *
+   * A trade the API has not finished resolving carries index 999, and storing
+   * that would quietly break everything keyed on it: consensus would not match
+   * the same outcome traded by anyone else, and the add counter would restart.
+   * Grouping by asset already merges such fills with their resolved siblings;
+   * this covers the case where an entire order arrives unresolved.
+   */
+  private async resolveOutcomeIndex(event: PositionEvent): Promise<void> {
+    if (isKnownOutcomeIndex(event.outcomeIndex)) {
+      // Record the mapping so a later unresolved sighting is free to repair.
+      this.store.putAssetOutcome(event.asset, event.outcomeIndex);
+      return;
+    }
+
+    const cached = this.store.getAssetOutcome(event.asset);
+    if (cached !== undefined) {
+      log.debug(`repaired outcome index for ${event.outcome} from cache -> ${cached}`);
+      event.outcomeIndex = cached;
+      return;
+    }
+
+    const resolved = await this.positions.outcomeIndexForAsset(event.wallet, event.conditionId, event.asset);
+    if (resolved !== null) {
+      log.debug(`resolved outcome index for ${event.outcome} via positions -> ${resolved}`);
+      event.outcomeIndex = resolved;
+      this.store.putAssetOutcome(event.asset, resolved);
+      return;
+    }
+
+    log.warn(`could not resolve outcome index for ${event.outcome} (asset ${event.asset.slice(0, 12)}…)`);
   }
 
   /**
@@ -340,32 +397,87 @@ export class Tracker {
   private async positionContext(event: PositionEvent): Promise<PositionContext> {
     this.positions.invalidate(event.wallet, event.conditionId);
 
-    const tracked = this.store.tradeTotals(
+    const history = this.store.tradeHistory(
       event.wallet,
       event.conditionId,
       event.outcomeIndex,
       event.side,
     );
 
-    const holding = await this.positions.remaining(
-      event.wallet,
-      event.conditionId,
-      event.outcomeIndex,
-    );
+    const holding = await this.positions.remaining(event.wallet, event.conditionId, event.asset);
 
-    if (event.side === 'BUY' && tracked.count > 1) {
+    if (event.side === 'BUY' && history.length > 1) {
+      const total = history.reduce((sum, e) => sum + e.size, 0);
       log.info(
-        `${walletLabel(event.wallet, this.cfg)} add #${tracked.count} on ${event.outcome} · ` +
-          `total ${holding ? holding.size.toFixed(2) : tracked.size.toFixed(2)} sh`,
+        `${walletLabel(event.wallet, this.cfg)} add #${history.length} on ${event.outcome} · ` +
+          `${total.toFixed(2)} sh across ${history.length} orders`,
       );
     }
 
-    return { holding, tracked };
+    return { holding, history };
+  }
+
+  /**
+   * Does this group qualify for an alert at all?
+   *
+   * Checked before the provisional send too, so a fill that will ultimately be
+   * filtered never reaches the channel. A group below the threshold simply
+   * gets announced later, once it grows past it.
+   */
+  private qualifies(event: PositionEvent): boolean {
+    if (event.usd < this.cfg.minTradeUsd) return false;
+    if (event.side === 'BUY' && event.avgPrice > this.cfg.maxBuyPrice) return false;
+    return true;
+  }
+
+  /**
+   * Stage one: alert on orders that are still filling.
+   *
+   * Waiting for the merge debounce costs ~30s before the channel hears
+   * anything. Posting now and editing the same message as the rest of the
+   * order lands gives the signal immediately without a second notification -
+   * Telegram edits update silently.
+   */
+  private async announcePending(): Promise<void> {
+    if (!this.cfg.fastAlerts) return;
+    let budget = MAX_FAST_ALERTS_PER_TICK;
+
+    for (const event of this.aggregator.pendingSnapshot()) {
+      const existing = this.live.get(event.key);
+
+      if (!existing) {
+        if (!this.qualifies(event)) continue;
+        // Provisional alerts share the channel's ~20 messages/minute with real
+        // ones. Capping them per tick stops a burst from spending the whole
+        // budget and stalling the completed alerts behind a rate-limit hold.
+        if (budget-- <= 0) continue;
+        const messageId = await this.notifier.send(renderProvisionalAlert(event, this.cfg));
+        if (messageId === null) continue; // fall back to a normal send on flush
+        this.live.set(event.key, { messageId, size: event.size });
+        log.info(
+          `fast alert: ${event.side} ${event.outcome} · ${event.size.toFixed(2)} sh ` +
+            `(still filling) · ${walletLabel(event.wallet, this.cfg)}`,
+        );
+        continue;
+      }
+
+      // Already announced: refresh only when the numbers actually moved, so a
+      // quiet group costs no API calls.
+      if (Math.abs(event.size - existing.size) < 1e-9) continue;
+      await this.notifier.edit(existing.messageId, renderProvisionalAlert(event, this.cfg));
+      existing.size = event.size;
+    }
   }
 
   async tick(): Promise<void> {
     await this.pollWallets();
+    // Completed orders first. They carry the full picture and may be edits
+    // finishing messages already in the channel, so they outrank provisional
+    // alerts for the limited send budget. It also means a batch of trades that
+    // is already settled - catching up after a restart - flushes as ordinary
+    // single alerts instead of being announced twice.
     await this.dispatch();
+    await this.announcePending();
 
     if (Date.now() - this.lastPrunedAt > PRUNE_INTERVAL_MS) {
       this.store.prune();

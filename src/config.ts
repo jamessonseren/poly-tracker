@@ -15,6 +15,8 @@ export interface Config {
   /** 'market' = same market only; 'event' = also match a team across markets. */
   consensusScope: 'market' | 'event';
   trackSells: boolean;
+  /** Post as soon as a fill is seen, then edit the same message as it completes. */
+  fastAlerts: boolean;
   pollIntervalMs: number;
   aggregationWindowMs: number;
   overlapWindowMs: number;
@@ -165,6 +167,7 @@ export function loadConfig(): Config {
     maxBuyPrice: num('MAX_BUY_PRICE', 0.95, 0.01, 1),
     consensusScope: choice('CONSENSUS_SCOPE', 'event', ['market', 'event']),
     trackSells: bool('TRACK_SELLS', true),
+    fastAlerts: bool('FAST_ALERTS', true),
     pollIntervalMs: num('POLL_INTERVAL_MS', 10_000, 2_000, 600_000),
     aggregationWindowMs: num('AGGREGATION_WINDOW_MS', 45_000, 0, 600_000),
     overlapWindowMs: num('OVERLAP_WINDOW_MS', 3_600_000, 60_000, 30 * 86_400_000),

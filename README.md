@@ -323,6 +323,69 @@ Telegram queue before exiting, so a restart does not swallow an in-progress orde
 Back up `data/poly-bot.db` if you care about consensus history across reinstalls. Deleting it is
 safe but resets the watermark to now and erases the trade history consensus needs.
 
+## Notification latency
+
+Where the delay between a trade and your Telegram message comes from:
+
+| Stage | Typical | Notes |
+| --- | --- | --- |
+| Polymarket indexes the trade | ~4.5s | measured 1.5–7.5s. Hard floor for the REST API. |
+| CDN cache | ≤5s | see below |
+| Waiting for the next poll | ~5s | half of `POLL_INTERVAL_MS` |
+| Fill merge debounce | 0s | skipped for the first alert — see `FAST_ALERTS` |
+| Send | ~1.5s | Telegram |
+
+Roughly **~11s** to the first notification.
+
+### FAST_ALERTS — speed without extra messages
+
+The merge debounce exists so one order does not become forty messages, but waiting it out delays
+every alert by `AGGREGATION_WINDOW_MS`. Rather than trading one against the other, the alert is
+posted as soon as a qualifying fill is seen and then **edited in place** as the rest of the order
+arrives. Telegram edits do not re-notify, so the channel buzzes once.
+
+The first version carries the fills seen so far and a `⏳ still filling…` marker. As more land, the
+same message is rewritten with the growing size and blended price. When the order finally settles,
+a last edit replaces it with the complete alert — order history, totals, consensus — and the marker
+disappears.
+
+Details that make it safe:
+
+- **Filters run before the fast alert too**, so nothing below `MIN_TRADE_USD` or above
+  `MAX_BUY_PRICE` reaches the channel early. A group under the threshold is simply announced later,
+  if it grows past it.
+- **Edits only fire when the numbers change**, so a quiet group costs no API calls.
+- **A failed edit falls back to a new message** — a duplicate is better than a lost alert.
+- Order history and consensus need the trade committed to the database, which only happens once it
+  stops filling. That is why they appear in the final edit rather than the first post.
+
+Set `FAST_ALERTS=false` to go back to a single message sent only when the order is complete.
+
+**The CDN cache used to dominate everything else.** `data-api.polymarket.com/trades` is served
+through Cloudflare with `Cache-Control: public, max-age=300`. Because the bot polled a fixed URL
+per wallet, every request inside that window returned the same cached page — observed at
+`age: 227`, i.e. nearly four minutes stale. Polling every 10s against a 5-minute cache learns
+nothing 29 times out of 30.
+
+`fetchTrades` now appends a cache-buster bucketed to 5s (`_=<Date.now()/5000>`), which turns those
+requests into `cf-cache-status: MISS`. Bucketing rather than a raw timestamp means retries and
+overlapping polls inside the same 5s window still share a cache key, so the origin is not hammered.
+Measured side by side at the same instant: bucketed `MISS`, fixed URL `age=161s`.
+
+Only `/trades` needs this. `/positions` is already `max-age=5`, and gamma `/events` is `max-age=300`
+but caches event tags that never change — leave both alone.
+
+Net effect: average detection went from roughly **3 minutes to ~45 seconds**, with the merge
+debounce now the largest remaining term.
+
+To go faster, lower `AGGREGATION_WINDOW_MS` — at the cost of one order sometimes arriving as two
+alerts. Below about 5s of polling there is nothing left to win against a ~4.5s indexing lag; at that
+point the only real improvement is reading `OrderFilled` events off Polygon directly, which trades a
+large amount of complexity for another few seconds.
+
+A long steady accumulation keeps resetting the debounce, so a group is force-released after
+`AGGREGATION_WINDOW_MS × 3` regardless; later fills become the next alert.
+
 ## Limitations
 
 - **Polling, not streaming.** Detection lags a trade by up to `POLL_INTERVAL_MS` plus the merge

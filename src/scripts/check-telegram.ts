@@ -67,20 +67,16 @@ async function main(): Promise<void> {
     totalUsd: 879.2,
   };
 
-  // First sample: a top-up on an existing position, with consensus.
+  // First sample: a third buy on the same market, with consensus.
+  const now = Date.now();
   await notifier.send(
     renderAlert(SAMPLE, consensus, cfg, {
-      holding: {
-        size: 3400,
-        avgPrice: 0.398,
-        curPrice: 0.58,
-        currentValue: 1972,
-        cashPnl: 618.8,
-        percentPnl: 45.7,
-        realizedPnl: 0,
-        totalBought: 3400,
-      },
-      tracked: { count: 3, size: 3400, usd: 1353.2 },
+      holding: null,
+      history: [
+        { size: 1000, avgPrice: 0.352, usd: 352, ts: now - 5_400_000 },
+        { size: 1200, avgPrice: 0.376, usd: 451.2, ts: now - 1_800_000 },
+        { size: 1200, avgPrice: 0.421, usd: 505.2, ts: now },
+      ],
     }),
   );
 
@@ -88,17 +84,8 @@ async function main(): Promise<void> {
   const sellEvent = { ...SAMPLE, side: 'SELL' as const, size: 700, avgPrice: 0.58, usd: 406, fillCount: 4 };
   await notifier.send(
     renderAlert(sellEvent, { peers: [], related: [], isNew: false, totalSize: 700, totalUsd: 406 }, cfg, {
-      tracked: { count: 1, size: 700, usd: 406 },
-      holding: {
-        size: 500,
-        avgPrice: 0.421,
-        curPrice: 0.58,
-        currentValue: 290,
-        cashPnl: 79.5,
-        percentPnl: 37.8,
-        realizedPnl: 111.3,
-        totalBought: 1200,
-      },
+      holding: null,
+      history: [{ size: 700, avgPrice: 0.58, usd: 406, ts: now }],
     }),
   );
 

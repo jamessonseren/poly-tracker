@@ -2,27 +2,18 @@ import type { Config } from './config.js';
 import { disciplineLabel } from './esports.js';
 import type { ConsensusResult } from './overlap.js';
 import { formatDateTime } from './time.js';
-import type { PositionEvent, RemainingPosition } from './types.js';
-
-/** Totals for one wallet on one outcome, summed over separate orders. */
-export interface TrackedTotals {
-  /** How many separate position events, including the one being reported. */
-  count: number;
-  size: number;
-  usd: number;
-}
+import type { PositionEvent, RemainingPosition, TrackedEntry } from './types.js';
 
 /**
  * Live context around the trade that triggered an alert.
  *
- * Used mainly so a scale-in can restate the whole position (live holding when
- * available, otherwise the bot's own tracked totals).
+ * `history` is every order this bot has recorded for the wallet on this
+ * outcome and side, oldest first, including the one being reported.
  */
 export interface PositionContext {
   /** Current holding from the positions API. Null when the lookup failed. */
   holding: RemainingPosition | null;
-  /** What this bot has itself observed on this outcome+side. */
-  tracked: TrackedTotals;
+  history: TrackedEntry[];
 }
 
 /** Telegram HTML parse_mode only requires these three to be escaped. */
@@ -118,14 +109,50 @@ export function profileUrl(address: string): string {
   return `https://polymarket.com/profile/${address}`;
 }
 
-/** Running total bar when this is not the first order on the outcome. */
-function renderTotalBar(count: number, size: number, avgPrice: number, totalUsd: number): string[] {
-  const label = count > 1 ? `Total(${count})` : 'Total';
-  return [
-    '━━━━━━━━━━━━━━━━━━━━',
-    `<b>${label}:</b> ${shares(size)}sh * ${cents(avgPrice)} = ${usd(totalUsd)}`,
-    '━━━━━━━━━━━━━━━━━━━━',
-  ];
+/**
+ * Longest history printed in full. Beyond this the oldest orders collapse to a
+ * single line so an aggressive scaler cannot push the message past Telegram's
+ * 4096-character limit.
+ */
+const MAX_LISTED_ORDERS = 12;
+
+function orderLine(n: number, e: TrackedEntry): string {
+  return `<b>#${n}:</b> ${shares(e.size)}sh * ${cents(e.avgPrice)} = ${usd(e.usd)}`;
+}
+
+/**
+ * Itemised order history plus its total.
+ *
+ * Every order the bot has recorded for this wallet on this outcome is listed
+ * in the order it happened, so the total is auditable against the lines above
+ * it rather than being a number the reader has to trust.
+ *
+ * Returns null for a first order - one line and a total restating it adds
+ * nothing.
+ */
+function renderHistoryBlock(history: TrackedEntry[]): string[] | null {
+  if (history.length < 2) return null;
+
+  const size = history.reduce((sum, e) => sum + e.size, 0);
+  const spend = history.reduce((sum, e) => sum + e.usd, 0);
+  // Blended across every order, so it is the true average paid.
+  const avgPrice = size > 0 ? spend / size : 0;
+
+  const lines: string[] = ['━━━━━━━━━━━━━━━━━━━━'];
+
+  if (history.length <= MAX_LISTED_ORDERS) {
+    history.forEach((e, i) => lines.push(orderLine(i + 1, e)));
+  } else {
+    // Keep absolute numbering so #17 still means the seventeenth order.
+    const shown = MAX_LISTED_ORDERS - 1;
+    const omitted = history.length - shown;
+    lines.push(`<i>… ${omitted} earlier orders</i>`);
+    history.slice(omitted).forEach((e, i) => lines.push(orderLine(omitted + i + 1, e)));
+  }
+
+  lines.push(`<b>Total:</b> ${shares(size)}sh * ${cents(avgPrice)} = ${usd(spend)}`);
+  lines.push('━━━━━━━━━━━━━━━━━━━━');
+  return lines;
 }
 
 /**
@@ -136,12 +163,33 @@ function renderTotalBar(count: number, size: number, avgPrice: number, totalUsd:
  *   1. BUY/SELL · ADD #N · game type
  *   2. Market (event + question)
  *   3. This trade (outcome / shares / avg / notional)
- *   4. Total bar (only when scaling in / out across orders)
+ *   4. Total bar (only when cumulative size > this trade)
  *   5. Trader
  *   6. Links
  *   7. Date
  *   8. Same-side overlap (when applicable)
  */
+/** Consensus placeholder for an alert sent before the order has settled. */
+export const NO_CONSENSUS: ConsensusResult = {
+  peers: [],
+  related: [],
+  isNew: false,
+  totalSize: 0,
+  totalUsd: 0,
+};
+
+/**
+ * First-look alert, sent as soon as a fill is spotted.
+ *
+ * Carries only what is already known for certain - side, market, outcome and
+ * the fills seen so far. Order history and consensus need the trade committed
+ * to the database, which only happens once it stops filling, so they arrive in
+ * the edit that replaces this.
+ */
+export function renderProvisionalAlert(event: PositionEvent, cfg: Config): string {
+  return `${renderAlert(event, NO_CONSENSUS, cfg)}\n<i>⏳ still filling…</i>`;
+}
+
 export function renderAlert(
   event: PositionEvent,
   consensus: ConsensusResult,
@@ -152,12 +200,14 @@ export function renderAlert(
   const icon = isBuy ? '🟢' : '🔴';
   const badge = event.disciplines.length > 0 ? ` · ${escapeHtml(disciplineLabel(event.disciplines[0]!))}` : '';
 
-  const holding = ctx?.holding;
-  const tracked = ctx?.tracked;
-  const orderNumber = tracked?.count ?? 1;
+  const history = ctx?.history ?? [];
+  const orderNumber = Math.max(1, history.length);
+  // Buys only: a sell already reports what is left, which is the useful figure
+  // when reducing.
+  const historyBlock = isBuy ? renderHistoryBlock(history) : null;
 
   let verb = isBuy ? 'BUY' : 'SELL';
-  if (isBuy && orderNumber > 1) {
+  if (isBuy && historyBlock) {
     verb = `BUY · ADD #${orderNumber}`;
   }
 
@@ -180,21 +230,10 @@ export function renderAlert(
   lines.push(`<b>Avg price:</b> ${cents(event.avgPrice)}`);
   lines.push(`<b>Notional:</b>  ${usd(event.usd)}`);
 
-  // 4. Total (several buys/sells, or a live holding larger than this single trade)
-  const heldMoreThanThisTrade =
-    isBuy && holding !== null && holding !== undefined && holding.size > event.size * 1.01;
-  const showTotal = orderNumber > 1 || heldMoreThanThisTrade;
-
-  if (showTotal && tracked) {
+  // 4. Order history + total — only once there is more than one order
+  if (historyBlock) {
     lines.push('');
-    if (holding && holding.size > 0) {
-      lines.push(
-        ...renderTotalBar(orderNumber, holding.size, holding.avgPrice, holding.size * holding.avgPrice),
-      );
-    } else {
-      const avg = tracked.size > 0 ? tracked.usd / tracked.size : event.avgPrice;
-      lines.push(...renderTotalBar(orderNumber, tracked.size, avg, tracked.usd));
-    }
+    lines.push(...historyBlock);
   }
 
   lines.push('');

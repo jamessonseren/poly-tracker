@@ -55,10 +55,29 @@ export class PositionTracker {
    * fully-closed position looks - distinct from `null`, which means the lookup
    * itself failed and the alert should simply omit the detail.
    */
-  async remaining(wallet: string, conditionId: string, outcomeIndex: number): Promise<RemainingPosition | null> {
+  /**
+   * The real outcome index behind an asset, for trades the API returned
+   * unresolved. Null when the wallet holds nothing of it (a fully closed
+   * position leaves no row to read).
+   */
+  async outcomeIndexForAsset(wallet: string, conditionId: string, asset: string): Promise<number | null> {
     try {
       const rows = await this.rowsFor(wallet, conditionId);
-      const row = rows.find((r) => r.outcomeIndex === outcomeIndex);
+      return rows.find((r) => r.asset === asset)?.outcomeIndex ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Matching is on `asset` rather than `outcomeIndex`: the token id is exact
+   * and always present, while the index is occasionally reported as a
+   * placeholder on freshly-settled trades.
+   */
+  async remaining(wallet: string, conditionId: string, asset: string): Promise<RemainingPosition | null> {
+    try {
+      const rows = await this.rowsFor(wallet, conditionId);
+      const row = rows.find((r) => r.asset === asset);
 
       if (!row || row.size < DUST_SHARES) {
         return {
@@ -96,19 +115,15 @@ export class PositionTracker {
    * it reads live positions rather than recent trades, so a wallet that bought
    * days ago and never sold still shows up.
    */
-  async holders(
-    wallets: string[],
-    conditionId: string,
-    outcomeIndex: number,
-    exclude: string,
-  ): Promise<Holder[]> {
+  async holders(wallets: string[], conditionId: string, asset: string, exclude: string): Promise<Holder[]> {
     const others = wallets.filter((w) => w.toLowerCase() !== exclude.toLowerCase());
 
     const found = await Promise.all(
       others.map(async (wallet): Promise<Holder | null> => {
         try {
           const rows = await this.rowsFor(wallet, conditionId);
-          const row = rows.find((r) => r.outcomeIndex === outcomeIndex);
+          // Same token id across every holder, so this needs no index.
+          const row = rows.find((r) => r.asset === asset);
           if (!row || row.size < DUST_SHARES) return null;
           return {
             wallet,

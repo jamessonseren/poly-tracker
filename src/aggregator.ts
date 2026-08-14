@@ -20,8 +20,30 @@ export function tradeKey(t: RawTrade): string {
     .digest('hex');
 }
 
+/**
+ * `outcomeIndex` the data API uses when it has not resolved the outcome yet.
+ * Such rows can still carry a correct `asset` and sometimes a correct outcome
+ * name, and they resolve to the real index minutes later.
+ */
+export const UNKNOWN_OUTCOME_INDEX = 999;
+
+/** Hard release after `AGGREGATION_WINDOW_MS` x this, however busy the order. */
+const MAX_HOLD_MULTIPLIER = 3;
+
+export function isKnownOutcomeIndex(index: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index !== UNKNOWN_OUTCOME_INDEX;
+}
+
+/**
+ * Groups fills by the ERC-1155 token id rather than by outcome index.
+ *
+ * `asset` uniquely identifies (market, outcome) and is populated even on rows
+ * the API has not finished resolving. Keying on `outcomeIndex` used to split a
+ * single order in two whenever some of its fills came back as 999 and the rest
+ * as the real index - the wallet got two alerts, each covering part of the buy.
+ */
 function groupKey(t: RawTrade): string {
-  return `${t.proxyWallet.toLowerCase()}|${t.conditionId}|${t.outcomeIndex}|${t.side}`;
+  return `${t.proxyWallet.toLowerCase()}|${t.asset}|${t.side}`;
 }
 
 interface Pending extends PositionEvent {
@@ -98,6 +120,22 @@ export class FillAggregator {
     if (!existing.txHashes.includes(trade.transactionHash)) {
       existing.txHashes.push(trade.transactionHash);
     }
+
+    // Partially-resolved rows arrive alongside complete ones for the same
+    // order. Whichever fill carries real values wins, so the group heals
+    // itself rather than inheriting whatever the first fill happened to have.
+    if (!isKnownOutcomeIndex(existing.outcomeIndex) && isKnownOutcomeIndex(trade.outcomeIndex)) {
+      existing.outcomeIndex = trade.outcomeIndex;
+    }
+    if (trade.outcome && existing.outcome.startsWith('Outcome ')) {
+      existing.outcome = trade.outcome;
+    }
+    if (!existing.eventSlug && trade.eventSlug) {
+      existing.eventSlug = trade.eventSlug;
+    }
+    if (!existing.title && trade.title) {
+      existing.title = trade.title;
+    }
   }
 
   /**
@@ -109,9 +147,15 @@ export class FillAggregator {
    */
   flushReady(now = Date.now()): PositionEvent[] {
     const ready: PositionEvent[] = [];
+    // A position built in a long steady drip keeps resetting the quiet timer,
+    // so the debounce alone has no upper bound. Release it once it has been
+    // open this long regardless; later fills simply become the next alert.
+    const maxHoldMs = this.windowMs * MAX_HOLD_MULTIPLIER;
 
     for (const [gk, group] of this.pending) {
-      if (now - group.lastFillAt < this.windowMs) continue;
+      const quiet = now - group.lastFillAt >= this.windowMs;
+      const overdue = now - group.firstFillAt >= maxHoldMs;
+      if (!quiet && !overdue) continue;
       this.pending.delete(gk);
       for (const key of group.tradeKeys) this.inFlight.delete(key);
       const { notional: _notional, ...event } = group;
@@ -120,6 +164,21 @@ export class FillAggregator {
 
     if (ready.length > 0) log.debug(`flushed ${ready.length} position event(s)`);
     return ready;
+  }
+
+  /**
+   * Snapshot of the groups still filling, so an alert can go out before the
+   * order has finished rather than after the debounce expires.
+   *
+   * Copies are returned: the caller renders from these while the live groups
+   * keep absorbing fills.
+   */
+  pendingSnapshot(): PositionEvent[] {
+    return [...this.pending.values()].map(({ notional: _notional, ...event }) => ({
+      ...event,
+      txHashes: [...event.txHashes],
+      tradeKeys: [...event.tradeKeys],
+    }));
   }
 
   /** Release everything regardless of age - used on graceful shutdown. */

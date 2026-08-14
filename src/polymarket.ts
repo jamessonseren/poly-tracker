@@ -72,6 +72,24 @@ async function getJson<T>(url: string): Promise<T> {
 }
 
 /**
+ * Bucketed cache-buster, in whole `CACHE_BUCKET_MS` units.
+ *
+ * `/trades` is served through Cloudflare with `Cache-Control: max-age=300`, so
+ * a fixed URL returns the same page for five minutes - measured at `age: 227`
+ * on a live poll. Polling faster than that learns nothing; the bot was finding
+ * trades an average of ~2.5 minutes after they happened.
+ *
+ * Bucketing rather than using a raw timestamp keeps this honest: requests
+ * inside the same 5s window still share a cache key, so retries and
+ * overlapping polls are served from cache instead of hammering the origin.
+ */
+function cacheBucket(): string {
+  return String(Math.floor(Date.now() / CACHE_BUCKET_MS));
+}
+
+const CACHE_BUCKET_MS = 5_000;
+
+/**
  * Recent trades for one proxy wallet, newest first.
  *
  * `takerOnly=false` is essential: the endpoint otherwise reports only fills
@@ -84,6 +102,7 @@ export async function fetchTrades(wallet: string, limit: number, offset = 0): Pr
     limit: String(limit),
     offset: String(offset),
     takerOnly: 'false',
+    _: cacheBucket(),
   });
   const rows = await getJson<RawTrade[]>(`${DATA_API}/trades?${params.toString()}`);
   if (!Array.isArray(rows)) {

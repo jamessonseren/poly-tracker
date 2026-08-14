@@ -4,9 +4,16 @@ const log = logger('telegram');
 
 /** Telegram hard-rejects anything longer than this. */
 const MAX_MESSAGE_LEN = 4096;
-/** Telegram throttles a single channel at ~20 messages / minute. */
+/** Telegram throttles a single channel at ~20 NEW messages / minute. */
 const WINDOW_MS = 60_000;
-const MAX_PER_WINDOW = 20;
+const MAX_SENDS_PER_WINDOW = 20;
+/**
+ * Edits are budgeted separately and more generously. The per-chat flood limit
+ * applies to new messages; rewriting one already posted is far cheaper, and
+ * sharing a single budget let a burst of fast alerts starve the very edits
+ * that complete them.
+ */
+const MAX_EDITS_PER_WINDOW = 60;
 const MAX_ATTEMPTS = 4;
 const REQUEST_TIMEOUT_MS = 20_000;
 
@@ -14,10 +21,9 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-interface QueueItem {
-  text: string;
-  resolve: () => void;
-}
+type QueueItem =
+  | { kind: 'send'; text: string; resolve: (id: number | null) => void }
+  | { kind: 'edit'; messageId: number; text: string; resolve: (ok: boolean) => void };
 
 /**
  * Serialised, rate-limited sender for one chat.
@@ -27,25 +33,48 @@ interface QueueItem {
  * tripping Telegram's per-channel flood limit and losing messages.
  */
 export class TelegramNotifier {
-  private readonly endpoint: string;
+  private readonly sendEndpoint: string;
+  private readonly editEndpoint: string;
   private readonly queue: QueueItem[] = [];
   private readonly sentAt: number[] = [];
+  private readonly editedAt: number[] = [];
   private draining = false;
   private stopped = false;
+  /** Stands in for real message ids under DRY_RUN so edits can be traced. */
+  private dryRunSeq = 0;
 
   constructor(
     botToken: string,
     private readonly chatId: string,
     private readonly dryRun: boolean,
   ) {
-    this.endpoint = `https://api.telegram.org/bot${botToken}/sendMessage`;
+    this.sendEndpoint = `https://api.telegram.org/bot${botToken}/sendMessage`;
+    this.editEndpoint = `https://api.telegram.org/bot${botToken}/editMessageText`;
   }
 
-  /** Resolves once the message has actually been handed to Telegram. */
-  send(text: string): Promise<void> {
-    if (this.stopped) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      this.queue.push({ text, resolve });
+  /**
+   * Post a new message. Resolves with its id once Telegram has it, or null if
+   * it could not be delivered - callers use the id to edit it later.
+   */
+  send(text: string): Promise<number | null> {
+    if (this.stopped) return Promise.resolve(null);
+    return new Promise<number | null>((resolve) => {
+      this.queue.push({ kind: 'send', text, resolve });
+      void this.drain();
+    });
+  }
+
+  /**
+   * Rewrite a message already in the channel.
+   *
+   * Editing does not re-notify subscribers, which is the whole point: an alert
+   * can go out the moment a fill is spotted and then quietly complete itself as
+   * the rest of the order arrives, without a second buzz.
+   */
+  edit(messageId: number, text: string): Promise<boolean> {
+    if (this.stopped) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      this.queue.push({ kind: 'edit', messageId, text, resolve });
       void this.drain();
     });
   }
@@ -58,72 +87,118 @@ export class TelegramNotifier {
       while (this.queue.length > 0) {
         const item = this.queue.shift();
         if (!item) break;
-        await this.respectRateLimit();
-        await this.deliver(item.text);
-        item.resolve();
+        await this.respectRateLimit(item.kind);
+        if (item.kind === 'send') {
+          item.resolve(await this.deliver(item.text));
+        } else {
+          item.resolve(await this.deliverEdit(item.messageId, item.text));
+        }
       }
     } finally {
       this.draining = false;
     }
   }
 
-  private async respectRateLimit(): Promise<void> {
-    const now = Date.now();
-    while (this.sentAt.length > 0 && now - this.sentAt[0]! > WINDOW_MS) this.sentAt.shift();
+  private async respectRateLimit(kind: 'send' | 'edit'): Promise<void> {
+    const stamps = kind === 'send' ? this.sentAt : this.editedAt;
+    const max = kind === 'send' ? MAX_SENDS_PER_WINDOW : MAX_EDITS_PER_WINDOW;
 
-    if (this.sentAt.length >= MAX_PER_WINDOW) {
-      const waitMs = WINDOW_MS - (now - this.sentAt[0]!) + 250;
-      log.warn(`local rate limit reached, holding ${Math.round(waitMs / 1000)}s`);
+    const now = Date.now();
+    while (stamps.length > 0 && now - stamps[0]! > WINDOW_MS) stamps.shift();
+
+    if (stamps.length >= max) {
+      const waitMs = WINDOW_MS - (now - stamps[0]!) + 250;
+      log.warn(`local ${kind} rate limit reached, holding ${Math.round(waitMs / 1000)}s`);
       await sleep(waitMs);
-      this.sentAt.shift();
+      stamps.shift();
     }
   }
 
-  private async deliver(text: string): Promise<void> {
+  private async deliver(text: string): Promise<number | null> {
     const body = text.length > MAX_MESSAGE_LEN ? `${text.slice(0, MAX_MESSAGE_LEN - 20)}\n…(truncated)` : text;
 
     if (this.dryRun) {
-      log.info(`DRY_RUN message:\n${body}\n`);
+      log.info(`DRY_RUN message [id ${++this.dryRunSeq}]:\n${body}\n`);
       this.sentAt.push(Date.now());
-      return;
+      return this.dryRunSeq;
     }
 
+    const result = await this.call<{ message_id?: number }>(this.sendEndpoint, {
+      chat_id: this.chatId,
+      text: body,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+    }, 'send');
+
+    return result?.message_id ?? null;
+  }
+
+  private async deliverEdit(messageId: number, text: string): Promise<boolean> {
+    const body = text.length > MAX_MESSAGE_LEN ? `${text.slice(0, MAX_MESSAGE_LEN - 20)}\n…(truncated)` : text;
+
+    if (this.dryRun) {
+      log.info(`DRY_RUN edit [id ${messageId}]:\n${body}\n`);
+      this.editedAt.push(Date.now());
+      return true;
+    }
+
+    const result = await this.call<{ message_id?: number }>(this.editEndpoint, {
+      chat_id: this.chatId,
+      message_id: messageId,
+      text: body,
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+    }, 'edit');
+
+    return result !== null;
+  }
+
+  /**
+   * POST a Bot API method with the shared retry and rate-limit handling.
+   *
+   * Returns the `result` object, or null when the call failed in a way no
+   * retry can fix.
+   */
+  private async call<T>(endpoint: string, payload: Record<string, unknown>, kind: 'send' | 'edit'): Promise<T | null> {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
-        const res = await fetch(this.endpoint, {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: this.chatId,
-            text: body,
-            parse_mode: 'HTML',
-            disable_web_page_preview: true,
-          }),
+          body: JSON.stringify(payload),
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
 
-        if (res.ok) {
-          this.sentAt.push(Date.now());
-          return;
-        }
-
-        const payload = (await res.json().catch(() => ({}))) as {
+        const parsed = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          result?: T;
           description?: string;
           parameters?: { retry_after?: number };
         };
 
+        if (res.ok) {
+          (kind === 'send' ? this.sentAt : this.editedAt).push(Date.now());
+          return parsed.result ?? ({} as T);
+        }
+
         if (res.status === 429) {
-          const retryAfter = payload.parameters?.retry_after ?? 5;
+          const retryAfter = parsed.parameters?.retry_after ?? 5;
           log.warn(`429 from Telegram, retrying in ${retryAfter}s`);
           await sleep(retryAfter * 1000 + 500);
           continue;
         }
 
-        // 400 is almost always malformed HTML in the message body. Retrying
-        // cannot help, so log the reason loudly and drop just this alert.
+        // Editing to identical text is a 400. It means the message is already
+        // what we wanted, so treat it as success rather than an error.
+        if (parsed.description?.includes('message is not modified')) {
+          return {} as T;
+        }
+
+        // Any other 4xx is a malformed request - usually bad HTML in the body.
+        // Retrying cannot help, so log the reason and drop this one.
         if (res.status >= 400 && res.status < 500) {
-          log.error(`Telegram rejected message (${res.status}): ${payload.description ?? 'no description'}`);
-          return;
+          log.error(`Telegram rejected request (${res.status}): ${parsed.description ?? 'no description'}`);
+          return null;
         }
 
         log.warn(`Telegram ${res.status}, attempt ${attempt}/${MAX_ATTEMPTS}`);
@@ -134,7 +209,8 @@ export class TelegramNotifier {
       if (attempt < MAX_ATTEMPTS) await sleep(1000 * 2 ** (attempt - 1));
     }
 
-    log.error('giving up on a Telegram message after all retries');
+    log.error('giving up on a Telegram request after all retries');
+    return null;
   }
 
   /** Let queued alerts finish before the process exits. */

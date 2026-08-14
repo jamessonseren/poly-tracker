@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { logger } from './logger.js';
-import type { EventInfo, PeerActivity, PositionEvent, RelatedPeer, Side } from './types.js';
+import type { EventInfo, PeerActivity, PositionEvent, RelatedPeer, Side, TrackedEntry } from './types.js';
 
 const log = logger('store');
 
@@ -74,6 +74,14 @@ export class Store {
         v TEXT NOT NULL
       );
 
+      -- asset (ERC-1155 token id) -> outcome index. Lets a trade the API
+      -- returned unresolved be repaired from any earlier sighting of the same
+      -- token, without another network call.
+      CREATE TABLE IF NOT EXISTS asset_outcome (
+        asset         TEXT PRIMARY KEY,
+        outcome_index INTEGER NOT NULL
+      );
+
       -- Per-wallet tracking watermark. A wallet added to TARGET_WALLETS after
       -- the bot has already run is new to THIS database even though the global
       -- watermark is old, and without its own row its whole recent history
@@ -94,6 +102,21 @@ export class Store {
 
   setMeta(key: string, value: string): void {
     this.db.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(key, value);
+  }
+
+  // ── asset -> outcome index ────────────────────────────────────────────
+
+  getAssetOutcome(asset: string): number | undefined {
+    const row = this.db
+      .prepare('SELECT outcome_index AS i FROM asset_outcome WHERE asset = ?')
+      .get(asset) as { i: number } | undefined;
+    return row?.i;
+  }
+
+  putAssetOutcome(asset: string, outcomeIndex: number): void {
+    this.db
+      .prepare('INSERT OR IGNORE INTO asset_outcome (asset, outcome_index) VALUES (?, ?)')
+      .run(asset, outcomeIndex);
   }
 
   // ── per-wallet watermarks ─────────────────────────────────────────────
@@ -225,24 +248,23 @@ export class Store {
    * Counts everything still retained (7 days), and includes the event that was
    * just recorded - so the count is the running total including this trade.
    */
-  tradeTotals(
+  tradeHistory(
     wallet: string,
     conditionId: string,
     outcomeIndex: number,
     side: Side,
-  ): { count: number; size: number; usd: number } {
-    const row = this.db
+  ): TrackedEntry[] {
+    return this.db
       .prepare(
-        `SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS size, COALESCE(SUM(usd), 0) AS usd
+        `SELECT size, avg_price AS avgPrice, usd, ts
            FROM activity
           WHERE wallet        = ?
             AND condition_id  = ?
             AND outcome_index = ?
-            AND side          = ?`,
+            AND side          = ?
+          ORDER BY ts ASC, id ASC`,
       )
-      .get(wallet, conditionId, outcomeIndex, side) as { count: number; size: number; usd: number };
-
-    return row ?? { count: 0, size: 0, usd: 0 };
+      .all(wallet, conditionId, outcomeIndex, side) as TrackedEntry[];
   }
 
   /**

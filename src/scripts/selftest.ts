@@ -9,14 +9,14 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FillAggregator, tradeKey } from '../aggregator.js';
+import { FillAggregator, isKnownOutcomeIndex, tradeKey } from '../aggregator.js';
 import type { Config } from '../config.js';
-import { ordinal, renderAlert } from '../format.js';
+import { NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert } from '../format.js';
 import { findConsensus, isGenericOutcome } from '../overlap.js';
 import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
 import { alertCutoffMs } from '../tracker.js';
-import type { EventInfo, PositionEvent, RawTrade, Side } from '../types.js';
+import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
 
 const WALLET_A = '0xaaaa000000000000000000000000000000000001';
 const WALLET_B = '0xbbbb000000000000000000000000000000000002';
@@ -38,6 +38,7 @@ const cfg: Config = {
   maxBuyPrice: 0.95,
   consensusScope: 'event',
   trackSells: true,
+  fastAlerts: true,
   pollIntervalMs: 10_000,
   aggregationWindowMs: 45_000,
   overlapWindowMs: 3_600_000,
@@ -150,12 +151,173 @@ console.log('\nFill aggregation');
 
   check('in-flight keys released after flush', !agg.isInFlight(tradeKey(fills[0]!)));
 
+  // A steady drip keeps resetting the quiet timer, so there must be an upper
+  // bound or the alert never fires while the wallet keeps buying.
+  {
+    const drip = new FillAggregator(30_000);
+    const t0 = Date.now();
+    let clock = t0;
+    // A fill every 10s for 2 minutes: never 30s quiet, so only the hard cap
+    // (3 x window = 90s) can release it.
+    let released = 0;
+    for (let i = 0; i < 12; i++) {
+      const f = makeTrade({ size: 10, price: 0.5, timestamp: Math.floor(clock / 1000), transactionHash: `0xdrip${i}` });
+      drip.add(f, tradeKey(f), EVENT_INFO);
+      clock += 10_000;
+      released += drip.flushReady(clock).length;
+    }
+    check('a continuous drip still gets released', released >= 1, `released ${released}`);
+    check('and not once per fill', released <= 2, `released ${released}`);
+  }
+
   // A different outcome on the same market must not merge into the same group.
   const other = makeTrade({ outcomeIndex: 1, outcome: 'T1', asset: 'asset-2' });
   const same = makeTrade({ size: 50 });
   agg.add(other, tradeKey(other), EVENT_INFO);
   agg.add(same, tradeKey(same), EVENT_INFO);
   check('different outcomes stay in separate groups', agg.pendingCount === 2, `got ${agg.pendingCount}`);
+}
+
+// ── 1a-ii. unresolved outcome index ─────────────────────────────────────
+//
+// Regression: the data API transiently reports outcomeIndex 999 on rows it has
+// not finished resolving. Grouping by that index split one order across two
+// alerts - a real Dota 2 buy of 1,124.67 shares went out as 978.16 + 146.51.
+
+console.log('\nUnresolved outcome index (999)');
+{
+  const agg = new FillAggregator(45_000);
+  const now = Math.floor(Date.now() / 1000);
+  const ASSET = 'token-yandex-1';
+
+  // Same order, same asset: some fills resolved, some not.
+  const fills = [
+    makeTrade({ asset: ASSET, outcome: 'Team Yandex', outcomeIndex: 0, size: 669.02, price: 0.4252, timestamp: now }),
+    makeTrade({ asset: ASSET, outcome: 'Team Yandex', outcomeIndex: 0, size: 309.14, price: 0.43, timestamp: now }),
+    makeTrade({ asset: ASSET, outcome: 'Team Yandex', outcomeIndex: 999, size: 146.51, price: 0.43, timestamp: now }),
+  ];
+  for (const f of fills) agg.add(f, tradeKey(f), { ...EVENT_INFO, slug: 'dota2-ty-liquid-2026' });
+
+  check('unresolved fills join the same group', agg.pendingCount === 1, `got ${agg.pendingCount} groups`);
+
+  const [merged] = agg.flushReady(Date.now() + 60_000);
+  check('all fills merge into one alert', merged !== undefined && merged.fillCount === 3, `got ${merged?.fillCount}`);
+  check(
+    'full order size reported, not a fraction',
+    merged !== undefined && Math.abs(merged.size - 1124.67) < 1e-6,
+    `got ${merged?.size}`,
+  );
+  check('group heals to the real outcome index', merged?.outcomeIndex === 0, `got ${merged?.outcomeIndex}`);
+
+  // A different outcome in the same market is a different token, so it must
+  // still split - asset grouping must not over-merge.
+  const other = makeTrade({ asset: 'token-liquid-2', outcome: 'Team Liquid', outcomeIndex: 1, size: 1534, price: 0.5 });
+  const same = makeTrade({ asset: ASSET, outcome: 'Team Yandex', outcomeIndex: 0, size: 10, price: 0.43 });
+  agg.add(other, tradeKey(other), EVENT_INFO);
+  agg.add(same, tradeKey(same), EVENT_INFO);
+  check('opposing outcome stays a separate group', agg.pendingCount === 2, `got ${agg.pendingCount}`);
+
+  check('999 is not a valid index', !isKnownOutcomeIndex(999));
+  check('0 and 1 are valid indices', isKnownOutcomeIndex(0) && isKnownOutcomeIndex(1));
+
+  // An order that arrives entirely unresolved must still be repairable.
+  const dir2 = mkdtempSync(join(tmpdir(), 'polybot-asset-'));
+  const s2 = new Store(join(dir2, 'a.db'));
+  try {
+    check('asset mapping starts empty', s2.getAssetOutcome(ASSET) === undefined);
+    s2.putAssetOutcome(ASSET, 0);
+    check('asset mapping persists for later repair', s2.getAssetOutcome(ASSET) === 0);
+  } finally {
+    s2.close();
+    rmSync(dir2, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-iii. two-stage alerting ──────────────────────────────────────────
+//
+// The merge debounce costs ~30s before anything reaches the channel. Stage one
+// posts on the first fill; stage two edits that same message once the order
+// settles - so the signal is immediate but still only one notification.
+
+console.log('\nTwo-stage alerting');
+{
+  // Stands in for Telegram: records every call so the message count can be
+  // asserted, which is the entire promise of this feature.
+  class FakeTelegram {
+    sends: string[] = [];
+    edits: Array<{ id: number; text: string }> = [];
+    private seq = 0;
+    send(text: string): Promise<number | null> {
+      this.sends.push(text);
+      return Promise.resolve(++this.seq);
+    }
+    edit(id: number, text: string): Promise<boolean> {
+      this.edits.push({ id, text });
+      return Promise.resolve(true);
+    }
+  }
+
+  const tg = new FakeTelegram();
+  const agg = new FillAggregator(30_000);
+  const live = new Map<string, { messageId: number; size: number }>();
+  const now = Math.floor(Date.now() / 1000);
+
+  // Mirrors Tracker.announcePending / dispatch without the network.
+  const announce = async () => {
+    for (const ev of agg.pendingSnapshot()) {
+      const seen = live.get(ev.key);
+      if (!seen) {
+        if (ev.usd < cfg.minTradeUsd) continue;
+        const id = await tg.send(renderProvisionalAlert(ev, cfg));
+        if (id !== null) live.set(ev.key, { messageId: id, size: ev.size });
+      } else if (Math.abs(ev.size - seen.size) > 1e-9) {
+        await tg.edit(seen.messageId, renderProvisionalAlert(ev, cfg));
+        seen.size = ev.size;
+      }
+    }
+  };
+
+  const f1 = makeTrade({ size: 400, price: 0.5, timestamp: now, transactionHash: '0xs1' });
+  agg.add(f1, tradeKey(f1), EVENT_INFO);
+  await announce();
+  check('first fill posts immediately', tg.sends.length === 1, `sends=${tg.sends.length}`);
+  check('the fast alert is marked as still filling', tg.sends[0]?.includes('still filling') === true);
+  check('no edits yet', tg.edits.length === 0);
+
+  // More of the same order lands on the next poll.
+  const f2 = makeTrade({ size: 600, price: 0.55, timestamp: now + 5, transactionHash: '0xs2' });
+  agg.add(f2, tradeKey(f2), EVENT_INFO);
+  await announce();
+  check('growth edits rather than re-sends', tg.sends.length === 1 && tg.edits.length === 1);
+  check('the edit carries the larger size', tg.edits[0]?.text.includes('1,000') === true);
+
+  // Nothing new: must not burn an API call.
+  await announce();
+  check('an unchanged group triggers no edit', tg.edits.length === 1);
+
+  // Order settles -> final content replaces the provisional message.
+  const [flushed] = agg.flushReady(Date.now() + 60_000);
+  const posted = live.get(flushed!.key);
+  const finalText = renderAlert(flushed!, NO_CONSENSUS, cfg, { holding: null, history: [] });
+  if (posted) await tg.edit(posted.messageId, finalText);
+  live.delete(flushed!.key);
+
+  check('still exactly one message in the channel', tg.sends.length === 1, `sends=${tg.sends.length}`);
+  check('final edit lands on the same message', tg.edits.at(-1)?.id === tg.sends.length);
+  check('the filling marker is gone', tg.edits.at(-1)?.text.includes('still filling') === false);
+  check('final text has the merged total', tg.edits.at(-1)?.text.includes('1,000') === true);
+  check('live map is cleaned up', live.size === 0);
+
+  // A group under MIN_TRADE_USD must stay silent until it grows past it.
+  const tiny = new FillAggregator(30_000);
+  const small = makeTrade({ size: 2, price: 0.5, timestamp: now, transactionHash: '0xtiny' });
+  tiny.add(small, tradeKey(small), EVENT_INFO);
+  const before = tg.sends.length;
+  for (const ev of tiny.pendingSnapshot()) {
+    if (ev.usd < cfg.minTradeUsd) continue;
+    await tg.send(renderProvisionalAlert(ev, cfg));
+  }
+  check('a sub-threshold fill is not announced early', tg.sends.length === before);
 }
 
 // ── 1b. staleness cutoff ────────────────────────────────────────────────
@@ -489,18 +651,19 @@ try {
       });
 
     store.recordActivity(mk(1000, 0.4, '1'));
-    const totals1 = store.tradeTotals(WALLET_C, MARKET, 0, 'BUY');
-    check('first buy counts as 1', totals1.count === 1, `got ${totals1.count}`);
+    check('first buy is a one-entry history', store.tradeHistory(WALLET_C, MARKET, 0, 'BUY').length === 1);
 
     store.recordActivity(mk(500, 0.5, '2'));
     store.recordActivity(mk(700, 0.6, '3'));
-    const totals = store.tradeTotals(WALLET_C, MARKET, 0, 'BUY');
-    check('three separate orders counted', totals.count === 3, `got ${totals.count}`);
-    check('sizes summed across orders', Math.abs(totals.size - 2200) < 1e-9, `got ${totals.size}`);
-    // 1000*.4 + 500*.5 + 700*.6 = 400 + 250 + 420 = 1070
-    check('spend summed across orders', Math.abs(totals.usd - 1070) < 1e-9, `got ${totals.usd}`);
+    const hist = store.tradeHistory(WALLET_C, MARKET, 0, 'BUY');
+    check('three separate orders recorded', hist.length === 3, `got ${hist.length}`);
+    check('history is oldest first', hist[0]?.size === 1000 && hist[2]?.size === 700);
+    check(
+      'each entry keeps its own price',
+      hist[0]?.avgPrice === 0.4 && hist[1]?.avgPrice === 0.5 && hist[2]?.avgPrice === 0.6,
+    );
 
-    // Sells must not be folded into the buy count.
+    // Sells must not appear in the buy history.
     store.recordActivity(
       makeEvent(WALLET_C, {
         conditionId: MARKET,
@@ -510,71 +673,45 @@ try {
         tradeKeys: ['k-scale-sell'],
       }),
     );
-    check(
-      'a sell does not increment the buy count',
-      store.tradeTotals(WALLET_C, MARKET, 0, 'BUY').count === 3,
-    );
+    check('a sell does not enter the buy history', store.tradeHistory(WALLET_C, MARKET, 0, 'BUY').length === 3);
 
     const third = mk(700, 0.6, '3');
     const none = { peers: [], related: [], isNew: false, totalSize: 0, totalUsd: 0 };
-    const rendered = renderAlert(third, none, cfg, {
-      holding: {
-        size: 2200,
-        avgPrice: 0.4864,
-        curPrice: 0.62,
-        currentValue: 1364,
-        cashPnl: 294,
-        percentPnl: 27.5,
-        realizedPnl: 0,
-        totalBought: 2200,
-      },
-      tracked: totals,
-    });
+    const rendered = renderAlert(third, none, cfg, { holding: null, history: hist });
 
     check('headline marks it as an add', rendered.includes('BUY · ADD #3'));
-    check('this tranche shows shares', rendered.includes('Shares:') && rendered.includes('700.00'));
-    check('this tranche shows avg price', rendered.includes('Avg price:') && rendered.includes('60.0¢'));
-    check('total bar uses live holding', rendered.includes('Total(3):') && rendered.includes('2,200sh'));
-    check('total bar shows avg and cost', rendered.includes('48.6¢') && rendered.includes('$1,070'));
-    check('no P&amp;L clutter in the total bar', !rendered.includes('+27.5%') && !rendered.includes('$1,364'));
+    check('this tranche still shown separately', rendered.includes('Shares:') && rendered.includes('700.00'));
+    check('order #1 itemised', rendered.includes('#1:') && rendered.includes('1,000sh * 40.0¢ = $400'));
+    check('order #2 itemised', rendered.includes('#2:') && rendered.includes('500.00sh * 50.0¢ = $250'));
+    check('order #3 itemised', rendered.includes('#3:') && rendered.includes('700.00sh * 60.0¢ = $420'));
+    // 2200 shares, 400+250+420 = 1070 spent -> 48.6c blended
+    check('total sums the listed orders', rendered.includes('Total:') && rendered.includes('2,200sh'));
+    check('total price is blended, not the last fill', rendered.includes('48.6¢'));
+    check('total spend matches the items', rendered.includes('$1,070'));
 
-    // A first-ever buy must not carry the cumulative block at all.
+    const itemSum = hist.reduce((s, e) => s + e.usd, 0);
+    check('items really do sum to the total', Math.abs(itemSum - 1070) < 1e-9, `got ${itemSum}`);
+
+    // A first-ever buy must not carry the block at all.
     const first = renderAlert(mk(1000, 0.4, '1'), none, cfg, {
-      holding: {
-        size: 1000,
-        avgPrice: 0.4,
-        curPrice: 0.4,
-        currentValue: 400,
-        cashPnl: 0,
-        percentPnl: 0,
-        realizedPnl: 0,
-        totalBought: 1000,
-      },
-      tracked: { count: 1, size: 1000, usd: 400 },
+      holding: null,
+      history: [{ size: 1000, avgPrice: 0.4, usd: 400, ts: Date.now() }],
     });
-    check('first buy shows no total bar', !first.includes('Total'));
+    check('first buy shows no history block', !first.includes('Total:') && !first.includes('#1:'));
     check('first buy is not labelled an add', !first.includes('ADD #'));
 
-    // Position predating tracking: one tracked buy, but the wallet holds more.
-    const preexisting = renderAlert(mk(1000, 0.4, '1'), none, cfg, {
-      holding: {
-        size: 5000,
-        avgPrice: 0.35,
-        curPrice: 0.62,
-        currentValue: 3100,
-        cashPnl: 1350,
-        percentPnl: 77.1,
-        realizedPnl: 0,
-        totalBought: 5000,
-      },
-      tracked: { count: 1, size: 1000, usd: 400 },
-    });
-    check('holding larger than the trade still shows the total', preexisting.includes('Total:') && preexisting.includes('5,000sh'));
-
-    // Positions API down: fall back to tracked totals in the same Total(N) format.
-    const degraded = renderAlert(third, none, cfg, { holding: null, tracked: totals });
-    check('falls back to tracked totals when the lookup fails', degraded.includes('Total(3):') && degraded.includes('2,200sh'));
-    check('fallback uses tracked spend', degraded.includes('$1,070'));
+    // Long histories collapse their oldest entries but keep absolute numbering.
+    const many = Array.from({ length: 17 }, (_, i) => ({
+      size: 100,
+      avgPrice: 0.5,
+      usd: 50,
+      ts: Date.now() + i,
+    }));
+    const long = renderAlert(mk(100, 0.5, 'long'), none, cfg, { holding: null, history: many });
+    check('long history is truncated', long.includes('earlier orders'));
+    check('truncation keeps absolute numbering', long.includes('#17:') && !long.includes('#5:'));
+    check('truncated total still covers every order', long.includes('1,700sh') && long.includes('$850'));
+    check('long alert stays within Telegram limits', long.length <= 4096, `${long.length} chars`);
 
     check('ordinal helper handles teens', ordinal(11) === '11th' && ordinal(12) === '12th' && ordinal(13) === '13th');
     check('ordinal helper handles 1/2/3/21', ordinal(1) === '1st' && ordinal(2) === '2nd' && ordinal(3) === '3rd' && ordinal(21) === '21st');
@@ -587,60 +724,26 @@ try {
     const none = { peers: [], related: [], isNew: false, totalSize: 0, totalUsd: 0 };
     const sold = makeEvent(WALLET_A, { side: 'SELL', size: 700, avgPrice: 0.58, usd: 406, tradeKeys: ['k-sell'] });
 
-    const partial = renderAlert(sold, none, cfg, {
-      tracked: { count: 1, size: 700, usd: 406 },
-      holding: {
-        size: 500,
-        avgPrice: 0.42,
-        curPrice: 0.58,
-        currentValue: 290,
-        cashPnl: 79.5,
-        percentPnl: 37.8,
-        realizedPnl: 111.3,
-        totalBought: 1200,
-      },
-    });
+    const oneSell: TrackedEntry[] = [{ size: 700, avgPrice: 0.58, usd: 406, ts: Date.now() }];
+
+    const partial = renderAlert(sold, none, cfg, { holding: null, history: oneSell });
     check('sell uses plain SELL headline', partial.includes('SELL') && !partial.includes('PARTIAL') && !partial.includes('CLOSED'));
     check('sell shows this-trade fields', partial.includes('Shares:') && partial.includes('Avg price:') && partial.includes('Notional:'));
     check('sell has no remaining/P&amp;L block', !partial.includes('Remaining:') && !partial.includes('Open P'));
     check('sell has no holders block', !partial.includes('STILL HOLDING'));
 
-    const closed = renderAlert(sold, none, cfg, {
-      tracked: { count: 1, size: 700, usd: 406 },
-      holding: {
-        size: 0,
-        avgPrice: 0.42,
-        curPrice: 0.58,
-        currentValue: 0,
-        cashPnl: 0,
-        percentPnl: 0,
-        realizedPnl: 168,
-        totalBought: 700,
-      },
-    });
-    check('closed sell still plain SELL', closed.includes('SELL') && !closed.includes('CLOSED'));
-    check('closed sell has no realised block', !closed.includes('Realised') && !closed.includes('+$168'));
-
-    // Multiple sells get a Total(N) bar from tracked totals.
+    // History listing is for accumulation; a sell already reports the trade
+    // itself and would only get longer for no gain.
     const secondSell = renderAlert(sold, none, cfg, {
-      tracked: { count: 2, size: 1400, usd: 812 },
-      holding: {
-        size: 0,
-        avgPrice: 0.42,
-        curPrice: 0.58,
-        currentValue: 0,
-        cashPnl: 0,
-        percentPnl: 0,
-        realizedPnl: 168,
-        totalBought: 1400,
-      },
+      holding: null,
+      history: [...oneSell, { size: 700, avgPrice: 0.58, usd: 406, ts: Date.now() }],
     });
-    check('second sell shows tracked total bar', secondSell.includes('Total(2):') && secondSell.includes('1,400sh'));
+    check('a second sell gets no history block', !secondSell.includes('Total:') && !secondSell.includes('#1:'));
+    check('a sell is never labelled ADD', !secondSell.includes('ADD #'));
 
     // A failed positions lookup must degrade, not break the alert.
-    const degraded = renderAlert(sold, none, cfg, { holding: null, tracked: { count: 1, size: 700, usd: 406 } });
+    const degraded = renderAlert(sold, none, cfg, { holding: null, history: oneSell });
     check('alert still renders when positions lookup fails', degraded.includes('SELL') && degraded.includes('Gen.G'));
-    check('no total bar on a single sell when lookup failed', !degraded.includes('Total'));
   }
 
   console.log(`\n${'─'.repeat(52)}`);

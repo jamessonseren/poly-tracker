@@ -152,6 +152,15 @@ export interface RawPosition {
   outcomeIndex: number;
 }
 
+/** One recorded order by a wallet on one outcome and side. */
+export interface TrackedEntry {
+  size: number;
+  avgPrice: number;
+  usd: number;
+  /** Unix ms of the last fill in that order. */
+  ts: number;
+}
+
 /** What a tracked wallet still holds after a sell. */
 export interface RemainingPosition {
   size: number;
