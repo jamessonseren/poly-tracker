@@ -11,8 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, tradeKey } from '../aggregator.js';
 import type { Config } from '../config.js';
-import { renderAlert } from '../format.js';
-import { findConsensus } from '../overlap.js';
+import { ordinal, renderAlert } from '../format.js';
+import { findConsensus, isGenericOutcome } from '../overlap.js';
 import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
 import { alertCutoffMs } from '../tracker.js';
@@ -35,6 +35,8 @@ const cfg: Config = {
   esportsOnly: true,
   esportsTagSlugs: new Set(['esports']),
   minTradeUsd: 50,
+  maxBuyPrice: 0.95,
+  consensusScope: 'event',
   trackSells: true,
   pollIntervalMs: 10_000,
   aggregationWindowMs: 45_000,
@@ -198,6 +200,65 @@ console.log('\nStaleness cutoff');
     'backfill mode intentionally disables both guards',
     alertCutoffMs({ trackingSince: startedAt, maxTradeAgeMs: 6 * HOUR, backfillOnStart: true, now: NOW }) === 0,
   );
+
+  // Regression: a wallet added to TARGET_WALLETS after the bot had been
+  // running replayed 5.7h of its history as fresh alerts, because the global
+  // watermark was old and only the 6h age cap bounded it.
+  const longRunning = NOW - 30 * 24 * HOUR;
+  const joinedJustNow = NOW - 60_000;
+
+  const newWalletCutoff = alertCutoffMs({
+    trackingSince: longRunning,
+    walletSince: joinedJustNow,
+    maxTradeAgeMs: 6 * HOUR,
+    backfillOnStart: false,
+    now: NOW,
+  });
+  check(
+    'a newly added wallet is gated by its OWN join time',
+    newWalletCutoff === joinedJustNow,
+    `got ${newWalletCutoff}`,
+  );
+  check('its 5.7h-old trade is excluded', NOW - 5.7 * HOUR < newWalletCutoff);
+  check('its 1-minute-old trade still alerts', NOW - 30_000 >= newWalletCutoff);
+
+  // A long-tracked wallet must be unaffected by the new gate.
+  const oldWalletCutoff = alertCutoffMs({
+    trackingSince: longRunning,
+    walletSince: longRunning,
+    maxTradeAgeMs: 6 * HOUR,
+    backfillOnStart: false,
+    now: NOW,
+  });
+  check('an established wallet still uses the age cap', oldWalletCutoff === NOW - 6 * HOUR, `got ${oldWalletCutoff}`);
+  check(
+    'a wallet with no recorded join time behaves as before',
+    alertCutoffMs({ trackingSince: startedAt, maxTradeAgeMs: 6 * HOUR, backfillOnStart: false, now: NOW }) === startedAt,
+  );
+}
+
+// ── 1b-ii. per-wallet watermark persistence ─────────────────────────────
+
+console.log('\nPer-wallet watermarks');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-wallets-'));
+  const s = new Store(join(dir, 'w.db'));
+  try {
+    check('an unknown wallet has no watermark', s.getWalletSince(WALLET_A) === undefined);
+
+    s.setWalletSince(WALLET_A, 1_700_000_000_000);
+    check('watermark persists', s.getWalletSince(WALLET_A) === 1_700_000_000_000);
+    check('lookup is case-insensitive', s.getWalletSince(WALLET_A.toUpperCase()) === 1_700_000_000_000);
+    check('other wallets stay unknown', s.getWalletSince(WALLET_B) === undefined);
+
+    // This is what identifies "wallets just added to the config".
+    const configured = [WALLET_A, WALLET_B, WALLET_C];
+    const fresh = configured.filter((w) => s.getWalletSince(w) === undefined);
+    check('exactly the two new wallets are detected', fresh.length === 2 && !fresh.includes(WALLET_A));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ── 1c. timezone rendering ──────────────────────────────────────────────
@@ -305,6 +366,92 @@ try {
     `got ${cStale.peers.length} peers`,
   );
 
+  // ── 2b. cross-market consensus ────────────────────────────────────────
+  //
+  // One esports match is listed as ~20 markets, so two targets can back the
+  // same team through different markets and never share a conditionId.
+
+  console.log('\nCross-market consensus');
+  {
+    const OTHER_MARKET = '0xmap1000000000000000000000000000000000000000000000000000000000001';
+
+    // Whale-A backed Astralis on the series market...
+    const series = makeEvent(WALLET_A, {
+      outcome: 'Astralis',
+      title: 'CS: Team Falcons vs Astralis (BO3) - Esports World Cup',
+      key: `${WALLET_A}|${CONDITION}|0|BUY`,
+      tradeKeys: ['k-a-astralis'],
+    });
+    store.recordActivity(series);
+
+    // ...Whale-B backed Astralis on Map 1 Winner, a different conditionId.
+    const map1 = makeEvent(WALLET_B, {
+      conditionId: OTHER_MARKET,
+      outcome: 'Astralis',
+      title: 'CS: Team Falcons vs Astralis - Map 1 Winner',
+      key: `${WALLET_B}|${OTHER_MARKET}|0|BUY`,
+      tradeKeys: ['k-b-astralis-map1'],
+    });
+    store.recordActivity(map1);
+
+    const cross = findConsensus(map1, store, cfg);
+    check('no exact-market peer (different conditionId)', cross.peers.length === 0, `got ${cross.peers.length}`);
+    check('cross-market backer IS detected', cross.related.length === 1, `got ${cross.related.length}`);
+    check('related peer is Whale-A', cross.related[0]?.wallet === WALLET_A);
+    check('related peer carries its market name', cross.related[0]?.title.includes('Esports World Cup') === true);
+
+    const rendered = renderAlert(map1, cross, cfg);
+    check('headline reports cross-market agreement', rendered.includes('TARGETS BACKING ASTRALIS'));
+    check('the other market is named', rendered.includes('Esports World Cup'));
+
+    // Scope=market must switch the second tier off entirely.
+    const strict = findConsensus(map1, store, { ...cfg, consensusScope: 'market' });
+    check('CONSENSUS_SCOPE=market disables cross-market matching', strict.related.length === 0);
+
+    // The neg-risk trap: on "LCK Season Winner" every contender is its own
+    // market with Yes/No outcomes. Matching on "Yes" across markets would
+    // report two targets backing OPPOSITE teams as agreement.
+    const gengYes = makeEvent(WALLET_A, {
+      conditionId: '0xgeng00000000000000000000000000000000000000000000000000000000001',
+      outcome: 'Yes',
+      title: 'Will Gen.G win the LCK 2026 season playoffs?',
+      key: 'a-geng',
+      tradeKeys: ['k-a-geng-yes'],
+    });
+    store.recordActivity(gengYes);
+    const t1Yes = makeEvent(WALLET_B, {
+      conditionId: '0xt1000000000000000000000000000000000000000000000000000000000002',
+      outcome: 'Yes',
+      title: 'Will T1 win the LCK 2026 season playoffs?',
+      key: 'b-t1',
+      tradeKeys: ['k-b-t1-yes'],
+    });
+    store.recordActivity(t1Yes);
+
+    const negRisk = findConsensus(t1Yes, store, cfg);
+    check(
+      'opposing neg-risk bets are NOT reported as agreement',
+      negRisk.related.length === 0,
+      `got ${negRisk.related.length}`,
+    );
+    check('"Yes" recognised as a generic outcome', isGenericOutcome('Yes') && isGenericOutcome('over'));
+    check('a team name is not generic', !isGenericOutcome('Astralis'));
+  }
+
+  // ── 2c. price filter ──────────────────────────────────────────────────
+
+  console.log('\nBuy price filter');
+  {
+    const buyable = (side: Side, avgPrice: number) =>
+      !(side === 'BUY' && avgPrice > cfg.maxBuyPrice);
+
+    check('BUY at 42c passes', buyable('BUY', 0.42));
+    check('BUY at 94c passes (just under the 95c limit)', buyable('BUY', 0.94));
+    check('BUY at 99.9c is filtered out', !buyable('BUY', 0.999));
+    check('BUY exactly at the limit passes', buyable('BUY', 0.95));
+    check('SELL at 99.9c is NOT filtered - exiting high is the signal', buyable('SELL', 0.999));
+  }
+
   // ── 3. rendering ──────────────────────────────────────────────────────
 
   console.log('\nRendering');
@@ -320,6 +467,181 @@ try {
 
   const escaped = renderAlert(makeEvent(WALLET_A, { outcome: 'Team <A> & "B"', tradeKeys: ['k-esc'] }), ca, cfg);
   check('html in market data is escaped', escaped.includes('Team &lt;A&gt; &amp; "B"'));
+
+  // ── 3b. scaling in across separate orders ─────────────────────────────
+  //
+  // The aggregator only merges bursts inside its debounce window, so a target
+  // adding an hour later produces a second alert. Each alert must restate the
+  // whole position rather than reporting its tranche in isolation.
+
+  console.log('\nRepeat buys (scale-in)');
+  {
+    const MARKET = '0xscale00000000000000000000000000000000000000000000000000000000001';
+    const mk = (size: number, price: number, keySuffix: string) =>
+      makeEvent(WALLET_C, {
+        conditionId: MARKET,
+        outcome: 'Astralis',
+        size,
+        avgPrice: price,
+        usd: size * price,
+        key: `${WALLET_C}|${MARKET}|0|BUY`,
+        tradeKeys: [`k-scale-${keySuffix}`],
+      });
+
+    store.recordActivity(mk(1000, 0.4, '1'));
+    const totals1 = store.tradeTotals(WALLET_C, MARKET, 0, 'BUY');
+    check('first buy counts as 1', totals1.count === 1, `got ${totals1.count}`);
+
+    store.recordActivity(mk(500, 0.5, '2'));
+    store.recordActivity(mk(700, 0.6, '3'));
+    const totals = store.tradeTotals(WALLET_C, MARKET, 0, 'BUY');
+    check('three separate orders counted', totals.count === 3, `got ${totals.count}`);
+    check('sizes summed across orders', Math.abs(totals.size - 2200) < 1e-9, `got ${totals.size}`);
+    // 1000*.4 + 500*.5 + 700*.6 = 400 + 250 + 420 = 1070
+    check('spend summed across orders', Math.abs(totals.usd - 1070) < 1e-9, `got ${totals.usd}`);
+
+    // Sells must not be folded into the buy count.
+    store.recordActivity(
+      makeEvent(WALLET_C, {
+        conditionId: MARKET,
+        outcome: 'Astralis',
+        side: 'SELL',
+        key: `${WALLET_C}|${MARKET}|0|SELL`,
+        tradeKeys: ['k-scale-sell'],
+      }),
+    );
+    check(
+      'a sell does not increment the buy count',
+      store.tradeTotals(WALLET_C, MARKET, 0, 'BUY').count === 3,
+    );
+
+    const third = mk(700, 0.6, '3');
+    const none = { peers: [], related: [], isNew: false, totalSize: 0, totalUsd: 0 };
+    const rendered = renderAlert(third, none, cfg, {
+      holding: {
+        size: 2200,
+        avgPrice: 0.4864,
+        curPrice: 0.62,
+        currentValue: 1364,
+        cashPnl: 294,
+        percentPnl: 27.5,
+        realizedPnl: 0,
+        totalBought: 2200,
+      },
+      tracked: totals,
+    });
+
+    check('headline marks it as an add', rendered.includes('BUY · ADD #3'));
+    check('this tranche shows shares', rendered.includes('Shares:') && rendered.includes('700.00'));
+    check('this tranche shows avg price', rendered.includes('Avg price:') && rendered.includes('60.0¢'));
+    check('total bar uses live holding', rendered.includes('Total(3):') && rendered.includes('2,200sh'));
+    check('total bar shows avg and cost', rendered.includes('48.6¢') && rendered.includes('$1,070'));
+    check('no P&amp;L clutter in the total bar', !rendered.includes('+27.5%') && !rendered.includes('$1,364'));
+
+    // A first-ever buy must not carry the cumulative block at all.
+    const first = renderAlert(mk(1000, 0.4, '1'), none, cfg, {
+      holding: {
+        size: 1000,
+        avgPrice: 0.4,
+        curPrice: 0.4,
+        currentValue: 400,
+        cashPnl: 0,
+        percentPnl: 0,
+        realizedPnl: 0,
+        totalBought: 1000,
+      },
+      tracked: { count: 1, size: 1000, usd: 400 },
+    });
+    check('first buy shows no total bar', !first.includes('Total'));
+    check('first buy is not labelled an add', !first.includes('ADD #'));
+
+    // Position predating tracking: one tracked buy, but the wallet holds more.
+    const preexisting = renderAlert(mk(1000, 0.4, '1'), none, cfg, {
+      holding: {
+        size: 5000,
+        avgPrice: 0.35,
+        curPrice: 0.62,
+        currentValue: 3100,
+        cashPnl: 1350,
+        percentPnl: 77.1,
+        realizedPnl: 0,
+        totalBought: 5000,
+      },
+      tracked: { count: 1, size: 1000, usd: 400 },
+    });
+    check('holding larger than the trade still shows the total', preexisting.includes('Total:') && preexisting.includes('5,000sh'));
+
+    // Positions API down: fall back to tracked totals in the same Total(N) format.
+    const degraded = renderAlert(third, none, cfg, { holding: null, tracked: totals });
+    check('falls back to tracked totals when the lookup fails', degraded.includes('Total(3):') && degraded.includes('2,200sh'));
+    check('fallback uses tracked spend', degraded.includes('$1,070'));
+
+    check('ordinal helper handles teens', ordinal(11) === '11th' && ordinal(12) === '12th' && ordinal(13) === '13th');
+    check('ordinal helper handles 1/2/3/21', ordinal(1) === '1st' && ordinal(2) === '2nd' && ordinal(3) === '3rd' && ordinal(21) === '21st');
+  }
+
+  // ── 4. sell rendering ─────────────────────────────────────────────────
+
+  console.log('\nSell alerts');
+  {
+    const none = { peers: [], related: [], isNew: false, totalSize: 0, totalUsd: 0 };
+    const sold = makeEvent(WALLET_A, { side: 'SELL', size: 700, avgPrice: 0.58, usd: 406, tradeKeys: ['k-sell'] });
+
+    const partial = renderAlert(sold, none, cfg, {
+      tracked: { count: 1, size: 700, usd: 406 },
+      holding: {
+        size: 500,
+        avgPrice: 0.42,
+        curPrice: 0.58,
+        currentValue: 290,
+        cashPnl: 79.5,
+        percentPnl: 37.8,
+        realizedPnl: 111.3,
+        totalBought: 1200,
+      },
+    });
+    check('sell uses plain SELL headline', partial.includes('SELL') && !partial.includes('PARTIAL') && !partial.includes('CLOSED'));
+    check('sell shows this-trade fields', partial.includes('Shares:') && partial.includes('Avg price:') && partial.includes('Notional:'));
+    check('sell has no remaining/P&amp;L block', !partial.includes('Remaining:') && !partial.includes('Open P'));
+    check('sell has no holders block', !partial.includes('STILL HOLDING'));
+
+    const closed = renderAlert(sold, none, cfg, {
+      tracked: { count: 1, size: 700, usd: 406 },
+      holding: {
+        size: 0,
+        avgPrice: 0.42,
+        curPrice: 0.58,
+        currentValue: 0,
+        cashPnl: 0,
+        percentPnl: 0,
+        realizedPnl: 168,
+        totalBought: 700,
+      },
+    });
+    check('closed sell still plain SELL', closed.includes('SELL') && !closed.includes('CLOSED'));
+    check('closed sell has no realised block', !closed.includes('Realised') && !closed.includes('+$168'));
+
+    // Multiple sells get a Total(N) bar from tracked totals.
+    const secondSell = renderAlert(sold, none, cfg, {
+      tracked: { count: 2, size: 1400, usd: 812 },
+      holding: {
+        size: 0,
+        avgPrice: 0.42,
+        curPrice: 0.58,
+        currentValue: 0,
+        cashPnl: 0,
+        percentPnl: 0,
+        realizedPnl: 168,
+        totalBought: 1400,
+      },
+    });
+    check('second sell shows tracked total bar', secondSell.includes('Total(2):') && secondSell.includes('1,400sh'));
+
+    // A failed positions lookup must degrade, not break the alert.
+    const degraded = renderAlert(sold, none, cfg, { holding: null, tracked: { count: 1, size: 700, usd: 406 } });
+    check('alert still renders when positions lookup fails', degraded.includes('SELL') && degraded.includes('Gen.G'));
+    check('no total bar on a single sell when lookup failed', !degraded.includes('Total'));
+  }
 
   console.log(`\n${'─'.repeat(52)}`);
   console.log(rendered.replace(/<[^>]+>/g, ''));

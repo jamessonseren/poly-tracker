@@ -1,5 +1,5 @@
 import { logger } from './logger.js';
-import type { GammaEvent, GammaMarket, RawTrade } from './types.js';
+import type { GammaEvent, GammaMarket, RawPosition, RawTrade } from './types.js';
 
 const log = logger('polymarket');
 
@@ -88,6 +88,24 @@ export async function fetchTrades(wallet: string, limit: number, offset = 0): Pr
   const rows = await getJson<RawTrade[]>(`${DATA_API}/trades?${params.toString()}`);
   if (!Array.isArray(rows)) {
     throw new PolymarketApiError(`trades response for ${wallet} was not an array`);
+  }
+  return rows;
+}
+
+/**
+ * Open positions for a wallet, optionally narrowed to one market.
+ *
+ * Passing `conditionId` turns this into a single-row lookup, which is how the
+ * sell path asks "what is left of this position?" without pulling the wallet's
+ * entire book.
+ */
+export async function fetchPositions(wallet: string, conditionId?: string): Promise<RawPosition[]> {
+  const params = new URLSearchParams({ user: wallet, limit: '500' });
+  if (conditionId) params.set('market', conditionId);
+
+  const rows = await getJson<RawPosition[]>(`${DATA_API}/positions?${params.toString()}`);
+  if (!Array.isArray(rows)) {
+    throw new PolymarketApiError(`positions response for ${wallet} was not an array`);
   }
   return rows;
 }

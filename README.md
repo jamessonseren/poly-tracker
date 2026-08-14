@@ -80,9 +80,13 @@ drop non-esports                  ESPORTS_ONLY, matched on the `esports` tag
         ↓
 merge fills                       AGGREGATION_WINDOW_MS debounce
         ↓
-drop dust                         MIN_TRADE_USD, applied to the merged total
+drop dust / overpriced buys       MIN_TRADE_USD and MAX_BUY_PRICE, on the merged total
         ↓
-record + look for peers           same conditionId + outcomeIndex + side
+record + look for peers           tier 1: same market · tier 2: same team, same match
+        ↓
+read live position                cumulative size/cost on adds; remaining + P&L on sells
+        ↓
+on a SELL, who else still holds   live positions across every tracked wallet
         ↓
 send to Telegram                  rate-limited queue
 ```
@@ -118,16 +122,78 @@ Widen or narrow the net with `ESPORTS_TAG_SLUGS`, or set `ESPORTS_ONLY=false` to
 
 ### Consensus detection
 
-When a position event is emitted, the bot looks for **other tracked wallets on the same
-`conditionId` + `outcomeIndex` + `side`** within `OVERLAP_WINDOW_MS` (default 1h).
+When a position event is emitted, the bot looks for other tracked wallets on the same side within
+`OVERLAP_WINDOW_MS` (default 1h), in two tiers:
 
-Matching on outcome *and* side means "both bought Gen.G to win" is agreement, while "one bought
-Gen.G, one bought T1" is not — those are different outcomes on the same event. To treat any
-same-event activity as a match instead, see the note in [src/overlap.ts](src/overlap.ts).
+**Tier 1 — same market.** Same `conditionId` + `outcomeIndex` + `side`. "Both bought Gen.G to win."
+This is the strong signal and drives the `🔥 N TARGETS ON THE SAME SIDE` banner.
 
-The full roster banner is posted **once per distinct set of wallets**. If the same group keeps
-adding, later alerts get a one-line `👥 Same side as …` note instead of reposting the roster. A
-*new* wallet joining changes the set, so it fires a fresh banner.
+**Tier 2 — same team, different market** (`CONSENSUS_SCOPE=event`, the default). One esports match
+is listed as **~20 separate markets** — Map 1 Winner, Map 2 Winner, series, map handicaps, round
+handicaps, totals. A real example, `cs2-fal2-ast10-2026-08-13`, carries 20 markets of which 9 have
+`Astralis` as an outcome. Two targets can hold the identical directional view and never share a
+`conditionId`. Tier 2 catches that and reports which market each took.
+
+Tier 2 deliberately **ignores generic outcome names** (`Yes`, `No`, `Over`, `Under`, `Draw`). Those
+repeat across unrelated markets in the same event, and on a neg-risk event like "LCK Season Winner"
+every contender is its own Yes/No market — so matching on `Yes` would report two targets backing
+*opposite teams* as agreement. Only named outcomes (team names) match across markets. Set
+`CONSENSUS_SCOPE=market` to switch tier 2 off entirely.
+
+Opposite outcomes never match in either tier: "one bought Gen.G, one bought T1" have different
+`outcomeIndex` values *and* different outcome names.
+
+The roster banner is posted **once per distinct set of wallets**. If the same group keeps adding,
+later alerts get a one-line `👥 Same side as …` note instead of reposting the roster. A *new* wallet
+joining changes the set, so it fires a fresh banner.
+
+### Alert layout
+
+Every trade alert follows the same template:
+
+1. **Header** — BUY/SELL · ADD #N (scale-ins) · game type
+2. **Market** — event title + market question
+3. **This trade** — Outcome / Shares / Avg price / Notional
+4. **Total** — only when there are several orders (or a live holding larger than this trade)
+5. **Trader** — alias + full address
+6. **Links** — Market · Profile · Tx
+7. **Date** — timestamp · fills merged
+8. **Same-side block** — when 2+ targets overlap (within the consensus window)
+
+### Repeat buys (scaling in)
+
+The fill aggregator merges the burst of fills from a *single order*, but a target that adds again an
+hour later places a new order — so that is a second alert, correctly. What each alert would
+otherwise miss is the total: reported in isolation, three separate adds look like three small
+positions rather than one large one.
+
+So every buy after the first restates the whole position:
+
+```
+🟢 BUY · ADD #3 · CS2
+
+Outcome:   Astralis
+Shares:    1,200
+Avg price: 42.1¢
+Notional:  $505.20
+
+━━━━━━━━━━━━━━━━━━━━
+Total(3): 3,400sh * 39.8¢ = $1,353
+━━━━━━━━━━━━━━━━━━━━
+```
+
+The totals come from the **live positions API**, not from summing observed trades, so they include
+anything the wallet bought before tracking started — a target already holding 5,000 shares who adds
+1,000 shows 6,000, not 1,000. The `ADD #n` counter is the bot's own observation count.
+
+A first-ever buy shows no total bar, since it would just repeat the trade. If the positions lookup
+fails, the alert falls back to summed tracked buys in the same Total(N) format.
+
+### Sells
+
+Sells use the same template (red SELL header). The total bar appears when the bot has seen several
+sell orders on that outcome; otherwise the alert is just this trade + links + date, plus any
+same-side overlap block.
 
 ## Configuration
 
@@ -138,6 +204,8 @@ likely to tune:
 | --- | --- | --- |
 | `POLL_INTERVAL_MS` | `10000` | Detection latency. Below ~5s you are mostly polling for nothing. |
 | `MIN_TRADE_USD` | `50` | Raise it if the channel is noisy. |
+| `MAX_BUY_PRICE` | `0.95` | Ignore BUYs above this price. Sells are exempt. `1` disables. |
+| `CONSENSUS_SCOPE` | `event` | `market` = exact market only; `event` = also match a team across the match. |
 | `AGGREGATION_WINDOW_MS` | `45000` | Higher merges more aggressively but delays alerts. |
 | `OVERLAP_WINDOW_MS` | `3600000` | 1h. Raise to catch slower accumulation. |
 | `ESPORTS_ONLY` | `true` | `false` tracks every market. |
@@ -162,13 +230,30 @@ Other Brazilian zones: `America/Manaus` (UTC−4), `America/Rio_Branco` (UTC−5
 
 ### Why old trades never get alerted
 
-Two independent guards, because this went wrong once already:
+Three independent guards, because this went wrong twice already:
 
-1. **A tracking watermark.** The first time the bot starts it records the timestamp in
+1. **A global tracking watermark.** The first time the bot starts it records the timestamp in
    `meta.tracking_since_ms` and never alerts on a trade older than that. It is written *before* any
    network call, so it holds even if every API request that follows fails.
-2. **`MAX_TRADE_AGE_MS`.** Bounds catch-up after downtime. Without it, a bot that was off for three
+2. **A per-wallet watermark.** Each address gets its own row in `wallet_state` recording when it
+   joined the watchlist. See below — this is the one that makes adding a wallet safe.
+3. **`MAX_TRADE_AGE_MS`.** Bounds catch-up after downtime. Without it, a bot that was off for three
    days would return and post three days of stale trades as if they were live.
+
+### Adding a wallet to a running bot
+
+Just add it to `TARGET_WALLETS` and restart. On every start the bot compares the configured
+addresses against `wallet_state`, and for any it has not seen before it marks their existing
+history as seen and starts tracking them from that moment. No flood, no alerts for what they did
+before you added them.
+
+This used to be broken. Bootstrap was guarded by a single global flag, so once *any* first run had
+happened it never ran again — a wallet added later had no history suppressed, its entire recent
+feed looked new, and up to `MAX_TRADE_AGE_MS` of it went out at once. In practice that meant ~45
+alerts covering 5.7 hours, arriving in one block, every time an address was added.
+
+Removing a wallet is also safe: its `wallet_state` row is left alone, so putting it back later
+resumes from its original join time rather than replaying.
 
 The bot also marks existing history as seen on first run, but that sweep is only an optimisation —
 it is the watermark that provides the guarantee. An earlier version relied on the sweep alone, and
@@ -181,37 +266,62 @@ rather than replaying everything since.
 
 ## Deployment
 
-`data/poly-bot.db` holds all state — back it up if you care about consensus history across
-reinstalls. Deleting it makes the bot re-bootstrap silently (no replayed alerts).
+The bot is a **long-running process** and it is **stateful**. `data/poly-bot.db` holds the
+deduplication table, the tracking watermark, and the trade history that consensus compares
+against.
 
-### Vercel (cron, not 24/7)
+> **The database must be on durable storage.** If it is wiped between runs, every start looks
+> like a first run: the bot marks all existing history as seen so it does not flood the channel,
+> polls, finds nothing new, and sends nothing. It fails *silently* — the process looks healthy and
+> the channel stays empty. This rules out serverless/ephemeral filesystems; run it on a VPS or any
+> host with a persistent disk.
 
-This repo includes a Vercel cron handler at `/api/cron` that runs **one poll cycle per
-invocation** instead of the long-running loop. It is fine for light use, but polling is limited
-to once per minute and fill merging only happens within a single invocation — for live tracking
-prefer a VPS below.
-
-1. Import the GitHub repo in Vercel.
-2. Copy every variable from `.env.example` into **Project → Settings → Environment Variables**
-   (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TARGET_WALLETS`, …). `.env` is not deployed.
-3. Optionally set `CRON_SECRET` — Vercel attaches it to scheduled cron requests automatically.
-4. Deploy. The root URL serves a static page; `/api/health` returns JSON status.
-
-On Vercel the SQLite database defaults to `/tmp/poly-bot.db` (the only writable path). It
-survives warm invocations but can reset on cold starts — use a VPS if you need durable state.
-
-### VPS / pm2 (recommended)
-
-With pm2:
+### VPS with pm2
 
 ```bash
+npm install
 npm run build
+
 pm2 start dist/index.js --name poly-bot --time
 pm2 save
+pm2 startup          # print the command that survives reboot, then run it
+
+pm2 logs poly-bot    # follow
+pm2 restart poly-bot # after changing .env or rebuilding
 ```
 
-With systemd, the process handles `SIGTERM` gracefully — it flushes buffered fills and drains the
-Telegram queue before exiting.
+### VPS with systemd
+
+`/etc/systemd/system/poly-bot.service`:
+
+```ini
+[Unit]
+Description=Polymarket esports tracker
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/poly-bot
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=10
+User=poly
+EnvironmentFile=/opt/poly-bot/.env
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now poly-bot
+journalctl -u poly-bot -f
+```
+
+Either way the process handles `SIGTERM` gracefully — it flushes buffered fills and drains the
+Telegram queue before exiting, so a restart does not swallow an in-progress order.
+
+Back up `data/poly-bot.db` if you care about consensus history across reinstalls. Deleting it is
+safe but resets the watermark to now and erases the trade history consensus needs.
 
 ## Limitations
 

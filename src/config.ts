@@ -10,6 +10,10 @@ export interface Config {
   esportsOnly: boolean;
   esportsTagSlugs: Set<string>;
   minTradeUsd: number;
+  /** Ignore BUYs whose merged average price exceeds this (0..1). 1 disables. */
+  maxBuyPrice: number;
+  /** 'market' = same market only; 'event' = also match a team across markets. */
+  consensusScope: 'market' | 'event';
   trackSells: boolean;
   pollIntervalMs: number;
   aggregationWindowMs: number;
@@ -59,25 +63,21 @@ function num(key: string, fallback: number, min: number, max: number): number {
   return n;
 }
 
+function choice<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
+  const v = raw(key);
+  if (v === undefined) return fallback;
+  const lowered = v.toLowerCase() as T;
+  if (!allowed.includes(lowered)) {
+    throw new ConfigError(`${key} must be one of ${allowed.join(' | ')}, got "${v}"`);
+  }
+  return lowered;
+}
+
 function list(value: string): string[] {
   return value
     .split(',')
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-}
-
-/** Vercel lambdas only have a writable /tmp; project dir is read-only. */
-function defaultDbPath(): string {
-  if (process.env.VERCEL) return '/tmp/poly-bot.db';
-  return './data/poly-bot.db';
-}
-
-function normalizeDbPath(path: string): string {
-  if (!process.env.VERCEL) return path;
-  if (path.startsWith('/tmp/')) return path;
-  if (path === '/tmp') return '/tmp/poly-bot.db';
-  console.warn(`WARN  [config] DB_PATH="${path}" is not writable on Vercel, using /tmp/poly-bot.db instead`);
-  return '/tmp/poly-bot.db';
 }
 
 function parseWallets(): string[] {
@@ -162,13 +162,15 @@ export function loadConfig(): Config {
     esportsOnly: bool('ESPORTS_ONLY', true),
     esportsTagSlugs: new Set(list(str('ESPORTS_TAG_SLUGS', 'esports')).map((s) => s.toLowerCase())),
     minTradeUsd: num('MIN_TRADE_USD', 50, 0, 1_000_000),
+    maxBuyPrice: num('MAX_BUY_PRICE', 0.95, 0.01, 1),
+    consensusScope: choice('CONSENSUS_SCOPE', 'event', ['market', 'event']),
     trackSells: bool('TRACK_SELLS', true),
     pollIntervalMs: num('POLL_INTERVAL_MS', 10_000, 2_000, 600_000),
     aggregationWindowMs: num('AGGREGATION_WINDOW_MS', 45_000, 0, 600_000),
     overlapWindowMs: num('OVERLAP_WINDOW_MS', 3_600_000, 60_000, 30 * 86_400_000),
     backfillOnStart: bool('BACKFILL_ON_START', false),
     maxTradeAgeMs: num('MAX_TRADE_AGE_MS', 21_600_000, 0, 30 * 86_400_000),
-    dbPath: normalizeDbPath(str('DB_PATH', defaultDbPath())),
+    dbPath: str('DB_PATH', './data/poly-bot.db'),
     logLevel,
     timezone,
     timezoneLabel,

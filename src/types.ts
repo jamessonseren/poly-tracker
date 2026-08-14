@@ -115,3 +115,60 @@ export interface PeerActivity {
   usd: number;
   ts: number;
 }
+
+/**
+ * A peer backing the same outcome name inside the same event, but through a
+ * different market - "Astralis to win Map 1" vs "Astralis to win the series".
+ */
+export interface RelatedPeer extends PeerActivity {
+  conditionId: string;
+  /** The market question, so the alert can say which bet it was. */
+  title: string;
+}
+
+/** One row from `GET https://data-api.polymarket.com/positions?user=…`. */
+export interface RawPosition {
+  proxyWallet: string;
+  asset: string;
+  conditionId: string;
+  /** Shares still held. */
+  size: number;
+  /** Average entry price across everything bought. */
+  avgPrice: number;
+  initialValue: number;
+  currentValue: number;
+  cashPnl: number;
+  percentPnl: number;
+  /** Shares ever bought, so sold = totalBought - size. */
+  totalBought: number;
+  realizedPnl: number;
+  percentRealizedPnl: number;
+  curPrice: number;
+  redeemable: boolean;
+  title: string;
+  slug: string;
+  eventSlug: string;
+  outcome: string;
+  outcomeIndex: number;
+}
+
+/** What a tracked wallet still holds after a sell. */
+export interface RemainingPosition {
+  size: number;
+  avgPrice: number;
+  curPrice: number;
+  currentValue: number;
+  cashPnl: number;
+  percentPnl: number;
+  realizedPnl: number;
+  totalBought: number;
+}
+
+/** Another tracked wallet still holding the outcome that was just sold. */
+export interface Holder {
+  wallet: string;
+  size: number;
+  avgPrice: number;
+  currentValue: number;
+  percentPnl: number;
+}

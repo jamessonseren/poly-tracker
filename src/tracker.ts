@@ -1,14 +1,15 @@
 import { FillAggregator, tradeKey } from './aggregator.js';
 import type { Config } from './config.js';
 import { EsportsClassifier } from './esports.js';
-import { renderAlert, renderStartup, walletLabel } from './format.js';
+import { type PositionContext, renderAlert, renderStartup, walletLabel } from './format.js';
 import { logger } from './logger.js';
 import { findConsensus } from './overlap.js';
 import { fetchTrades } from './polymarket.js';
+import { PositionTracker } from './positions.js';
 import type { Store } from './store.js';
 import type { TelegramNotifier } from './telegram.js';
 import { formatDateTime } from './time.js';
-import type { RawTrade } from './types.js';
+import type { PositionEvent, RawTrade } from './types.js';
 
 const log = logger('tracker');
 
@@ -17,6 +18,11 @@ const WALLET_CONCURRENCY = 4;
 /** Safety net when catching up after downtime; 5 x 100 rows per wallet. */
 const MAX_PAGES_PER_POLL = 5;
 const PRUNE_INTERVAL_MS = 3_600_000;
+/**
+ * How long a positions lookup stays cached. Short, because a sell alert asks
+ * "who still holds this?" of every target and the answer must be current.
+ */
+const POSITION_CACHE_MS = 30_000;
 
 const BOOTSTRAP_KEY = 'bootstrapped_at';
 const TRACKING_SINCE_KEY = 'tracking_since_ms';
@@ -33,13 +39,15 @@ const TRACKING_SINCE_KEY = 'tracking_since_ms';
  */
 export function alertCutoffMs(opts: {
   trackingSince: number;
+  /** When THIS wallet joined the watchlist. 0 when it has always been tracked. */
+  walletSince?: number;
   maxTradeAgeMs: number;
   backfillOnStart: boolean;
   now: number;
 }): number {
   if (opts.backfillOnStart) return 0;
   const byAge = opts.maxTradeAgeMs > 0 ? opts.now - opts.maxTradeAgeMs : 0;
-  return Math.max(opts.trackingSince, byAge);
+  return Math.max(opts.trackingSince, opts.walletSince ?? 0, byAge);
 }
 
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -61,6 +69,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 export class Tracker {
   private readonly aggregator: FillAggregator;
   private readonly classifier: EsportsClassifier;
+  private readonly positions = new PositionTracker(POSITION_CACHE_MS);
   /** Unix ms; trades older than this are never alerted. See `alertCutoffMs`. */
   private trackingSince = 0;
   private lastPrunedAt = 0;
@@ -87,6 +96,13 @@ export class Tracker {
    * and three days of history went out as alerts.
    */
   async bootstrap(): Promise<void> {
+    this.initGlobalWatermark();
+    // Always - a wallet can be added to the watchlist at any time, so this is
+    // not a first-run-only concern.
+    await this.adoptNewWallets();
+  }
+
+  private initGlobalWatermark(): void {
     const existing = this.store.getMeta(TRACKING_SINCE_KEY);
     if (existing !== undefined) {
       this.trackingSince = Number(existing);
@@ -110,31 +126,57 @@ export class Tracker {
 
     if (this.cfg.backfillOnStart) {
       log.warn('BACKFILL_ON_START=true - recent history WILL be alerted on');
+    }
+  }
+
+  /**
+   * Suppress the existing history of any wallet this database has not seen
+   * before - on a first run that is all of them, and later it is whichever
+   * addresses were just added to TARGET_WALLETS.
+   *
+   * This runs on EVERY start, because "new" is a property of the wallet, not
+   * of the run. The global watermark alone cannot help here: it is old, so a
+   * freshly added address looks like a wallet with hours of brand-new activity
+   * and its whole recent history goes out as alerts.
+   */
+  private async adoptNewWallets(): Promise<void> {
+    const fresh = this.cfg.targetWallets.filter((w) => this.store.getWalletSince(w) === undefined);
+    if (fresh.length === 0) return;
+
+    const since = this.cfg.backfillOnStart ? 0 : Date.now();
+
+    // Recorded before any network call, so a failed sweep cannot let history
+    // through - same ordering rule as the global watermark.
+    for (const wallet of fresh) this.store.setWalletSince(wallet, since);
+
+    if (this.cfg.backfillOnStart) {
+      log.warn(`BACKFILL_ON_START=true - history for ${fresh.length} wallet(s) WILL be alerted on`);
       return;
     }
 
-    log.info('first run: marking existing trade history as seen (no alerts)');
+    log.info(`${fresh.length} wallet(s) new to this database - suppressing their history (no alerts)`);
     let marked = 0;
 
-    await mapLimit(this.cfg.targetWallets, WALLET_CONCURRENCY, async (wallet) => {
+    await mapLimit(fresh, WALLET_CONCURRENCY, async (wallet) => {
       try {
         const rows = await fetchTrades(wallet, this.cfg.tradesPageLimit);
         this.store.markSeen(rows.map(tradeKey));
         marked += rows.length;
         log.info(`  ${walletLabel(wallet, this.cfg)}: ${rows.length} historical trades suppressed`);
       } catch (err) {
-        // Harmless now - the watermark already covers this wallet.
+        // Harmless - the per-wallet watermark already covers this wallet.
         log.warn(`  history sweep failed for ${walletLabel(wallet, this.cfg)}, watermark still applies`, err);
       }
     });
 
-    log.info(`bootstrap complete, ${marked} trades suppressed`);
+    log.info(`${marked} historical trades suppressed; tracking these wallets from now on`);
   }
 
-  /** Oldest trade timestamp still eligible to alert, evaluated per tick. */
-  private cutoff(now = Date.now()): number {
+  /** Oldest trade timestamp still eligible to alert, for one wallet. */
+  private cutoff(wallet: string, now = Date.now()): number {
     return alertCutoffMs({
       trackingSince: this.trackingSince,
+      walletSince: this.store.getWalletSince(wallet) ?? 0,
       maxTradeAgeMs: this.cfg.maxTradeAgeMs,
       backfillOnStart: this.cfg.backfillOnStart,
       now,
@@ -213,12 +255,13 @@ export class Tracker {
   }
 
   private async pollWallets(): Promise<void> {
-    // One cutoff for the whole tick so wallets are treated consistently.
-    const cutoff = this.cutoff();
+    // Pinned once per tick so every wallet is judged against the same clock,
+    // but resolved per wallet because each carries its own join watermark.
+    const now = Date.now();
 
     await mapLimit(this.cfg.targetWallets, WALLET_CONCURRENCY, async (wallet) => {
       try {
-        const trades = await this.collectWallet(wallet, cutoff);
+        const trades = await this.collectWallet(wallet, this.cutoff(wallet, now));
         if (trades.length === 0) return;
         log.debug(`${walletLabel(wallet, this.cfg)}: ${trades.length} new fill(s)`);
         for (const trade of trades) await this.ingest(trade);
@@ -245,16 +288,32 @@ export class Tracker {
     const notifiable = [];
     for (const event of flushed) {
       if (event.usd < this.cfg.minTradeUsd) {
-        log.debug(`skipping ${event.eventTitle} - ${event.usd.toFixed(2)} USD below MIN_TRADE_USD`);
+        log.debug(`skipping ${event.eventTitle} - $${event.usd.toFixed(2)} below MIN_TRADE_USD`);
         this.store.markSeen(event.tradeKeys);
         continue;
       }
+
+      // Buying at 97c is a near-settled market with almost no upside left, so
+      // following it carries no signal. Judged on the merged average, not the
+      // individual fills, so scaling in from 40c to 98c is still reported on
+      // its blended price. Sells are exempt: exiting into a high price is
+      // exactly the move worth seeing.
+      if (event.side === 'BUY' && event.avgPrice > this.cfg.maxBuyPrice) {
+        log.debug(
+          `skipping BUY ${event.outcome} at ${event.avgPrice.toFixed(3)} - above MAX_BUY_PRICE ` +
+            `(${this.cfg.maxBuyPrice})`,
+        );
+        this.store.markSeen(event.tradeKeys);
+        continue;
+      }
+
       this.store.recordActivity(event);
       notifiable.push(event);
     }
 
     for (const event of notifiable) {
       const consensus = findConsensus(event, this.store, this.cfg);
+      const ctx = await this.positionContext(event);
       if (consensus.peers.length > 0) {
         log.info(
           `consensus: ${consensus.peers.length + 1} targets on "${event.outcome}" ` +
@@ -265,8 +324,43 @@ export class Tracker {
         `${event.side} ${event.outcome} · ${event.size.toFixed(2)} sh @ ${event.avgPrice.toFixed(3)} ` +
           `($${event.usd.toFixed(2)}) · ${walletLabel(event.wallet, this.cfg)} · ${event.eventTitle}`,
       );
-      await this.notifier.send(renderAlert(event, consensus, this.cfg));
+      await this.notifier.send(renderAlert(event, consensus, this.cfg, ctx));
     }
+  }
+
+  /**
+   * The live picture around a trade: the wallet's whole position, how many
+   * times it has traded this outcome, and - on a sell - who else is still in.
+   *
+   * The wallet's own cache entry is dropped first so the position reflects the
+   * trade that triggered this alert. The aggregation window means we are
+   * already ~45s behind the fill, which is ample for the positions API to have
+   * caught up.
+   */
+  private async positionContext(event: PositionEvent): Promise<PositionContext> {
+    this.positions.invalidate(event.wallet, event.conditionId);
+
+    const tracked = this.store.tradeTotals(
+      event.wallet,
+      event.conditionId,
+      event.outcomeIndex,
+      event.side,
+    );
+
+    const holding = await this.positions.remaining(
+      event.wallet,
+      event.conditionId,
+      event.outcomeIndex,
+    );
+
+    if (event.side === 'BUY' && tracked.count > 1) {
+      log.info(
+        `${walletLabel(event.wallet, this.cfg)} add #${tracked.count} on ${event.outcome} · ` +
+          `total ${holding ? holding.size.toFixed(2) : tracked.size.toFixed(2)} sh`,
+      );
+    }
+
+    return { holding, tracked };
   }
 
   async tick(): Promise<void> {

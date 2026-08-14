@@ -17,12 +17,15 @@ const SAMPLE: PositionEvent = {
   side: 'BUY',
   conditionId: '0xd69e599bc966916fd20265b6bdc02b2eddba2bab01a109ae5ed7c18fb0c6ea69',
   asset: '0',
-  outcomeIndex: 0,
-  outcome: 'Yes',
-  title: 'Will Gen.G win the LCK 2026 season playoffs?',
-  eventSlug: 'lol-lck-2026-season-winner',
-  eventTitle: 'LCK 2026 Season Winner',
-  disciplines: ['lol'],
+  outcomeIndex: 1,
+  // A match-style market with a team outcome: this is the shape cross-market
+  // consensus actually applies to. Generic Yes/No outcomes are excluded from
+  // tier-2 matching, so a "Yes" sample would misrepresent the behaviour.
+  outcome: 'Astralis',
+  title: 'Counter-Strike: Team Falcons vs Astralis - Map 1 Winner',
+  eventSlug: 'cs2-fal2-ast10-2026-08-13',
+  eventTitle: 'Counter-Strike: Team Falcons vs Astralis (BO3) - Esports World Cup Group B',
+  disciplines: ['counter-strike-2'],
   size: 1200,
   avgPrice: 0.421,
   usd: 505.2,
@@ -48,12 +51,57 @@ async function main(): Promise<void> {
     peers: [
       { wallet: '0x329e4846f2e4dff8dedc1e0d89cc1e88f45096ea', size: 850, avgPrice: 0.44, usd: 374, ts: Date.now() - 120_000 },
     ],
+    related: [
+      {
+        wallet: '0x945a49252f772a10c6ddd1d1e1e24ee20438a48c',
+        conditionId: '0xother',
+        title: 'Counter-Strike: Team Falcons vs Astralis (BO3) - Esports World Cup',
+        size: 400,
+        avgPrice: 0.51,
+        usd: 204,
+        ts: Date.now() - 600_000,
+      },
+    ],
     isNew: true,
     totalSize: 2050,
     totalUsd: 879.2,
   };
 
-  await notifier.send(renderAlert(SAMPLE, consensus, cfg));
+  // First sample: a top-up on an existing position, with consensus.
+  await notifier.send(
+    renderAlert(SAMPLE, consensus, cfg, {
+      holding: {
+        size: 3400,
+        avgPrice: 0.398,
+        curPrice: 0.58,
+        currentValue: 1972,
+        cashPnl: 618.8,
+        percentPnl: 45.7,
+        realizedPnl: 0,
+        totalBought: 3400,
+      },
+      tracked: { count: 3, size: 3400, usd: 1353.2 },
+    }),
+  );
+
+  // Second sample: a sell on the same market.
+  const sellEvent = { ...SAMPLE, side: 'SELL' as const, size: 700, avgPrice: 0.58, usd: 406, fillCount: 4 };
+  await notifier.send(
+    renderAlert(sellEvent, { peers: [], related: [], isNew: false, totalSize: 700, totalUsd: 406 }, cfg, {
+      tracked: { count: 1, size: 700, usd: 406 },
+      holding: {
+        size: 500,
+        avgPrice: 0.421,
+        curPrice: 0.58,
+        currentValue: 290,
+        cashPnl: 79.5,
+        percentPnl: 37.8,
+        realizedPnl: 111.3,
+        totalBought: 1200,
+      },
+    }),
+  );
+
   await notifier.flush();
   console.log(
     cfg.dryRun

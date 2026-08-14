@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { logger } from './logger.js';
-import type { EventInfo, PeerActivity, PositionEvent, Side } from './types.js';
+import type { EventInfo, PeerActivity, PositionEvent, RelatedPeer, Side } from './types.js';
 
 const log = logger('store');
 
@@ -51,6 +51,8 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS idx_activity_lookup
         ON activity (condition_id, outcome_index, side, ts);
+      CREATE INDEX IF NOT EXISTS idx_activity_related
+        ON activity (event_slug, outcome, side, ts);
       CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity (ts);
 
       CREATE TABLE IF NOT EXISTS consensus_sent (
@@ -71,6 +73,15 @@ export class Store {
         k TEXT PRIMARY KEY,
         v TEXT NOT NULL
       );
+
+      -- Per-wallet tracking watermark. A wallet added to TARGET_WALLETS after
+      -- the bot has already run is new to THIS database even though the global
+      -- watermark is old, and without its own row its whole recent history
+      -- would look like fresh activity.
+      CREATE TABLE IF NOT EXISTS wallet_state (
+        wallet         TEXT PRIMARY KEY,
+        tracking_since INTEGER NOT NULL
+      );
     `);
   }
 
@@ -83,6 +94,25 @@ export class Store {
 
   setMeta(key: string, value: string): void {
     this.db.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(key, value);
+  }
+
+  // ── per-wallet watermarks ─────────────────────────────────────────────
+
+  /** Unix ms this wallet started being tracked, or undefined if never seen. */
+  getWalletSince(wallet: string): number | undefined {
+    const row = this.db
+      .prepare('SELECT tracking_since AS ts FROM wallet_state WHERE wallet = ?')
+      .get(wallet.toLowerCase()) as { ts: number } | undefined;
+    return row?.ts;
+  }
+
+  setWalletSince(wallet: string, ts: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO wallet_state (wallet, tracking_since) VALUES (?, ?)
+         ON CONFLICT(wallet) DO UPDATE SET tracking_since = excluded.tracking_since`,
+      )
+      .run(wallet.toLowerCase(), ts);
   }
 
   // ── seen trades ───────────────────────────────────────────────────────
@@ -178,6 +208,97 @@ export class Store {
       size: r.size,
       usd: r.usd,
       // Reconstruct the blended price across that wallet's merged orders.
+      avgPrice: r.size > 0 ? r.usd / r.size : 0,
+      ts: r.ts,
+    }));
+  }
+
+  /**
+   * Everything this wallet has done on one outcome and side, across separate
+   * orders.
+   *
+   * The fill aggregator only merges bursts inside its debounce window, so a
+   * target that adds again an hour later produces a second position event.
+   * This is what lets an alert say "4th buy, 3,400 shares total" instead of
+   * reporting each tranche as though it stood alone.
+   *
+   * Counts everything still retained (7 days), and includes the event that was
+   * just recorded - so the count is the running total including this trade.
+   */
+  tradeTotals(
+    wallet: string,
+    conditionId: string,
+    outcomeIndex: number,
+    side: Side,
+  ): { count: number; size: number; usd: number } {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS count, COALESCE(SUM(size), 0) AS size, COALESCE(SUM(usd), 0) AS usd
+           FROM activity
+          WHERE wallet        = ?
+            AND condition_id  = ?
+            AND outcome_index = ?
+            AND side          = ?`,
+      )
+      .get(wallet, conditionId, outcomeIndex, side) as { count: number; size: number; usd: number };
+
+    return row ?? { count: 0, size: 0, usd: 0 };
+  }
+
+  /**
+   * Peers backing the SAME outcome name inside the same event through a
+   * DIFFERENT market.
+   *
+   * A single esports match is listed as ~20 markets (Map 1 Winner, Map 2
+   * Winner, series, handicaps, totals), so two targets can hold the same
+   * directional view on a team and never share a conditionId. Grouping by
+   * wallet and market keeps "which bet did they take" visible.
+   *
+   * Callers must exclude generic outcome names first - see `isGenericOutcome`.
+   */
+  findRelatedPeers(
+    eventSlug: string,
+    outcome: string,
+    side: Side,
+    excludeConditionId: string,
+    excludeWallet: string,
+    sinceTs: number,
+  ): RelatedPeer[] {
+    if (!eventSlug || !outcome) return [];
+
+    const rows = this.db
+      .prepare(
+        `SELECT wallet,
+                condition_id       AS conditionId,
+                title,
+                SUM(size)          AS size,
+                SUM(usd)           AS usd,
+                MAX(ts)            AS ts
+           FROM activity
+          WHERE event_slug    = ?
+            AND outcome       = ?
+            AND side          = ?
+            AND condition_id != ?
+            AND wallet       != ?
+            AND ts           >= ?
+          GROUP BY wallet, condition_id
+          ORDER BY ts DESC`,
+      )
+      .all(eventSlug, outcome, side, excludeConditionId, excludeWallet, sinceTs) as Array<{
+      wallet: string;
+      conditionId: string;
+      title: string;
+      size: number;
+      usd: number;
+      ts: number;
+    }>;
+
+    return rows.map((r) => ({
+      wallet: r.wallet,
+      conditionId: r.conditionId,
+      title: r.title,
+      size: r.size,
+      usd: r.usd,
       avgPrice: r.size > 0 ? r.usd / r.size : 0,
       ts: r.ts,
     }));
