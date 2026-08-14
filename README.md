@@ -323,6 +323,25 @@ Telegram queue before exiting, so a restart does not swallow an in-progress orde
 Back up `data/poly-bot.db` if you care about consensus history across reinstalls. Deleting it is
 safe but resets the watermark to now and erases the trade history consensus needs.
 
+### Run exactly one instance
+
+Two bots pointed at the same Telegram channel send every alert twice, and nothing inside either
+one can tell that is happening — they are separate processes with separate databases.
+
+Against a shared database the bot now refuses to start: it keeps a heartbeat in `meta` and exits
+with a clear message if another process is still refreshing it. That catches a double `pm2 start`
+or a manual run alongside the service. It **cannot** catch a second deployment on another machine
+with its own database, so that remains yours to avoid.
+
+> **`.env` is gitignored, so `git pull` never updates it.** A server deployed a while ago keeps
+> whatever `.env` it was given — old wallets, old aliases, old thresholds — while its code updates
+> normally. The startup banner lists the wallets and settings actually loaded, which is the quickest
+> way to tell which config a running instance is on.
+
+Repeated restarts collapse the banner: the first start posts the full roster, and any start within
+10 minutes of the previous one posts a one-line `🔄 poly-bot restarted — N starts in the last 10m`
+instead. A crash loop then reads as a crash loop rather than as a wall of identical banners.
+
 ## Notification latency
 
 Where the delay between a trade and your Telegram message comes from:

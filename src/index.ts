@@ -58,6 +58,16 @@ async function main(): Promise<void> {
     void shutdown('uncaughtException');
   });
 
+  // Before anything is announced or polled: two bots on one database double
+  // every alert.
+  try {
+    tracker.assertSoleInstance();
+  } catch (err) {
+    log.error(err instanceof Error ? err.message : String(err));
+    store.close();
+    process.exit(1);
+  }
+
   await tracker.bootstrap();
   await tracker.announceStartup();
   await tracker.run();

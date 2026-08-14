@@ -28,6 +28,17 @@ const MAX_FAST_ALERTS_PER_TICK = 5;
 
 const BOOTSTRAP_KEY = 'bootstrapped_at';
 const TRACKING_SINCE_KEY = 'tracking_since_ms';
+const LAST_BOOT_KEY = 'last_boot_at';
+const BOOT_STREAK_KEY = 'boot_streak';
+const HEARTBEAT_KEY = 'instance_heartbeat';
+
+/** Restarts closer together than this collapse the banner to one line. */
+const RESTART_QUIET_MS = 10 * 60_000;
+/**
+ * A heartbeat older than this belongs to a process that is gone. Refreshed
+ * every tick and cleared on a clean exit, so this only matters after a crash.
+ */
+const HEARTBEAT_STALE_MS = 45_000;
 
 /**
  * Oldest trade timestamp that may still produce an alert.
@@ -102,6 +113,30 @@ export class Tracker {
    * wallet's whole page looked new, the catch-up pager walked back five pages,
    * and three days of history went out as alerts.
    */
+  /**
+   * Refuse to run if another process is already using this database.
+   *
+   * Two bots on one database double every alert and race each other's
+   * dedup writes. Note this can only see instances sharing this file - a copy
+   * running elsewhere with its own database is invisible here, so it stays the
+   * operator's job not to point two deployments at the same Telegram channel.
+   */
+  assertSoleInstance(): void {
+    const raw = this.store.getMeta(HEARTBEAT_KEY);
+    if (raw) {
+      const beat = Number(raw);
+      const age = Date.now() - beat;
+      if (Number.isFinite(beat) && age < HEARTBEAT_STALE_MS) {
+        throw new Error(
+          `another poly-bot is already running against ${this.cfg.dbPath} ` +
+            `(heartbeat ${Math.round(age / 1000)}s ago).\n` +
+            '  Stop it first - `pm2 list` / `pm2 delete poly-bot` - or point this one at a different DB_PATH.',
+        );
+      }
+    }
+    this.store.setMeta(HEARTBEAT_KEY, String(Date.now()));
+  }
+
   async bootstrap(): Promise<void> {
     this.initGlobalWatermark();
     // Always - a wallet can be added to the watchlist at any time, so this is
@@ -190,8 +225,34 @@ export class Tracker {
     });
   }
 
+  /**
+   * Post the boot banner - but collapse it to one line when the bot has just
+   * restarted.
+   *
+   * A crash loop or a run of manual restarts otherwise reprints the whole
+   * roster every time, which reads like a bug in the alerting rather than what
+   * it is. The streak count is the useful signal, so that is what gets sent.
+   */
   async announceStartup(): Promise<void> {
-    await this.notifier.send(renderStartup(this.cfg));
+    const now = Date.now();
+    const lastBoot = Number(this.store.getMeta(LAST_BOOT_KEY) ?? 0);
+    const rapid = lastBoot > 0 && now - lastBoot < RESTART_QUIET_MS;
+    const streak = rapid ? Number(this.store.getMeta(BOOT_STREAK_KEY) ?? 1) + 1 : 1;
+
+    this.store.setMeta(LAST_BOOT_KEY, String(now));
+    this.store.setMeta(BOOT_STREAK_KEY, String(streak));
+
+    if (!rapid) {
+      await this.notifier.send(renderStartup(this.cfg));
+      return;
+    }
+
+    const minutes = Math.round(RESTART_QUIET_MS / 60_000);
+    log.warn(`restarted ${streak} times within ${minutes}m - sending a short notice instead of the banner`);
+    await this.notifier.send(
+      `🔄 <b>poly-bot restarted</b> — ${streak} starts in the last ${minutes}m.\n` +
+        `<i>If this keeps repeating, the process is crash-looping.</i>`,
+    );
   }
 
   /**
@@ -479,6 +540,10 @@ export class Tracker {
     await this.dispatch();
     await this.announcePending();
 
+    // Keeps the lock alive; a process that dies leaves it to go stale so the
+    // next start is not blocked forever.
+    this.store.setMeta(HEARTBEAT_KEY, String(Date.now()));
+
     if (Date.now() - this.lastPrunedAt > PRUNE_INTERVAL_MS) {
       this.store.prune();
       this.lastPrunedAt = Date.now();
@@ -519,6 +584,13 @@ export class Tracker {
       } catch (err) {
         log.error('error flushing on shutdown', err);
       }
+    }
+
+    // Release the lock so an immediate restart is not blocked.
+    try {
+      this.store.setMeta(HEARTBEAT_KEY, '0');
+    } catch (err) {
+      log.warn('could not clear the instance heartbeat', err);
     }
   }
 }
