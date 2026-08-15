@@ -10,11 +10,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, isKnownOutcomeIndex, tradeKey } from '../aggregator.js';
+import { CommandListener, type ModuleState } from '../commands.js';
 import type { Config } from '../config.js';
 import { NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert } from '../format.js';
 import { findConsensus, isGenericOutcome } from '../overlap.js';
 import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
+import { PaperLedger } from '../copy/ledger.js';
+import { Copier } from '../copy/copier.js';
+import { type CopySignal, toSignal } from '../copy/onchain.js';
 import { alertCutoffMs } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
 
@@ -39,6 +43,20 @@ const cfg: Config = {
   consensusScope: 'event',
   trackSells: true,
   fastAlerts: true,
+  copyWallets: [WALLET_C],
+  copySizeUsd: 1,
+  minCopyUsd: 0,
+  copyMaxOpenPositions: 5,
+  copyDailySpendLimitUsd: 5,
+  copyMaxSlippageCents: 5,
+  copyPaper: true,
+  paperStartBalance: 100,
+  logDir: './logs',
+  copyExitMode: 'manual',
+  copySignatureType: 1,
+  polygonRpcUrl: 'https://polygon-bor-rpc.publicnode.com',
+  telegramAdminIds: new Set<number>([1]),
+  telegramAllowChannelCommands: true,
   pollIntervalMs: 10_000,
   aggregationWindowMs: 45_000,
   overlapWindowMs: 3_600_000,
@@ -318,6 +336,365 @@ console.log('\nTwo-stage alerting');
     await tg.send(renderProvisionalAlert(ev, cfg));
   }
   check('a sub-threshold fill is not announced early', tg.sends.length === before);
+}
+
+// ── 1a-iv. on-chain signal decoding ─────────────────────────────────────
+//
+// Values taken from a real fill decoded off Polygon: 5338.97 shares for
+// $907.62 (= $0.17), maker 0xb589…, taker 0x292f…. The side field describes
+// the MAKER, so a wallet that was the taker traded the opposite way - get this
+// backwards and every copied trade is reversed.
+
+console.log('\nOn-chain signal decoding');
+{
+  const MAKER = '0xb589734f08a5b12a7b6f30b782a5deeace3f91e3';
+  const TAKER = '0x292f242d62653d674ffbb5a0782f035069067fc2';
+  const filled = {
+    maker: MAKER,
+    taker: TAKER,
+    side: 0, // maker was BUYing
+    tokenId: 238732093376040969487630604582n,
+    makerAmountFilled: 907624900n, // USDC out
+    takerAmountFilled: 5338970000n, // shares in
+  };
+
+  const asMaker = toSignal(filled, MAKER, '0xtx', 1n);
+  check('maker side decodes as BUY', asMaker?.side === 'BUY', `got ${asMaker?.side}`);
+  check('shares match the real fill', Math.abs((asMaker?.shares ?? 0) - 5338.97) < 1e-6, `got ${asMaker?.shares}`);
+  check('usd matches the real fill', Math.abs((asMaker?.usd ?? 0) - 907.6249) < 1e-6, `got ${asMaker?.usd}`);
+  check('price is usd/shares', Math.abs((asMaker?.price ?? 0) - 0.17) < 1e-4, `got ${asMaker?.price}`);
+
+  const asTaker = toSignal(filled, TAKER, '0xtx', 1n);
+  check('taker side INVERTS to SELL', asTaker?.side === 'SELL', `got ${asTaker?.side}`);
+  check('taker sees the same size', Math.abs((asTaker?.shares ?? 0) - 5338.97) < 1e-6);
+  check('taker sees the same price', Math.abs((asTaker?.price ?? 0) - 0.17) < 1e-4);
+
+  // Maker selling: amounts swap roles - maker gives shares, receives USDC.
+  const sellFill = {
+    maker: MAKER,
+    taker: TAKER,
+    side: 1,
+    tokenId: 1n,
+    makerAmountFilled: 5338970000n, // shares out
+    takerAmountFilled: 907624900n, // USDC in
+  };
+  const sell = toSignal(sellFill, MAKER, '0xtx', 1n);
+  check('maker SELL decodes as SELL', sell?.side === 'SELL');
+  check('sell reads amounts by role, not position', Math.abs((sell?.shares ?? 0) - 5338.97) < 1e-6, `got ${sell?.shares}`);
+  check('sell price still usd/shares', Math.abs((sell?.price ?? 0) - 0.17) < 1e-4, `got ${sell?.price}`);
+  const sellAsTaker = toSignal(sellFill, TAKER, '0xtx', 1n);
+  check('taker of a sell is BUYing', sellAsTaker?.side === 'BUY');
+
+  check('an unrelated wallet yields no signal', toSignal(filled, WALLET_A, '0xtx', 1n) === null);
+  check('zero-size fills are rejected', toSignal({ ...filled, takerAmountFilled: 0n }, MAKER, '0xtx', 1n) === null);
+}
+
+// ── 1a-v. copy gates ────────────────────────────────────────────────────
+
+console.log('\nCopy entry gates');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-copy-'));
+  const s = new Store(join(dir, 'c.db'));
+  try {
+    const TOKEN = 'token-astralis-1';
+    check('a fresh outcome has not been entered', !s.hasEnteredBefore(TOKEN));
+    check('first claim succeeds', s.claimEntry(TOKEN, '0xcond', 'Astralis'));
+    check('second claim is refused', !s.claimEntry(TOKEN, '0xcond', 'Astralis'));
+    check('and it now reads as entered', s.hasEnteredBefore(TOKEN));
+
+    // Re-entry is disabled permanently: closing must NOT free the outcome.
+    s.recordCopy({
+      tokenId: TOKEN, conditionId: '0xcond', outcome: 'Astralis', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.4, fillPrice: 0.42,
+      usd: 1, shares: 2.38, paper: true, status: 'filled',
+    });
+    check('still blocked after the position exists', !s.claimEntry(TOKEN, '0xcond', 'Astralis'));
+
+    // A failed order releases the claim so a later genuine signal can retry.
+    const T2 = 'token-faze-2';
+    s.claimEntry(T2, '0xcond2', 'FaZe');
+    s.releaseEntry(T2);
+    check('a released claim can be retaken', s.claimEntry(T2, '0xcond2', 'FaZe'));
+
+    check('spend counts only filled copies', Math.abs(s.spentToday() - 1) < 1e-9, `got ${s.spentToday()}`);
+    check('open positions counted', s.openCopyPositions() === 1, `got ${s.openCopyPositions()}`);
+
+    // Module flags survive a restart.
+    check('copy defaults to off', !s.isModuleEnabled('copy', false));
+    s.setModuleEnabled('copy', true);
+    check('copy flag persists', s.isModuleEnabled('copy', false));
+    s.setModuleEnabled('alerts', false);
+    check('alerts flag persists independently', !s.isModuleEnabled('alerts', true));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-vi. exit accounting ──────────────────────────────────────────────
+
+console.log('\nExit accounting');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-exit-'));
+  const s = new Store(join(dir, 'e.db'));
+  try {
+    const ledger = new PaperLedger(s, 100, true);
+    const TOKEN = 'tok-exit-1';
+    check('bankroll seeds from config', ledger.balance === 100, `got ${ledger.balance}`);
+
+    // Enter: 4 shares at 25c for $1.
+    s.claimEntry(TOKEN, '0xc', 'Astralis');
+    ledger.debit(1);
+    s.recordCopy({
+      tokenId: TOKEN, conditionId: '0xc', outcome: 'Astralis', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.25, fillPrice: 0.25,
+      usd: 1, shares: 4, paper: true, status: 'filled',
+    });
+    check('buy debits the bankroll', ledger.balance === 99, `got ${ledger.balance}`);
+    check('position is findable', s.findOpenPosition(TOKEN, true)?.shares === 4);
+    check('counts as one open position', s.openCopyPositions() === 1);
+    check('spend today is the entry only', Math.abs(s.spentToday() - 1) < 1e-9, `got ${s.spentToday()}`);
+
+    // Exit at 40c: 4 shares -> $1.60, so +$0.60 realised.
+    const proceeds = 4 * 0.4;
+    const { balance, realized } = ledger.credit(proceeds, 1);
+    s.recordCopy({
+      tokenId: TOKEN, conditionId: '', outcome: 'Astralis', title: 't', eventSlug: '',
+      sourceWallet: WALLET_C, side: 'SELL', sourcePrice: 0.4, fillPrice: 0.4,
+      usd: proceeds, shares: 4, paper: true, status: 'filled',
+    });
+    check('sale credits the bankroll', Math.abs(balance - 100.6) < 1e-9, `got ${balance}`);
+    check('realised P&L booked', Math.abs(realized - 0.6) < 1e-9, `got ${realized}`);
+    check('position no longer open', s.findOpenPosition(TOKEN, true) === undefined);
+    check('slot freed for a new position', s.openCopyPositions() === 0, `got ${s.openCopyPositions()}`);
+
+    // The daily cap must not see sale proceeds as spending.
+    check('sale does not inflate spend today', Math.abs(s.spentToday() - 1) < 1e-9, `got ${s.spentToday()}`);
+
+    // Re-entry stays barred after a completed round trip.
+    check('cannot re-enter after exiting', !s.claimEntry(TOKEN, '0xc', 'Astralis'));
+
+    // A loss books negative.
+    const T2 = 'tok-exit-2';
+    ledger.debit(1);
+    s.recordCopy({
+      tokenId: T2, conditionId: '0xc', outcome: 'B', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+      usd: 1, shares: 2, paper: true, status: 'filled',
+    });
+    // Exit at 10c: 2 shares -> $0.20 against a $1 cost, so -$0.80 on the trade.
+    // `credit` reports the RUNNING total, so +0.60 then -0.80 nets to -0.20.
+    const loss = ledger.credit(2 * 0.1, 1);
+    check('a losing exit books a negative', Math.abs(loss.realized - -0.2) < 1e-9, `got ${loss.realized}`);
+    check('bankroll reflects the loss', Math.abs(loss.balance - 99.8) < 1e-9, `got ${loss.balance}`);
+
+    // Paper and live ledgers never mix.
+    s.recordCopy({
+      tokenId: 'tok-live', conditionId: '0xc', outcome: 'L', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+      usd: 1, shares: 2, paper: false, status: 'filled',
+    });
+    check('paper view excludes live positions', s.findOpenPosition('tok-live', true) === undefined);
+    check('live view finds the live position', s.findOpenPosition('tok-live', false)?.shares === 2);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-vii. telegram command authorisation ──────────────────────────────
+//
+// Regression: channel posts carry NO `from` field - Telegram attributes them
+// to the channel, not a user. The original check read `message.from.id`, so
+// every command typed in the channel was rejected as unauthorised.
+
+console.log('\nCommand authorisation');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-cmd-'));
+  const s = new Store(join(dir, 'c.db'));
+  try {
+    const sent: string[] = [];
+    const notifier = { send: async (t: string) => { sent.push(t); return 1; } } as never;
+    const CHANNEL = { id: -1003911638331, type: 'channel', username: 'rio_alert', title: 'RIO_Alert' };
+
+    const make = (c: Partial<Config>) => {
+      const state: ModuleState = { alerts: true, copy: false };
+      const cl = new CommandListener({ ...cfg, telegramChatId: '@rio_alert', telegramAdminIds: new Set([8249192497]), ...c }, s, notifier, state, () => undefined);
+      const fire = (u: unknown) => (cl as never as { dispatch: (x: unknown) => Promise<void> }).dispatch(u);
+      return { state, fire };
+    };
+
+    // The exact shape Telegram sends for a channel post: no `from`.
+    const channelPost = (text: string, chat = CHANNEL) => ({ update_id: 1, channel_post: { text, chat } });
+    const dm = (text: string, id: number) => ({ update_id: 1, message: { text, from: { id }, chat: { id, type: 'private' } } });
+
+    let t = make({ telegramAllowChannelCommands: true });
+    await t.fire(channelPost('/copy on'));
+    check('channel command now works', t.state.copy, 'channel post was rejected');
+
+    await t.fire(channelPost('/alerts off'));
+    check('channel /alerts works', !t.state.alerts);
+
+    // A post from some other channel the bot happens to be in must not count.
+    t = make({ telegramAllowChannelCommands: true });
+    await t.fire(channelPost('/copy on', { id: -100999, type: 'channel', username: 'someone_else', title: 'Other' }));
+    check('a different channel is refused', !t.state.copy);
+
+    // Numeric TELEGRAM_CHAT_ID must match too, not just @username form.
+    t = make({ telegramAllowChannelCommands: true, telegramChatId: '-1003911638331' });
+    await t.fire(channelPost('/copy on'));
+    check('numeric chat id form also matches', t.state.copy);
+
+    // Opt-out restores DM-only control.
+    t = make({ telegramAllowChannelCommands: false });
+    await t.fire(channelPost('/copy on'));
+    check('channel refused when opted out', !t.state.copy);
+    await t.fire(dm('/copy on', 8249192497));
+    check('admin DM still works when channel is off', t.state.copy);
+
+    // A DM from a stranger is refused regardless.
+    t = make({ telegramAllowChannelCommands: true });
+    await t.fire(dm('/copy on', 111111));
+    check('stranger DM refused', !t.state.copy);
+
+    // Typos get an answer instead of silence.
+    sent.length = 0;
+    t = make({ telegramAllowChannelCommands: true });
+    await t.fire(channelPost('/statis'));
+    check('unknown command replies with help', sent.some((m) => m.includes('Unknown command')));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-viii. resolution settlement ──────────────────────────────────────
+//
+// A resolved market pays $1.00 a share to the winner and $0.00 to the loser.
+// Without booking that, a finished position sits marked at a stale bid forever
+// and the paper run never produces a final number.
+
+console.log('\nResolution settlement');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-settle-'));
+  const s = new Store(join(dir, 's.db'));
+  try {
+    const ledger = new PaperLedger(s, 100, true);
+    // Both sides of one market at 50c, $1 each: one must win, one must lose.
+    const enter = (token: string, outcome: string) => {
+      ledger.debit(1);
+      s.claimEntry(token, '0xc', outcome);
+      s.recordCopy({
+        tokenId: token, conditionId: '0xc', outcome, title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+        usd: 1, shares: 2, paper: true, status: 'filled',
+      });
+    };
+    const settle = (token: string, outcome: string, price: number) => {
+      const pos = s.findOpenPosition(token, true)!;
+      const proceeds = pos.shares * price;
+      const res = ledger.credit(proceeds, pos.cost);
+      s.recordCopy({
+        tokenId: token, conditionId: '', outcome, title: 't', eventSlug: '',
+        sourceWallet: 'resolution', side: 'SELL', sourcePrice: price, fillPrice: price,
+        usd: proceeds, shares: pos.shares, paper: true, status: 'filled', detail: 'settled',
+      });
+      return res;
+    };
+
+    enter('tok-yes', 'Yes');
+    enter('tok-no', 'No');
+    check('two entries debit $2', Math.abs(ledger.balance - 98) < 1e-9, `got ${ledger.balance}`);
+
+    const lost = settle('tok-yes', 'Yes', 0);
+    check('a loser pays nothing', Math.abs(lost.balance - 98) < 1e-9, `got ${lost.balance}`);
+    check('and books -$1', Math.abs(lost.realized - -1) < 1e-9, `got ${lost.realized}`);
+
+    const won = settle('tok-no', 'No', 1);
+    check('a winner pays $1/share', Math.abs(won.balance - 100) < 1e-9, `got ${won.balance}`);
+    // Both sides of one market cost $1 total per pair and pay $1 - net zero.
+    check('holding both sides nets to zero', Math.abs(won.realized - 0) < 1e-9, `got ${won.realized}`);
+    check('no positions left open', s.openCopyPositions() === 0);
+    check('settled markets stay barred from re-entry', !s.claimEntry('tok-no', '0xc', 'No'));
+
+    // A 50/50 split resolution returns half.
+    enter('tok-split', 'Split');
+    const split = settle('tok-split', 'Split', 0.5);
+    check('a split pays 50c/share', Math.abs(split.balance - 100) < 1e-9, `got ${split.balance}`);
+
+    // A real win: bought at 25c, settles at 100c => 4x.
+    ledger.debit(1);
+    s.recordCopy({
+      tokenId: 'tok-win', conditionId: '0xc', outcome: 'W', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.25, fillPrice: 0.25,
+      usd: 1, shares: 4, paper: true, status: 'filled',
+    });
+    const big = settle('tok-win', 'W', 1);
+    check('a 25c winner returns 4x the stake', Math.abs(big.balance - 103) < 1e-9, `got ${big.balance}`);
+    check('booking +$3 on that trade', Math.abs(big.realized - 3) < 1e-9, `got ${big.realized}`);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-ix. MIN_COPY_USD ─────────────────────────────────────────────────
+//
+// Separate from MIN_TRADE_USD, which gates alerts only. Measured on the
+// wallet's running commitment, because one order reaches the watcher as many
+// separate fills - a per-fill test would reject the large orders it exists to
+// select for.
+
+console.log('\nMIN_COPY_USD size gate');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-mincopy-'));
+  const s = new Store(join(dir, 'm.db'));
+  try {
+    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true };
+    const build = (minCopyUsd: number) => {
+      const c = { ...cfg, minCopyUsd, copyPaper: true, copyDailySpendLimitUsd: 1000, copyMaxOpenPositions: 50 };
+      const ledger = new PaperLedger(s, 1000, true);
+      // Book lookups would need the network, so a failure past the size gate
+      // shows as "no book" - which still proves the gate itself let it through.
+      return new Copier(c, s, ledger, async () => meta, async () => ({ ok: true, detail: 'ok' }));
+    };
+    const sig = (usd: number, token: string): CopySignal => ({
+      wallet: WALLET_C, side: 'BUY', tokenId: token, shares: usd * 2, usd,
+      price: 0.5, txHash: '0x', blockNumber: 1n, seenAt: Date.now(),
+    });
+    const blockedBySize = (r: { reason: string }) => r.reason.includes('MIN_COPY_USD');
+
+    // Disabled: even a $1 trade passes the size gate.
+    check('MIN_COPY_USD=0 lets everything through', !blockedBySize(await build(0).handle(sig(1, 't0'))));
+
+    // A single small fill is rejected.
+    const small = build(100);
+    check('a $20 trade is below a $100 floor', blockedBySize(await small.handle(sig(20, 't1'))));
+
+    // The same wallet building $120 across three fills of one order passes on
+    // the fill that crosses the threshold - the case a per-fill test breaks.
+    const split = build(100);
+    const f1 = await split.handle(sig(50, 't2'));
+    const f2 = await split.handle(sig(40, 't2'));
+    const f3 = await split.handle(sig(30, 't2'));
+    check('split order: $50 alone is blocked', blockedBySize(f1));
+    check('split order: $90 cumulative still blocked', blockedBySize(f2));
+    check('split order: passes once cumulative hits $120', !blockedBySize(f3), f3.reason);
+
+    // Fills on a DIFFERENT outcome must not count toward the same total.
+    const other = build(100);
+    await other.handle(sig(60, 't3'));
+    check('a different outcome accumulates separately', blockedBySize(await other.handle(sig(60, 't4'))));
+
+    // And a different wallet is tracked separately too.
+    const perWallet = build(100);
+    await perWallet.handle(sig(60, 't5'));
+    const otherWallet = { ...sig(60, 't5'), wallet: WALLET_B };
+    check('a different wallet accumulates separately', blockedBySize(await perWallet.handle(otherWallet)));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ── 1b. staleness cutoff ────────────────────────────────────────────────

@@ -1,4 +1,6 @@
+import { CommandListener, type ModuleState } from './commands.js';
 import { ConfigError, loadConfig } from './config.js';
+import { CopyRunner } from './copy/runner.js';
 import { logger } from './logger.js';
 import { Store } from './store.js';
 import { TelegramNotifier } from './telegram.js';
@@ -36,12 +38,14 @@ async function main(): Promise<void> {
   const store = new Store(cfg.dbPath);
   const tracker = new Tracker(cfg, store, notifier);
 
+  const shutdownHooks: Array<() => void> = [];
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
     log.info(`${signal} received, shutting down`);
     try {
+      for (const hook of shutdownHooks) hook();
       await tracker.shutdown();
       await notifier.flush();
     } finally {
@@ -67,6 +71,46 @@ async function main(): Promise<void> {
     store.close();
     process.exit(1);
   }
+
+  // Module switches survive restarts, so a /copy off before a reboot stays off.
+  const modules: ModuleState = {
+    alerts: store.isModuleEnabled('alerts', true),
+    copy: store.isModuleEnabled('copy', false),
+  };
+  tracker.setModules(modules);
+
+  const copyRunner = new CopyRunner(cfg, store, notifier, modules);
+  const commands = new CommandListener(cfg, store, notifier, modules, () => copyRunner.stop());
+
+  log.info(`  alerts:    ${modules.alerts ? 'on' : 'off'}`);
+  log.info(`  copy:      ${modules.copy ? 'on' : 'off'}${cfg.copyPaper ? ' (paper)' : ''}`);
+  if (cfg.copyWallets.length > 0) {
+    log.info(`  copying:   ${cfg.copyWallets.length} wallet(s) · $${cfg.copySizeUsd}/entry`);
+  }
+
+  commands.start();
+  if (modules.copy) {
+    copyRunner.start();
+    // Redeem anything that resolved while the bot was down, rather than
+    // leaving it until the first timer tick.
+    void copyRunner.maintain().catch((err) => log.warn('startup maintenance failed', err));
+  }
+
+  // Settle resolved markets and mark the rest. Runs often enough that a match
+  // finishing is booked promptly, while the log line stays hourly.
+  const markTimer = setInterval(
+    () => {
+      if (modules.copy) void copyRunner.maintain().catch(() => undefined);
+    },
+    15 * 60_000,
+  );
+  markTimer.unref();
+
+  shutdownHooks.push(() => {
+    clearInterval(markTimer);
+    commands.stop();
+    copyRunner.stop();
+  });
 
   await tracker.bootstrap();
   await tracker.announceStartup();

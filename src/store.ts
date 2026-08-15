@@ -82,6 +82,39 @@ export class Store {
         outcome_index INTEGER NOT NULL
       );
 
+      -- Every outcome the copy module has ever entered. Re-entry is refused
+      -- forever, so this is an append-only ledger rather than open positions:
+      -- closing a position must not make it eligible again.
+      CREATE TABLE IF NOT EXISTS copy_entered (
+        token_id      TEXT PRIMARY KEY,
+        condition_id  TEXT NOT NULL,
+        outcome       TEXT NOT NULL,
+        entered_at    INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS copy_positions (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_id      TEXT    NOT NULL,
+        condition_id  TEXT    NOT NULL,
+        outcome       TEXT    NOT NULL,
+        title         TEXT    NOT NULL,
+        event_slug    TEXT    NOT NULL,
+        source_wallet TEXT    NOT NULL,
+        side          TEXT    NOT NULL,
+        /** Price the copied wallet got, for measuring slippage after the fact. */
+        source_price  REAL    NOT NULL,
+        fill_price    REAL    NOT NULL,
+        usd           REAL    NOT NULL,
+        shares        REAL    NOT NULL,
+        paper         INTEGER NOT NULL,
+        status        TEXT    NOT NULL,
+        order_id      TEXT,
+        detail        TEXT,
+        created_at    INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_copy_positions_at ON copy_positions (created_at);
+      CREATE INDEX IF NOT EXISTS idx_copy_positions_token ON copy_positions (token_id);
+
       -- Per-wallet tracking watermark. A wallet added to TARGET_WALLETS after
       -- the bot has already run is new to THIS database even though the global
       -- watermark is old, and without its own row its whole recent history
@@ -102,6 +135,205 @@ export class Store {
 
   setMeta(key: string, value: string): void {
     this.db.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(key, value);
+  }
+
+  // ── copy trading ──────────────────────────────────────────────────────
+
+  /** Has this outcome ever been entered? Re-entry is permanently refused. */
+  hasEnteredBefore(tokenId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM copy_entered WHERE token_id = ?').get(tokenId) !== undefined;
+  }
+
+  /**
+   * Claim an outcome for a copy, returning false if it was already claimed.
+   *
+   * The insert IS the claim, so two signals arriving in the same tick cannot
+   * both pass the check and open two positions in one market.
+   */
+  claimEntry(tokenId: string, conditionId: string, outcome: string): boolean {
+    const res = this.db
+      .prepare('INSERT OR IGNORE INTO copy_entered (token_id, condition_id, outcome, entered_at) VALUES (?, ?, ?, ?)')
+      .run(tokenId, conditionId, outcome, Date.now());
+    return res.changes > 0;
+  }
+
+  /** Undo a claim when the order never actually went through. */
+  releaseEntry(tokenId: string): void {
+    this.db.prepare('DELETE FROM copy_entered WHERE token_id = ?').run(tokenId);
+  }
+
+  recordCopy(row: {
+    tokenId: string;
+    conditionId: string;
+    outcome: string;
+    title: string;
+    eventSlug: string;
+    sourceWallet: string;
+    side: string;
+    sourcePrice: number;
+    fillPrice: number;
+    usd: number;
+    shares: number;
+    paper: boolean;
+    status: string;
+    orderId?: string;
+    detail?: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT INTO copy_positions
+           (token_id, condition_id, outcome, title, event_slug, source_wallet, side,
+            source_price, fill_price, usd, shares, paper, status, order_id, detail, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        row.tokenId,
+        row.conditionId,
+        row.outcome,
+        row.title,
+        row.eventSlug,
+        row.sourceWallet,
+        row.side,
+        row.sourcePrice,
+        row.fillPrice,
+        row.usd,
+        row.shares,
+        row.paper ? 1 : 0,
+        row.status,
+        row.orderId ?? null,
+        row.detail ?? null,
+        Date.now(),
+      );
+  }
+
+  /**
+   * Dollars spent on entries since midnight, for the daily cap.
+   *
+   * BUY only: sell rows carry their proceeds in the same column, and counting
+   * those as spending would let a round trip burn the daily budget twice.
+   */
+  spentToday(): number {
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const row = this.db
+      .prepare(
+        "SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions WHERE status = 'filled' AND side = 'BUY' AND created_at >= ?",
+      )
+      .get(midnight.getTime()) as { usd: number };
+    return row?.usd ?? 0;
+  }
+
+  /** Positions currently held - closed ones free a slot again. */
+  openCopyPositions(): number {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM copy_positions
+          WHERE status = 'filled' AND side = 'BUY'
+            AND token_id NOT IN (
+              SELECT token_id FROM copy_positions WHERE status = 'filled' AND side = 'SELL'
+            )`,
+      )
+      .get() as { n: number };
+    return row?.n ?? 0;
+  }
+
+  copyStats(): { filled: number; skipped: number; failed: number; usd: number } {
+    const rows = this.db
+      .prepare('SELECT status, COUNT(*) n, COALESCE(SUM(usd),0) usd FROM copy_positions GROUP BY status')
+      .all() as Array<{ status: string; n: number; usd: number }>;
+    const get = (s: string) => rows.find((r) => r.status === s)?.n ?? 0;
+    return {
+      filled: get('filled'),
+      skipped: get('skipped'),
+      failed: get('failed'),
+      usd: rows.find((r) => r.status === 'filled')?.usd ?? 0,
+    };
+  }
+
+  /**
+   * Virtual bankroll. Seeded from PAPER_START_BALANCE the first time and
+   * persisted after, so a restart resumes the run instead of topping the
+   * balance back up and losing the drawdown.
+   */
+  getPaperBalance(initial: number): number {
+    const v = this.getMeta('paper_balance');
+    if (v === undefined) {
+      this.setMeta('paper_balance', String(initial));
+      this.setMeta('paper_start_balance', String(initial));
+      return initial;
+    }
+    return Number(v);
+  }
+
+  setPaperBalance(value: number): void {
+    this.setMeta('paper_balance', String(value));
+  }
+
+  /** What the bankroll started at, for reporting total return. */
+  getPaperStart(fallback: number): number {
+    return Number(this.getMeta('paper_start_balance') ?? fallback);
+  }
+
+  /** Realised P&L booked so far, kept separately from the balance. */
+  getRealizedPnl(): number {
+    return Number(this.getMeta('paper_realized_pnl') ?? '0');
+  }
+
+  addRealizedPnl(delta: number): number {
+    const next = this.getRealizedPnl() + delta;
+    this.setMeta('paper_realized_pnl', String(next));
+    return next;
+  }
+
+  /** Our open position in one outcome, or undefined if we hold none. */
+  findOpenPosition(
+    tokenId: string,
+    paper: boolean,
+  ): { tokenId: string; outcome: string; title: string; shares: number; cost: number; entryPrice: number } | undefined {
+    return this.db
+      .prepare(
+        `SELECT token_id AS tokenId, outcome, title, shares, usd AS cost, fill_price AS entryPrice
+           FROM copy_positions
+          WHERE token_id = ? AND paper = ? AND status = 'filled' AND side = 'BUY'
+            AND token_id NOT IN (
+              SELECT token_id FROM copy_positions WHERE status = 'filled' AND side = 'SELL' AND paper = ?
+            )
+          LIMIT 1`,
+      )
+      .get(tokenId, paper ? 1 : 0, paper ? 1 : 0) as
+      | { tokenId: string; outcome: string; title: string; shares: number; cost: number; entryPrice: number }
+      | undefined;
+  }
+
+  /** Filled buys with no matching sell - what we still hold. */
+  openPositions(paper: boolean): Array<{ tokenId: string; outcome: string; shares: number; cost: number }> {
+    return this.db
+      .prepare(
+        `SELECT token_id AS tokenId, outcome, shares, usd AS cost
+           FROM copy_positions
+          WHERE status = 'filled' AND side = 'BUY' AND paper = ?
+            AND token_id NOT IN (
+              SELECT token_id FROM copy_positions WHERE status = 'filled' AND side = 'SELL' AND paper = ?
+            )`,
+      )
+      .all(paper ? 1 : 0, paper ? 1 : 0) as Array<{
+      tokenId: string;
+      outcome: string;
+      shares: number;
+      cost: number;
+    }>;
+  }
+
+  // ── module on/off, persisted across restarts ──────────────────────────
+
+  isModuleEnabled(name: 'alerts' | 'copy', fallback: boolean): boolean {
+    const v = this.getMeta(`module_${name}`);
+    if (v === undefined) return fallback;
+    return v === '1';
+  }
+
+  setModuleEnabled(name: 'alerts' | 'copy', on: boolean): void {
+    this.setMeta(`module_${name}`, on ? '1' : '0');
   }
 
   // ── asset -> outcome index ────────────────────────────────────────────

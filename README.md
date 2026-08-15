@@ -342,6 +342,142 @@ Repeated restarts collapse the banner: the first start posts the full roster, an
 10 minutes of the previous one posts a one-line `🔄 poly-bot restarted — N starts in the last 10m`
 instead. A crash loop then reads as a crash loop rather than as a wall of identical banners.
 
+## Copy trading
+
+A second, independent module that mirrors trades from a subset of the tracked wallets. It starts
+**off** and in **paper mode**, and is toggled from Telegram.
+
+### Why it doesn't use the alert path
+
+The alert path takes ~11s: Polymarket indexes a trade ~4.5s after it happens, serves it through a
+CDN, and the bot polls. For copying that is far too slow, so this module reads **Polygon directly**
+and never touches the REST feed. Detection is block time, ~2s.
+
+Two facts about that, both learned the hard way and both load-bearing:
+
+**The exchange address in `@polymarket/clob-client` is stale.** `getContractConfig(137)` returns
+`0x4bFb41d5…`; live trades never touch it. The real venue is `0xe111180000d2663c0091e4f400237545b87b996b`,
+taken from the `tx.to` of an actual fill. Building against the documented address would have
+produced a watcher that saw nothing, forever, with no error.
+
+**`OrderFilled.side` describes the maker, not your target.** A wallet crossing the spread appears as
+the *taker* across many logs, each carrying the maker's side. Copying without inverting that would
+mirror every taker fill **backwards**. `toSignal()` handles it and the selftest pins it with values
+decoded from a real trade.
+
+### Gates
+
+Every signal passes through these before an order exists. A blocked signal is recorded with its
+reason, so a quiet module can always be explained.
+
+| Gate | Effect |
+| --- | --- |
+| `COPY_EXIT_MODE=manual` | ignore sells |
+| `MAX_BUY_PRICE` | skip if their fill was above it |
+| esports filter | same tag check as the alerts |
+| **entered before** | **one entry per outcome, ever — re-entry is never allowed** |
+| `COPY_MAX_OPEN_POSITIONS` | cap concurrent positions |
+| `COPY_DAILY_SPEND_LIMIT_USD` | hard daily stop |
+| `COPY_MAX_SLIPPAGE_CENTS` | skip if the book moved past their price |
+
+The "entered before" check is an **append-only ledger**, not a set of open positions — closing a
+position does not make its outcome eligible again. The claim is an atomic insert, so two signals
+racing in the same block cannot both open a position in one market.
+
+Orders are **market FAK** (fill-and-kill) with a price cap of `their price + slippage allowance` —
+never the raw book price, or a thin market fills you far above the signal you were copying. On a
+market BUY the amount is in **dollars**, which is why `COPY_SIZE_USD=1` is valid despite the
+5-share minimum on limit orders.
+
+### Slippage is structural
+
+You cannot get their price. Their order is *why* the price moved. Speed reduces the gap; it never
+closes it. Paper mode records both their price and the price you would actually have paid, so
+after a few days you can measure whether copying these particular wallets survives the spread —
+that measurement is the point of running it.
+
+### Paper mode
+
+`COPY_PAPER=true` runs the full decision path and places nothing. It is not a dry run that
+pretends — it keeps a real bankroll:
+
+- `PAPER_START_BALANCE` (default $100) is debited by every entry and credited by every exit
+- The balance persists across restarts, so a drawdown stays a drawdown
+- When it runs out, copies stop: `paper balance exhausted ($0.50 left, need $1)`
+
+**Open positions are marked at the best bid**, never the ask or the mid. A long can only be
+realised by selling into a bid, so anything higher flatters the result. On a market with a 20¢ ask
+and no bid, a fresh position shows −$1.05 the instant it opens — that is the spread, and it is real
+the moment you need out. Marking at the ask would hide it.
+
+### Trade log
+
+`logs/paper.log` and `logs/real.log`. Separate files, never interleaved, so virtual results can
+never be mistaken for real ones. Every balance-changing line carries the state *after* the action:
+
+```
+02:37 GMT-3 BUY  LGD Gaming  @ 68.0¢ $  1.00  1.47sh slip +0.0¢
+  | bal $99.00 equity $99.99 real +$0.00 unreal -$0.01 pnl -$0.01 | Dota 2: LGD vs Xtreme (BO3)
+02:53 GMT-3 SELL LGD Gaming  @ 79.0¢ $  0.99  1.25sh slip -1.0¢
+  | bal $99.99 equity $99.99 real -$0.01 unreal +$0.00 pnl -$0.01 | EXIT 80.0¢ → 79.0¢ -$0.01
+02:37 GMT-3 SKIP Ultra Kill? |  | paper balance exhausted ($0.50 left, need $1)
+02:37 GMT-3 MARK | bal $97.00 equity $98.95 … pnl -$1.05 · 3 open · mark-to-market
+```
+
+Skips record their reason but no balance, so `grep BUY` gives a clean trade history. An hourly
+`MARK` line records drift even when nothing trades.
+
+### Settlement
+
+Every 15 minutes the bot checks whether any held market has resolved, and books it: a winning
+outcome pays **$1.00 a share**, a loser **$0.00**, a split whatever it settled at. That runs through
+the same credit path as a normal exit, so realised P&L stays in one place.
+
+Without this, a finished position sits marked at whatever the last bid was, forever — and the paper
+run never produces the only number it exists to produce.
+
+One API detail worth knowing, because it silently breaks this: gamma's `/markets` filter **defaults
+to open markets** and returns zero rows for a settled one. `fetchResolution` passes `closed=true`
+explicitly. Without it, every resolved position reads as unresolved and nothing is ever booked.
+`outcomePrices` is also only meaningful once resolved — on a live market it holds current prices, so
+it is read behind a `closed` + `umaResolutionStatus === 'resolved'` check.
+
+> **Live mode:** settlement here is *accounting*. Real winnings must still be claimed on Polymarket —
+> the USDC does not arrive until the position is redeemed. The Telegram alert says so.
+
+### Exits (`COPY_EXIT_MODE=auto`)
+
+When a copied wallet sells an outcome you hold, the position is closed **in full** — not
+proportionally. At these sizes proportional is unachievable: a $1 entry is a few shares, and a
+fraction of that lands under the exchange minimum, leaving dust that can never be closed. "They
+started getting out" is the signal.
+
+**Slippage does not block an exit.** On the way in, a worse price means a worse trade and skipping
+costs nothing; on the way out, refusing to sell leaves you holding something you decided to leave.
+Only a completely empty bid side stops it, because then there is nothing to sell into.
+
+Exits free the position slot for `COPY_MAX_OPEN_POSITIONS`, but **never re-open the market for
+entry** — `copy_entered` is append-only, so a completed round trip cannot be re-entered.
+
+Note two accounting rules that follow from sells sharing a table with buys: the daily spend cap
+counts `BUY` rows only (or a round trip would burn the budget twice), and the open-position count
+excludes anything with a matching sell.
+
+### Telegram control
+
+Commands are restricted to `TELEGRAM_ADMIN_IDS` and the listener **refuses to run if that is
+empty** — `/copy on` spends real money, and channel membership is a weaker claim than identity.
+
+```
+/copy on|off      mirror trades
+/alerts on|off    notifications
+/status           modules, spend today, open positions, fill stats
+/kill             stop copy trading immediately
+```
+
+Both switches persist, so `/copy off` before a reboot stays off. Turning alerts off still records
+activity, so consensus history stays intact and turning them back on is seamless.
+
 ## Notification latency
 
 Where the delay between a trade and your Telegram message comes from:

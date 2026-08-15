@@ -22,6 +22,43 @@ export interface Config {
   overlapWindowMs: number;
   backfillOnStart: boolean;
   maxTradeAgeMs: number;
+  // ── copy trading ──────────────────────────────────────────────────────
+  /** Whose trades to mirror. Must be a subset of targetWallets. */
+  copyWallets: string[];
+  /** Dollars per entry. Market BUY amounts are USD, so small sizes are fine. */
+  copySizeUsd: number;
+  /**
+   * Ignore a copy signal unless the wallet committed at least this much.
+   * Independent of MIN_TRADE_USD, which only gates alerts. 0 disables.
+   */
+  minCopyUsd: number;
+  copyMaxOpenPositions: number;
+  copyDailySpendLimitUsd: number;
+  /** Refuse the copy if the book has moved this far past their fill. */
+  copyMaxSlippageCents: number;
+  /** true = decide and log orders without placing them. */
+  copyPaper: boolean;
+  /** Virtual bankroll for paper mode. Spent down by paper buys. */
+  paperStartBalance: number;
+  /** Directory for paper.log / real.log. */
+  logDir: string;
+  /** 'auto' mirrors their exits; 'manual' means entries only. */
+  copyExitMode: 'auto' | 'manual';
+  copyPrivateKey?: string;
+  /** Proxy address holding the funds. Signer signs on its behalf. */
+  copyFunder?: string;
+  /** 0 EOA, 1 POLY_PROXY (email login), 2 POLY_GNOSIS_SAFE. */
+  copySignatureType: number;
+  polygonRpcUrl: string;
+  /** Telegram user ids allowed to run commands. Empty = commands disabled. */
+  telegramAdminIds: Set<number>;
+  /**
+   * Accept commands typed directly in the alert channel. Channel posts carry
+   * no user id, so this authorises by channel rather than by person - anyone
+   * who can post there can control the bot.
+   */
+  telegramAllowChannelCommands: boolean;
+
   dbPath: string;
   logLevel: string;
   timezone: string;
@@ -138,6 +175,48 @@ function parseAliases(wallets: string[]): Map<string, string> {
   return aliases;
 }
 
+/**
+ * Wallets to mirror. Must already be tracked - the copy module reacts to the
+ * same feed the alerts do, and copying an address you are not watching would
+ * mean trading on a signal you never see.
+ */
+function parseCopyWallets(tracked: string[]): string[] {
+  const value = raw('COPY_WALLETS');
+  if (!value) return [];
+
+  const wallets = list(value).map((a) => a.toLowerCase());
+  const bad = wallets.filter((a) => !ADDRESS_RE.test(a));
+  if (bad.length > 0) {
+    throw new ConfigError(`COPY_WALLETS contains malformed address(es): ${bad.join(', ')}`);
+  }
+
+  const trackedSet = new Set(tracked);
+  const untracked = wallets.filter((a) => !trackedSet.has(a));
+  if (untracked.length > 0) {
+    throw new ConfigError(
+      `COPY_WALLETS contains ${untracked.length} address(es) missing from TARGET_WALLETS:\n` +
+        `  ${untracked.join(', ')}\n` +
+        '  Add them to TARGET_WALLETS, or drop them from COPY_WALLETS.',
+    );
+  }
+  return [...new Set(wallets)];
+}
+
+function parseAdminIds(): Set<number> {
+  const value = raw('TELEGRAM_ADMIN_IDS');
+  if (!value) return new Set();
+
+  const ids = new Set<number>();
+  for (const part of list(value)) {
+    const id = Number(part);
+    if (!Number.isInteger(id)) {
+      throw new ConfigError(`TELEGRAM_ADMIN_IDS entry "${part}" is not a numeric user id`);
+    }
+    ids.add(id);
+  }
+  return ids;
+}
+
 export function loadConfig(): Config {
   const logLevel = str('LOG_LEVEL', 'info');
   setLogLevel(logLevel);
@@ -173,6 +252,23 @@ export function loadConfig(): Config {
     overlapWindowMs: num('OVERLAP_WINDOW_MS', 3_600_000, 60_000, 30 * 86_400_000),
     backfillOnStart: bool('BACKFILL_ON_START', false),
     maxTradeAgeMs: num('MAX_TRADE_AGE_MS', 21_600_000, 0, 30 * 86_400_000),
+    copyWallets: parseCopyWallets(targetWallets),
+    copySizeUsd: num('COPY_SIZE_USD', 1, 0.1, 100_000),
+    minCopyUsd: num('MIN_COPY_USD', 0, 0, 1_000_000),
+    copyMaxOpenPositions: num('COPY_MAX_OPEN_POSITIONS', 5, 1, 1000),
+    copyDailySpendLimitUsd: num('COPY_DAILY_SPEND_LIMIT_USD', 25, 0, 1_000_000),
+    copyMaxSlippageCents: num('COPY_MAX_SLIPPAGE_CENTS', 5, 0, 100),
+    copyPaper: bool('COPY_PAPER', true),
+    paperStartBalance: num('PAPER_START_BALANCE', 100, 1, 1_000_000),
+    logDir: str('LOG_DIR', './logs'),
+    copyExitMode: choice('COPY_EXIT_MODE', 'manual', ['manual', 'auto']),
+    copyPrivateKey: raw('COPY_PRIVATE_KEY'),
+    copyFunder: raw('COPY_FUNDER')?.toLowerCase(),
+    copySignatureType: num('COPY_SIGNATURE_TYPE', 1, 0, 2),
+    polygonRpcUrl: str('POLYGON_RPC_URL', 'https://polygon-bor-rpc.publicnode.com'),
+    telegramAdminIds: parseAdminIds(),
+    telegramAllowChannelCommands: bool('TELEGRAM_ALLOW_CHANNEL_COMMANDS', true),
+
     dbPath: str('DB_PATH', './data/poly-bot.db'),
     logLevel,
     timezone,

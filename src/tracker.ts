@@ -63,6 +63,21 @@ export function alertCutoffMs(opts: {
   return Math.max(opts.trackingSince, opts.walletSince ?? 0, byAge);
 }
 
+/**
+ * Is a process still running? `signal 0` performs the permission/existence
+ * check without delivering anything. EPERM means it exists but belongs to
+ * someone else, which still counts as alive.
+ */
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array(items.length);
   let cursor = 0;
@@ -90,6 +105,7 @@ export class Tracker {
   private readonly live = new Map<string, { messageId: number; size: number }>();
   /** Unix ms; trades older than this are never alerted. See `alertCutoffMs`. */
   private trackingSince = 0;
+  private modules: { alerts: boolean } = { alerts: true };
   private lastPrunedAt = 0;
   private running = false;
   private stopping = false;
@@ -104,16 +120,6 @@ export class Tracker {
   }
 
   /**
-   * Establish the tracking watermark, then best-effort sweep existing history
-   * into the seen table so the channel is not flooded on first start.
-   *
-   * The watermark is persisted BEFORE any network call, and it - not the sweep
-   * - is what actually guarantees old trades stay quiet. An earlier version
-   * relied on the sweep alone; when a single wallet's fetch failed, that
-   * wallet's whole page looked new, the catch-up pager walked back five pages,
-   * and three days of history went out as alerts.
-   */
-  /**
    * Refuse to run if another process is already using this database.
    *
    * Two bots on one database double every alert and race each other's
@@ -123,20 +129,44 @@ export class Tracker {
    */
   assertSoleInstance(): void {
     const raw = this.store.getMeta(HEARTBEAT_KEY);
-    if (raw) {
-      const beat = Number(raw);
-      const age = Date.now() - beat;
-      if (Number.isFinite(beat) && age < HEARTBEAT_STALE_MS) {
+    // Stored as "pid:timestamp". Older databases hold a bare timestamp.
+    const [pidPart, timePart] = (raw ?? '').includes(':') ? (raw ?? '').split(':') : [undefined, raw];
+    const beat = Number(timePart);
+    const pid = pidPart === undefined ? undefined : Number(pidPart);
+    const age = Date.now() - beat;
+
+    if (Number.isFinite(beat) && age < HEARTBEAT_STALE_MS && pid !== process.pid) {
+      // Liveness beats recency. pm2 hard-kills on Windows, so a graceful
+      // shutdown never runs and the heartbeat stays fresh for a process that
+      // no longer exists - which turned every restart into a storm of refusals
+      // until the stale window expired.
+      if (pid !== undefined && !isProcessAlive(pid)) {
+        log.warn(`reclaiming the lock from dead pid ${pid} (heartbeat ${Math.round(age / 1000)}s old)`);
+      } else {
         throw new Error(
           `another poly-bot is already running against ${this.cfg.dbPath} ` +
-            `(heartbeat ${Math.round(age / 1000)}s ago).\n` +
+            `(pid ${pid ?? 'unknown'}, heartbeat ${Math.round(age / 1000)}s ago).\n` +
             '  Stop it first - `pm2 list` / `pm2 delete poly-bot` - or point this one at a different DB_PATH.',
         );
       }
     }
-    this.store.setMeta(HEARTBEAT_KEY, String(Date.now()));
+    this.beat();
   }
 
+  private beat(): void {
+    this.store.setMeta(HEARTBEAT_KEY, `${process.pid}:${Date.now()}`);
+  }
+
+  /**
+   * Establish the tracking watermark, then best-effort sweep existing history
+   * into the seen table so the channel is not flooded on first start.
+   *
+   * The watermark is persisted BEFORE any network call, and it - not the sweep
+   * - is what actually guarantees old trades stay quiet. An earlier version
+   * relied on the sweep alone; when a single wallet's fetch failed, that
+   * wallet's whole page looked new, the catch-up pager walked back five pages,
+   * and three days of history went out as alerts.
+   */
   async bootstrap(): Promise<void> {
     this.initGlobalWatermark();
     // Always - a wallet can be added to the watchlist at any time, so this is
@@ -396,6 +426,10 @@ export class Tracker {
           `($${event.usd.toFixed(2)}) · ${walletLabel(event.wallet, this.cfg)} · ${event.eventTitle}`,
       );
 
+      // Activity is still recorded above when alerts are off, so consensus
+      // history stays intact and turning them back on is seamless.
+      if (!this.modules.alerts) continue;
+
       const text = renderAlert(event, consensus, this.cfg, ctx);
       const posted = this.live.get(event.key);
       this.live.delete(event.key);
@@ -500,7 +534,7 @@ export class Tracker {
    * Telegram edits update silently.
    */
   private async announcePending(): Promise<void> {
-    if (!this.cfg.fastAlerts) return;
+    if (!this.cfg.fastAlerts || !this.modules.alerts) return;
     let budget = MAX_FAST_ALERTS_PER_TICK;
 
     for (const event of this.aggregator.pendingSnapshot()) {
@@ -530,6 +564,11 @@ export class Tracker {
     }
   }
 
+  /** Lets `/alerts off` silence notifications without stopping the poller. */
+  setModules(modules: { alerts: boolean }): void {
+    this.modules = modules;
+  }
+
   async tick(): Promise<void> {
     await this.pollWallets();
     // Completed orders first. They carry the full picture and may be edits
@@ -542,7 +581,7 @@ export class Tracker {
 
     // Keeps the lock alive; a process that dies leaves it to go stale so the
     // next start is not blocked forever.
-    this.store.setMeta(HEARTBEAT_KEY, String(Date.now()));
+    this.beat();
 
     if (Date.now() - this.lastPrunedAt > PRUNE_INTERVAL_MS) {
       this.store.prune();

@@ -129,6 +129,96 @@ export async function fetchPositions(wallet: string, conditionId?: string): Prom
   return rows;
 }
 
+/**
+ * Market lookup by ERC-1155 outcome token id.
+ *
+ * This is the only reliable token -> market mapping. The data API's
+ * `/trades?asset=` parameter looks like it should work and is SILENTLY
+ * IGNORED - it returns an unrelated recent trade, so using it would attach the
+ * wrong market, outcome and esports verdict to every copied signal.
+ *
+ * `outcomes` and `clobTokenIds` are positional: the token's index in the
+ * latter names the outcome in the former.
+ */
+export async function fetchMarketByTokenId(
+  tokenId: string,
+): Promise<{ conditionId: string; question: string; outcome: string; eventSlug: string } | null> {
+  const params = new URLSearchParams({ clob_token_ids: tokenId });
+  const rows = await getJson<GammaMarket[]>(`${GAMMA_API}/markets?${params.toString()}`);
+  const market = Array.isArray(rows) ? rows[0] : undefined;
+  if (!market?.conditionId) return null;
+
+  let outcome = '';
+  try {
+    const ids = JSON.parse((market as { clobTokenIds?: string }).clobTokenIds ?? '[]') as string[];
+    const names = JSON.parse(market.outcomes ?? '[]') as string[];
+    const index = ids.indexOf(tokenId);
+    if (index >= 0 && names[index]) outcome = names[index]!;
+  } catch {
+    // Malformed JSON in either field just means we report an unnamed outcome.
+  }
+
+  return {
+    conditionId: market.conditionId,
+    question: market.question ?? '',
+    outcome,
+    eventSlug: market.events?.[0]?.slug ?? '',
+  };
+}
+
+export interface Resolution {
+  /** Settlement price for this token: 1 = won, 0 = lost, 0.5 on a split. */
+  price: number;
+  question: string;
+  outcome: string;
+}
+
+/**
+ * Has this outcome settled, and at what price?
+ *
+ * `outcomePrices` holds LIVE prices while a market trades and the settlement
+ * values once it resolves, so it is only meaningful behind the `closed` +
+ * `resolved` check - reading it on an open market would "settle" a position at
+ * whatever it happened to be worth at that moment.
+ *
+ * Like `fetchMarketByTokenId`, the three arrays are positional.
+ */
+export async function fetchResolution(tokenId: string): Promise<Resolution | null> {
+  // `closed=true` is load-bearing, not a belt-and-braces filter: /markets
+  // defaults to OPEN markets and returns zero rows for a settled one, so
+  // without it every resolved position looks unresolved forever and the paper
+  // run never books a result.
+  const params = new URLSearchParams({ clob_token_ids: tokenId, closed: 'true' });
+  const rows = await getJson<GammaMarket[]>(`${GAMMA_API}/markets?${params.toString()}`);
+  const market = Array.isArray(rows) ? rows[0] : undefined;
+  if (!market) return null; // still trading, or unknown
+
+  const m = market as GammaMarket & {
+    closed?: boolean;
+    outcomePrices?: string;
+    clobTokenIds?: string;
+    umaResolutionStatus?: string;
+  };
+  if (!m.closed) return null;
+  // A market can close before UMA reports. Settling then would book a result
+  // that has not happened yet.
+  if (m.umaResolutionStatus && m.umaResolutionStatus !== 'resolved') return null;
+
+  try {
+    const ids = JSON.parse(m.clobTokenIds ?? '[]') as string[];
+    const prices = JSON.parse(m.outcomePrices ?? '[]') as string[];
+    const names = JSON.parse(m.outcomes ?? '[]') as string[];
+    const index = ids.indexOf(tokenId);
+    if (index < 0) return null;
+
+    const price = Number(prices[index]);
+    if (!Number.isFinite(price)) return null;
+    return { price, question: m.question ?? '', outcome: names[index] ?? '' };
+  } catch {
+    return null;
+  }
+}
+
 /** Full event (including its `tags` array) by event slug. Null when unknown. */
 export async function fetchEventBySlug(slug: string): Promise<GammaEvent | null> {
   const params = new URLSearchParams({ slug });
