@@ -1,4 +1,4 @@
-import type { Config } from '../config.js';
+import type { Config, CopyBotConfig } from '../config.js';
 import { logger } from '../logger.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
@@ -21,8 +21,34 @@ export interface CopyDecision {
   latencyMs?: number;
 }
 
-/** How long fills of one order are summed together for the size gate. */
-const SIZE_WINDOW_MS = 60_000;
+/**
+ * A sell smaller than this share of their holding is noise, not an exit.
+ *
+ * Measured, not guessed: the wallet we track sold 1.3 shares of a 2,394-share
+ * Team Liquid position - 0.06%, a rounding remainder - and a full-exit rule
+ * read that as "they are getting out" and closed the whole copy. Anything
+ * under this fraction is left alone.
+ */
+const EXIT_NOISE_FRACTION = 0.1;
+
+/**
+ * Below this many shares a residual position is dust: too small to sell into
+ * the book, and not worth carrying. A proportional exit that would leave less
+ * than this closes in full instead.
+ */
+const DUST_SHARES = 1;
+
+/**
+ * Skip the entry when the book cannot fill at least this share of the intended
+ * size.
+ *
+ * A market order is fill-and-kill, so a thin book gives a partial fill rather
+ * than nothing - taking what is there is the honest simulation. But a position
+ * a fraction of the intended size is not the trade we set out to copy, and it
+ * inherits the same exit problem in reverse, so below this it is not worth
+ * opening.
+ */
+const MIN_FILL_FRACTION = 0.25;
 
 /**
  * Running total of what a wallet has committed to one outcome recently.
@@ -31,21 +57,54 @@ const SIZE_WINDOW_MS = 60_000;
  * reaches the watcher as a burst of separate logs - a $5,000 buy can arrive as
  * nine $550 fills. Testing MIN_COPY_USD against one fill would therefore
  * reject precisely the large orders it is meant to select for. Summing over a
- * short window fixes that without waiting: the copy fires on whichever fill
- * pushes the running total past the threshold.
+ * window fixes that without waiting: the copy fires on whichever fill pushes
+ * the running total past the threshold.
  */
 class RecentSize {
   private readonly seen = new Map<string, { usd: number; at: number }>();
 
+  constructor(private readonly windowMs: number) {}
+
   add(wallet: string, tokenId: string, usd: number, now = Date.now()): number {
     for (const [k, v] of this.seen) {
-      if (now - v.at > SIZE_WINDOW_MS) this.seen.delete(k);
+      if (now - v.at > this.windowMs) this.seen.delete(k);
     }
     const key = `${wallet}|${tokenId}`;
     const prior = this.seen.get(key);
-    const total = (prior && now - prior.at <= SIZE_WINDOW_MS ? prior.usd : 0) + usd;
+    const total = (prior && now - prior.at <= this.windowMs ? prior.usd : 0) + usd;
     this.seen.set(key, { usd: total, at: now });
     return total;
+  }
+}
+
+/**
+ * Which of a bot's wallets have recently backed the same thing.
+ *
+ * The bet a consensus bot makes is not on any one wallet but on their
+ * agreement, so what matters is the count of DISTINCT wallets - a single wallet
+ * filling one order across nine logs is one opinion, not nine. Each wallet's
+ * most recent buy refreshes its own timestamp, and stale ones fall out of the
+ * window, so agreement has to be roughly contemporaneous rather than "these two
+ * both liked it at some point this week".
+ */
+class ConsensusTracker {
+  private readonly seen = new Map<string, Map<string, number>>();
+
+  constructor(private readonly windowMs: number) {}
+
+  /** Record a buy and return the wallets currently agreeing on `key`. */
+  add(key: string, wallet: string, now = Date.now()): string[] {
+    let group = this.seen.get(key);
+    if (!group) {
+      group = new Map();
+      this.seen.set(key, group);
+    }
+    group.set(wallet, now);
+
+    for (const [w, at] of group) if (now - at > this.windowMs) group.delete(w);
+    // Drop empty groups so a long run does not accumulate a row per market.
+    if (group.size === 0) this.seen.delete(key);
+    return [...group.keys()];
   }
 }
 
@@ -66,40 +125,70 @@ export interface MarketMeta {
  * reason rather than dropped, so a quiet bot can be explained.
  */
 export class Copier {
-  private readonly recentSize = new RecentSize();
+  private readonly recentSize: RecentSize;
+  private readonly consensus: ConsensusTracker;
 
   constructor(
     private readonly cfg: Config,
+    /** This bot's own sizing, thresholds and wallets. */
+    readonly bot: CopyBotConfig,
     private readonly store: Store,
     private readonly ledger: PaperLedger,
     private readonly resolveMarket: (tokenId: string, conditionId?: string) => Promise<MarketMeta | null>,
     private readonly placeOrder: (tokenId: string, usd: number, maxPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }>,
     private readonly sellOrder: (tokenId: string, shares: number, minPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> = async () => ({ ok: false, detail: 'live selling not configured' }),
-  ) {}
+  ) {
+    this.recentSize = new RecentSize(bot.minCopyWindowMs);
+    this.consensus = new ConsensusTracker(bot.consensusWindowMs);
+  }
 
   /**
-   * Mirror an exit.
+   * Mirror an exit, scaled to how much of their position they actually sold.
    *
-   * The position is closed in FULL on any sell by the copied wallet, rather
-   * than proportionally. At these sizes proportional is not achievable - a $1
-   * entry is a handful of shares, and selling a fraction of that lands under
-   * the exchange minimum. "They started getting out" is the signal; trying to
-   * match their exact fraction would just leave dust that can never be closed.
+   * `sourceHeld` is what they held when this sell landed, so the fraction is
+   * the honest one. This used to close in full on any sell at all, which meant
+   * a 0.06% rounding remainder read the same as a wallet closing out - and it
+   * fired: a 1.3-share sell against 2,394 shares shut a copy of a position the
+   * wallet still held in full, with re-entry disabled so it could never be
+   * rebuilt.
+   *
+   * Two guards keep the result tradeable rather than merely proportional. A
+   * sell under EXIT_NOISE_FRACTION is ignored outright, and a proportional
+   * exit that would strand less than DUST_SHARES closes the rest too, since a
+   * sub-dust remainder cannot be sold into the book later.
    *
    * Slippage does NOT block an exit. On the way in, a worse price means a
    * worse trade and skipping is free; on the way out, refusing to sell leaves
    * you holding something you decided to leave. Only a completely empty bid
    * side stops it, because then there is nothing to sell into.
    */
-  private async exit(signal: CopySignal, latencyMs: number): Promise<CopyDecision> {
-    const position = this.store.findOpenPosition(signal.tokenId, this.cfg.copyPaper);
+  private async exit(signal: CopySignal, latencyMs: number, sourceHeld: number): Promise<CopyDecision> {
+    const position = this.store.findOpenPosition(this.bot.id, signal.tokenId, this.bot.paper);
     if (!position) {
       return { action: 'skipped', reason: 'no open position in this outcome', signal, latencyMs };
     }
 
+    // No denominator means we never saw them build this position - the entry
+    // predates the source book. Treat it as a full exit, the old behaviour,
+    // rather than guessing a fraction.
+    const fraction = sourceHeld > 0 ? Math.min(1, signal.shares / sourceHeld) : 1;
+    if (sourceHeld > 0 && fraction < EXIT_NOISE_FRACTION) {
+      return {
+        action: 'skipped',
+        reason:
+          `they sold ${signal.shares.toFixed(1)} of ${sourceHeld.toFixed(0)} sh ` +
+          `(${(fraction * 100).toFixed(1)}%) — under the ${(EXIT_NOISE_FRACTION * 100).toFixed(0)}% exit threshold`,
+        signal,
+        latencyMs,
+      };
+    }
+
+    let sellShares = position.shares * fraction;
+    if (position.shares - sellShares < DUST_SHARES) sellShares = position.shares;
+
     let quote: ExitQuote | null = null;
     try {
-      quote = await fetchExitQuote(signal.tokenId, position.shares);
+      quote = await fetchExitQuote(signal.tokenId, sellShares);
     } catch (err) {
       log.warn('exit book lookup failed', err);
     }
@@ -112,22 +201,41 @@ export class Copier {
       };
     }
 
-    const proceeds = quote.avgPrice * position.shares;
-    const pnl = proceeds - position.cost;
-    const pnlPct = position.cost > 0 ? (pnl / position.cost) * 100 : 0;
+    // The bid side may not absorb the whole exit. Selling what it can and
+    // leaving the rest open is what a fill-and-kill order does; crediting the
+    // full size at the partial-fill price would book proceeds that no bid
+    // existed for.
+    const thin = quote.fillable < sellShares - 1e-9;
+    if (thin) sellShares = quote.fillable;
+    if (sellShares <= 0) {
+      return { action: 'skipped', reason: 'no bid depth to exit into', signal, latencyMs };
+    }
+
+    // Cost basis travels with the shares, so a partial exit books only its own
+    // slice of P&L and leaves the rest attributed to the open remainder.
+    const costSold = position.cost * (sellShares / position.shares);
+    const partial = sellShares < position.shares - 1e-9;
+
+    const proceeds = quote.avgPrice * sellShares;
+    const pnl = proceeds - costSold;
+    const pnlPct = costSold > 0 ? (pnl / costSold) * 100 : 0;
+    const scale = partial
+      ? `${((sellShares / position.shares) * 100).toFixed(0)}% of position ` +
+        `(they sold ${(fraction * 100).toFixed(0)}%${thin ? ', bid side thin' : ''}) · `
+      : '';
     const summary =
-      `${cents(position.entryPrice)} → ${cents(quote.avgPrice)} · ` +
+      `${scale}${cents(position.entryPrice)} → ${cents(quote.avgPrice)} · ` +
       `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)`;
 
-    if (this.cfg.copyPaper) {
-      this.ledger.credit(proceeds, position.cost);
-      this.recordExit(signal, position, quote.avgPrice, proceeds, true, 'filled', undefined, `paper · ${summary}`);
+    if (this.bot.paper) {
+      this.ledger.credit(proceeds, costSold);
+      this.recordExit(signal, position, quote.avgPrice, proceeds, sellShares, true, 'filled', undefined, `paper · ${summary}`);
       return {
         action: 'filled',
         reason: `PAPER EXIT · ${summary}`,
         signal,
         fillPrice: quote.avgPrice,
-        shares: position.shares,
+        shares: sellShares,
         usd: proceeds,
         realizedPnl: pnl,
         latencyMs,
@@ -136,52 +244,61 @@ export class Copier {
 
     // Floor the order a little under the book so a tick of movement between
     // quoting and signing does not reject the exit outright.
-    const minPrice = Math.max(0.001, quote.avgPrice - this.cfg.copyMaxSlippageCents / 100);
-    const result = await this.sellOrder(signal.tokenId, position.shares, minPrice);
+    const minPrice = Math.max(0.001, quote.avgPrice - this.bot.maxSlippageCents / 100);
+    const result = await this.sellOrder(signal.tokenId, sellShares, minPrice);
     if (!result.ok) {
-      this.recordExit(signal, position, 0, 0, false, 'failed', undefined, result.detail);
+      this.recordExit(signal, position, 0, 0, sellShares, false, 'failed', undefined, result.detail);
       return { action: 'failed', reason: `exit failed: ${result.detail}`, signal, latencyMs };
     }
 
     const filledPrice = result.price ?? quote.avgPrice;
-    const realProceeds = filledPrice * (result.shares ?? position.shares);
-    this.ledger.credit(realProceeds, position.cost);
-    this.recordExit(signal, position, filledPrice, realProceeds, false, 'filled', result.orderId, summary);
+    const filledShares = result.shares ?? sellShares;
+    const realProceeds = filledPrice * filledShares;
+    const realCost = position.cost * Math.min(1, filledShares / position.shares);
+    this.ledger.credit(realProceeds, realCost);
+    this.recordExit(signal, position, filledPrice, realProceeds, filledShares, false, 'filled', result.orderId, summary);
 
     return {
       action: 'filled',
       reason: `EXIT · ${summary}`,
       signal,
       fillPrice: filledPrice,
-      shares: result.shares ?? position.shares,
+      shares: filledShares,
       usd: realProceeds,
-      realizedPnl: realProceeds - position.cost,
+      realizedPnl: realProceeds - realCost,
       latencyMs,
     };
   }
 
   private recordExit(
     signal: CopySignal,
-    position: { outcome: string; title: string; shares: number },
+    position: { outcome: string; title: string; eventSlug: string; conditionId: string },
     price: number,
     proceeds: number,
+    shares: number,
     paper: boolean,
     status: string,
     orderId?: string,
     detail?: string,
   ): void {
     this.store.recordCopy({
+      bot: this.bot.id,
       tokenId: signal.tokenId,
-      conditionId: '',
+      conditionId: position.conditionId,
       outcome: position.outcome,
       title: position.title,
-      eventSlug: '',
+      // Carried through so a partially-closed position keeps a working market
+      // link on its remainder.
+      eventSlug: position.eventSlug,
       sourceWallet: signal.wallet,
       side: 'SELL',
       sourcePrice: signal.price,
       fillPrice: price,
       usd: proceeds,
-      shares: position.shares,
+      // The shares actually sold, not the whole holding - this row is what the
+      // net-position query subtracts, so an inflated value would erase the
+      // remainder we are still carrying.
+      shares,
       paper,
       status,
       orderId,
@@ -189,15 +306,23 @@ export class Copier {
     });
   }
 
-  async handle(signal: CopySignal): Promise<CopyDecision> {
+  /**
+   * `sourceHeld` is what the copied wallet held when this fill landed, folded
+   * in by the runner. It is passed in rather than computed here because the
+   * copied wallet's book is shared across bots: one fill is one real-world
+   * event, and updating it once per interested bot would inflate the very
+   * denominator a proportional exit is measured against.
+   */
+  async handle(signal: CopySignal, sourceHeld: number): Promise<CopyDecision> {
     const latencyMs = Date.now() - signal.seenAt;
 
-    // Entries only unless exits are explicitly automated.
-    if (signal.side === 'SELL' && this.cfg.copyExitMode === 'manual') {
+    // Entries only unless exits are explicitly automated. Positions still
+    // close: settlement is swept on COPY_SETTLE_INTERVAL_MS regardless of mode.
+    if (signal.side === 'SELL' && this.bot.exitMode === 'manual') {
       return { action: 'skipped', reason: 'sell ignored (COPY_EXIT_MODE=manual)', signal, latencyMs };
     }
     if (signal.side === 'SELL') {
-      return this.exit(signal, latencyMs);
+      return this.exit(signal, latencyMs, sourceHeld);
     }
 
     if (signal.price > this.cfg.maxBuyPrice) {
@@ -210,13 +335,16 @@ export class Copier {
     }
 
     // Only mirror trades the wallet actually committed to. Measured on the
-    // running total of their fills, not this one, so a large order split
-    // across the book still qualifies.
+    // running total of their fills over MIN_COPY_WINDOW_MS, not on this one,
+    // so a large order split across the book - or built up over several
+    // minutes - still qualifies on whichever fill crosses the threshold.
     const committed = this.recentSize.add(signal.wallet, signal.tokenId, signal.usd);
-    if (this.cfg.minCopyUsd > 0 && committed < this.cfg.minCopyUsd) {
+    if (this.bot.minCopyUsd > 0 && committed < this.bot.minCopyUsd) {
       return {
         action: 'skipped',
-        reason: `they committed $${committed.toFixed(2)}, below MIN_COPY_USD ($${this.cfg.minCopyUsd})`,
+        reason:
+          `they committed $${committed.toFixed(2)} in ${Math.round(this.bot.minCopyWindowMs / 60_000)}m, ` +
+          `below its MIN_COPY_USD ($${this.bot.minCopyUsd})`,
         signal,
         latencyMs,
       };
@@ -230,19 +358,47 @@ export class Copier {
       return { action: 'skipped', reason: 'not an esports market', signal, latencyMs };
     }
 
+    // A consensus bot does not follow anyone in particular - it enters only
+    // once several of its wallets have independently backed the same thing.
+    // Deliberately AFTER the size gate: a wallet that did not commit enough to
+    // qualify on its own does not get to count as one of the votes either.
+    if (this.bot.mode === 'consensus') {
+      const key =
+        this.bot.consensusScope === 'event'
+          ? // Named outcome across the whole match: one esports fixture is ~20
+            // markets, so two wallets can hold the identical view and never
+            // share a token id.
+            `${market.eventSlug}|${market.outcome.toLowerCase()}`
+          : signal.tokenId;
+      const agreeing = this.consensus.add(key, signal.wallet);
+      if (agreeing.length < this.bot.consensusCount) {
+        return {
+          action: 'skipped',
+          reason:
+            `${agreeing.length} of ${this.bot.consensusCount} wallets on ${market.outcome} ` +
+            `within ${Math.round(this.bot.consensusWindowMs / 60_000)}m — waiting for agreement`,
+          signal,
+          latencyMs,
+        };
+      }
+      log.info(
+        `consensus: ${agreeing.length} wallets on ${market.outcome} (${this.bot.label}) — ${market.title}`,
+      );
+    }
+
     // Cheap checks before the claim, so a rejected signal leaves no trace.
-    if (this.store.hasEnteredBefore(signal.tokenId)) {
+    if (this.store.hasEnteredBefore(this.bot.id, signal.tokenId)) {
       return { action: 'skipped', reason: 'already entered this outcome once (re-entry disabled)', signal, latencyMs };
     }
-    const open = this.store.openCopyPositions();
-    if (open >= this.cfg.copyMaxOpenPositions) {
-      return { action: 'skipped', reason: `at COPY_MAX_OPEN_POSITIONS (${open})`, signal, latencyMs };
+    const open = this.store.openCopyPositions(this.bot.id, this.bot.paper);
+    if (open >= this.bot.maxOpenPositions) {
+      return { action: 'skipped', reason: `at MAX_OPEN_POSITIONS (${open})`, signal, latencyMs };
     }
-    const spent = this.store.spentToday();
-    if (spent + this.cfg.copySizeUsd > this.cfg.copyDailySpendLimitUsd) {
+    const spent = this.store.spentToday(this.bot.id);
+    if (spent + this.bot.sizeUsd > this.bot.dailySpendLimitUsd) {
       return {
         action: 'skipped',
-        reason: `daily limit reached ($${spent.toFixed(2)} of $${this.cfg.copyDailySpendLimitUsd})`,
+        reason: `daily limit reached ($${spent.toFixed(2)} of $${this.bot.dailySpendLimitUsd})`,
         signal,
         latencyMs,
       };
@@ -250,10 +406,10 @@ export class Copier {
 
     // The virtual bankroll is a real constraint: a paper run that keeps buying
     // from an infinite wallet cannot tell you whether the strategy survives.
-    if (this.cfg.copyPaper && !this.ledger.canAfford(this.cfg.copySizeUsd)) {
+    if (this.bot.paper && !this.ledger.canAfford(this.bot.sizeUsd)) {
       return {
         action: 'skipped',
-        reason: `paper balance exhausted ($${this.ledger.balance.toFixed(2)} left, need $${this.cfg.copySizeUsd})`,
+        reason: `paper balance exhausted ($${this.ledger.balance.toFixed(2)} left, need $${this.bot.sizeUsd})`,
         signal,
         latencyMs,
       };
@@ -263,7 +419,7 @@ export class Copier {
     // is that their order is WHY the price moved.
     let quote: BookQuote | null = null;
     try {
-      quote = await fetchBookQuote(signal.tokenId, this.cfg.copySizeUsd);
+      quote = await fetchBookQuote(signal.tokenId, this.bot.sizeUsd);
     } catch (err) {
       log.warn('order book lookup failed', err);
     }
@@ -272,12 +428,12 @@ export class Copier {
     }
 
     const slipCents = (quote.avgPrice - signal.price) * 100;
-    if (slipCents > this.cfg.copyMaxSlippageCents) {
+    if (slipCents > this.bot.maxSlippageCents) {
       return {
         action: 'skipped',
         reason:
           `book moved ${slipCents.toFixed(1)}¢ past their ${cents(signal.price)} ` +
-          `(limit ${this.cfg.copyMaxSlippageCents}¢)`,
+          `(limit ${this.bot.maxSlippageCents}¢)`,
         signal,
         fillPrice: quote.avgPrice,
         latencyMs,
@@ -293,22 +449,42 @@ export class Copier {
       };
     }
 
+    // What the book can actually sell us, which on a thin esports market is
+    // routinely less than we asked for. Sizing off the requested amount instead
+    // was booking a whole dollar against twenty cents of asks - a paper result
+    // flattered by liquidity that was never there.
+    const spend = Math.min(this.bot.sizeUsd, quote.fillableUsd);
+    if (spend < this.bot.sizeUsd * MIN_FILL_FRACTION) {
+      return {
+        action: 'skipped',
+        reason:
+          `book holds only $${quote.available.toFixed(2)} of asks — ` +
+          `fills $${spend.toFixed(2)} of $${this.bot.sizeUsd}`,
+        signal,
+        fillPrice: quote.avgPrice,
+        latencyMs,
+      };
+    }
+
     // Claim the outcome. The insert is atomic, so two signals racing in the
     // same tick cannot both proceed and double the position.
-    if (!this.store.claimEntry(signal.tokenId, market.conditionId, market.outcome)) {
+    if (!this.store.claimEntry(this.bot.id, signal.tokenId, market.conditionId, market.outcome)) {
       return { action: 'skipped', reason: 'another signal claimed this outcome first', signal, latencyMs };
     }
 
     // Cap the order at their price plus the allowance, never at the raw book -
     // otherwise a thin book fills us far above the signal we are copying.
-    const maxPrice = Math.min(signal.price + this.cfg.copyMaxSlippageCents / 100, this.cfg.maxBuyPrice);
-    const shares = this.cfg.copySizeUsd / quote.avgPrice;
+    const maxPrice = Math.min(signal.price + this.bot.maxSlippageCents / 100, this.cfg.maxBuyPrice);
+    const shares = spend / quote.avgPrice;
+    const partial = spend < this.bot.sizeUsd - 1e-9;
+    const partialNote = partial ? ` · partial: book held $${quote.available.toFixed(2)}` : '';
 
-    if (this.cfg.copyPaper) {
+    if (this.bot.paper) {
       // Debit before recording, so the balance in the log line reflects the
       // trade that line describes.
-      this.ledger.debit(this.cfg.copySizeUsd);
+      this.ledger.debit(spend);
       this.store.recordCopy({
+        bot: this.bot.id,
         tokenId: signal.tokenId,
         conditionId: market.conditionId,
         outcome: market.outcome,
@@ -318,29 +494,30 @@ export class Copier {
         side: 'BUY',
         sourcePrice: signal.price,
         fillPrice: quote.avgPrice,
-        usd: this.cfg.copySizeUsd,
+        usd: spend,
         shares,
         paper: true,
         status: 'filled',
-        detail: `paper · slip ${slipCents.toFixed(1)}¢`,
+        detail: `paper · slip ${slipCents.toFixed(1)}¢${partialNote}`,
       });
       return {
         action: 'filled',
-        reason: `PAPER · would buy at ${cents(quote.avgPrice)} (slip ${slipCents.toFixed(1)}¢)`,
+        reason: `PAPER · would buy at ${cents(quote.avgPrice)} (slip ${slipCents.toFixed(1)}¢)${partialNote}`,
         signal,
         fillPrice: quote.avgPrice,
         shares,
-        usd: this.cfg.copySizeUsd,
+        usd: spend,
         latencyMs,
       };
     }
 
-    const result = await this.placeOrder(signal.tokenId, this.cfg.copySizeUsd, maxPrice);
+    const result = await this.placeOrder(signal.tokenId, spend, maxPrice);
     if (!result.ok) {
       // Free the outcome so a genuine later signal is not permanently blocked
       // by an order that never existed.
-      this.store.releaseEntry(signal.tokenId);
+      this.store.releaseEntry(this.bot.id, signal.tokenId);
       this.store.recordCopy({
+        bot: this.bot.id,
         tokenId: signal.tokenId,
         conditionId: market.conditionId,
         outcome: market.outcome,
@@ -359,7 +536,20 @@ export class Copier {
       return { action: 'failed', reason: result.detail, signal, latencyMs };
     }
 
+    // Prefer what the exchange says we got over what we expected to get. The
+    // fallback is the quote, and it is a real fallback - some responses carry
+    // no size at all - so the actual slippage is restated from the fill when
+    // one is reported.
+    const gotPrice = result.price ?? quote.avgPrice;
+    // Derived from the price we actually got rather than the one we quoted, so
+    // an unreported share count still yields a consistent position: we know
+    // what we spent, and now we know what it bought.
+    const gotShares = result.shares ?? spend / gotPrice;
+    const gotUsd = result.shares !== undefined ? gotPrice * gotShares : spend;
+    const realSlip = (gotPrice - signal.price) * 100;
+
     this.store.recordCopy({
+      bot: this.bot.id,
       tokenId: signal.tokenId,
       conditionId: market.conditionId,
       outcome: market.outcome,
@@ -368,22 +558,22 @@ export class Copier {
       sourceWallet: signal.wallet,
       side: 'BUY',
       sourcePrice: signal.price,
-      fillPrice: result.price ?? quote.avgPrice,
-      usd: this.cfg.copySizeUsd,
-      shares: result.shares ?? shares,
+      fillPrice: gotPrice,
+      usd: gotUsd,
+      shares: gotShares,
       paper: false,
       status: 'filled',
       orderId: result.orderId,
-      detail: `slip ${slipCents.toFixed(1)}¢`,
+      detail: `slip ${realSlip.toFixed(1)}¢${partialNote}`,
     });
 
     return {
       action: 'filled',
-      reason: `bought at ${cents(result.price ?? quote.avgPrice)} (slip ${slipCents.toFixed(1)}¢)`,
+      reason: `bought at ${cents(gotPrice)} (slip ${realSlip.toFixed(1)}¢)${partialNote}`,
       signal,
-      fillPrice: result.price ?? quote.avgPrice,
-      shares: result.shares ?? shares,
-      usd: this.cfg.copySizeUsd,
+      fillPrice: gotPrice,
+      shares: gotShares,
+      usd: gotUsd,
       latencyMs,
     };
   }

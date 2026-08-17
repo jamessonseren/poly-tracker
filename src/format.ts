@@ -1,4 +1,4 @@
-import type { Config } from './config.js';
+import type { Config, CopyBotConfig } from './config.js';
 import { disciplineLabel } from './esports.js';
 import type { ConsensusResult } from './overlap.js';
 import { formatDateTime } from './time.js';
@@ -328,24 +328,71 @@ export function renderAlert(
 }
 
 /** Boot banner so the channel shows the bot came up and with what settings. */
-export function renderStartup(cfg: Config): string {
+/** Runtime state the banner reports alongside the static config. */
+export interface StartupState {
+  alerts: boolean;
+  copy: boolean;
+  bots: Array<{ cfg: CopyBotConfig; enabled: boolean }>;
+}
+
+/**
+ * The boot banner: what is running, and on whose money.
+ *
+ * Split by module because they are independently switchable and answer
+ * different questions - the alerts half is "what am I watching", the copy half
+ * is "what is about to spend". Every bot is listed with its own mode, size and
+ * bankroll rather than a summary, since the whole point of running several is
+ * that they differ.
+ */
+export function renderStartup(cfg: Config, state?: StartupState): string {
   const lines: string[] = [];
+  const onOff = (on: boolean) => (on ? '✅ on' : '⏸ off');
   lines.push('🤖 <b>Polymarket tracker online</b>');
+
   lines.push('');
+  lines.push(`📡 <b>ALERTS</b> — ${state ? onOff(state.alerts) : 'on'}`);
   lines.push(`<b>Wallets:</b> ${cfg.targetWallets.length}`);
   for (const wallet of cfg.targetWallets) {
     lines.push(`• ${escapeHtml(walletLabel(wallet, cfg))} — <code>${escapeHtml(shortAddress(wallet))}</code>`);
   }
+  lines.push(
+    `${cfg.esportsOnly ? 'Esports only' : 'All markets'} · min ${usd(cfg.minTradeUsd)} · ` +
+      `max ${cfg.maxBuyPrice >= 1 ? 'off' : cents(cfg.maxBuyPrice)} · sells ${cfg.trackSells ? 'tracked' : 'ignored'}`,
+  );
+  lines.push(
+    `Consensus: ${cfg.consensusScope === 'event' ? 'same team across the match' : 'exact market only'}, ` +
+      `within ${Math.round(cfg.overlapWindowMs / 60_000)}m`,
+  );
+  lines.push(`Poll: every ${Math.round(cfg.pollIntervalMs / 1000)}s`);
+
+  const bots = state?.bots ?? cfg.copyBots.map((b) => ({ cfg: b, enabled: b.enabled }));
   lines.push('');
-  lines.push(`<b>Scope:</b> ${cfg.esportsOnly ? 'esports only' : 'all markets'}`);
-  lines.push(`<b>Min size:</b> ${usd(cfg.minTradeUsd)}`);
-  lines.push(`<b>Max buy price:</b> ${cfg.maxBuyPrice >= 1 ? 'off' : cents(cfg.maxBuyPrice)}`);
-  lines.push(`<b>Consensus:</b> ${cfg.consensusScope === 'event' ? 'same team across the match' : 'exact market only'}`);
-  lines.push(`<b>Sells:</b> ${cfg.trackSells ? 'tracked' : 'ignored'}`);
-  lines.push(`<b>Poll:</b> every ${Math.round(cfg.pollIntervalMs / 1000)}s`);
-  lines.push(`<b>Consensus window:</b> ${Math.round(cfg.overlapWindowMs / 60_000)}m`);
-  lines.push(`<b>Times shown in:</b> ${escapeHtml(cfg.timezone)}`);
+  if (bots.length === 0) {
+    lines.push('🤖 <b>COPY</b> — not configured');
+  } else {
+    const live = bots.filter((b) => !b.cfg.paper).length;
+    lines.push(
+      `🤖 <b>COPY</b> — ${state ? onOff(state.copy) : 'off'} · ${bots.length} bot${bots.length === 1 ? '' : 's'}` +
+        // Real money is worth saying twice, in the one message that is always read.
+        `${live > 0 ? ` · <b>⚠️ ${live} LIVE</b>` : ' · all paper'}`,
+    );
+    for (const { cfg: b, enabled } of bots) {
+      const shape =
+        b.mode === 'consensus'
+          ? `consensus ${b.consensusCount}+ of ${b.wallets.length} within ${Math.round(b.consensusWindowMs / 60_000)}m`
+          : `mirror · ${b.wallets.length} wallet${b.wallets.length === 1 ? '' : 's'}`;
+      lines.push(
+        `• <b>${escapeHtml(b.label)}</b> — ${onOff(enabled)} · ${b.paper ? 'paper' : '<b>⚠️ LIVE</b>'}`,
+      );
+      lines.push(
+        `  <i>${escapeHtml(shape)} · ${usd(b.sizeUsd)}/entry · ` +
+          `${b.minCopyUsd > 0 ? `floor ${usd(b.minCopyUsd)}/${Math.round(b.minCopyWindowMs / 60_000)}m · ` : ''}` +
+          `exits ${b.exitMode} · bankroll ${usd(b.paperStartBalance)}</i>`,
+      );
+    }
+  }
+
   lines.push('');
-  lines.push(`<i>${formatDateTime(Date.now())}</i>`);
+  lines.push(`<i>Times in ${escapeHtml(cfg.timezone)} · ${formatDateTime(Date.now())}</i>`);
   return lines.join('\n');
 }

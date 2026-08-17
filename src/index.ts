@@ -80,10 +80,24 @@ async function main(): Promise<void> {
   tracker.setModules(modules);
 
   const copyRunner = new CopyRunner(cfg, store, notifier, modules);
-  const commands = new CommandListener(cfg, store, notifier, modules, () => copyRunner.stop());
+  /** Look a bot up by slot, throwing rather than silently acting on the wrong one. */
+  const bot = (id: number) => {
+    const found = copyRunner.find(id);
+    if (!found) throw new Error(`no copy bot ${id}`);
+    return found;
+  };
+  const commands = new CommandListener(cfg, store, notifier, modules, {
+    kill: () => copyRunner.stop(),
+    bots: () => copyRunner.roster,
+    isEnabled: (id) => copyRunner.isEnabled(bot(id)),
+    setEnabled: (id, on) => copyRunner.setEnabled(bot(id), on),
+    balance: (id) => copyRunner.renderBalance(bot(id)),
+    resetPreview: (id) => copyRunner.resetPreview(bot(id)),
+    resetPaper: (id, to) => copyRunner.resetPaper(bot(id), to),
+  });
 
   log.info(`  alerts:    ${modules.alerts ? 'on' : 'off'}`);
-  log.info(`  copy:      ${modules.copy ? 'on' : 'off'}${cfg.copyPaper ? ' (paper)' : ''}`);
+  log.info(`  copy:      ${modules.copy ? 'on' : 'off'} · ${cfg.copyBots.length} bot(s), ${cfg.copyBots.filter((b) => !b.paper).length} live`);
   if (cfg.copyWallets.length > 0) {
     log.info(`  copying:   ${cfg.copyWallets.length} wallet(s) · $${cfg.copySizeUsd}/entry`);
   }
@@ -92,17 +106,19 @@ async function main(): Promise<void> {
   if (modules.copy) {
     copyRunner.start();
     // Redeem anything that resolved while the bot was down, rather than
-    // leaving it until the first timer tick.
-    void copyRunner.maintain().catch((err) => log.warn('startup maintenance failed', err));
+    // leaving it until the first timer tick. Forced past the interval gate,
+    // since a restart is exactly when there is most likely to be a backlog.
+    void copyRunner.maintain(true).catch((err) => log.warn('startup maintenance failed', err));
   }
 
-  // Settle resolved markets and mark the rest. Runs often enough that a match
-  // finishing is booked promptly, while the log line stays hourly.
+  // Ticks faster than the settlement sweep so the mark line and the collapsed
+  // skip lines stay current; maintain() paces the gamma requests itself on
+  // COPY_SETTLE_INTERVAL_MS.
   const markTimer = setInterval(
     () => {
       if (modules.copy) void copyRunner.maintain().catch(() => undefined);
     },
-    15 * 60_000,
+    5 * 60_000,
   );
   markTimer.unref();
 
@@ -110,10 +126,16 @@ async function main(): Promise<void> {
     clearInterval(markTimer);
     commands.stop();
     copyRunner.stop();
+    // A trailing burst of collapsed skips is still buffered at this point.
+    copyRunner.flushLog();
   });
 
   await tracker.bootstrap();
-  await tracker.announceStartup();
+  await tracker.announceStartup({
+    alerts: modules.alerts,
+    copy: modules.copy,
+    bots: copyRunner.roster.map((b) => ({ cfg: b.cfg, enabled: copyRunner.isEnabled(b) })),
+  });
   await tracker.run();
 }
 

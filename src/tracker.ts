@@ -1,7 +1,7 @@
 import { FillAggregator, isKnownOutcomeIndex, tradeKey } from './aggregator.js';
 import type { Config } from './config.js';
 import { EsportsClassifier } from './esports.js';
-import { type PositionContext, renderAlert, renderProvisionalAlert, renderStartup, walletLabel } from './format.js';
+import { type PositionContext, type StartupState, renderAlert, renderProvisionalAlert, renderStartup, walletLabel } from './format.js';
 import { logger } from './logger.js';
 import { findConsensus } from './overlap.js';
 import { fetchTrades } from './polymarket.js';
@@ -25,6 +25,11 @@ const PRUNE_INTERVAL_MS = 3_600_000;
 const POSITION_CACHE_MS = 30_000;
 /** Ceiling on provisional alerts per tick, so they cannot starve real ones. */
 const MAX_FAST_ALERTS_PER_TICK = 5;
+/**
+ * A provisional alert older than this will never be completed - its fills are
+ * long past the trade-age cutoff - so it is forgotten rather than carried.
+ */
+const LIVE_ALERT_TTL_MS = 60 * 60_000;
 
 const BOOTSTRAP_KEY = 'bootstrapped_at';
 const TRACKING_SINCE_KEY = 'tracking_since_ms';
@@ -172,6 +177,28 @@ export class Tracker {
     // Always - a wallet can be added to the watchlist at any time, so this is
     // not a first-run-only concern.
     await this.adoptNewWallets();
+    this.restoreLiveAlerts();
+  }
+
+  /** Forget a provisional alert, in memory and on disk together. */
+  private dropLive(groupKey: string): void {
+    this.live.delete(groupKey);
+    this.store.forgetLiveAlert(groupKey);
+  }
+
+  /**
+   * Re-adopt provisional alerts posted before a restart.
+   *
+   * Their fills were never marked seen, so the next poll re-reads them and
+   * rebuilds the same group under the same key. Without the message id the
+   * flush would post a *second*, complete alert and leave the first stuck on
+   * "still filling" forever. With it, the restart simply finishes the message
+   * it started.
+   */
+  private restoreLiveAlerts(): void {
+    const rows = this.store.liveAlerts(LIVE_ALERT_TTL_MS);
+    for (const row of rows) this.live.set(row.groupKey, { messageId: row.messageId, size: row.size });
+    if (rows.length > 0) log.info(`resumed ${rows.length} in-progress alert(s) from before the restart`);
   }
 
   private initGlobalWatermark(): void {
@@ -263,7 +290,7 @@ export class Tracker {
    * roster every time, which reads like a bug in the alerting rather than what
    * it is. The streak count is the useful signal, so that is what gets sent.
    */
-  async announceStartup(): Promise<void> {
+  async announceStartup(state?: StartupState): Promise<void> {
     const now = Date.now();
     const lastBoot = Number(this.store.getMeta(LAST_BOOT_KEY) ?? 0);
     const rapid = lastBoot > 0 && now - lastBoot < RESTART_QUIET_MS;
@@ -273,7 +300,7 @@ export class Tracker {
     this.store.setMeta(BOOT_STREAK_KEY, String(streak));
 
     if (!rapid) {
-      await this.notifier.send(renderStartup(this.cfg));
+      await this.notifier.send(renderStartup(this.cfg, state));
       return;
     }
 
@@ -385,25 +412,13 @@ export class Tracker {
 
     const notifiable = [];
     for (const event of flushed) {
-      if (event.usd < this.cfg.minTradeUsd) {
-        log.debug(`skipping ${event.eventTitle} - $${event.usd.toFixed(2)} below MIN_TRADE_USD`);
+      // Same rule the provisional path uses, so a fast alert can never promise
+      // something the completed one silently drops.
+      const rejection = this.disqualify(event);
+      if (rejection) {
+        log.debug(`skipping ${event.eventTitle} - ${rejection}`);
         this.store.markSeen(event.tradeKeys);
-        this.live.delete(event.key);
-        continue;
-      }
-
-      // Buying at 97c is a near-settled market with almost no upside left, so
-      // following it carries no signal. Judged on the merged average, not the
-      // individual fills, so scaling in from 40c to 98c is still reported on
-      // its blended price. Sells are exempt: exiting into a high price is
-      // exactly the move worth seeing.
-      if (event.side === 'BUY' && event.avgPrice > this.cfg.maxBuyPrice) {
-        log.debug(
-          `skipping BUY ${event.outcome} at ${event.avgPrice.toFixed(3)} - above MAX_BUY_PRICE ` +
-            `(${this.cfg.maxBuyPrice})`,
-        );
-        this.store.markSeen(event.tradeKeys);
-        this.live.delete(event.key);
+        this.dropLive(event.key);
         continue;
       }
 
@@ -432,7 +447,7 @@ export class Tracker {
 
       const text = renderAlert(event, consensus, this.cfg, ctx);
       const posted = this.live.get(event.key);
-      this.live.delete(event.key);
+      this.dropLive(event.key);
 
       // Completing the message already in the channel keeps this to one
       // notification. Only if that edit fails does a fresh message go out,
@@ -513,16 +528,28 @@ export class Tracker {
   }
 
   /**
-   * Does this group qualify for an alert at all?
+   * Why this group must not be alerted on, or null when it qualifies.
    *
-   * Checked before the provisional send too, so a fill that will ultimately be
-   * filtered never reaches the channel. A group below the threshold simply
-   * gets announced later, once it grows past it.
+   * The single source of truth for both paths: the provisional send checks it
+   * so a fill that will ultimately be filtered never reaches the channel, and
+   * the flush checks it again because a group can grow past - or into - a
+   * threshold between the two. Written once because two copies of a rule that
+   * gate the same decision drift, and the symptom is a "still filling" message
+   * that never completes.
    */
-  private qualifies(event: PositionEvent): boolean {
-    if (event.usd < this.cfg.minTradeUsd) return false;
-    if (event.side === 'BUY' && event.avgPrice > this.cfg.maxBuyPrice) return false;
-    return true;
+  private disqualify(event: PositionEvent): string | null {
+    if (event.usd < this.cfg.minTradeUsd) {
+      return `$${event.usd.toFixed(2)} below MIN_TRADE_USD ($${this.cfg.minTradeUsd})`;
+    }
+    // Buying at 97c is a near-settled market with almost no upside left, so
+    // following it carries no signal. Judged on the merged average, not the
+    // individual fills, so scaling in from 40c to 98c is still reported on its
+    // blended price. Sells are exempt: exiting into a high price is exactly the
+    // move worth seeing.
+    if (event.side === 'BUY' && event.avgPrice > this.cfg.maxBuyPrice) {
+      return `BUY at ${event.avgPrice.toFixed(3)} above MAX_BUY_PRICE (${this.cfg.maxBuyPrice})`;
+    }
+    return null;
   }
 
   /**
@@ -541,7 +568,7 @@ export class Tracker {
       const existing = this.live.get(event.key);
 
       if (!existing) {
-        if (!this.qualifies(event)) continue;
+        if (this.disqualify(event)) continue;
         // Provisional alerts share the channel's ~20 messages/minute with real
         // ones. Capping them per tick stops a burst from spending the whole
         // budget and stalling the completed alerts behind a rate-limit hold.
@@ -549,6 +576,7 @@ export class Tracker {
         const messageId = await this.notifier.send(renderProvisionalAlert(event, this.cfg));
         if (messageId === null) continue; // fall back to a normal send on flush
         this.live.set(event.key, { messageId, size: event.size });
+        this.store.rememberLiveAlert(event.key, messageId, event.size);
         log.info(
           `fast alert: ${event.side} ${event.outcome} · ${event.size.toFixed(2)} sh ` +
             `(still filling) · ${walletLabel(event.wallet, this.cfg)}`,
@@ -561,6 +589,7 @@ export class Tracker {
       if (Math.abs(event.size - existing.size) < 1e-9) continue;
       await this.notifier.edit(existing.messageId, renderProvisionalAlert(event, this.cfg));
       existing.size = event.size;
+      this.store.updateLiveAlertSize(event.key, event.size);
     }
   }
 

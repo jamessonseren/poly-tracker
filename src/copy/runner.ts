@@ -1,7 +1,7 @@
 import type { ModuleState } from '../commands.js';
-import type { Config } from '../config.js';
+import type { Config, CopyBotConfig } from '../config.js';
 import { EsportsClassifier } from '../esports.js';
-import { escapeHtml, shortAddress, walletLabel } from '../format.js';
+import { escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
 import { fetchMarketByTokenId, fetchResolution } from '../polymarket.js';
 import type { Store } from '../store.js';
@@ -18,23 +18,46 @@ const log = logger('copy');
 /** How often an idle run records a mark-to-market line. */
 const MARK_INTERVAL_MS = 60 * 60_000;
 
+const money = (v: number): string => `$${v.toFixed(2)}`;
+const signedMoney = (v: number): string => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
+const signedPctText = (v: number): string => `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;
+const truncate = (t: string, max: number): string => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+/**
+ * Telegram renders <pre> monospaced, which is what keeps the columns aligned.
+ * The open tag hugs the first line: a newline after it renders as a blank row
+ * inside the block.
+ */
+const pre = (rows: string[]): string => `<pre>${rows.join('\n')}</pre>`;
+
 /**
  * Owns the copy module: the chain watcher, the decision engine, and reporting.
  *
  * Kept separate from the alert tracker so either can be switched off without
  * touching the other - they share only the database and the Telegram queue.
  */
+/** One configured bot and the machinery it owns. */
+export interface BotRuntime {
+  readonly cfg: CopyBotConfig;
+  readonly copier: Copier;
+  readonly ledger: PaperLedger;
+  /** Its own file, so runs stay separable and a live bot never shares one. */
+  readonly tradeLog: TradeLog;
+  /** Wallets it watches, lowercased, for routing signals. */
+  readonly wallets: Set<string>;
+}
+
 export class CopyRunner {
   private readonly watcher: OnChainWatcher;
-  private readonly copier: Copier;
+  private readonly bots: BotRuntime[];
   private readonly placer: OrderPlacer | null;
   private readonly classifier: EsportsClassifier;
-  private readonly ledger: PaperLedger;
-  private readonly tradeLog: TradeLog;
   /** tokenId -> market, so repeated signals on one market cost no lookups. */
   private readonly marketCache = new Map<string, MarketMeta | null>();
   private queue: Promise<void> = Promise.resolve();
   private lastMarkAt = 0;
+  private lastSettleAt = 0;
+  /** Last health state reported, so a persistent outage warns once. */
+  private lastHealthy = true;
 
   constructor(
     private readonly cfg: Config,
@@ -44,46 +67,88 @@ export class CopyRunner {
   ) {
     this.classifier = new EsportsClassifier(cfg, store);
 
+    // One signer serves every live bot; they share the funder wallet because
+    // there is only one of it.
+    const anyLive = cfg.copyBots.some((b) => !b.paper);
     this.placer =
-      cfg.copyPaper || !cfg.copyPrivateKey || !cfg.copyFunder
+      !anyLive || !cfg.copyPrivateKey || !cfg.copyFunder
         ? null
         : new OrderPlacer(cfg.copyPrivateKey, cfg.copyFunder, cfg.copySignatureType);
 
-    this.ledger = new PaperLedger(store, cfg.paperStartBalance, cfg.copyPaper);
-    this.tradeLog = new TradeLog(cfg.logDir, cfg.copyPaper);
-
-    this.copier = new Copier(
-      cfg,
-      store,
-      this.ledger,
-      (tokenId: string) => this.resolveMarket(tokenId),
-      async (tokenId: string, usd: number, maxPrice: number) => {
-        if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
-        return this.placer.buy(tokenId, usd, maxPrice);
-      },
-      async (tokenId: string, shares: number, minPrice: number) => {
-        if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
-        return this.placer.sell(tokenId, shares, minPrice);
-      },
-    );
+    this.bots = cfg.copyBots.map((bot) => {
+      const ledger = new PaperLedger(store, bot.id, bot.paperStartBalance, bot.paper);
+      return {
+        cfg: bot,
+        ledger,
+        tradeLog: new TradeLog(cfg.logDir, bot.label, bot.paper),
+        wallets: new Set(bot.wallets.map((w) => w.toLowerCase())),
+        copier: new Copier(
+          cfg,
+          bot,
+          store,
+          ledger,
+          (tokenId: string) => this.resolveMarket(tokenId),
+          async (tokenId: string, usd: number, maxPrice: number) => {
+            if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
+            return this.placer.buy(tokenId, usd, maxPrice);
+          },
+          async (tokenId: string, shares: number, minPrice: number) => {
+            if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
+            return this.placer.sell(tokenId, shares, minPrice);
+          },
+        ),
+      };
+    });
 
     this.watcher = new OnChainWatcher(cfg.polygonRpcUrl, cfg.copyWallets, (signal) => this.enqueue(signal));
   }
 
+  /** Every configured bot, for status and per-bot commands. */
+  get roster(): BotRuntime[] {
+    return this.bots;
+  }
+
+  find(id: number): BotRuntime | undefined {
+    return this.bots.find((b) => b.cfg.id === id);
+  }
+
+  /**
+   * Is this bot running? The copy module's own switch gates all of them, and
+   * each bot then has its own, so `/copy off` stops everything while
+   * `/copy2 off` stops only the one.
+   */
+  isEnabled(bot: BotRuntime): boolean {
+    return this.modules.copy && this.store.isModuleEnabled(`copy${bot.cfg.id}`, bot.cfg.enabled);
+  }
+
+  setEnabled(bot: BotRuntime, on: boolean): void {
+    this.store.setModuleEnabled(`copy${bot.cfg.id}`, on);
+  }
+
   start(): void {
-    if (this.cfg.copyWallets.length === 0) {
-      log.warn('COPY_WALLETS is empty - copy module has nothing to watch');
+    if (this.bots.length === 0) {
+      log.warn('no copy bots configured - set COPY1_WALLETS (or COPY_WALLETS) to enable copying');
       return;
     }
-    if (!this.cfg.copyPaper && !this.placer) {
-      log.error('COPY_PAPER=false but COPY_PRIVATE_KEY/COPY_FUNDER are missing - refusing to start live');
-      return;
+    // A live bot with no credentials is disabled on its own rather than taking
+    // the module down - the paper bots beside it have nothing to do with it.
+    for (const b of this.bots) {
+      if (!b.cfg.paper && !this.placer) {
+        log.error(`${b.cfg.label} is LIVE but COPY_PRIVATE_KEY/COPY_FUNDER are missing - disabling it`);
+        this.setEnabled(b, false);
+      }
     }
+
     this.watcher.start();
-    log.info(
-      `copy module started · ${this.cfg.copyPaper ? 'PAPER' : 'LIVE'} · $${this.cfg.copySizeUsd}/entry · ` +
-        `max slip ${this.cfg.copyMaxSlippageCents}¢`,
-    );
+    const live = this.bots.filter((b) => !b.cfg.paper).length;
+    log.info(`copy module started · ${this.bots.length} bot(s)${live > 0 ? ` · ${live} LIVE` : ' · all paper'}`);
+    for (const b of this.bots) {
+      log.info(
+        `  ${b.cfg.label} [${b.cfg.paper ? 'paper' : 'LIVE'}]: ${b.cfg.mode}${b.cfg.mode === 'consensus' ? ` (${b.cfg.consensusCount}+ of ${b.cfg.wallets.length})` : ''} · ` +
+          `${b.cfg.wallets.length} wallet(s) · ${b.cfg.sizeUsd}/entry · bankroll ${b.cfg.paperStartBalance} · ` +
+          `${this.isEnabled(b) ? 'on' : 'off'} · ${b.tradeLog.file}`,
+      );
+    }
   }
 
   stop(): void {
@@ -104,15 +169,42 @@ export class CopyRunner {
   private async handle(signal: CopySignal): Promise<void> {
     if (!this.modules.copy) return;
 
-    const decision = await this.copier.handle(signal);
+    // Exactly-once, before anything folds this fill into state. A reorg or a
+    // resubscribe replays logs, and every delivery would otherwise be counted
+    // again in the copied wallet's book. Claimed for the module rather than per
+    // bot: the fill is one real-world event, and the source book it updates is
+    // shared - what differs between bots is only what they DO about it.
+    if (signal.txHash && !this.store.claimFill(signal.txHash, signal.logIndex)) {
+      log.debug(`duplicate fill ${signal.txHash.slice(0, 12)}…#${signal.logIndex} ignored`);
+      return;
+    }
+
+    // Fold the fill into our picture of what the copied wallet holds - ONCE,
+    // whatever the bots do next. This is a property of them, not of us, and
+    // applying it per interested bot would multiply the denominator that a
+    // proportional exit is measured against.
+    const sourceHeld = this.store.applySourceFill(signal.tokenId, signal.side, signal.shares);
+
+    // One wallet can feed several bots, and each decides independently - one
+    // entering does not consume the signal for the others.
+    const interested = this.bots.filter((b) => b.wallets.has(signal.wallet.toLowerCase()) && this.isEnabled(b));
+    if (interested.length === 0) return;
+
+    for (const bot of interested) {
+      await this.handleForBot(bot, signal, sourceHeld);
+    }
+  }
+
+  private async handleForBot(bot: BotRuntime, signal: CopySignal, sourceHeld: number): Promise<void> {
+    const decision = await bot.copier.handle(signal, sourceHeld);
     const label = walletLabel(signal.wallet, this.cfg);
     const market = await this.resolveMarket(signal.tokenId);
 
     if (decision.action === 'skipped') {
-      log.info(`skip ${label} ${signal.side} @ ${(signal.price * 100).toFixed(1)}¢ — ${decision.reason}`);
+      log.info(`[${bot.cfg.label}] skip ${label} ${signal.side} @ ${(signal.price * 100).toFixed(1)}¢ — ${decision.reason}`);
       // Skips are logged without a balance line: nothing moved, and the reason
       // is the whole point of recording them.
-      this.tradeLog.write({
+      bot.tradeLog.write({
         action: 'SKIP',
         outcome: market?.outcome ?? '?',
         market: market?.title ?? signal.tokenId.slice(0, 20),
@@ -125,12 +217,12 @@ export class CopyRunner {
     }
 
     log.info(
-      `${decision.action.toUpperCase()} ${label} ${signal.side} · $${decision.usd?.toFixed(2) ?? '0'} · ` +
+      `[${bot.cfg.label}] ${decision.action.toUpperCase()} ${label} ${signal.side} · $${decision.usd?.toFixed(2) ?? '0'} · ` +
         `${decision.reason} · ${decision.latencyMs}ms after block`,
     );
 
-    const snapshot = await this.ledger.snapshot();
-    this.tradeLog.write(
+    const snapshot = await bot.ledger.snapshot();
+    bot.tradeLog.write(
       {
         action: decision.action === 'failed' ? 'FAIL' : signal.side === 'SELL' ? 'SELL' : 'BUY',
         outcome: market?.outcome ?? '?',
@@ -140,17 +232,18 @@ export class CopyRunner {
         usd: decision.usd,
         sourcePrice: signal.price,
         sourceWallet: signal.wallet,
+        eventSlug: market?.eventSlug,
         detail: `${walletLabel(signal.wallet, this.cfg)} · ${decision.latencyMs}ms · ${decision.reason}`,
       },
       decision.action === 'failed' ? undefined : snapshot,
     );
 
-    await this.notifier.send(this.render(decision, snapshot));
+    await this.notifier.send(this.render(bot, decision, snapshot, market));
   }
 
-  /** Current bankroll state, for /status and the periodic mark. */
-  async snapshot(): Promise<LedgerSnapshot> {
-    return this.ledger.snapshot();
+  /** One bot's bankroll state, for /status and the periodic mark. */
+  async snapshot(bot: BotRuntime): Promise<LedgerSnapshot> {
+    return bot.ledger.snapshot();
   }
 
   /**
@@ -160,18 +253,202 @@ export class CopyRunner {
    * Without settlement a finished position sits at whatever the last bid was
    * forever, so the run never produces a final answer - which is the only
    * number a paper test exists to produce.
+   *
+   * The settlement sweep is paced by COPY_SETTLE_INTERVAL_MS rather than by
+   * how often this is called, so the caller can tick as often as it likes
+   * without turning every position into a gamma request each time.
    */
-  async maintain(): Promise<void> {
+  async maintain(force = false): Promise<void> {
     if (this.cfg.copyWallets.length === 0) return;
 
-    const settled = await this.settleResolved();
+    await this.reportHealth();
 
-    // Hourly, or whenever something actually settled.
+    const due = force || Date.now() - this.lastSettleAt >= this.cfg.copySettleIntervalMs;
+    if (due) this.lastSettleAt = Date.now();
     const dueForMark = Date.now() - this.lastMarkAt >= MARK_INTERVAL_MS;
-    if (settled > 0 || dueForMark) {
-      this.lastMarkAt = Date.now();
-      this.tradeLog.writeSnapshot(await this.ledger.snapshot(), settled > 0 ? `${settled} settled` : 'mark-to-market');
+    if (dueForMark) this.lastMarkAt = Date.now();
+
+    // Each bot settles and marks its own book; one bot's quiet day must not
+    // suppress another's mark line.
+    for (const bot of this.bots) {
+      const settled = due ? await this.settleResolved(bot) : 0;
+      if (settled > 0 || dueForMark) {
+        bot.tradeLog.writeSnapshot(
+          await bot.ledger.snapshot(),
+          settled > 0 ? `${settled} settled` : 'mark-to-market',
+        );
+      }
     }
+    for (const b of this.bots) b.tradeLog.flush();
+  }
+
+  /** Emit any collapsed skip lines. Called on shutdown so none are lost. */
+  flushLog(): void {
+    for (const b of this.bots) b.tradeLog.flush();
+  }
+
+  /** What a reset would discard, for the confirmation prompt. */
+  resetPreview(bot: BotRuntime): { positions: number; closed: number; startBalance: number; realized: number } {
+    return {
+      positions: this.store.openPositions(bot.cfg.id, bot.cfg.paper).length,
+      closed: this.store.closedTrades(bot.cfg.id, bot.cfg.paper).length,
+      startBalance: this.store.getPaperStart(bot.cfg.id, bot.cfg.paperStartBalance),
+      realized: this.store.getRealizedPnl(bot.cfg.id),
+    };
+  }
+
+  /**
+   * Start a new paper run.
+   *
+   * The closing numbers of the run being discarded are read first and reported
+   * back, because a reset is the one moment that record is about to stop
+   * existing and it is usually the reason the reset is being done.
+   */
+  async resetPaper(bot: BotRuntime, to: number): Promise<string> {
+    const before = this.resetPreview(bot);
+    const cleared = bot.ledger.reset(to);
+    bot.tradeLog.writeSnapshot(await bot.ledger.snapshot(), `reset to ${to.toFixed(2)}`);
+
+    return [
+      `♻️ <b>PAPER RUN RESET — ${escapeHtml(bot.cfg.label)}</b>`,
+      '',
+      '<b>Previous run — final</b>',
+      `Realised P&amp;L: ${before.realized >= 0 ? '+' : '-'}$${Math.abs(before.realized).toFixed(2)} ` +
+        `<i>(from $${before.startBalance.toFixed(2)})</i>`,
+      `${before.closed} closed trade${before.closed === 1 ? '' : 's'} · ` +
+        `${before.positions} open position${before.positions === 1 ? '' : 's'} discarded`,
+      '',
+      '<b>New run</b>',
+      `Bankroll: $${to.toFixed(2)} · realised $0.00 · no positions`,
+      `${cleared.entries} outcome${cleared.entries === 1 ? '' : 's'} released for re-entry`,
+      '',
+      '<i>The trade log is append-only and keeps the old run for reference.</i>',
+    ].join('\n');
+  }
+
+  /**
+   * Tell the channel when the chain feed dies, and when it comes back.
+   *
+   * A blind copy module is indistinguishable from a quiet one: no positions, no
+   * errors, no alerts - the process looks perfectly healthy and simply stops
+   * trading. Nothing else in the system would ever surface that, so it is
+   * announced explicitly, once per transition rather than every tick.
+   */
+  private async reportHealth(): Promise<void> {
+    if (!this.modules.copy) return;
+    const h = this.watcher.health();
+    if (h.healthy === this.lastHealthy) return;
+    this.lastHealthy = h.healthy;
+
+    if (!h.healthy) {
+      const mins = h.lastBlockAt > 0 ? Math.round((Date.now() - h.lastBlockAt) / 60_000) : 0;
+      log.error(`chain feed is blind - no RPC response for ${mins}m`);
+      await this.notifier.send(
+        [
+          '🔌 <b>COPY FEED DOWN</b>',
+          '',
+          `No response from the Polygon RPC for <b>${mins}m</b>.`,
+          `<i>${escapeHtml(this.cfg.polygonRpcUrl)}</i>`,
+          '',
+          'The copy module sees trades only through this feed, so it is not copying anything right now.',
+          `Resubscribe attempts: ${h.resubscribes}`,
+        ].join('\n'),
+      );
+      return;
+    }
+
+    log.info('chain feed recovered');
+    await this.notifier.send('✅ <b>COPY FEED BACK</b> — the chain feed is responding again.');
+  }
+
+  /**
+   * Full account statement: where the money is, what it did, and what is still
+   * at risk.
+   *
+   * Deliberately more than a balance. A paper run exists to answer "does
+   * copying this wallet make money after slippage", and a single equity figure
+   * cannot answer it - a run can sit at break-even with one large winner
+   * hiding nine losers, which is the shape the wallet being copied actually
+   * has. The record and the open book are what make the number readable.
+   */
+  async renderBalance(bot: BotRuntime): Promise<string> {
+    const snap = await bot.ledger.snapshot();
+    const open = await bot.ledger.positions();
+    const closed = this.store.closedTrades(bot.cfg.id, bot.cfg.paper);
+
+    const wins = closed.filter((t) => t.pnl > 0);
+    const losses = closed.filter((t) => t.pnl < 0);
+    const deployed = open.reduce((s, p) => s + p.cost, 0);
+    const returnPct = snap.startBalance > 0 ? (snap.totalPnl / snap.startBalance) * 100 : 0;
+    // Turnover, not bankroll: "what did a dollar through this strategy return"
+    // is the number that transfers to a different account size.
+    const staked = closed.reduce((s, t) => s + t.cost, 0);
+    const edge = staked > 0 ? (closed.reduce((s, t) => s + t.pnl, 0) / staked) * 100 : 0;
+
+    const lines = [
+      `💰 <b>${bot.cfg.paper ? 'PAPER' : 'LIVE'} ACCOUNT — ${escapeHtml(bot.cfg.label)}</b>`,
+      `<i>${bot.cfg.mode}${bot.cfg.mode === 'consensus' ? ` · ${bot.cfg.consensusCount}+ of ${bot.cfg.wallets.length} wallets` : `  · ${bot.cfg.wallets.length} wallet(s)`} · ${this.isEnabled(bot) ? 'on' : 'OFF'}</i>`,
+      '',
+      pre([
+        `Start        ${money(snap.startBalance).padStart(10)}`,
+        `Cash         ${money(snap.balance).padStart(10)}`,
+        `Positions    ${money(snap.equity - snap.balance).padStart(10)}`,
+        '─────────────────────',
+        `Equity       ${money(snap.equity).padStart(10)}`,
+        `Return       ${signedPctText(returnPct).padStart(10)}`,
+      ]),
+      '<b>P&amp;L</b>',
+      pre([
+        `Realised     ${signedMoney(snap.realized).padStart(10)}`,
+        `Unrealised   ${signedMoney(snap.unrealized).padStart(10)}`,
+        `Total        ${signedMoney(snap.totalPnl).padStart(10)}`,
+      ]),
+    ];
+
+    if (closed.length > 0) {
+      const best = closed.reduce((a, b) => (b.pnl > a.pnl ? b : a));
+      const worst = closed.reduce((a, b) => (b.pnl < a.pnl ? b : a));
+      const rate = (wins.length / closed.length) * 100;
+      lines.push(
+        `<b>Record</b> — ${closed.length} closed · ${wins.length}W ${losses.length}L · ${rate.toFixed(0)}% win rate`,
+        `Staked ${money(staked)} → returned ${signedMoney(closed.reduce((s, t) => s + t.pnl, 0))} · <b>edge ${signedPctText(edge)}</b> of turnover`,
+        `🏆 ${signedMoney(best.pnl)} ${escapeHtml(best.outcome)}`,
+        `💀 ${signedMoney(worst.pnl)} ${escapeHtml(worst.outcome)}`,
+        '',
+      );
+    } else {
+      lines.push('<b>Record</b> — nothing closed yet', '');
+    }
+
+    if (open.length > 0) {
+      const pctOfBankroll = snap.startBalance > 0 ? (deployed / snap.startBalance) * 100 : 0;
+      lines.push(
+        `<b>Open (${open.length})</b> — ${money(deployed)} at risk, ${pctOfBankroll.toFixed(0)}% of bankroll`,
+        pre(
+          open
+            .slice()
+            .sort((a, b) => b.value - a.value)
+            .map((p) => {
+              // A null mark means the book could not be read; showing "?" beats
+              // showing a flat position that is really just unpriced.
+              const move = p.mark === null ? '   ?' : `${(p.mark * 100).toFixed(0)}¢`.padStart(4);
+              const pct = p.cost > 0 ? (p.unrealized / p.cost) * 100 : 0;
+              return (
+                `${escapeHtml(truncate(p.outcome, 18)).padEnd(18)} ` +
+                `${`${(p.entryPrice * 100).toFixed(0)}¢`.padStart(4)}→${move} ` +
+                `${signedMoney(p.unrealized).padStart(7)} ${signedPctText(pct).padStart(8)}`
+              );
+            }),
+        ),
+      );
+    } else {
+      lines.push('<b>Open</b> — no positions');
+    }
+
+    if (bot.cfg.paper && snap.balance < bot.cfg.sizeUsd) {
+      lines.push('', `⚠️ <i>Cash is below ${bot.cfg.sizeUsd} — no further entries until something settles.</i>`);
+    }
+    return lines.join('\n');
   }
 
   /**
@@ -186,8 +463,8 @@ export class CopyRunner {
    * it a manual-mode paper run would hold every position forever, slowly fill
    * COPY_MAX_OPEN_POSITIONS, and never report a result.
    */
-  private async settleResolved(): Promise<number> {
-    const open = this.store.openPositions(this.cfg.copyPaper);
+  private async settleResolved(bot: BotRuntime): Promise<number> {
+    const open = this.store.openPositions(bot.cfg.id, bot.cfg.paper);
     let settled = 0;
 
     for (const pos of open) {
@@ -204,68 +481,76 @@ export class CopyRunner {
       const won = resolution.price >= 0.99;
       const verdict = won ? 'WON' : resolution.price <= 0.01 ? 'LOST' : `SPLIT ${(resolution.price * 100).toFixed(0)}¢`;
 
-      this.ledger.credit(proceeds, pos.cost);
+      bot.ledger.credit(proceeds, pos.cost);
       this.store.recordCopy({
+        bot: bot.cfg.id,
         tokenId: pos.tokenId,
-        conditionId: '',
+        conditionId: pos.conditionId,
         outcome: pos.outcome,
-        title: resolution.question,
-        eventSlug: '',
+        title: resolution.question || pos.title,
+        eventSlug: pos.eventSlug,
         sourceWallet: 'resolution',
         side: 'SELL',
         sourcePrice: resolution.price,
         fillPrice: resolution.price,
         usd: proceeds,
         shares: pos.shares,
-        paper: this.cfg.copyPaper,
+        paper: bot.cfg.paper,
         status: 'filled',
         detail: `settled ${verdict}`,
       });
       settled++;
 
-      const snap = await this.ledger.snapshot();
-      this.tradeLog.write(
+      const snap = await bot.ledger.snapshot();
+      const slug = pos.eventSlug || (await this.resolveMarket(pos.tokenId))?.eventSlug || '';
+      bot.tradeLog.write(
         {
           action: 'REDEEM',
           outcome: pos.outcome,
-          market: resolution.question,
+          market: resolution.question || pos.title,
           price: resolution.price,
           shares: pos.shares,
           usd: proceeds,
+          eventSlug: slug,
           detail: `${verdict} · ${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`,
         },
         snap,
       );
 
       log.info(`settled ${verdict}: ${pos.outcome} · ${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`);
-      await this.notifier.send(this.renderSettlement(pos, resolution.price, pnl, verdict, snap));
+      await this.notifier.send(this.renderSettlement(bot, pos, resolution.price, pnl, verdict, snap, slug));
     }
 
     return settled;
   }
 
   private renderSettlement(
-    pos: { outcome: string; shares: number; cost: number },
+    bot: BotRuntime,
+    pos: { outcome: string; shares: number; cost: number; title: string },
     price: number,
     pnl: number,
     verdict: string,
     snap: LedgerSnapshot,
+    eventSlug: string,
   ): string {
     const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
     const icon = pnl >= 0 ? '🏆' : '💀';
+    const url = eventUrl(eventSlug);
     return [
-      `${icon} <b>MARKET RESOLVED — ${escapeHtml(verdict)}</b>${this.cfg.copyPaper ? ' <i>(paper)</i>' : ''}`,
+      `${icon} <b>MARKET RESOLVED — ${escapeHtml(verdict)}</b> <i>· ${escapeHtml(bot.cfg.label)}</i>`,
       '',
+      ...(pos.title ? [escapeHtml(pos.title), ''] : []),
       `<b>Outcome:</b> ${escapeHtml(pos.outcome)}`,
       `<b>Settled at:</b> ${(price * 100).toFixed(0)}¢ × ${pos.shares.toFixed(2)} sh = $${(price * pos.shares).toFixed(2)}`,
       `<b>Cost:</b> $${pos.cost.toFixed(2)}`,
       `<b>Result:</b> ${money(pnl)}`,
+      ...(url ? ['', `📈 <a href="${url}">View market</a>`] : []),
       '',
       '━━━━━━━━━━━━━━━━━━━━',
-      `<b>${this.cfg.copyPaper ? 'Paper balance' : 'Balance'}:</b> $${snap.balance.toFixed(2)}`,
+      `<b>${bot.cfg.paper ? 'Paper balance' : 'Balance'}:</b> $${snap.balance.toFixed(2)}`,
       `<b>Equity:</b> $${snap.equity.toFixed(2)} <i>(from $${snap.startBalance.toFixed(2)})</i>`,
       `<b>Realised:</b> ${money(snap.realized)} · <b>total P&amp;L:</b> ${money(snap.totalPnl)}`,
-      ...(this.cfg.copyPaper
+      ...(bot.cfg.paper
         ? []
         : ['', '<i>Winnings must still be claimed on Polymarket — settlement here is accounting only.</i>']),
     ].join('\n');
@@ -303,8 +588,8 @@ export class CopyRunner {
     return meta;
   }
 
-  private render(d: CopyDecision, snap?: LedgerSnapshot): string {
-    const paper = this.cfg.copyPaper;
+  private render(bot: BotRuntime, d: CopyDecision, snap?: LedgerSnapshot, market?: MarketMeta | null): string {
+    const paper = bot.cfg.paper;
     const isExit = d.signal.side === 'SELL';
     const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
 
@@ -322,8 +607,9 @@ export class CopyRunner {
     const slip = d.fillPrice !== undefined ? (d.fillPrice - d.signal.price) * 100 : 0;
 
     const lines = [
-      head,
+      `${head} <i>· ${escapeHtml(bot.cfg.label)}</i>`,
       '',
+      ...(market?.title ? [escapeHtml(market.title), ''] : []),
       `<b>Source:</b> ${escapeHtml(walletLabel(d.signal.wallet, this.cfg))} <code>${escapeHtml(shortAddress(d.signal.wallet))}</code>`,
       `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
       '',
@@ -337,6 +623,9 @@ export class CopyRunner {
       lines.push(`<b>Slippage:</b> ${slip >= 0 ? '+' : ''}${slip.toFixed(1)}¢`);
     }
     lines.push(`<b>Detected:</b> ${d.latencyMs}ms after the block`);
+
+    const url = eventUrl(market?.eventSlug ?? '');
+    if (url) lines.push('', `📈 <a href="${url}">View market</a>`);
 
     if (snap) {
       lines.push(

@@ -2,6 +2,53 @@ import 'dotenv/config';
 import { setLogLevel } from './logger.js';
 import { DEFAULT_TIMEZONE, configureTimezone, isValidTimeZone } from './time.js';
 
+/**
+ * How a bot decides a signal is worth copying.
+ *
+ * `mirror` copies any qualifying fill by any of its wallets. `consensus` waits
+ * for several of them to buy the same thing before entering once - the bet is
+ * not on any one wallet but on their agreement.
+ */
+export type CopyMode = 'mirror' | 'consensus';
+
+/** What counts as two wallets backing the same thing. */
+export type ConsensusScope = 'token' | 'event';
+
+/** One independent copy bot. Configured as `COPY<N>_*` in the environment. */
+export interface CopyBotConfig {
+  /** 1-based slot from `COPY<N>_*`. Also its key in the database. */
+  id: number;
+  /** Shown in logs, the trade log and Telegram. */
+  label: string;
+  mode: CopyMode;
+  /** Whether it starts on. The runtime toggle persists separately. */
+  enabled: boolean;
+  /** Whose trades this bot watches. Must be a subset of targetWallets. */
+  wallets: string[];
+  sizeUsd: number;
+  minCopyUsd: number;
+  minCopyWindowMs: number;
+  maxOpenPositions: number;
+  dailySpendLimitUsd: number;
+  maxSlippageCents: number;
+  exitMode: 'auto' | 'manual';
+  /**
+   * true = decide and log, place no real orders.
+   *
+   * Per bot, so a strategy that has proved itself on paper can be promoted to
+   * real money on its own while the others keep running virtually beside it.
+   */
+  paper: boolean;
+  /** Its own virtual bankroll, so each bot's result stands on its own. */
+  paperStartBalance: number;
+  /** consensus mode: how many distinct wallets must agree. */
+  consensusCount: number;
+  /** consensus mode: how long their buys may be apart and still agree. */
+  consensusWindowMs: number;
+  /** consensus mode: `token` = identical outcome, `event` = same team anywhere in the match. */
+  consensusScope: ConsensusScope;
+}
+
 export interface Config {
   telegramBotToken: string;
   telegramChatId: string;
@@ -23,7 +70,15 @@ export interface Config {
   backfillOnStart: boolean;
   maxTradeAgeMs: number;
   // ── copy trading ──────────────────────────────────────────────────────
-  /** Whose trades to mirror. Must be a subset of targetWallets. */
+  /**
+   * Independent copy bots, each with its own wallets, sizing and bankroll.
+   *
+   * Separate rather than one module with several wallets because the point is
+   * to find out which logic works: a shared budget means one bot spending it
+   * silently starves another, and their results stop being comparable.
+   */
+  copyBots: CopyBotConfig[];
+  /** Union of every bot's wallets - what the chain watcher subscribes to. */
   copyWallets: string[];
   /** Dollars per entry. Market BUY amounts are USD, so small sizes are fine. */
   copySizeUsd: number;
@@ -32,6 +87,18 @@ export interface Config {
    * Independent of MIN_TRADE_USD, which only gates alerts. 0 disables.
    */
   minCopyUsd: number;
+  /**
+   * How long the wallet's fills on one outcome are summed together before
+   * testing MIN_COPY_USD. They build a position over minutes, not in one fill,
+   * so this is the difference between "one $80 fill" and "$1,200 over 12
+   * minutes" - only the second is the signal worth copying.
+   */
+  minCopyWindowMs: number;
+  /**
+   * How often open copy positions are checked for settlement. Under
+   * COPY_EXIT_MODE=manual this is the only thing that ever closes a position.
+   */
+  copySettleIntervalMs: number;
   copyMaxOpenPositions: number;
   copyDailySpendLimitUsd: number;
   /** Refuse the copy if the book has moved this far past their fill. */
@@ -180,26 +247,121 @@ function parseAliases(wallets: string[]): Map<string, string> {
  * same feed the alerts do, and copying an address you are not watching would
  * mean trading on a signal you never see.
  */
-function parseCopyWallets(tracked: string[]): string[] {
-  const value = raw('COPY_WALLETS');
+function parseCopyWallets(tracked: string[], key = 'COPY_WALLETS'): string[] {
+  const value = raw(key);
   if (!value) return [];
 
   const wallets = list(value).map((a) => a.toLowerCase());
   const bad = wallets.filter((a) => !ADDRESS_RE.test(a));
   if (bad.length > 0) {
-    throw new ConfigError(`COPY_WALLETS contains malformed address(es): ${bad.join(', ')}`);
+    throw new ConfigError(`${key} contains malformed address(es): ${bad.join(', ')}`);
   }
 
   const trackedSet = new Set(tracked);
   const untracked = wallets.filter((a) => !trackedSet.has(a));
   if (untracked.length > 0) {
     throw new ConfigError(
-      `COPY_WALLETS contains ${untracked.length} address(es) missing from TARGET_WALLETS:\n` +
+      `${key} contains ${untracked.length} address(es) missing from TARGET_WALLETS:\n` +
         `  ${untracked.join(', ')}\n` +
-        '  Add them to TARGET_WALLETS, or drop them from COPY_WALLETS.',
+        `  Add them to TARGET_WALLETS, or drop them from ${key}.`,
     );
   }
   return [...new Set(wallets)];
+}
+
+/** Highest bot slot read from the environment. */
+const MAX_COPY_BOTS = 9;
+
+/**
+ * Read `COPY<N>_*` into one bot per slot that defines wallets.
+ *
+ * Every value falls back to the bare `COPY_*` setting, so a bot only spells out
+ * what differs from the shared baseline - three bots that vary only in wallets
+ * need three lines, not thirty. A config with no `COPY<N>_WALLETS` at all but a
+ * plain `COPY_WALLETS` is read as a single bot 1, so an existing setup keeps
+ * working untouched.
+ */
+function parseCopyBots(tracked: string[]): CopyBotConfig[] {
+  const bots: CopyBotConfig[] = [];
+
+  for (let id = 1; id <= MAX_COPY_BOTS; id++) {
+    const p = `COPY${id}_`;
+    if (raw(`${p}WALLETS`) === undefined) continue;
+    bots.push(readBot(id, p, tracked));
+  }
+
+  // No indexed bots: fall back to the single-module form.
+  if (bots.length === 0 && raw('COPY_WALLETS') !== undefined) {
+    bots.push(readBot(1, '', tracked));
+  }
+  return bots;
+}
+
+/**
+ * Shared settings whose names do not start with `COPY_`.
+ *
+ * They predate the per-bot split, and reading only `COPY_<KEY>` silently misses
+ * them - which is not a cosmetic miss: `MIN_COPY_USD` unread means the size
+ * floor is 0 and every dust fill qualifies.
+ */
+const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE']);
+
+function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
+  /** `COPY<N>_KEY`, else the shared `COPY_KEY`, else the bare legacy name. */
+  const pick = (key: string): string | undefined => {
+    const shared = raw(`COPY_${key}`) ?? (LEGACY_SHARED_KEYS.has(key) ? raw(key) : undefined);
+    return prefix ? (raw(`${prefix}${key}`) ?? shared) : shared;
+  };
+  const pnum = (key: string, fallback: number, min: number, max: number): number => {
+    const v = pick(key);
+    if (v === undefined) return fallback;
+    const n = Number(v);
+    if (!Number.isFinite(n)) throw new ConfigError(`${prefix || 'COPY_'}${key} must be a number, got "${v}"`);
+    if (n < min || n > max) throw new ConfigError(`${prefix || 'COPY_'}${key} must be between ${min} and ${max}, got ${n}`);
+    return n;
+  };
+  const pchoice = <T extends string>(key: string, fallback: T, allowed: readonly T[]): T => {
+    const v = pick(key)?.toLowerCase();
+    if (v === undefined) return fallback;
+    if (!allowed.includes(v as T)) {
+      throw new ConfigError(`${prefix || 'COPY_'}${key} must be one of ${allowed.join(', ')}, got "${v}"`);
+    }
+    return v as T;
+  };
+
+  const walletKey = prefix ? `${prefix}WALLETS` : 'COPY_WALLETS';
+  const wallets = parseCopyWallets(tracked, walletKey);
+  const mode = pchoice('MODE', 'mirror' as CopyMode, ['mirror', 'consensus']);
+  const consensusCount = pnum('CONSENSUS_COUNT', 2, 2, 50);
+
+  if (mode === 'consensus' && wallets.length < consensusCount) {
+    throw new ConfigError(
+      `${walletKey} has ${wallets.length} wallet(s) but ${prefix || 'COPY_'}CONSENSUS_COUNT is ${consensusCount} — ` +
+        'this bot could never trigger.',
+    );
+  }
+
+  return {
+    id,
+    label: pick('LABEL') ?? (prefix ? `copy${id}` : 'copy'),
+    mode,
+    enabled: (pick('ENABLED') ?? 'true').toLowerCase() !== 'false',
+    wallets,
+    sizeUsd: pnum('SIZE_USD', 1, 0.1, 100_000),
+    minCopyUsd: pnum('MIN_COPY_USD', 0, 0, 1_000_000),
+    minCopyWindowMs: pnum('MIN_COPY_WINDOW_MS', 900_000, 1_000, 6 * 3_600_000),
+    maxOpenPositions: pnum('MAX_OPEN_POSITIONS', 5, 1, 1000),
+    dailySpendLimitUsd: pnum('DAILY_SPEND_LIMIT_USD', 25, 0, 1_000_000),
+    maxSlippageCents: pnum('MAX_SLIPPAGE_CENTS', 5, 0, 100),
+    exitMode: pchoice('EXIT_MODE', 'manual' as 'auto' | 'manual', ['manual', 'auto']),
+    // Defaults to paper, and stays paper unless a bot says otherwise. Real
+    // money is never the fallback for a missing value.
+    paper: pchoice('PAPER', 'true', ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off']) !== 'false',
+    paperStartBalance: pnum('PAPER_START_BALANCE', 100, 1, 1_000_000),
+    consensusCount,
+    consensusWindowMs: pnum('CONSENSUS_WINDOW_MS', 1_800_000, 60_000, 24 * 3_600_000),
+    consensusScope: pchoice('CONSENSUS_SCOPE', 'token' as ConsensusScope, ['token', 'event']),
+  };
 }
 
 function parseAdminIds(): Set<number> {
@@ -234,6 +396,7 @@ export function loadConfig(): Config {
   configureTimezone(timezone, timezoneLabel);
 
   const targetWallets = parseWallets();
+  const copyBots = parseCopyBots(targetWallets);
 
   const cfg: Config = {
     telegramBotToken: str('TELEGRAM_BOT_TOKEN'),
@@ -252,9 +415,14 @@ export function loadConfig(): Config {
     overlapWindowMs: num('OVERLAP_WINDOW_MS', 3_600_000, 60_000, 30 * 86_400_000),
     backfillOnStart: bool('BACKFILL_ON_START', false),
     maxTradeAgeMs: num('MAX_TRADE_AGE_MS', 21_600_000, 0, 30 * 86_400_000),
-    copyWallets: parseCopyWallets(targetWallets),
+    copyBots,
+    // The watcher subscribes once for everyone; a wallet two bots share is
+    // still only one subscription.
+    copyWallets: [...new Set(copyBots.flatMap((b) => b.wallets))],
     copySizeUsd: num('COPY_SIZE_USD', 1, 0.1, 100_000),
     minCopyUsd: num('MIN_COPY_USD', 0, 0, 1_000_000),
+    minCopyWindowMs: num('MIN_COPY_WINDOW_MS', 900_000, 1_000, 6 * 3_600_000),
+    copySettleIntervalMs: num('COPY_SETTLE_INTERVAL_MS', 1_800_000, 60_000, 24 * 3_600_000),
     copyMaxOpenPositions: num('COPY_MAX_OPEN_POSITIONS', 5, 1, 1000),
     copyDailySpendLimitUsd: num('COPY_DAILY_SPEND_LIMIT_USD', 25, 0, 1_000_000),
     copyMaxSlippageCents: num('COPY_MAX_SLIPPAGE_CENTS', 5, 0, 100),

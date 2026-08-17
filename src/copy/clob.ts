@@ -4,19 +4,66 @@ const log = logger('clob');
 
 const CLOB = 'https://clob.polymarket.com';
 const TIMEOUT_MS = 8_000;
+/** USDC.e and share amounts are both 6dp on Polymarket. */
+const UNIT = 1_000_000;
+
+/**
+ * How long one token's book is reused.
+ *
+ * Short enough that an entry decision is still priced against a live book, long
+ * enough to matter: marking the ledger reads the book once per open position,
+ * and that happens on every trade decision as well as every maintenance tick.
+ * With a hundred positions open, a burst of signals otherwise turns into
+ * hundreds of identical requests seconds apart.
+ */
+const BOOK_TTL_MS = 2_500;
 
 export interface BookQuote {
-  /** Size-weighted price to fill `usd` from the current asks. */
+  /** Size-weighted price of the portion the book can actually fill. */
   avgPrice: number;
   /** Best ask, for reference. */
   bestAsk: number;
-  /** Dollars of ask liquidity available at or better than the walk. */
+  /** Dollars the book can fill of the request - may be less than asked for. */
+  fillableUsd: number;
+  /** Shares `fillableUsd` buys. */
+  shares: number;
+  /** Total ask liquidity, at any price. */
   available: number;
 }
 
 interface RawBook {
   asks?: Array<{ price: string; size: string }>;
   bids?: Array<{ price: string; size: string }>;
+}
+
+const bookCache = new Map<string, { at: number; book: RawBook }>();
+
+/** One `/book` read, shared by the quote, exit and mark paths. */
+async function fetchBook(tokenId: string): Promise<RawBook | null> {
+  const hit = bookCache.get(tokenId);
+  if (hit && Date.now() - hit.at < BOOK_TTL_MS) return hit.book;
+
+  const res = await fetch(`${CLOB}/book?token_id=${tokenId}`, {
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) return null;
+
+  const book = (await res.json()) as RawBook;
+  bookCache.set(tokenId, { at: Date.now(), book });
+  // Bounded without a timer: markets churn, and the map would otherwise hold a
+  // row per token the bot has ever priced.
+  if (bookCache.size > 500) {
+    const cutoff = Date.now() - BOOK_TTL_MS;
+    for (const [k, v] of bookCache) if (v.at < cutoff) bookCache.delete(k);
+  }
+  return book;
+}
+
+function levels(rows: Array<{ price: string; size: string }> | undefined): Array<{ price: number; size: number }> {
+  return (rows ?? [])
+    .map((l) => ({ price: Number(l.price), size: Number(l.size) }))
+    .filter((l) => l.price > 0 && l.size > 0);
 }
 
 /**
@@ -30,19 +77,11 @@ interface RawBook {
  * real numbers before any key exists.
  */
 export async function fetchBookQuote(tokenId: string, usd: number): Promise<BookQuote | null> {
-  const res = await fetch(`${CLOB}/book?token_id=${tokenId}`, {
-    headers: { accept: 'application/json' },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (!res.ok) return null;
+  const book = await fetchBook(tokenId);
+  if (!book) return null;
 
-  const book = (await res.json()) as RawBook;
   // The API returns asks worst-first; we need the cheapest fills first.
-  const asks = (book.asks ?? [])
-    .map((l) => ({ price: Number(l.price), size: Number(l.size) }))
-    .filter((l) => l.price > 0 && l.size > 0)
-    .sort((a, b) => a.price - b.price);
-
+  const asks = levels(book.asks).sort((a, b) => a.price - b.price);
   if (asks.length === 0) return null;
 
   let remaining = usd;
@@ -57,12 +96,17 @@ export async function fetchBookQuote(tokenId: string, usd: number): Promise<Book
     if (remaining <= 1e-9) break;
   }
 
-  // Not enough depth to fill the whole order; price what is there.
   if (shares <= 0) return null;
 
+  // `spent` is what the book could actually absorb, which on a thin market is
+  // less than asked for. Reporting it - rather than the requested size at the
+  // achieved price - is what stops a caller buying $1 of a market holding 20c
+  // of asks and booking the whole dollar as filled.
   return {
     avgPrice: spent / shares,
     bestAsk: asks[0]!.price,
+    fillableUsd: spent,
+    shares,
     available: asks.reduce((sum, l) => sum + l.price * l.size, 0),
   };
 }
@@ -84,19 +128,11 @@ export interface ExitQuote {
  * a thin book means the last shares go materially cheaper than the first.
  */
 export async function fetchExitQuote(tokenId: string, shares: number): Promise<ExitQuote | null> {
-  const res = await fetch(`${CLOB}/book?token_id=${tokenId}`, {
-    headers: { accept: 'application/json' },
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (!res.ok) return null;
+  const book = await fetchBook(tokenId);
+  if (!book) return null;
 
-  const book = (await res.json()) as RawBook;
   // Best bid first - the highest price someone will pay.
-  const bids = (book.bids ?? [])
-    .map((l) => ({ price: Number(l.price), size: Number(l.size) }))
-    .filter((l) => l.price > 0 && l.size > 0)
-    .sort((a, b) => b.price - a.price);
-
+  const bids = levels(book.bids).sort((a, b) => b.price - a.price);
   if (bids.length === 0) return null;
 
   let remaining = shares;
@@ -123,13 +159,9 @@ export async function fetchExitQuote(tokenId: string, shares: number): Promise<E
  */
 export async function fetchMarkPrice(tokenId: string): Promise<number | null> {
   try {
-    const res = await fetch(`${CLOB}/book?token_id=${tokenId}`, {
-      headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    const book = (await res.json()) as RawBook;
-    const bids = (book.bids ?? []).map((l) => Number(l.price)).filter((p) => p > 0);
+    const book = await fetchBook(tokenId);
+    if (!book) return null;
+    const bids = levels(book.bids).map((l) => l.price);
     if (bids.length === 0) return 0; // nothing bid: the position is unsellable
     return Math.max(...bids);
   } catch {
@@ -145,6 +177,54 @@ export async function fetchMarkPrice(tokenId: string): Promise<number | null> {
  * (the client's own typing: "BUY orders: $$$ Amount to buy"), which is why a
  * $1 copy is possible even though limit orders have a 5-share minimum.
  */
+/**
+ * Pull the achieved size and price out of an order response.
+ *
+ * Without this every live fill is recorded at the price we *quoted* before
+ * sending, never the one we got - so realised P&L in live mode would be a
+ * restatement of our own estimate, and wrong in exactly the direction that
+ * flatters it. Paper mode is unaffected; it never places an order.
+ *
+ * The response shape is not stable across client versions, so several spellings
+ * are tried and an unrecognised one falls back to the quote rather than
+ * inventing a number. `making`/`taking` are role-based: on a BUY we make USDC
+ * and take shares, on a SELL the reverse.
+ */
+export function parseFill(res: Record<string, unknown>, side: 'BUY' | 'SELL'): { price?: number; shares?: number } {
+  const num = (...keys: string[]): number | undefined => {
+    for (const k of keys) {
+      const v = res[k];
+      const n = typeof v === 'string' ? Number(v) : typeof v === 'number' ? v : Number.NaN;
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return undefined;
+  };
+
+  const making = num('makingAmount', 'making_amount');
+  const taking = num('takingAmount', 'taking_amount');
+  const usd = side === 'BUY' ? making : taking;
+  const shares = side === 'BUY' ? taking : making;
+
+  if (usd !== undefined && shares !== undefined && shares > 0) {
+    // The ratio is the same whichever units these are in, so the price is safe
+    // to take either way. The share COUNT is not: amounts come back as 6dp
+    // integers on some paths and as plain decimals on others, and getting that
+    // wrong is a millionfold error in the position size. Only report a count
+    // when both amounts look unambiguously like one form.
+    const price = usd / shares;
+    const raw = Number.isInteger(usd) && Number.isInteger(shares) && usd >= 1e4 && shares >= 1e4;
+    const decimal = !Number.isInteger(usd) || !Number.isInteger(shares);
+    if (raw) return { price, shares: shares / UNIT };
+    if (decimal) return { price, shares };
+    // Ambiguous (small integers either way) - the caller derives the count
+    // from what it actually spent instead of trusting a guess.
+    return { price };
+  }
+  // Some responses report the average price directly and nothing else.
+  const price = num('price', 'avgPrice', 'average_price');
+  return price !== undefined ? { price } : {};
+}
+
 export class OrderPlacer {
   private client: unknown = null;
   private ready = false;
@@ -204,9 +284,15 @@ export class OrderPlacer {
       if (!success) {
         return { ok: false, detail: String(res.errorMsg ?? 'order rejected') };
       }
+      const fill = parseFill(res, 'BUY');
+      if (fill.price === undefined) {
+        log.warn(`buy filled but the response carried no size/price (keys: ${Object.keys(res).join(',')})`);
+      }
       return {
         ok: true,
         orderId: String(res.orderID ?? res.orderId ?? ''),
+        price: fill.price,
+        shares: fill.shares,
         detail: 'filled',
       };
     } catch (err) {
@@ -241,7 +327,17 @@ export class OrderPlacer {
       if (res.success === false || res.errorMsg) {
         return { ok: false, detail: String(res.errorMsg ?? 'sell rejected') };
       }
-      return { ok: true, orderId: String(res.orderID ?? res.orderId ?? ''), detail: 'sold' };
+      const fill = parseFill(res, 'SELL');
+      if (fill.price === undefined) {
+        log.warn(`sell filled but the response carried no size/price (keys: ${Object.keys(res).join(',')})`);
+      }
+      return {
+        ok: true,
+        orderId: String(res.orderID ?? res.orderId ?? ''),
+        price: fill.price,
+        shares: fill.shares,
+        detail: 'sold',
+      };
     } catch (err) {
       return { ok: false, detail: err instanceof Error ? err.message : String(err) };
     }

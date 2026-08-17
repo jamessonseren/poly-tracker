@@ -19,6 +19,22 @@ export interface LedgerSnapshot {
   startBalance: number;
 }
 
+/** One open position, valued at the live bid. */
+export interface MarkedPosition {
+  tokenId: string;
+  outcome: string;
+  title: string;
+  eventSlug: string;
+  shares: number;
+  cost: number;
+  entryPrice: number;
+  /** Live bid, or null when the book could not be read. */
+  mark: number | null;
+  /** shares x mark, falling back to cost when unmarked. */
+  value: number;
+  unrealized: number;
+}
+
 /**
  * Tracks a virtual bankroll for paper runs.
  *
@@ -33,12 +49,15 @@ export interface LedgerSnapshot {
 export class PaperLedger {
   constructor(
     private readonly store: Store,
+    /** Which bot this bankroll belongs to. Each has its own, so one bot
+     *  running out of money cannot silently starve another. */
+    private readonly bot: number,
     private readonly startBalance: number,
     private readonly paper: boolean,
   ) {}
 
   get balance(): number {
-    return this.store.getPaperBalance(this.startBalance);
+    return this.store.getPaperBalance(this.bot, this.startBalance);
   }
 
   canAfford(usd: number): boolean {
@@ -48,7 +67,7 @@ export class PaperLedger {
   /** Debit a purchase. Returns the new balance. */
   debit(usd: number): number {
     const next = this.balance - usd;
-    this.store.setPaperBalance(next);
+    this.store.setPaperBalance(this.bot, next);
     return next;
   }
 
@@ -57,8 +76,8 @@ export class PaperLedger {
    */
   credit(proceeds: number, costBasis: number): { balance: number; realized: number } {
     const balance = this.balance + proceeds;
-    this.store.setPaperBalance(balance);
-    const realized = this.store.addRealizedPnl(proceeds - costBasis);
+    this.store.setPaperBalance(this.bot, balance);
+    const realized = this.store.addRealizedPnl(this.bot, proceeds - costBasis);
     return { balance, realized };
   }
 
@@ -70,29 +89,18 @@ export class PaperLedger {
    * request shows as flat rather than as a fabricated loss.
    */
   async snapshot(): Promise<LedgerSnapshot> {
-    const open = this.store.openPositions(this.paper);
-    let unrealized = 0;
-    let marketValue = 0;
-
-    for (const pos of open) {
-      const mark = await fetchMarkPrice(pos.tokenId);
-      if (mark === null) {
-        marketValue += pos.cost;
-        continue;
-      }
-      const value = pos.shares * mark;
-      marketValue += value;
-      unrealized += value - pos.cost;
-    }
+    const open = await this.positions();
+    const marketValue = open.reduce((sum, p) => sum + p.value, 0);
+    const unrealized = open.reduce((sum, p) => sum + p.unrealized, 0);
 
     const balance = this.balance;
-    const start = this.store.getPaperStart(this.startBalance);
+    const start = this.store.getPaperStart(this.bot, this.startBalance);
     const equity = balance + marketValue;
 
     return {
       balance,
       equity,
-      realized: this.store.getRealizedPnl(),
+      realized: this.store.getRealizedPnl(this.bot),
       unrealized,
       openPositions: open.length,
       totalPnl: equity - start,
@@ -100,11 +108,40 @@ export class PaperLedger {
     };
   }
 
-  /** Reset the run - new bankroll, no history. Used by /paper reset. */
-  reset(to: number): void {
-    this.store.setPaperBalance(to);
-    this.store.setMeta('paper_start_balance', String(to));
-    this.store.setMeta('paper_realized_pnl', '0');
-    log.warn(`paper bankroll reset to $${to.toFixed(2)}`);
+  /**
+   * Open positions valued at the live bid.
+   *
+   * Sequential on purpose: one book request per position, bounded by
+   * COPY_MAX_OPEN_POSITIONS, which can be set to 100 - firing those at the
+   * exchange at once to render a balance line is not worth the rate limit.
+   */
+  async positions(): Promise<MarkedPosition[]> {
+    const out: MarkedPosition[] = [];
+    for (const pos of this.store.openPositions(this.bot, this.paper)) {
+      const mark = await fetchMarkPrice(pos.tokenId);
+      // A failed lookup falls back to cost, so a flaky request shows as flat
+      // rather than as a fabricated loss.
+      const value = mark === null ? pos.cost : pos.shares * mark;
+      out.push({ ...pos, mark, value, unrealized: value - pos.cost });
+    }
+    return out;
+  }
+
+  /**
+   * Start a new paper run: new bankroll, and none of the old run's trades.
+   *
+   * Clearing the money without clearing the positions it bought would leave
+   * equity counting holdings that had already been refunded, so both go.
+   */
+  reset(to: number): { positions: number; entries: number } {
+    const cleared = this.store.resetPaperRun(this.bot);
+    this.store.setPaperBalance(this.bot, to);
+    this.store.setMeta(`paper_start_balance_${this.bot}`, String(to));
+    this.store.setMeta(`paper_realized_pnl_${this.bot}`, '0');
+    log.warn(
+      `paper run reset to $${to.toFixed(2)} · discarded ${cleared.positions} position row(s), ` +
+        `released ${cleared.entries} outcome(s) for re-entry`,
+    );
+    return cleared;
   }
 }

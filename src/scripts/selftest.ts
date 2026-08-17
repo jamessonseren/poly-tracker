@@ -18,6 +18,7 @@ import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
 import { Copier } from '../copy/copier.js';
+import { parseFill } from '../copy/clob.js';
 import { type CopySignal, toSignal } from '../copy/onchain.js';
 import { alertCutoffMs } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -26,6 +27,30 @@ const WALLET_A = '0xaaaa000000000000000000000000000000000001';
 const WALLET_B = '0xbbbb000000000000000000000000000000000002';
 const WALLET_C = '0xcccc000000000000000000000000000000000003';
 const CONDITION = '0xcond0000000000000000000000000000000000000000000000000000000000ff';
+
+/** A bot config with test-friendly defaults; override what a case cares about. */
+function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): import('../config.js').CopyBotConfig {
+  return {
+    id: 1,
+    label: 'test',
+    mode: 'mirror',
+    enabled: true,
+    wallets: [],
+    sizeUsd: 1,
+    minCopyUsd: 0,
+    minCopyWindowMs: 900_000,
+    maxOpenPositions: 50,
+    dailySpendLimitUsd: 1000,
+    maxSlippageCents: 5,
+    exitMode: 'manual',
+    paper: true,
+    paperStartBalance: 100,
+    consensusCount: 2,
+    consensusWindowMs: 1_800_000,
+    consensusScope: 'token',
+    ...over,
+  };
+}
 
 const cfg: Config = {
   telegramBotToken: 'x',
@@ -46,6 +71,9 @@ const cfg: Config = {
   copyWallets: [WALLET_C],
   copySizeUsd: 1,
   minCopyUsd: 0,
+  minCopyWindowMs: 900_000,
+  copySettleIntervalMs: 1_800_000,
+  copyBots: [],
   copyMaxOpenPositions: 5,
   copyDailySpendLimitUsd: 5,
   copyMaxSlippageCents: 5,
@@ -397,27 +425,28 @@ console.log('\nCopy entry gates');
   const s = new Store(join(dir, 'c.db'));
   try {
     const TOKEN = 'token-astralis-1';
-    check('a fresh outcome has not been entered', !s.hasEnteredBefore(TOKEN));
-    check('first claim succeeds', s.claimEntry(TOKEN, '0xcond', 'Astralis'));
-    check('second claim is refused', !s.claimEntry(TOKEN, '0xcond', 'Astralis'));
-    check('and it now reads as entered', s.hasEnteredBefore(TOKEN));
+    check('a fresh outcome has not been entered', !s.hasEnteredBefore(1, TOKEN));
+    check('first claim succeeds', s.claimEntry(1, TOKEN, '0xcond', 'Astralis'));
+    check('second claim is refused', !s.claimEntry(1, TOKEN, '0xcond', 'Astralis'));
+    check('and it now reads as entered', s.hasEnteredBefore(1, TOKEN));
 
     // Re-entry is disabled permanently: closing must NOT free the outcome.
     s.recordCopy({
+      bot: 1,
       tokenId: TOKEN, conditionId: '0xcond', outcome: 'Astralis', title: 't', eventSlug: 'e',
       sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.4, fillPrice: 0.42,
       usd: 1, shares: 2.38, paper: true, status: 'filled',
     });
-    check('still blocked after the position exists', !s.claimEntry(TOKEN, '0xcond', 'Astralis'));
+    check('still blocked after the position exists', !s.claimEntry(1, TOKEN, '0xcond', 'Astralis'));
 
     // A failed order releases the claim so a later genuine signal can retry.
     const T2 = 'token-faze-2';
-    s.claimEntry(T2, '0xcond2', 'FaZe');
-    s.releaseEntry(T2);
-    check('a released claim can be retaken', s.claimEntry(T2, '0xcond2', 'FaZe'));
+    s.claimEntry(1, T2, '0xcond2', 'FaZe');
+    s.releaseEntry(1, T2);
+    check('a released claim can be retaken', s.claimEntry(1, T2, '0xcond2', 'FaZe'));
 
-    check('spend counts only filled copies', Math.abs(s.spentToday() - 1) < 1e-9, `got ${s.spentToday()}`);
-    check('open positions counted', s.openCopyPositions() === 1, `got ${s.openCopyPositions()}`);
+    check('spend counts only filled copies', Math.abs(s.spentToday(1) - 1) < 1e-9, `got ${s.spentToday(1)}`);
+    check('open positions counted', s.openCopyPositions(1, true) === 1, `got ${s.openCopyPositions(1, true)}`);
 
     // Module flags survive a restart.
     check('copy defaults to off', !s.isModuleEnabled('copy', false));
@@ -438,46 +467,49 @@ console.log('\nExit accounting');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-exit-'));
   const s = new Store(join(dir, 'e.db'));
   try {
-    const ledger = new PaperLedger(s, 100, true);
+    const ledger = new PaperLedger(s, 1, 100, true);
     const TOKEN = 'tok-exit-1';
     check('bankroll seeds from config', ledger.balance === 100, `got ${ledger.balance}`);
 
     // Enter: 4 shares at 25c for $1.
-    s.claimEntry(TOKEN, '0xc', 'Astralis');
+    s.claimEntry(1, TOKEN, '0xc', 'Astralis');
     ledger.debit(1);
     s.recordCopy({
+      bot: 1,
       tokenId: TOKEN, conditionId: '0xc', outcome: 'Astralis', title: 't', eventSlug: 'e',
       sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.25, fillPrice: 0.25,
       usd: 1, shares: 4, paper: true, status: 'filled',
     });
     check('buy debits the bankroll', ledger.balance === 99, `got ${ledger.balance}`);
-    check('position is findable', s.findOpenPosition(TOKEN, true)?.shares === 4);
-    check('counts as one open position', s.openCopyPositions() === 1);
-    check('spend today is the entry only', Math.abs(s.spentToday() - 1) < 1e-9, `got ${s.spentToday()}`);
+    check('position is findable', s.findOpenPosition(1, TOKEN, true)?.shares === 4);
+    check('counts as one open position', s.openCopyPositions(1, true) === 1);
+    check('spend today is the entry only', Math.abs(s.spentToday(1) - 1) < 1e-9, `got ${s.spentToday(1)}`);
 
     // Exit at 40c: 4 shares -> $1.60, so +$0.60 realised.
     const proceeds = 4 * 0.4;
     const { balance, realized } = ledger.credit(proceeds, 1);
     s.recordCopy({
+      bot: 1,
       tokenId: TOKEN, conditionId: '', outcome: 'Astralis', title: 't', eventSlug: '',
       sourceWallet: WALLET_C, side: 'SELL', sourcePrice: 0.4, fillPrice: 0.4,
       usd: proceeds, shares: 4, paper: true, status: 'filled',
     });
     check('sale credits the bankroll', Math.abs(balance - 100.6) < 1e-9, `got ${balance}`);
     check('realised P&L booked', Math.abs(realized - 0.6) < 1e-9, `got ${realized}`);
-    check('position no longer open', s.findOpenPosition(TOKEN, true) === undefined);
-    check('slot freed for a new position', s.openCopyPositions() === 0, `got ${s.openCopyPositions()}`);
+    check('position no longer open', s.findOpenPosition(1, TOKEN, true) === undefined);
+    check('slot freed for a new position', s.openCopyPositions(1, true) === 0, `got ${s.openCopyPositions(1, true)}`);
 
     // The daily cap must not see sale proceeds as spending.
-    check('sale does not inflate spend today', Math.abs(s.spentToday() - 1) < 1e-9, `got ${s.spentToday()}`);
+    check('sale does not inflate spend today', Math.abs(s.spentToday(1) - 1) < 1e-9, `got ${s.spentToday(1)}`);
 
     // Re-entry stays barred after a completed round trip.
-    check('cannot re-enter after exiting', !s.claimEntry(TOKEN, '0xc', 'Astralis'));
+    check('cannot re-enter after exiting', !s.claimEntry(1, TOKEN, '0xc', 'Astralis'));
 
     // A loss books negative.
     const T2 = 'tok-exit-2';
     ledger.debit(1);
     s.recordCopy({
+      bot: 1,
       tokenId: T2, conditionId: '0xc', outcome: 'B', title: 't', eventSlug: 'e',
       sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
       usd: 1, shares: 2, paper: true, status: 'filled',
@@ -490,12 +522,13 @@ console.log('\nExit accounting');
 
     // Paper and live ledgers never mix.
     s.recordCopy({
+      bot: 1,
       tokenId: 'tok-live', conditionId: '0xc', outcome: 'L', title: 't', eventSlug: 'e',
       sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
       usd: 1, shares: 2, paper: false, status: 'filled',
     });
-    check('paper view excludes live positions', s.findOpenPosition('tok-live', true) === undefined);
-    check('live view finds the live position', s.findOpenPosition('tok-live', false)?.shares === 2);
+    check('paper view excludes live positions', s.findOpenPosition(1, 'tok-live', true) === undefined);
+    check('live view finds the live position', s.findOpenPosition(1, 'tok-live', false)?.shares === 2);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -519,7 +552,15 @@ console.log('\nCommand authorisation');
 
     const make = (c: Partial<Config>) => {
       const state: ModuleState = { alerts: true, copy: false };
-      const cl = new CommandListener({ ...cfg, telegramChatId: '@rio_alert', telegramAdminIds: new Set([8249192497]), ...c }, s, notifier, state, () => undefined);
+      const cl = new CommandListener({ ...cfg, telegramChatId: '@rio_alert', telegramAdminIds: new Set([8249192497]), ...c }, s, notifier, state, {
+        kill: () => undefined,
+        bots: () => [{ cfg: testBot() }],
+        isEnabled: () => true,
+        setEnabled: () => undefined,
+        balance: async () => 'balance',
+        resetPreview: () => ({ positions: 0, closed: 0, startBalance: 100, realized: 0 }),
+        resetPaper: async (_id: number, to: number) => `reset to ${to}`,
+      });
       const fire = (u: unknown) => (cl as never as { dispatch: (x: unknown) => Promise<void> }).dispatch(u);
       return { state, fire };
     };
@@ -579,22 +620,24 @@ console.log('\nResolution settlement');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-settle-'));
   const s = new Store(join(dir, 's.db'));
   try {
-    const ledger = new PaperLedger(s, 100, true);
+    const ledger = new PaperLedger(s, 1, 100, true);
     // Both sides of one market at 50c, $1 each: one must win, one must lose.
     const enter = (token: string, outcome: string) => {
       ledger.debit(1);
-      s.claimEntry(token, '0xc', outcome);
+      s.claimEntry(1, token, '0xc', outcome);
       s.recordCopy({
+        bot: 1,
         tokenId: token, conditionId: '0xc', outcome, title: 't', eventSlug: 'e',
         sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
         usd: 1, shares: 2, paper: true, status: 'filled',
       });
     };
     const settle = (token: string, outcome: string, price: number) => {
-      const pos = s.findOpenPosition(token, true)!;
+      const pos = s.findOpenPosition(1, token, true)!;
       const proceeds = pos.shares * price;
       const res = ledger.credit(proceeds, pos.cost);
       s.recordCopy({
+        bot: 1,
         tokenId: token, conditionId: '', outcome, title: 't', eventSlug: '',
         sourceWallet: 'resolution', side: 'SELL', sourcePrice: price, fillPrice: price,
         usd: proceeds, shares: pos.shares, paper: true, status: 'filled', detail: 'settled',
@@ -614,8 +657,8 @@ console.log('\nResolution settlement');
     check('a winner pays $1/share', Math.abs(won.balance - 100) < 1e-9, `got ${won.balance}`);
     // Both sides of one market cost $1 total per pair and pay $1 - net zero.
     check('holding both sides nets to zero', Math.abs(won.realized - 0) < 1e-9, `got ${won.realized}`);
-    check('no positions left open', s.openCopyPositions() === 0);
-    check('settled markets stay barred from re-entry', !s.claimEntry('tok-no', '0xc', 'No'));
+    check('no positions left open', s.openCopyPositions(1, true) === 0);
+    check('settled markets stay barred from re-entry', !s.claimEntry(1, 'tok-no', '0xc', 'No'));
 
     // A 50/50 split resolution returns half.
     enter('tok-split', 'Split');
@@ -625,6 +668,7 @@ console.log('\nResolution settlement');
     // A real win: bought at 25c, settles at 100c => 4x.
     ledger.debit(1);
     s.recordCopy({
+      bot: 1,
       tokenId: 'tok-win', conditionId: '0xc', outcome: 'W', title: 't', eventSlug: 'e',
       sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.25, fillPrice: 0.25,
       usd: 1, shares: 4, paper: true, status: 'filled',
@@ -652,45 +696,487 @@ console.log('\nMIN_COPY_USD size gate');
   try {
     const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true };
     const build = (minCopyUsd: number) => {
-      const c = { ...cfg, minCopyUsd, copyPaper: true, copyDailySpendLimitUsd: 1000, copyMaxOpenPositions: 50 };
-      const ledger = new PaperLedger(s, 1000, true);
+      const c = { ...cfg, copyPaper: true };
+      const b = testBot({ minCopyUsd, dailySpendLimitUsd: 1000, maxOpenPositions: 50 });
+      const ledger = new PaperLedger(s, b.id, 1000, true);
       // Book lookups would need the network, so a failure past the size gate
       // shows as "no book" - which still proves the gate itself let it through.
-      return new Copier(c, s, ledger, async () => meta, async () => ({ ok: true, detail: 'ok' }));
+      return new Copier(c, b, s, ledger, async () => meta, async () => ({ ok: true, detail: 'ok' }));
     };
     const sig = (usd: number, token: string): CopySignal => ({
       wallet: WALLET_C, side: 'BUY', tokenId: token, shares: usd * 2, usd,
-      price: 0.5, txHash: '0x', blockNumber: 1n, seenAt: Date.now(),
+      price: 0.5, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
     });
     const blockedBySize = (r: { reason: string }) => r.reason.includes('MIN_COPY_USD');
 
     // Disabled: even a $1 trade passes the size gate.
-    check('MIN_COPY_USD=0 lets everything through', !blockedBySize(await build(0).handle(sig(1, 't0'))));
+    check('MIN_COPY_USD=0 lets everything through', !blockedBySize(await build(0).handle(sig(1, 't0'), 0)));
 
     // A single small fill is rejected.
     const small = build(100);
-    check('a $20 trade is below a $100 floor', blockedBySize(await small.handle(sig(20, 't1'))));
+    check('a $20 trade is below a $100 floor', blockedBySize(await small.handle(sig(20, 't1'), 0)));
 
     // The same wallet building $120 across three fills of one order passes on
     // the fill that crosses the threshold - the case a per-fill test breaks.
     const split = build(100);
-    const f1 = await split.handle(sig(50, 't2'));
-    const f2 = await split.handle(sig(40, 't2'));
-    const f3 = await split.handle(sig(30, 't2'));
+    const f1 = await split.handle(sig(50, 't2'), 0);
+    const f2 = await split.handle(sig(40, 't2'), 0);
+    const f3 = await split.handle(sig(30, 't2'), 0);
     check('split order: $50 alone is blocked', blockedBySize(f1));
     check('split order: $90 cumulative still blocked', blockedBySize(f2));
     check('split order: passes once cumulative hits $120', !blockedBySize(f3), f3.reason);
 
     // Fills on a DIFFERENT outcome must not count toward the same total.
     const other = build(100);
-    await other.handle(sig(60, 't3'));
-    check('a different outcome accumulates separately', blockedBySize(await other.handle(sig(60, 't4'))));
+    await other.handle(sig(60, 't3'), 0);
+    check('a different outcome accumulates separately', blockedBySize(await other.handle(sig(60, 't4'), 0)));
 
     // And a different wallet is tracked separately too.
     const perWallet = build(100);
-    await perWallet.handle(sig(60, 't5'));
+    await perWallet.handle(sig(60, 't5'), 0);
     const otherWallet = { ...sig(60, 't5'), wallet: WALLET_B };
-    check('a different wallet accumulates separately', blockedBySize(await perWallet.handle(otherWallet)));
+    check('a different wallet accumulates separately', blockedBySize(await perWallet.handle(otherWallet, 0)));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-x. Exits are scaled to what they actually sold ───────────────────
+//
+// The regression this exists for: the tracked wallet sold 1.3 shares of a
+// 2,394-share position - 0.06%, a rounding remainder - and a close-in-full
+// rule read it as an exit and shut the copy of a position they still held in
+// full. Re-entry is disabled, so that position could never be rebuilt.
+
+console.log('\nproportional exits');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-exit-'));
+  const s = new Store(join(dir, 'e.db'));
+  try {
+    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true };
+    const copier = () => {
+      const c = { ...cfg, copyPaper: true };
+      const b = testBot({ exitMode: 'auto' });
+      return new Copier(c, b, s, new PaperLedger(s, b.id, 1000, true), async () => meta, async () => ({ ok: true, detail: 'ok' }));
+    };
+    const hold = (token: string, shares: number, usd: number) =>
+      s.recordCopy({
+        bot: 1,
+        tokenId: token, conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+        usd, shares, paper: true, status: 'filled',
+      });
+    const sell = (token: string, shares: number): CopySignal => ({
+      wallet: WALLET_C, side: 'SELL', tokenId: token, shares, usd: shares * 0.5,
+      price: 0.5, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+    });
+    const isNoise = (r: { reason: string }) => r.reason.includes('exit threshold');
+
+    // The exact shape of the bug: a dust sell against a large holding.
+    hold('tok-dust', 2, 1);
+    s.applySourceFill('tok-dust', 'BUY', 2394);
+    check('a 0.06% sell is ignored', isNoise(await copier().handle(sell('tok-dust', 1.3), s.getSourceShares('tok-dust'))));
+
+    // A real reduction gets through the noise gate. It then needs the book,
+    // which the test has no network for - reaching that proves the gate passed.
+    hold('tok-part', 2, 1);
+    s.applySourceFill('tok-part', 'BUY', 2270);
+    check('a 64% sell is not ignored', !isNoise(await copier().handle(sell('tok-part', 1454), s.getSourceShares('tok-part'))));
+
+    // Positions entered before the source book existed have no denominator;
+    // those must still close in full rather than be silently skipped.
+    hold('tok-blind', 2, 1);
+    check('an unknown holding still exits', !isNoise(await copier().handle(sell('tok-blind', 1), s.getSourceShares('tok-blind'))));
+
+    // The source book has to follow their sells too, or the denominator only
+    // ever grows and later exits look smaller than they are.
+    s.applySourceFill('tok-book', 'BUY', 1000);
+    s.applySourceFill('tok-book', 'SELL', 400);
+    check('their book nets out sells', Math.abs(s.getSourceShares('tok-book') - 600) < 1e-9, `got ${s.getSourceShares('tok-book')}`);
+    s.applySourceFill('tok-book', 'SELL', 9999);
+    check('and never goes negative', s.getSourceShares('tok-book') === 0);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-xi. A partial exit leaves a position still open ──────────────────
+//
+// Open positions used to be "a BUY with no SELL row", which silently erased
+// the remainder of any partly-closed position: never marked, never settled,
+// gone from equity. Net shares are what count.
+
+console.log('\npartial exits keep the remainder');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-net-'));
+  const s = new Store(join(dir, 'n.db'));
+  try {
+    const row = (side: 'BUY' | 'SELL', shares: number, usd: number) =>
+      s.recordCopy({
+        bot: 1,
+        tokenId: 'tok', conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'ev',
+        sourceWallet: WALLET_C, side, sourcePrice: 0.5, fillPrice: usd / shares,
+        usd, shares, paper: true, status: 'filled',
+      });
+
+    row('BUY', 100, 50);
+    check('a fresh position is open', s.openCopyPositions(1, true) === 1);
+
+    row('SELL', 40, 22);
+    const open = s.openPositions(1, true);
+    check('still open after a partial exit', open.length === 1, `got ${open.length}`);
+    const held = open[0] ?? { shares: 0, cost: 0, entryPrice: 0, eventSlug: '' };
+    check('60 shares remain', Math.abs(held.shares - 60) < 1e-9, `got ${held.shares}`);
+    // Basis follows the shares: 60% of $50 stays with the 60% still held.
+    check('cost basis is apportioned', Math.abs(held.cost - 30) < 1e-9, `got ${held.cost}`);
+    check('entry price survives', Math.abs(held.entryPrice - 0.5) < 1e-9, `got ${held.entryPrice}`);
+    check('the market link survives', held.eventSlug === 'ev', `got ${held.eventSlug}`);
+    check('findOpenPosition agrees', Math.abs((s.findOpenPosition(1, 'tok', true)?.shares ?? 0) - 60) < 1e-9);
+
+    check('an open position is not yet a closed trade', s.closedTrades(1, true).length === 0);
+
+    row('SELL', 60, 33);
+    check('closing the rest ends the position', s.openCopyPositions(1, true) === 0, `got ${s.openCopyPositions(1, true)}`);
+    check('and findOpenPosition returns nothing', s.findOpenPosition(1, 'tok', true) === undefined);
+
+    // $50 in, $22 + $33 out across two partial exits.
+    const done = s.closedTrades(1, true);
+    check('the round trip is one closed trade', done.length === 1, `got ${done.length}`);
+    check('P&L spans both exits', Math.abs((done[0]?.pnl ?? 0) - 5) < 1e-9, `got ${done[0]?.pnl}`);
+    check('cost counts buys only', Math.abs((done[0]?.cost ?? 0) - 50) < 1e-9, `got ${done[0]?.cost}`);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-xii. Closed-trade record ─────────────────────────────────────────
+//
+// What /balance reports on. A settled loser is a SELL for $0, so redeemed
+// positions have to land in the record next to traded ones.
+
+console.log('\nclosed-trade record');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-rec-'));
+  const s = new Store(join(dir, 'r.db'));
+  try {
+    const trade = (token: string, buyUsd: number, sellUsd: number, shares: number) => {
+      s.recordCopy({
+        bot: 1,
+        tokenId: token, conditionId: '0xc', outcome: token, title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+        usd: buyUsd, shares, paper: true, status: 'filled',
+      });
+      s.recordCopy({
+        bot: 1,
+        tokenId: token, conditionId: '0xc', outcome: token, title: 't', eventSlug: 'e',
+        sourceWallet: 'resolution', side: 'SELL', sourcePrice: 1, fillPrice: 1,
+        usd: sellUsd, shares, paper: true, status: 'filled',
+      });
+    };
+
+    trade('winner', 1, 4, 4);   // 25c -> $1, +$3
+    trade('loser', 1, 0, 2);    // settled at zero, -$1
+    trade('scratch', 1, 1, 2);  // flat
+
+    const rec = s.closedTrades(1, true);
+    check('all three round trips recorded', rec.length === 3, `got ${rec.length}`);
+    check('a redeemed loser books -$1', Math.abs((rec.find((t) => t.tokenId === 'loser')?.pnl ?? 0) + 1) < 1e-9);
+    check('a 4x winner books +$3', Math.abs((rec.find((t) => t.tokenId === 'winner')?.pnl ?? 0) - 3) < 1e-9);
+    check('wins and losses partition', rec.filter((t) => t.pnl > 0).length === 1 && rec.filter((t) => t.pnl < 0).length === 1);
+    // Edge on turnover: +$2 returned on $3 staked.
+    const staked = rec.reduce((a, t) => a + t.cost, 0);
+    const pnl = rec.reduce((a, t) => a + t.pnl, 0);
+    check('edge is measured on turnover', Math.abs(pnl / staked - 2 / 3) < 1e-9, `got ${pnl}/${staked}`);
+
+    // A live run's positions must not leak into the paper record.
+    s.recordCopy({
+      bot: 1,
+      tokenId: 'live', conditionId: '0xc', outcome: 'L', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+      usd: 1, shares: 2, paper: false, status: 'filled',
+    });
+    check('paper and live records stay separate', s.closedTrades(1, true).length === 3);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-xii-b. Resetting a paper run ─────────────────────────────────────
+//
+// Resetting the bankroll alone leaves the positions it bought still open, so
+// equity counts holdings that were paid for with refunded money and the closed
+// -trade record still describes the run that was just discarded.
+
+console.log('\npaper run reset');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-reset-'));
+  const s = new Store(join(dir, 'x.db'));
+  try {
+    const ledger = new PaperLedger(s, 1, 100, true);
+    const buy = (token: string, usd: number, shares: number, paper = true) => {
+      s.claimEntry(1, token, '0xc', token);
+      s.recordCopy({
+        bot: 1,
+        tokenId: token, conditionId: '0xc', outcome: token, title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: usd / shares,
+        usd, shares, paper, status: 'filled',
+      });
+    };
+
+    buy('open-a', 1, 2);
+    buy('open-b', 1, 2);
+    ledger.debit(2);
+    s.recordCopy({
+      bot: 1,
+      tokenId: 'closed', conditionId: '0xc', outcome: 'closed', title: 't', eventSlug: 'e',
+      sourceWallet: 'resolution', side: 'SELL', sourcePrice: 1, fillPrice: 1,
+      usd: 3, shares: 4, paper: true, status: 'filled',
+    });
+    buy('closed', 1, 4);
+    ledger.credit(3, 1);
+    buy('live-position', 5, 10, false); // a live row that must survive
+
+    check('the run has positions before reset', s.openCopyPositions(1, true) === 2, `got ${s.openCopyPositions(1, true)}`);
+    check('and a realised result', Math.abs(s.getRealizedPnl(1) - 2) < 1e-9, `got ${s.getRealizedPnl(1)}`);
+
+    const cleared = ledger.reset(250);
+
+    check('bankroll is the new figure', Math.abs(ledger.balance - 250) < 1e-9, `got ${ledger.balance}`);
+    check('start balance moves with it', Math.abs(s.getPaperStart(1, 100) - 250) < 1e-9);
+    check('realised P&L is zeroed', s.getRealizedPnl(1) === 0);
+    // The bug this exists for: money reset, positions left behind.
+    check('open positions are gone', s.openCopyPositions(1, true) === 0, `got ${s.openCopyPositions(1, true)}`);
+    check('closed trades are gone', s.closedTrades(1, true).length === 0);
+    check('rows were actually deleted', cleared.positions === 4, `got ${cleared.positions}`);
+    check('outcomes are re-enterable', s.claimEntry(1, 'open-a', '0xc', 'open-a'));
+
+    // A live position and its entry lock must be untouched by a paper reset.
+    check('live positions survive', s.openCopyPositions(1, false) === 1, `got ${s.openCopyPositions(1, false)}`);
+    check('live entry stays barred', !s.claimEntry(1, 'live-position', '0xc', 'live-position'));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-xii-c. Consensus mode ────────────────────────────────────────────
+//
+// A consensus bot is not following anyone in particular; it enters only once
+// several of its wallets have independently backed the same outcome.
+
+console.log('\nconsensus mode');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-cons-'));
+  const s = new Store(join(dir, 'c2.db'));
+  try {
+    const meta = { conditionId: '0xc', outcome: 'Astralis', title: 'CS2: A vs B', eventSlug: 'cs-a-b', isEsports: true };
+    const build = (over = {}) => {
+      const b = testBot({ mode: 'consensus', consensusCount: 2, wallets: [WALLET_A, WALLET_B, WALLET_C], ...over });
+      return new Copier(
+        { ...cfg, copyPaper: true },
+        b,
+        s,
+        new PaperLedger(s, b.id, 1000, true),
+        async () => meta,
+        async () => ({ ok: true, detail: 'ok' }),
+      );
+    };
+    const buy = (wallet: string, token: string): CopySignal => ({
+      wallet, side: 'BUY', tokenId: token, shares: 100, usd: 50,
+      price: 0.5, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+    });
+    const waiting = (r: { reason: string }) => r.reason.includes('waiting for agreement');
+
+    const c = build();
+    check('one wallet alone does not trigger', waiting(await c.handle(buy(WALLET_A, 't1'), 0)));
+    // The same wallet filling again is one opinion, not two.
+    check('the same wallet twice is still one', waiting(await c.handle(buy(WALLET_A, 't1'), 0)));
+    check('a second wallet triggers', !waiting(await c.handle(buy(WALLET_B, 't1'), 0)));
+
+    // Agreement is per outcome: a different token starts its own count.
+    const c2 = build();
+    await c2.handle(buy(WALLET_A, 't2'), 0);
+    check('a different outcome counts separately', waiting(await c2.handle(buy(WALLET_B, 't3'), 0)));
+
+    // Three-wallet agreement needs three.
+    const c3 = build({ consensusCount: 3 });
+    await c3.handle(buy(WALLET_A, 't4'), 0);
+    check('two of three is not enough', waiting(await c3.handle(buy(WALLET_B, 't4'), 0)));
+    check('three of three triggers', !waiting(await c3.handle(buy(WALLET_C, 't4'), 0)));
+
+    // A mirror bot ignores all of this and acts on the first fill.
+    const m = new Copier(
+      { ...cfg, copyPaper: true },
+      testBot({ mode: 'mirror' }),
+      s,
+      new PaperLedger(s, 9, 1000, true),
+      async () => meta,
+      async () => ({ ok: true, detail: 'ok' }),
+    );
+    check('mirror mode needs no agreement', !waiting(await m.handle(buy(WALLET_A, 't5'), 0)));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-xii-d. Bots are independent ──────────────────────────────────────
+//
+// Separate bankrolls and separate books are the whole point: if one bot's
+// spending or entries touched another's, their results would stop being
+// comparable and the reason for running several would be gone.
+
+console.log('\nbots are independent');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-multi-'));
+  const s = new Store(join(dir, 'm2.db'));
+  try {
+    const buy = (bot: number, token: string, usd: number) => {
+      s.claimEntry(bot, token, '0xc', token);
+      s.recordCopy({
+        bot, tokenId: token, conditionId: '0xc', outcome: token, title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+        usd, shares: usd * 2, paper: true, status: 'filled',
+      });
+    };
+
+    // Both bots want the same outcome, and both get it.
+    check('bot 1 claims the outcome', s.claimEntry(1, 'shared', '0xc', 'X'));
+    check('bot 2 claims it too', s.claimEntry(2, 'shared', '0xc', 'X'));
+    check('but neither can claim twice', !s.claimEntry(1, 'shared', '0xc', 'X'));
+
+    buy(1, 'tok-a', 5);
+    buy(2, 'tok-b', 3);
+    check('bot 1 sees only its own position', s.openCopyPositions(1, true) === 1);
+    check('bot 2 sees only its own', s.openCopyPositions(2, true) === 1);
+    check("bot 1's spend excludes bot 2's", Math.abs(s.spentToday(1) - 5) < 1e-9, `got ${s.spentToday(1)}`);
+    check("bot 2's spend excludes bot 1's", Math.abs(s.spentToday(2) - 3) < 1e-9, `got ${s.spentToday(2)}`);
+
+    // Separate bankrolls.
+    const l1 = new PaperLedger(s, 1, 100, true);
+    const l2 = new PaperLedger(s, 2, 500, true);
+    l1.debit(10);
+    check('bot 1 bankroll moved', Math.abs(l1.balance - 90) < 1e-9, `got ${l1.balance}`);
+    check('bot 2 bankroll untouched', Math.abs(l2.balance - 500) < 1e-9, `got ${l2.balance}`);
+    l2.credit(20, 5);
+    check('realised P&L is per bot', Math.abs(s.getRealizedPnl(2) - 15) < 1e-9 && s.getRealizedPnl(1) === 0);
+
+    // Resetting one leaves the other alone.
+    l1.reset(100);
+    check('reset cleared bot 1', s.openCopyPositions(1, true) === 0);
+    check('reset left bot 2 holding', s.openCopyPositions(2, true) === 1, `got ${s.openCopyPositions(2, true)}`);
+    check('and left its bankroll', Math.abs(l2.balance - 520) < 1e-9, `got ${l2.balance}`);
+    check('bot 1 can re-enter what it released', s.claimEntry(1, 'tok-a', '0xc', 'tok-a'));
+    check("bot 2's claim survived", !s.claimEntry(2, 'tok-b', '0xc', 'tok-b'));
+
+    // Bot 3 runs LIVE alongside them. Its book must not mix with the paper ones
+    // in either direction, or a virtual result could be read as a real one.
+    s.recordCopy({
+      bot: 3, tokenId: 'tok-live', conditionId: '0xc', outcome: 'L', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+      usd: 7, shares: 14, paper: false, status: 'filled',
+    });
+    check('the live bot holds its position', s.openCopyPositions(3, false) === 1);
+    check('and nothing shows on its paper books', s.openCopyPositions(3, true) === 0);
+    check('paper bots are unaffected', s.openCopyPositions(2, true) === 1);
+    // A paper reset of the live bot must not touch its real rows.
+    new PaperLedger(s, 3, 100, true).reset(100);
+    check('a paper reset leaves live rows alone', s.openCopyPositions(3, false) === 1);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-xiii. Live fills are read from the order response ────────────────
+//
+// Without this every live trade is recorded at the price we quoted before
+// sending, never the one we got - so realised P&L would restate our own
+// estimate. Paper mode never places an order, so this only bites the moment
+// COPY_PAPER goes false.
+
+console.log('\nlive fill parsing');
+{
+  // On a BUY we make USDC and take shares; on a SELL the reverse.
+  const buy = parseFill({ makingAmount: '510000', takingAmount: '1000000' }, 'BUY');
+  check('BUY derives shares from takingAmount', Math.abs((buy.shares ?? 0) - 1) < 1e-9, `got ${buy.shares}`);
+  check('BUY derives 51c from the ratio', Math.abs((buy.price ?? 0) - 0.51) < 1e-9, `got ${buy.price}`);
+
+  const sell = parseFill({ makingAmount: '2000000', takingAmount: '1040000' }, 'SELL');
+  check('SELL derives shares from makingAmount', Math.abs((sell.shares ?? 0) - 2) < 1e-9, `got ${sell.shares}`);
+  check('SELL derives 52c from the ratio', Math.abs((sell.price ?? 0) - 0.52) < 1e-9, `got ${sell.price}`);
+
+  check('snake_case is accepted too', Math.abs((parseFill({ making_amount: '510000', taking_amount: '1000000' }, 'BUY').price ?? 0) - 0.51) < 1e-9);
+  // Decimal responses must not be scaled down as if they were 6dp integers.
+  const dec = parseFill({ makingAmount: '0.51', takingAmount: '1.0' }, 'BUY');
+  check('decimal amounts are taken as-is', Math.abs((dec.shares ?? 0) - 1) < 1e-9, `got ${dec.shares}`);
+  // Small integers are ambiguous: report the price, refuse to guess the count.
+  const amb = parseFill({ makingAmount: '51', takingAmount: '100' }, 'BUY');
+  check('an ambiguous scale still gives a price', Math.abs((amb.price ?? 0) - 0.51) < 1e-9);
+  check('but no share count is invented', amb.shares === undefined);
+  check('a bare price is used when sizes are absent', Math.abs((parseFill({ price: '0.63' }, 'BUY').price ?? 0) - 0.63) < 1e-9);
+  // The important negative: invent nothing, so the caller falls back to the quote.
+  check('an unrecognised response yields nothing', parseFill({ status: 'matched' }, 'BUY').price === undefined);
+  check('zero amounts are not a fill', parseFill({ makingAmount: '0', takingAmount: '0' }, 'BUY').price === undefined);
+}
+
+// ── 1a-xiv. Chain logs are handled exactly once ─────────────────────────
+//
+// A reorg re-emits logs and a resubscribe replays a block. Every delivery
+// folds into the copied wallet's book, so a duplicate inflates the denominator
+// an exit is measured against - and a real exit then looks like noise.
+
+console.log('\nfill de-duplication');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-fills-'));
+  const s = new Store(join(dir, 'f.db'));
+  try {
+    check('a fresh log is claimed', s.claimFill('0xaa', 3));
+    check('the same log is refused', !s.claimFill('0xaa', 3));
+    check('a different log index is a different fill', s.claimFill('0xaa', 4));
+    check('the same index in another tx is a different fill', s.claimFill('0xbb', 3));
+
+    // The failure this prevents, end to end.
+    s.applySourceFill('tok', 'BUY', 1000);
+    const replay = s.claimFill('0xaa', 3);
+    if (replay) s.applySourceFill('tok', 'BUY', 1000);
+    check('a replayed fill does not double the source book', Math.abs(s.getSourceShares('tok') - 1000) < 1e-9);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-xv. Provisional alerts survive a restart ─────────────────────────
+//
+// The fills behind a "still filling" message are not marked seen until it
+// completes, so a restart re-reads them and rebuilds the same group. Holding
+// the message id in memory alone meant the flush posted a SECOND alert and
+// left the first stuck on "still filling" forever.
+
+console.log('\nprovisional alerts across a restart');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-live-'));
+  const s = new Store(join(dir, 'l.db'));
+  try {
+    s.rememberLiveAlert('w|asset|BUY', 4321, 100);
+    const back = s.liveAlerts(3_600_000);
+    check('the message id survives', back[0]?.messageId === 4321, `got ${back[0]?.messageId}`);
+    check('so does the size already announced', back[0]?.size === 100);
+
+    s.updateLiveAlertSize('w|asset|BUY', 250);
+    check('size updates as the order fills', s.liveAlerts(3_600_000)[0]?.size === 250);
+
+    s.forgetLiveAlert('w|asset|BUY');
+    check('completing the alert clears it', s.liveAlerts(3_600_000).length === 0);
+
+    // One that will never complete must not be carried forever.
+    s.rememberLiveAlert('stale|asset|BUY', 9, 1, Date.now() - 7_200_000);
+    check('a stale provisional is dropped', s.liveAlerts(3_600_000).length === 0);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });

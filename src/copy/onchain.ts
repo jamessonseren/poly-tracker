@@ -42,8 +42,21 @@ export interface CopySignal {
   price: number;
   txHash: string;
   blockNumber: bigint;
+  /** Position within the block. With txHash it identifies the fill exactly. */
+  logIndex: number;
   /** Unix ms the watcher saw it, for measuring end-to-end latency. */
   seenAt: number;
+}
+
+/** Health of the chain subscription, for the operator-facing warning. */
+export interface WatcherHealth {
+  healthy: boolean;
+  /** Unix ms of the last log delivered, 0 if none yet. */
+  lastEventAt: number;
+  /** Unix ms the RPC last answered a block query. */
+  lastBlockAt: number;
+  consecutiveErrors: number;
+  resubscribes: number;
 }
 
 interface RawFilled {
@@ -66,7 +79,13 @@ interface RawFilled {
  * Exported for the selftest: it is pure, and it is the piece that would be
  * silently and expensively wrong.
  */
-export function toSignal(args: RawFilled, wallet: string, txHash: string, blockNumber: bigint): CopySignal | null {
+export function toSignal(
+  args: RawFilled,
+  wallet: string,
+  txHash: string,
+  blockNumber: bigint,
+  logIndex = 0,
+): CopySignal | null {
   const maker = (args.maker ?? '').toLowerCase();
   const taker = (args.taker ?? '').toLowerCase();
   const target = wallet.toLowerCase();
@@ -93,6 +112,7 @@ export function toSignal(args: RawFilled, wallet: string, txHash: string, blockN
     price: usd / shares,
     txHash,
     blockNumber,
+    logIndex,
     seenAt: Date.now(),
   };
 }
@@ -104,9 +124,24 @@ export function toSignal(args: RawFilled, wallet: string, txHash: string, blockN
  * a trade ~4.5s after it happens and then serves it through a 5-minute CDN
  * cache. Reading the chain directly puts detection at block time, ~2s.
  */
+/** Errors in a row before the subscription is torn down and rebuilt. */
+const ERRORS_BEFORE_RESUBSCRIBE = 3;
+/** How often liveness is proven against the RPC, independent of any logs. */
+const PROBE_INTERVAL_MS = 60_000;
+/** No successful block read for this long and the watcher is declared blind. */
+const BLIND_AFTER_MS = 5 * 60_000;
+/** Backoff between resubscribe attempts, so a dead RPC is not hammered. */
+const RESUBSCRIBE_DELAY_MS = 5_000;
+
 export class OnChainWatcher {
   private unwatch: (() => void) | null = null;
   private started = false;
+  private probe: NodeJS.Timeout | null = null;
+  private resubscribeTimer: NodeJS.Timeout | null = null;
+  private lastEventAt = 0;
+  private lastBlockAt = 0;
+  private consecutiveErrors = 0;
+  private resubscribes = 0;
 
   constructor(
     private readonly rpcUrl: string,
@@ -118,14 +153,52 @@ export class OnChainWatcher {
     return this.started;
   }
 
+  /**
+   * Is the chain feed actually working?
+   *
+   * Silence is NOT the test - a quiet hour on a quiet market produces no logs
+   * and is perfectly healthy. What is tested is whether the RPC still answers
+   * at all, proven by an independent block read, because the failure this
+   * exists to catch is the one that looks exactly like a quiet market: a
+   * dropped filter that silently stops delivering. The copy module's only
+   * source of trades is this subscription, so blindness here is invisible
+   * everywhere else.
+   */
+  health(): WatcherHealth {
+    const blind = this.started && this.lastBlockAt > 0 && Date.now() - this.lastBlockAt > BLIND_AFTER_MS;
+    return {
+      healthy: this.started && !blind,
+      lastEventAt: this.lastEventAt,
+      lastBlockAt: this.lastBlockAt,
+      consecutiveErrors: this.consecutiveErrors,
+      resubscribes: this.resubscribes,
+    };
+  }
+
   start(): void {
     if (this.started || this.wallets.length === 0) return;
+    this.started = true;
+    this.subscribe();
 
+    // Proves the RPC is alive whether or not any trades happen.
+    this.probe = setInterval(() => void this.checkAlive(), PROBE_INTERVAL_MS);
+    this.probe.unref();
+    void this.checkAlive();
+  }
+
+  private client() {
     const useWs = this.rpcUrl.startsWith('ws');
-    const client = createPublicClient({
-      chain: polygon,
-      transport: useWs ? webSocket(this.rpcUrl) : http(this.rpcUrl),
-    });
+    return {
+      useWs,
+      client: createPublicClient({
+        chain: polygon,
+        transport: useWs ? webSocket(this.rpcUrl) : http(this.rpcUrl),
+      }),
+    };
+  }
+
+  private subscribe(): void {
+    const { useWs, client } = this.client();
 
     if (!useWs) {
       log.warn('POLYGON_RPC_URL is http(s) - falling back to polling. Use a wss:// endpoint for the lowest latency.');
@@ -144,29 +217,83 @@ export class OnChainWatcher {
         // Websocket transports subscribe; http transports fall back to polling.
         ...(useWs ? {} : { poll: true as const, pollingInterval: 2_000 }),
         onLogs: (logs) => {
+          this.lastEventAt = Date.now();
+          this.consecutiveErrors = 0;
           for (const entry of logs) {
             const args = entry.args as RawFilled;
             const who = role === 'maker' ? args.maker : args.taker;
             if (!who) continue;
-            const signal = toSignal(args, who, entry.transactionHash ?? '', entry.blockNumber ?? 0n);
+            const signal = toSignal(
+              args,
+              who,
+              entry.transactionHash ?? '',
+              entry.blockNumber ?? 0n,
+              entry.logIndex ?? 0,
+            );
             if (signal) this.onSignal(signal);
           }
         },
-        onError: (err) => log.error(`watch(${role}) error`, err),
+        onError: (err) => this.onWatchError(role, err),
       }),
     );
 
-    this.unwatch = () => stops.forEach((s) => s());
-    this.started = true;
+    this.unwatch = () => {
+      for (const stop of stops) {
+        try {
+          stop();
+        } catch {
+          // Tearing down a already-dead subscription is not worth reporting.
+        }
+      }
+    };
+
     log.info(
       `watching ${targets.length} wallet(s) on-chain via ${useWs ? 'websocket' : 'http polling'} ` +
         `at ${EXCHANGE_ADDRESS.slice(0, 10)}…`,
     );
   }
 
+  /**
+   * A public RPC load-balances across nodes and filters are node-local, so
+   * `eth_getFilterChanges` routinely comes back "filter not found" - observed
+   * 15 times in one session. Logging and carrying on leaves a subscription that
+   * never recovers, so a run of errors rebuilds it.
+   */
+  private onWatchError(role: string, err: unknown): void {
+    this.consecutiveErrors++;
+    log.error(`watch(${role}) error ${this.consecutiveErrors}/${ERRORS_BEFORE_RESUBSCRIBE}`, err);
+    if (this.consecutiveErrors < ERRORS_BEFORE_RESUBSCRIBE || this.resubscribeTimer) return;
+
+    this.resubscribeTimer = setTimeout(() => {
+      this.resubscribeTimer = null;
+      if (!this.started) return;
+      this.resubscribes++;
+      this.consecutiveErrors = 0;
+      log.warn(`resubscribing to the chain feed (attempt ${this.resubscribes})`);
+      this.unwatch?.();
+      this.unwatch = null;
+      this.subscribe();
+    }, RESUBSCRIBE_DELAY_MS);
+    this.resubscribeTimer.unref();
+  }
+
+  private async checkAlive(): Promise<void> {
+    if (!this.started) return;
+    try {
+      await this.client().client.getBlockNumber();
+      this.lastBlockAt = Date.now();
+    } catch (err) {
+      log.warn('rpc liveness probe failed', err);
+    }
+  }
+
   stop(): void {
+    this.started = false;
+    if (this.probe) clearInterval(this.probe);
+    if (this.resubscribeTimer) clearTimeout(this.resubscribeTimer);
+    this.probe = null;
+    this.resubscribeTimer = null;
     this.unwatch?.();
     this.unwatch = null;
-    this.started = false;
   }
 }

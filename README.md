@@ -365,6 +365,96 @@ the *taker* across many logs, each carrying the maker's side. Copying without in
 mirror every taker fill **backwards**. `toSignal()` handles it and the selftest pins it with values
 decoded from a real trade.
 
+### The feed can die quietly, so it is watched
+
+A public RPC load-balances across nodes and `eth_getFilterChanges` filters are node-local, so
+subscriptions get dropped — observed 15 times in a single session as `filter not found`. Logging that
+and carrying on leaves a subscription that never recovers.
+
+**This is the module's worst failure mode**, because a blind copy module is indistinguishable from a
+quiet one: no positions, no errors, no alerts. The process looks perfectly healthy and simply stops
+trading, and nothing else in the system would ever notice.
+
+Three things address it:
+
+- **Three errors in a row rebuild the subscription**, after a short backoff so a dead RPC is not
+  hammered.
+- **Liveness is proven independently**, by reading the block number every 60s. Silence is deliberately
+  *not* the test — a quiet hour on a quiet market produces no logs and is perfectly healthy. What is
+  tested is whether the RPC still answers at all.
+- **Going blind is announced to Telegram** (`🔌 COPY FEED DOWN`) once per transition, with a matching
+  notice when it recovers.
+
+A `wss://` endpoint avoids the filter problem entirely and is worth the upgrade; the module warns at
+startup when it is polling over http.
+
+### Logs are handled exactly once
+
+A reorg re-emits logs and a resubscribe replays a block, so delivery is not exactly-once. Every fill
+folds into the copied wallet's book, and a double-counted buy inflates the denominator an exit is
+measured against — which makes a genuine exit look like noise and get ignored, the exact failure the
+noise threshold exists to prevent, arriving from the other side. `(txHash, logIndex)` identifies a
+fill precisely and is claimed in the database before anything else touches it.
+
+### Several bots, side by side
+
+The module runs **up to 9 independent copy bots**, defined as `COPY<N>_*`. A bot exists as soon as it
+has `COPY<N>_WALLETS`; everything else falls back to the shared `COPY_*` value, so a bot only spells
+out what differs. A config with no indexed bots but a plain `COPY_WALLETS` is read as a single bot,
+so an existing setup keeps working untouched.
+
+Each bot has **its own bankroll, positions, entry ledger, daily limit and on/off switch**. That
+separation is the whole point: the question is which logic works, and a shared budget would mean one
+bot spending it silently starves another — their results would stop being comparable. Two bots can
+hold the same outcome at once; each one's record then reflects only its own decisions.
+
+| | |
+| --- | --- |
+| `COPY<N>_MODE=mirror` | copy any qualifying fill by any of its wallets |
+| `COPY<N>_MODE=consensus` | enter only when several of its wallets back the same outcome |
+| `COPY<N>_PAPER=false` | trade **this** bot for real while the others stay virtual |
+
+### Promoting one bot to live
+
+`COPY<N>_PAPER` is per bot, so a strategy that has proved itself on paper can go to real money on
+its own with the rest still running virtually beside it — which is the only way to promote one
+without losing the comparison that justified promoting it.
+
+The separation is enforced at every layer that could blur it. Positions, bankrolls and closed-trade
+records are already keyed by bot, and each of those queries also carries the paper flag, so a live
+book and a paper book never mix even for the same bot. Each bot writes **its own log file** with the
+mode in the name. `/paper reset` refuses a live bot by name. And a live bot missing credentials is
+disabled on its own rather than taking the module down — the paper bots beside it have nothing to do
+with it.
+
+`COPY_PAPER` remains the shared default, and a **missing value is always read as paper**: real money
+is never the fallback for a setting someone forgot.
+
+**Consensus** counts **distinct wallets**, not fills — one wallet filling an order across nine logs
+is one opinion. It is checked *after* the size gate, so a wallet that did not commit enough to
+qualify on its own does not get to be one of the votes either. `COPY<N>_CONSENSUS_WINDOW_MS` (30m by
+default) keeps agreement roughly contemporaneous rather than "these two both liked it at some point
+this week".
+
+`COPY<N>_CONSENSUS_SCOPE` decides what counts as the same thing:
+
+- **`token`** (default) — the identical market and outcome.
+- **`event`** — the same named outcome anywhere in the fixture. One esports match is ~20 markets, so
+  two wallets can hold the identical view and never share a token id; `token` will not see that.
+
+The chain watcher subscribes once for the union of every bot's wallets, and each fill is claimed
+once and then offered to every interested bot. The copied wallet's own book is updated **once per
+fill** regardless of how many bots see it — applying it per bot would multiply the denominator that
+a proportional exit is measured against.
+
+```
+/copy on|off      the whole module
+/copy1 on|off     one bot, independently
+/status           every bot's mode, spend, positions and bankroll
+/balance 2        one bot's account statement
+/paper reset 2    start that bot's run over
+```
+
 ### Gates
 
 Every signal passes through these before an order exists. A blocked signal is recorded with its
@@ -372,8 +462,9 @@ reason, so a quiet module can always be explained.
 
 | Gate | Effect |
 | --- | --- |
-| `COPY_EXIT_MODE=manual` | ignore sells |
+| `COPY_EXIT_MODE=manual` | ignore sells; settlement closes positions instead |
 | `MAX_BUY_PRICE` | skip if their fill was above it |
+| `MIN_COPY_USD` / `MIN_COPY_WINDOW_MS` | skip unless they committed that much within the window |
 | esports filter | same tag check as the alerts |
 | **entered before** | **one entry per outcome, ever — re-entry is never allowed** |
 | `COPY_MAX_OPEN_POSITIONS` | cap concurrent positions |
@@ -388,6 +479,40 @@ Orders are **market FAK** (fill-and-kill) with a price cap of `their price + sli
 never the raw book price, or a thin market fills you far above the signal you were copying. On a
 market BUY the amount is in **dollars**, which is why `COPY_SIZE_USD=1` is valid despite the
 5-share minimum on limit orders.
+
+### Depth, not just price
+
+The book walk returns what it can **actually fill**, and the copy is sized off that rather than off
+what was asked for.
+
+This is not a hypothetical. `fetchBookQuote` walks the asks to find the achievable price, and it used
+to return that price while discarding how much liquidity backed it — so a market holding 20¢ of asks
+would price a $1 order at the top-of-book price, and the copier would then book a full dollar and
+five times the shares the market could have sold it. In paper mode that is a result invented out of
+liquidity that was never there, in exactly the direction that flatters the run.
+
+So an entry now spends `min(COPY_SIZE_USD, fillable)` and skips entirely below 25% of the intended
+size — a fill-and-kill order really would partially fill, so taking what is there is the honest
+simulation, but a quarter-sized position is not the trade being copied. Exits are the mirror: the bid
+side is walked for the shares being sold, and if it cannot absorb them the rest stays open rather
+than being credited at a price no bid existed for.
+
+The same `/book` response is shared for 2.5s across the quote, exit and mark paths. Marking the
+ledger reads the book once per open position and happens on every trade decision, so with a hundred
+positions open a burst of signals was turning into hundreds of identical requests seconds apart.
+
+### Conviction, not fill size (`MIN_COPY_USD`)
+
+`MIN_COPY_USD` selects for trades the wallet actually committed to, and it is tested against a
+**running total over `MIN_COPY_WINDOW_MS`** (default 15 minutes) rather than against any single fill.
+
+That window is the whole gate. One order arrives as a burst of fills, and a position is often built
+across several orders over several minutes — one observed entry was 108 fills, another was $2,270
+assembled in four. Testing a single fill against a $300 floor rejects precisely the large, deliberate
+orders the floor exists to select for. Summing instead means the copy fires on whichever fill pushes
+the running total past the threshold, with no waiting.
+
+Totals are tracked per wallet **and** per outcome, so unrelated positions never pool into one number.
 
 ### Slippage is structural
 
@@ -412,29 +537,49 @@ the moment you need out. Marking at the ask would hide it.
 
 ### Trade log
 
-`logs/paper.log` and `logs/real.log`. Separate files, never interleaved, so virtual results can
-never be mistaken for real ones. Every balance-changing line carries the state *after* the action:
+**One file per bot**, named `logs/<label>-paper.log` or `logs/<label>-real.log`. The mode is in the
+*filename*, not just inside it: a paper result must never be readable as a real one however the file
+is later opened, copied or pasted. Separate files also make two strategies directly comparable —
+diffing two bots is diffing two files.
+
+Every balance-changing line carries the state *after* the action:
 
 ```
-02:37 GMT-3 BUY  LGD Gaming  @ 68.0¢ $  1.00  1.47sh slip +0.0¢
-  | bal $99.00 equity $99.99 real +$0.00 unreal -$0.01 pnl -$0.01 | Dota 2: LGD vs Xtreme (BO3)
-02:53 GMT-3 SELL LGD Gaming  @ 79.0¢ $  0.99  1.25sh slip -1.0¢
-  | bal $99.99 equity $99.99 real -$0.01 unreal +$0.00 pnl -$0.01 | EXIT 80.0¢ → 79.0¢ -$0.01
-02:37 GMT-3 SKIP Ultra Kill? |  | paper balance exhausted ($0.50 left, need $1)
-02:37 GMT-3 MARK | bal $97.00 equity $98.95 … pnl -$1.05 · 3 open · mark-to-market
+02:37 GMT-3 BUY    LGD Gaming    68.0¢     $1.00     1.47sh  slip +0.0¢ │ bal   $99.00 eq   $99.99 pnl  -$0.01 │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ first-hold-258 · 0ms · PAPER │ https://polymarket.com/event/dota2-lgd-xg-2026-08-15
+02:38 GMT-3 SKIP   LGD Gaming   │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ already entered this outcome once (re-entry disabled)  ×108 over 3m
+02:53 GMT-3 SELL   LGD Gaming    79.0¢     $0.99     1.25sh  slip -1.0¢ │ bal   $99.99 eq   $99.99 pnl  -$0.01 │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ PAPER EXIT · 64% of position · 80.0¢ → 79.0¢ · -$0.01 │ https://polymarket.com/event/dota2-lgd-xg-2026-08-15
+03:04 GMT-3 REDEEM LGD Gaming   100.0¢     $1.69     1.69sh             │ bal  $101.68 eq  $101.68 pnl  +$1.68 │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ WON · +$0.69 │ https://polymarket.com/event/dota2-lgd-xg-2026-08-15
+03:04 GMT-3 MARK                                                        │ bal  $101.68 eq  $101.68 pnl  +$1.68 │ real +$1.68 · open +$0.00 · 0 positions · 1 settled
 ```
+
+Every acted-on line carries a **market link**, so a trade in the log is one click from the book it
+was priced against.
 
 Skips record their reason but no balance, so `grep BUY` gives a clean trade history. An hourly
 `MARK` line records drift even when nothing trades.
 
+**Repeated skips are collapsed.** A wallet building a position emits one fill per resting order it
+crosses — a single entry produced **108** — and each one re-derives the same verdict. Written out,
+that buried the eleven lines that mattered under 184 that did not. Identical consecutive skips are
+counted and emitted once as `×108 over 3m`. The pending line is flushed before any real event and on
+shutdown, so nothing is lost and the file stays in order.
+
 ### Settlement
 
-Every 15 minutes the bot checks whether any held market has resolved, and books it: a winning
+Every `COPY_SETTLE_INTERVAL_MS` (default **30 minutes**) the bot checks whether any held market has
+resolved, and books it by the result of the game: a winning
 outcome pays **$1.00 a share**, a loser **$0.00**, a split whatever it settled at. That runs through
 the same credit path as a normal exit, so realised P&L stays in one place.
 
 Without this, a finished position sits marked at whatever the last bid was, forever — and the paper
 run never produces the only number it exists to produce.
+
+**Under `COPY_EXIT_MODE=manual` this is the only thing that ever closes a position**, which is the
+intended way to run paper: mirror their entries, ignore the noise in their sells, and let the game
+result decide. It matches the wallet being copied more closely than mirroring sells does — the
+tracked wallet holds 89% of positions to resolution and sells on only 4% of its fills. The sweep is
+paced independently of the timer that drives it, and is forced once on startup so a backlog built up
+while the bot was down is booked immediately rather than waiting for the first interval.
 
 One API detail worth knowing, because it silently breaks this: gamma's `/markets` filter **defaults
 to open markets** and returns zero rows for a settled one. `fetchResolution` passes `closed=true`
@@ -445,12 +590,43 @@ it is read behind a `closed` + `umaResolutionStatus === 'resolved'` check.
 > **Live mode:** settlement here is *accounting*. Real winnings must still be claimed on Polymarket —
 > the USDC does not arrive until the position is redeemed. The Telegram alert says so.
 
+### Live fills are read back from the exchange
+
+A live trade is recorded at the price the order response reports, not the one quoted before sending.
+That distinction is invisible in paper mode — which never places an order — and becomes wrong the
+moment `COPY_PAPER=false`, because realised P&L would otherwise be a restatement of our own pre-trade
+estimate, biased in the flattering direction.
+
+The response shape is not stable across client versions, so `parseFill` tries several spellings and
+**invents nothing** when it recognises none, leaving the caller to fall back to the quote. One
+subtlety is pinned by the selftest: amounts arrive as 6dp integers on some paths and plain decimals on
+others. The *price* is a ratio and is safe either way, but the share count is not — reading `1000000`
+as a million shares rather than one is a millionfold error — so a count is only reported when the
+scale is unambiguous, and otherwise derived from what was actually spent.
+
 ### Exits (`COPY_EXIT_MODE=auto`)
 
-When a copied wallet sells an outcome you hold, the position is closed **in full** — not
-proportionally. At these sizes proportional is unachievable: a $1 entry is a few shares, and a
-fraction of that lands under the exchange minimum, leaving dust that can never be closed. "They
-started getting out" is the signal.
+When a copied wallet sells an outcome you hold, the position is closed **in proportion to the
+fraction they sold** — sell 64% of their holding and 64% of yours goes.
+
+This used to close in full on any sell at all, and that was wrong in a way only live data exposed.
+The tracked wallet sold **1.3 shares of a 2,394-share position** — 0.06%, a rounding remainder — and
+the rule read it as "they are getting out" and shut a copy of a position they still held entirely.
+Re-entry is disabled, so it could never be rebuilt. It fired twice in a single afternoon.
+
+Scaling needs a denominator, so the bot keeps its own picture of **what the copied wallet holds**, in
+`copy_source_book`, accumulated from every fill it sees — including fills it does not act on, since
+under `manual` it never mirrors a sell but still has to count their buys. It is persisted rather than
+held in memory so a restart mid-position does not lose the denominator.
+
+Two guards keep the result tradeable rather than merely proportional:
+
+- a sell under **10%** of their holding is ignored outright as noise;
+- a proportional exit that would strand less than **1 share** closes the rest too, because a sub-dust
+  remainder cannot be sold into the book later.
+
+A position entered before the source book knew about it has no denominator, and closes in full — the
+old behaviour, kept deliberately rather than guessing a fraction.
 
 **Slippage does not block an exit.** On the way in, a worse price means a worse trade and skipping
 costs nothing; on the way out, refusing to sell leaves you holding something you decided to leave.
@@ -459,9 +635,13 @@ Only a completely empty bid side stops it, because then there is nothing to sell
 Exits free the position slot for `COPY_MAX_OPEN_POSITIONS`, but **never re-open the market for
 entry** — `copy_entered` is append-only, so a completed round trip cannot be re-entered.
 
-Note two accounting rules that follow from sells sharing a table with buys: the daily spend cap
-counts `BUY` rows only (or a round trip would burn the budget twice), and the open-position count
-excludes anything with a matching sell.
+Because exits can be partial, an open position is **net shares** — bought minus sold — not "a buy
+with no sell row". Under the old existence test the remainder of a partly-closed position vanished:
+never marked, never settled, silently dropped out of equity. Cost basis is apportioned with the
+shares, so a partial exit books its own slice of P&L and the remainder keeps the rest.
+
+One accounting rule follows from sells sharing a table with buys: the daily spend cap counts `BUY`
+rows only, or a round trip would burn the budget twice.
 
 ### Telegram control
 
@@ -469,14 +649,96 @@ Commands are restricted to `TELEGRAM_ADMIN_IDS` and the listener **refuses to ru
 empty** — `/copy on` spends real money, and channel membership is a weaker claim than identity.
 
 ```
-/copy on|off      mirror trades
+/copy on|off      the whole copy module
 /alerts on|off    notifications
 /status           modules, spend today, open positions, fill stats
+/balance          full account statement (alias /paper)
+/paper reset      start a new paper run (asks to confirm)
 /kill             stop copy trading immediately
 ```
 
 Both switches persist, so `/copy off` before a reboot stays off. Turning alerts off still records
 activity, so consensus history stays intact and turning them back on is seamless.
+
+### `/balance`
+
+Where the money is, what it did, and what is still at risk:
+
+```
+💰 PAPER ACCOUNT
+
+Start           $100.00
+Cash            $100.47
+Positions         $0.00
+─────────────────────
+Equity          $100.47
+Return           +0.47%
+
+P&L
+Realised         +$0.47
+Unrealised       +$0.00
+Total            +$0.47
+
+Record — 10 closed · 6W 4L · 60% win rate
+Staked $10.00 → returned +$0.47 · edge +4.70% of turnover
+🏆 +$0.96 Nigma Galaxy
+💀 -$1.00 BoomBoys
+
+Open (3) — $3.00 at risk, 3% of bankroll
+Ninjas in Pyjamas   76¢→ 82¢   +$0.08   +7.90%
+Team Liquid         55¢→ 61¢   +$0.11  +10.90%
+BoomBoys            45¢→ 44¢   -$0.02   -2.20%
+```
+
+Deliberately more than a balance. A single equity figure cannot answer the question a paper run
+exists to answer, because a run can sit at break-even with one large winner hiding nine losers —
+which is the shape the wallets being copied actually have. So it reports:
+
+- **Equity split into cash and positions**, since an equity number that is mostly unrealised marks
+  on open positions is a very different claim from one that is banked.
+- **Realised vs unrealised**, for the same reason. The session above closed at +$0.47 realised; four
+  hours earlier the same run showed +$1.14, of which $1.18 was unrealised and one position went on to
+  settle at zero.
+- **Edge as a share of turnover**, not of bankroll. `$10 staked → +$0.47` is +4.7% per dollar
+  traded, and that figure transfers to a different account size where "+0.47% return" does not.
+- **Every open position marked to the live bid**, with a `?` where the book could not be read rather
+  than a flat line that is really just unpriced.
+
+Positions are priced against the exchange when the command runs — a handful of requests, sequential
+so a 100-position book does not fire 100 at once. If that fails the command says so instead of
+reporting a stale number.
+
+`/status` keeps its one-line balance summary for a quick check; `/balance` is the statement.
+
+### `/paper reset`
+
+Starts a new run: new bankroll, realised P&L back to zero, **and the old run's trades discarded**.
+
+That last part is the point. Resetting the money alone is incoherent — the cash returns to the
+starting figure while the positions it bought stay open, so equity reads as the new bankroll *plus*
+holdings that were paid for with refunded money, and the closed-trade record still describes the run
+that was just thrown away. The trades go with the money, and the outcomes they held are released so
+those markets can be entered again.
+
+It asks first, naming what would be lost, because the trade record is usually the entire product of
+the run:
+
+```
+♻️ Reset the paper run?
+
+This discards:
+• 10 closed trades
+• 3 open positions
+• realised P&L of +$0.47
+
+New bankroll would be $100.00.
+
+Send /paper reset confirm to go ahead.
+```
+
+`/paper reset confirm 500` sets a different bankroll. **Live runs are refused outright** — reset only
+ever clears paper results, and real positions are never touched, including by a paper reset that
+happens to share an outcome with one. The append-only trade log keeps the old run either way.
 
 ## Notification latency
 
@@ -508,9 +770,17 @@ Details that make it safe:
 
 - **Filters run before the fast alert too**, so nothing below `MIN_TRADE_USD` or above
   `MAX_BUY_PRICE` reaches the channel early. A group under the threshold is simply announced later,
-  if it grows past it.
+  if it grows past it. Both paths call the *same* rule — written twice, they drift, and the symptom
+  is a "still filling" message that never completes because the flush rejected what the fast alert
+  had already promised.
 - **Edits only fire when the numbers change**, so a quiet group costs no API calls.
 - **A failed edit falls back to a new message** — a duplicate is better than a lost alert.
+- **A restart finishes the message it started.** The fills behind a provisional alert are not marked
+  seen until it completes, so a restart re-reads them and rebuilds the same group under the same key.
+  Holding the message id only in memory meant the flush posted a *second*, complete alert and left
+  the first stuck on `⏳ still filling…` permanently — during exactly the crash-loop the boot-streak
+  banner exists to signal. The id is persisted, and a provisional older than an hour is forgotten
+  rather than carried forever.
 - Order history and consensus need the trade committed to the database, which only happens once it
   stops filling. That is why they appear in the final edit rather than the first post.
 

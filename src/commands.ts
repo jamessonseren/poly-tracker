@@ -1,4 +1,4 @@
-import type { Config } from './config.js';
+import type { Config, CopyBotConfig } from './config.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
 import { escapeHtml } from './format.js';
@@ -10,9 +10,12 @@ const POLL_TIMEOUT_S = 25;
 
 const HELP = [
   '<b>Commands</b>',
-  '/copy on|off — mirror trades',
+  '/copy on|off — the whole copy module',
+  '/copy&lt;N&gt; on|off — one bot, independently',
   '/alerts on|off — notifications',
   '/status — current state',
+  '/balance [bot] — account statement, record and open positions',
+  "/paper reset [bot] — start that bot's run over (asks to confirm)",
   '/kill — stop copy trading now',
 ].join('\n');
 
@@ -43,6 +46,18 @@ export interface ModuleState {
  * listener refuses to run at all - failing closed is the only safe default for
  * a control surface.
  */
+/** The copy module's controls, wired in by the runner that owns them. */
+export interface CopyControls {
+  kill: () => void;
+  /** Every configured bot, in slot order. */
+  bots: () => Array<{ cfg: CopyBotConfig }>;
+  isEnabled: (id: number) => boolean;
+  setEnabled: (id: number, on: boolean) => void;
+  balance: (id: number) => Promise<string>;
+  resetPreview: (id: number) => { positions: number; closed: number; startBalance: number; realized: number };
+  resetPaper: (id: number, to: number) => Promise<string>;
+}
+
 export class CommandListener {
   private offset = 0;
   private running = false;
@@ -53,7 +68,8 @@ export class CommandListener {
     private readonly store: Store,
     private readonly notifier: TelegramNotifier,
     private readonly state: ModuleState,
-    private readonly onKill: () => void,
+    /** Owned by the copy runner, which holds the ledger these read and write. */
+    private readonly copy: CopyControls,
   ) {
     this.base = `https://api.telegram.org/bot${cfg.telegramBotToken}`;
   }
@@ -158,8 +174,15 @@ export class CommandListener {
     }
 
     // Strip the @botname Telegram appends in groups.
-    const [rawCmd, arg] = text.split(/\s+/);
+    const [rawCmd, arg, ...rest] = text.trim().split(/\s+/);
     const cmd = (rawCmd ?? '').split('@')[0]?.toLowerCase();
+
+    // `/copy2 on` - a bot's own switch, independent of the others.
+    const perBot = /^\/copy(\d+)$/.exec(cmd ?? '');
+    if (perBot) {
+      await this.toggleBot(Number(perBot[1]), arg);
+      return;
+    }
 
     switch (cmd) {
       case '/copy':
@@ -171,10 +194,33 @@ export class CommandListener {
       case '/status':
         await this.notifier.send(this.renderStatus());
         break;
+      case '/balance':
+      case '/paper':
+        // `/paper reset` is a different command wearing the same prefix; it
+        // used to fall through to the balance report and silently do nothing,
+        // which reads exactly like a reset that failed to take.
+        if (arg === 'reset') {
+          await this.paperReset(rest);
+          break;
+        }
+        // Marks every open position against the live book, so it is a handful
+        // of requests rather than a database read - report the failure instead
+        // of leaving the command looking dead.
+        try {
+          // `/balance` alone is enough when there is only one bot; with several
+          // it names which, rather than guessing.
+          const target = await this.pickBot(arg, 'balance');
+          if (!target) break;
+          await this.notifier.send(await this.copy.balance(target.cfg.id));
+        } catch (err) {
+          log.warn('balance report failed', err);
+          await this.notifier.send('⚠️ Could not price open positions just now — try again in a moment.');
+        }
+        break;
       case '/kill':
         this.state.copy = false;
         this.store.setModuleEnabled('copy', false);
-        this.onKill();
+        this.copy.kill();
         await this.notifier.send('🛑 <b>KILLED</b> — copy trading stopped. Alerts unaffected.\nRe-enable with /copy on');
         log.warn('kill switch used - copy trading disabled');
         break;
@@ -207,38 +253,181 @@ export class CommandListener {
     this.store.setModuleEnabled(name, on);
     log.info(`${name} module ${on ? 'enabled' : 'disabled'} via Telegram`);
 
-    const mode = name === 'copy' && on && this.cfg.copyPaper ? ' <i>(paper mode — no real orders)</i>' : '';
+    // Only claim 'no real orders' when that is true of every bot.
+    const allPaper = this.copy.bots().every((b) => b.cfg.paper);
+    const live = this.copy.bots().filter((b) => !b.cfg.paper).map((b) => b.cfg.label);
+    const mode =
+      name !== 'copy' || !on
+        ? ''
+        : allPaper
+          ? ' <i>(paper mode — no real orders)</i>'
+          : ` <i>(⚠️ LIVE: ${escapeHtml(live.join(', '))})</i>`;
     await this.notifier.send(`${on ? '✅' : '⏸'} <b>${name}</b> ${on ? 'ON' : 'OFF'}${mode}`);
   }
 
+  /**
+   * `/copy<N> on|off` - one bot's own switch.
+   *
+   * Independent of `/copy`, which gates the whole module: turning a single bot
+   * off leaves the others trading, which is the point of running several.
+   */
+  private async toggleBot(id: number, wanted?: string): Promise<void> {
+    const bot = this.copy.bots().find((b) => b.cfg.id === id);
+    if (!bot) {
+      const known = this.copy.bots().map((b) => `/copy${b.cfg.id}`).join(', ');
+      await this.notifier.send(
+        `❓ There is no copy bot ${id}.` + (known ? `\n\nConfigured: ${escapeHtml(known)}` : ''),
+      );
+      return;
+    }
+    if (wanted !== 'on' && wanted !== 'off') {
+      const state = this.copy.isEnabled(id) ? 'on' : 'off';
+      await this.notifier.send(
+        `<b>${escapeHtml(bot.cfg.label)}</b> is currently <b>${state}</b>.\n` +
+          `Usage: <code>/copy${id} on</code> or <code>/copy${id} off</code>`,
+      );
+      return;
+    }
+
+    const on = wanted === 'on';
+    this.copy.setEnabled(id, on);
+    log.info(`copy bot ${bot.cfg.label} ${on ? 'enabled' : 'disabled'} via Telegram`);
+
+    const note = on && !this.state.copy ? '\n\n⚠️ <i>The copy module itself is off — run /copy on.</i>' : '';
+    await this.notifier.send(
+      `${on ? '✅' : '⏸'} <b>${escapeHtml(bot.cfg.label)}</b> ${on ? 'ON' : 'OFF'}` +
+        `${bot.cfg.paper ? ' <i>(paper)</i>' : ' <b>⚠️ LIVE</b>'}${note}`,
+    );
+  }
+
+  /**
+   * Resolve `1` / `copy1` / a label to a bot, or explain the options.
+   *
+   * With one bot configured an omitted argument means that bot; with several it
+   * is ambiguous, and guessing would send money somewhere the operator did not
+   * name.
+   */
+  private async pickBot(arg: string | undefined, verb: string): Promise<{ cfg: CopyBotConfig } | null> {
+    const bots = this.copy.bots();
+    if (bots.length === 0) {
+      await this.notifier.send('<i>No copy bots configured.</i>');
+      return null;
+    }
+    if (arg === undefined) {
+      if (bots.length === 1) return bots[0] ?? null;
+      const list = bots.map((b) => `<code>/${verb} ${b.cfg.id}</code> — ${escapeHtml(b.cfg.label)}`).join('\n');
+      await this.notifier.send(`Which bot?\n\n${list}`);
+      return null;
+    }
+    const key = arg.toLowerCase().replace(/^copy/, '');
+    const found = bots.find((b) => String(b.cfg.id) === key || b.cfg.label.toLowerCase() === arg.toLowerCase());
+    if (!found) {
+      await this.notifier.send(`❓ No copy bot called <code>${escapeHtml(arg)}</code>.`);
+      return null;
+    }
+    return found;
+  }
+
+  /**
+   * `/paper reset [confirm] [amount]` - start a new paper run.
+   *
+   * Confirmation is required because this discards the trade record, and that
+   * record is usually the whole product of the run. The preview names what
+   * would be lost rather than asking abstractly.
+   */
+  private async paperReset(args: string[]): Promise<void> {
+    const named = args.find((a) => a !== 'confirm' && a !== 'yes' && Number.isNaN(Number(a)));
+    const target = await this.pickBot(named ?? (this.copy.bots().length === 1 ? undefined : args[0]), 'paper reset');
+    if (!target) return;
+    args = args.filter((a) => a !== String(target.cfg.id) && a.toLowerCase() !== target.cfg.label.toLowerCase());
+
+    // Per bot, not per module: with mixed modes a live bot sits beside paper
+    // ones, and only its own results are off limits.
+    if (!target.cfg.paper) {
+      await this.notifier.send(
+        `⚠️ <b>Refused</b> — <b>${escapeHtml(target.cfg.label)}</b> is LIVE.\n\n` +
+          '<i>Reset only ever clears paper results; real positions and their history are never touched.</i>',
+      );
+      return;
+    }
+
+    const confirmed = args.some((a) => a === 'confirm' || a === 'yes');
+    const amountArg = args.find((a) => a !== 'confirm' && a !== 'yes');
+    const amount = amountArg === undefined ? target.cfg.paperStartBalance : Number(amountArg);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      await this.notifier.send(`❓ <code>${escapeHtml(amountArg ?? '')}</code> is not a bankroll amount.`);
+      return;
+    }
+
+    if (!confirmed) {
+      const p = this.copy.resetPreview(target.cfg.id);
+      await this.notifier.send(
+        [
+          `♻️ <b>Reset ${escapeHtml(target.cfg.label)}?</b>`,
+          '',
+          'This discards:',
+          `• ${p.closed} closed trade${p.closed === 1 ? '' : 's'}`,
+          `• ${p.positions} open position${p.positions === 1 ? '' : 's'}`,
+          `• realised P&amp;L of ${p.realized >= 0 ? '+' : '-'}$${Math.abs(p.realized).toFixed(2)}`,
+          '',
+          `New bankroll would be <b>$${amount.toFixed(2)}</b>.`,
+          '',
+          `Send <code>/paper reset ${target.cfg.id} confirm${amountArg ? ` ${escapeHtml(amountArg)}` : ''}</code> to go ahead.`,
+        ].join('\n'),
+      );
+      return;
+    }
+
+    try {
+      await this.notifier.send(await this.copy.resetPaper(target.cfg.id, amount));
+      log.warn(`paper run reset to $${amount.toFixed(2)} via Telegram`);
+    } catch (err) {
+      log.error('paper reset failed', err);
+      await this.notifier.send('⚠️ Reset failed — nothing was changed. See the logs.');
+    }
+  }
+
   private renderStatus(): string {
-    const stats = this.store.copyStats();
-    const spent = this.store.spentToday();
     const lines = [
       '<b>poly-bot status</b>',
       '',
       `<b>Alerts:</b> ${this.state.alerts ? '✅ on' : '⏸ off'}`,
-      `<b>Copy:</b>   ${this.state.copy ? '✅ on' : '⏸ off'}${this.cfg.copyPaper ? ' <i>(paper)</i>' : ''}`,
-      '',
-      `<b>Copy wallets:</b> ${this.cfg.copyWallets.length}`,
-      `<b>Size:</b> $${this.cfg.copySizeUsd} · <b>max slip:</b> ${this.cfg.copyMaxSlippageCents}¢`,
-      `<b>Spent today:</b> $${spent.toFixed(2)} of $${this.cfg.copyDailySpendLimitUsd}`,
-      `<b>Open positions:</b> ${this.store.openCopyPositions()} of ${this.cfg.copyMaxOpenPositions}`,
-      '',
-      `<b>Copies:</b> ${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed`,
-      `<b>Exits:</b> ${this.cfg.copyExitMode}`,
+      `<b>Copy:</b>   ${this.state.copy ? '✅ on' : '⏸ off'}`,
     ];
 
-    if (this.cfg.copyPaper) {
-      const balance = this.store.getPaperBalance(this.cfg.paperStartBalance);
-      const start = this.store.getPaperStart(this.cfg.paperStartBalance);
-      const realized = this.store.getRealizedPnl();
+    // One block per bot. They have separate bankrolls and separate books, so a
+    // single combined figure would describe nothing that actually exists.
+    for (const bot of this.copy.bots()) {
+      const b = bot.cfg;
+      const stats = this.store.copyStats(b.id);
+      const spent = this.store.spentToday(b.id);
+      const open = this.store.openCopyPositions(b.id, b.paper);
+      const shape =
+        b.mode === 'consensus'
+          ? `consensus ${b.consensusCount}+ of ${b.wallets.length} · ${Math.round(b.consensusWindowMs / 60_000)}m`
+          : `mirror · ${b.wallets.length} wallet(s)`;
+
       lines.push(
         '',
-        `<b>Paper balance:</b> $${balance.toFixed(2)} <i>(from $${start.toFixed(2)})</i>`,
-        `<b>Realised P&amp;L:</b> ${realized >= 0 ? '+' : '-'}$${Math.abs(realized).toFixed(2)}`,
+        `<b>${escapeHtml(b.label)}</b> ${b.paper ? '<i>paper</i>' : '<b>⚠️ LIVE</b>'} — ${this.copy.isEnabled(b.id) ? '✅ on' : '⏸ off'}`,
+        `<code>${escapeHtml(shape)}</code>`,
+        `Size $${b.sizeUsd} · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,
+        `Spent today $${spent.toFixed(2)} of $${b.dailySpendLimitUsd} · open ${open} of ${b.maxOpenPositions}`,
+        `${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed`,
       );
+
+      if (b.paper) {
+        const balance = this.store.getPaperBalance(b.id, b.paperStartBalance);
+        const start = this.store.getPaperStart(b.id, b.paperStartBalance);
+        const realized = this.store.getRealizedPnl(b.id);
+        lines.push(
+          `Bankroll $${balance.toFixed(2)} <i>(from $${start.toFixed(2)})</i> · ` +
+            `realised ${realized >= 0 ? '+' : '-'}$${Math.abs(realized).toFixed(2)}`,
+        );
+      }
     }
+
+    if (this.copy.bots().length === 0) lines.push('', '<i>No copy bots configured.</i>');
     return lines.join('\n');
   }
 }

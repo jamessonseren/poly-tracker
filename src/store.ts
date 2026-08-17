@@ -10,6 +10,49 @@ const log = logger('store');
 const RETENTION_MS = 7 * 86_400_000;
 /** Esports verdicts are re-checked after this long; tags rarely change. */
 const EVENT_CACHE_TTL_MS = 14 * 86_400_000;
+/** Below this a remaining position is rounding dust rather than a holding. */
+const OPEN_DUST_SHARES = 0.01;
+
+export interface OpenPosition {
+  tokenId: string;
+  conditionId: string;
+  outcome: string;
+  title: string;
+  eventSlug: string;
+  shares: number;
+  cost: number;
+  entryPrice: number;
+}
+
+/**
+ * Net open position per token: shares bought minus shares sold.
+ *
+ * The existence of a SELL row is not enough to call a position closed. Exits
+ * are scaled to what the copied wallet sold, so a wallet trimming a third of
+ * its holding leaves two thirds that still has to be marked, settled and
+ * reported - under the old "any sell closes it" rule that remainder became
+ * invisible: never marked, never redeemed, silently dropped from equity.
+ *
+ * Cost is apportioned to the shares that remain, so a partial exit books its
+ * own slice of P&L and the open remainder keeps the rest of the basis.
+ * Placeholders are (paper, paper).
+ */
+const NET_POSITION_SQL = `
+  SELECT b.token_id AS tokenId, b.conditionId, b.outcome, b.title, b.eventSlug,
+         b.shares - COALESCE(s.sold, 0) AS shares,
+         b.cost * (b.shares - COALESCE(s.sold, 0)) / b.shares AS cost,
+         b.cost / b.shares AS entryPrice
+    FROM (SELECT token_id, MIN(condition_id) AS conditionId, MIN(outcome) AS outcome,
+                 MIN(title) AS title, MIN(event_slug) AS eventSlug,
+                 SUM(shares) AS shares, SUM(usd) AS cost
+            FROM copy_positions
+           WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ?
+           GROUP BY token_id) b
+    LEFT JOIN (SELECT token_id, SUM(shares) AS sold
+                 FROM copy_positions
+                WHERE status = 'filled' AND side = 'SELL' AND bot = ? AND paper = ?
+                GROUP BY token_id) s ON s.token_id = b.token_id
+   WHERE b.shares > 0 AND b.shares - COALESCE(s.sold, 0) > ${OPEN_DUST_SHARES}`;
 
 export class Store {
   private readonly db: Database.Database;
@@ -86,14 +129,52 @@ export class Store {
       -- forever, so this is an append-only ledger rather than open positions:
       -- closing a position must not make it eligible again.
       CREATE TABLE IF NOT EXISTS copy_entered (
-        token_id      TEXT PRIMARY KEY,
-        condition_id  TEXT NOT NULL,
-        outcome       TEXT NOT NULL,
-        entered_at    INTEGER NOT NULL
+        bot           INTEGER NOT NULL,
+        token_id      TEXT    NOT NULL,
+        condition_id  TEXT    NOT NULL,
+        outcome       TEXT    NOT NULL,
+        entered_at    INTEGER NOT NULL,
+        PRIMARY KEY (bot, token_id)
+      );
+
+      -- What the COPIED wallet holds of each outcome, accumulated from the
+      -- fills we watch. Without it a sell carries no scale: a wallet trimming
+      -- 1 share of a 2,400-share position and one closing out entirely look
+      -- identical in the feed, and both would shut our position. Persisted
+      -- rather than held in memory so a restart mid-position does not lose the
+      -- denominator and fall back to closing in full.
+      CREATE TABLE IF NOT EXISTS copy_source_book (
+        token_id   TEXT PRIMARY KEY,
+        shares     REAL    NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      -- Chain logs are not delivered exactly once: a reorg re-emits them, and a
+      -- resubscribe can replay a block already handled. Every delivery folds
+      -- into the source book, so a duplicate inflates what we believe the
+      -- copied wallet holds - which makes a genuine exit look like noise and be
+      -- ignored. (txHash, logIndex) identifies a fill exactly.
+      CREATE TABLE IF NOT EXISTS copy_seen_fills (
+        tx_hash   TEXT    NOT NULL,
+        log_index INTEGER NOT NULL,
+        seen_at   INTEGER NOT NULL,
+        PRIMARY KEY (tx_hash, log_index)
+      );
+      CREATE INDEX IF NOT EXISTS idx_copy_seen_fills_at ON copy_seen_fills (seen_at);
+
+      -- Provisional ("still filling") alerts already posted to the channel.
+      -- Held in the database rather than in memory so a restart can finish the
+      -- message it started instead of orphaning it and posting a second one.
+      CREATE TABLE IF NOT EXISTS live_alerts (
+        group_key  TEXT PRIMARY KEY,
+        message_id INTEGER NOT NULL,
+        size       REAL    NOT NULL,
+        created_at INTEGER NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS copy_positions (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        bot           INTEGER NOT NULL,
         token_id      TEXT    NOT NULL,
         condition_id  TEXT    NOT NULL,
         outcome       TEXT    NOT NULL,
@@ -124,6 +205,65 @@ export class Store {
         tracking_since INTEGER NOT NULL
       );
     `);
+
+    this.migrateCopyToBots();
+  }
+
+  /**
+   * Bring a pre-multi-bot database up to the per-bot schema.
+   *
+   * The copy tables gained a `bot` column and `copy_entered` a composite key,
+   * neither of which `CREATE TABLE IF NOT EXISTS` applies to a table that
+   * already exists - and sqlite cannot alter a primary key in place. The old
+   * rows describe a single unnamed bot with one shared bankroll, which has no
+   * faithful translation into per-bot books, so they are dropped and every bot
+   * starts clean. The run they describe is preserved in the trade log, which is
+   * append-only and never touched here.
+   */
+  private migrateCopyToBots(): void {
+    const cols = this.db.prepare('PRAGMA table_info(copy_positions)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'bot')) return;
+
+    const held = (this.db.prepare('SELECT COUNT(*) AS n FROM copy_positions').get() as { n: number }).n;
+    log.warn(`migrating ${held} copy row(s) to the per-bot schema - paper history is reset, trade log kept`);
+
+    this.db.transaction(() => {
+      this.db.exec(`
+        DROP TABLE IF EXISTS copy_positions;
+        DROP TABLE IF EXISTS copy_entered;
+        CREATE TABLE copy_entered (
+          bot           INTEGER NOT NULL,
+          token_id      TEXT    NOT NULL,
+          condition_id  TEXT    NOT NULL,
+          outcome       TEXT    NOT NULL,
+          entered_at    INTEGER NOT NULL,
+          PRIMARY KEY (bot, token_id)
+        );
+        CREATE TABLE copy_positions (
+          id            INTEGER PRIMARY KEY AUTOINCREMENT,
+          bot           INTEGER NOT NULL,
+          token_id      TEXT    NOT NULL,
+          condition_id  TEXT    NOT NULL,
+          outcome       TEXT    NOT NULL,
+          title         TEXT    NOT NULL,
+          event_slug    TEXT    NOT NULL,
+          source_wallet TEXT    NOT NULL,
+          source_price  REAL    NOT NULL,
+          side          TEXT    NOT NULL,
+          fill_price    REAL    NOT NULL,
+          usd           REAL    NOT NULL,
+          shares        REAL    NOT NULL,
+          paper         INTEGER NOT NULL,
+          status        TEXT    NOT NULL,
+          order_id      TEXT,
+          detail        TEXT,
+          created_at    INTEGER NOT NULL
+        );
+        CREATE INDEX idx_copy_positions_at ON copy_positions (created_at);
+        CREATE INDEX idx_copy_positions_token ON copy_positions (token_id);
+        DELETE FROM meta WHERE k IN ('paper_balance', 'paper_start_balance', 'paper_realized_pnl');
+      `);
+    })();
   }
 
   // ── meta ──────────────────────────────────────────────────────────────
@@ -140,8 +280,8 @@ export class Store {
   // ── copy trading ──────────────────────────────────────────────────────
 
   /** Has this outcome ever been entered? Re-entry is permanently refused. */
-  hasEnteredBefore(tokenId: string): boolean {
-    return this.db.prepare('SELECT 1 FROM copy_entered WHERE token_id = ?').get(tokenId) !== undefined;
+  hasEnteredBefore(bot: number, tokenId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM copy_entered WHERE bot = ? AND token_id = ?').get(bot, tokenId) !== undefined;
   }
 
   /**
@@ -150,19 +290,22 @@ export class Store {
    * The insert IS the claim, so two signals arriving in the same tick cannot
    * both pass the check and open two positions in one market.
    */
-  claimEntry(tokenId: string, conditionId: string, outcome: string): boolean {
+  claimEntry(bot: number, tokenId: string, conditionId: string, outcome: string): boolean {
     const res = this.db
-      .prepare('INSERT OR IGNORE INTO copy_entered (token_id, condition_id, outcome, entered_at) VALUES (?, ?, ?, ?)')
-      .run(tokenId, conditionId, outcome, Date.now());
+      .prepare(
+        'INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, entered_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(bot, tokenId, conditionId, outcome, Date.now());
     return res.changes > 0;
   }
 
   /** Undo a claim when the order never actually went through. */
-  releaseEntry(tokenId: string): void {
-    this.db.prepare('DELETE FROM copy_entered WHERE token_id = ?').run(tokenId);
+  releaseEntry(bot: number, tokenId: string): void {
+    this.db.prepare('DELETE FROM copy_entered WHERE bot = ? AND token_id = ?').run(bot, tokenId);
   }
 
   recordCopy(row: {
+    bot: number;
     tokenId: string;
     conditionId: string;
     outcome: string;
@@ -182,11 +325,12 @@ export class Store {
     this.db
       .prepare(
         `INSERT INTO copy_positions
-           (token_id, condition_id, outcome, title, event_slug, source_wallet, side,
+           (bot, token_id, condition_id, outcome, title, event_slug, source_wallet, side,
             source_price, fill_price, usd, shares, paper, status, order_id, detail, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
+        row.bot,
         row.tokenId,
         row.conditionId,
         row.outcome,
@@ -212,35 +356,31 @@ export class Store {
    * BUY only: sell rows carry their proceeds in the same column, and counting
    * those as spending would let a round trip burn the daily budget twice.
    */
-  spentToday(): number {
+  spentToday(bot: number): number {
     const midnight = new Date();
     midnight.setHours(0, 0, 0, 0);
     const row = this.db
       .prepare(
-        "SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions WHERE status = 'filled' AND side = 'BUY' AND created_at >= ?",
+        "SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions" +
+          " WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND created_at >= ?",
       )
-      .get(midnight.getTime()) as { usd: number };
+      .get(bot, midnight.getTime()) as { usd: number };
     return row?.usd ?? 0;
   }
 
   /** Positions currently held - closed ones free a slot again. */
-  openCopyPositions(): number {
-    const row = this.db
-      .prepare(
-        `SELECT COUNT(*) AS n FROM copy_positions
-          WHERE status = 'filled' AND side = 'BUY'
-            AND token_id NOT IN (
-              SELECT token_id FROM copy_positions WHERE status = 'filled' AND side = 'SELL'
-            )`,
-      )
-      .get() as { n: number };
+  openCopyPositions(bot: number, paper: boolean): number {
+    const p = paper ? 1 : 0;
+    const row = this.db.prepare(`SELECT COUNT(*) AS n FROM (${NET_POSITION_SQL})`).get(bot, p, bot, p) as {
+      n: number;
+    };
     return row?.n ?? 0;
   }
 
-  copyStats(): { filled: number; skipped: number; failed: number; usd: number } {
+  copyStats(bot: number): { filled: number; skipped: number; failed: number; usd: number } {
     const rows = this.db
-      .prepare('SELECT status, COUNT(*) n, COALESCE(SUM(usd),0) usd FROM copy_positions GROUP BY status')
-      .all() as Array<{ status: string; n: number; usd: number }>;
+      .prepare('SELECT status, COUNT(*) n, COALESCE(SUM(usd),0) usd FROM copy_positions WHERE bot = ? GROUP BY status')
+      .all(bot) as Array<{ status: string; n: number; usd: number }>;
     const get = (s: string) => rows.find((r) => r.status === s)?.n ?? 0;
     return {
       filled: get('filled'),
@@ -255,84 +395,199 @@ export class Store {
    * persisted after, so a restart resumes the run instead of topping the
    * balance back up and losing the drawdown.
    */
-  getPaperBalance(initial: number): number {
-    const v = this.getMeta('paper_balance');
+  getPaperBalance(bot: number, initial: number): number {
+    const v = this.getMeta(`paper_balance_${bot}`);
     if (v === undefined) {
-      this.setMeta('paper_balance', String(initial));
-      this.setMeta('paper_start_balance', String(initial));
+      this.setMeta(`paper_balance_${bot}`, String(initial));
+      this.setMeta(`paper_start_balance_${bot}`, String(initial));
       return initial;
     }
     return Number(v);
   }
 
-  setPaperBalance(value: number): void {
-    this.setMeta('paper_balance', String(value));
+  setPaperBalance(bot: number, value: number): void {
+    this.setMeta(`paper_balance_${bot}`, String(value));
   }
 
   /** What the bankroll started at, for reporting total return. */
-  getPaperStart(fallback: number): number {
-    return Number(this.getMeta('paper_start_balance') ?? fallback);
+  getPaperStart(bot: number, fallback: number): number {
+    return Number(this.getMeta(`paper_start_balance_${bot}`) ?? fallback);
   }
 
   /** Realised P&L booked so far, kept separately from the balance. */
-  getRealizedPnl(): number {
-    return Number(this.getMeta('paper_realized_pnl') ?? '0');
+  getRealizedPnl(bot: number): number {
+    return Number(this.getMeta(`paper_realized_pnl_${bot}`) ?? '0');
   }
 
-  addRealizedPnl(delta: number): number {
-    const next = this.getRealizedPnl() + delta;
-    this.setMeta('paper_realized_pnl', String(next));
+  addRealizedPnl(bot: number, delta: number): number {
+    const next = this.getRealizedPnl(bot) + delta;
+    this.setMeta(`paper_realized_pnl_${bot}`, String(next));
     return next;
   }
 
   /** Our open position in one outcome, or undefined if we hold none. */
-  findOpenPosition(
-    tokenId: string,
-    paper: boolean,
-  ): { tokenId: string; outcome: string; title: string; shares: number; cost: number; entryPrice: number } | undefined {
+  findOpenPosition(bot: number, tokenId: string, paper: boolean): OpenPosition | undefined {
+    const p = paper ? 1 : 0;
     return this.db
-      .prepare(
-        `SELECT token_id AS tokenId, outcome, title, shares, usd AS cost, fill_price AS entryPrice
-           FROM copy_positions
-          WHERE token_id = ? AND paper = ? AND status = 'filled' AND side = 'BUY'
-            AND token_id NOT IN (
-              SELECT token_id FROM copy_positions WHERE status = 'filled' AND side = 'SELL' AND paper = ?
-            )
-          LIMIT 1`,
-      )
-      .get(tokenId, paper ? 1 : 0, paper ? 1 : 0) as
-      | { tokenId: string; outcome: string; title: string; shares: number; cost: number; entryPrice: number }
-      | undefined;
+      .prepare(`${NET_POSITION_SQL} AND b.token_id = ? LIMIT 1`)
+      .get(bot, p, bot, p, tokenId) as OpenPosition | undefined;
   }
 
-  /** Filled buys with no matching sell - what we still hold. */
-  openPositions(paper: boolean): Array<{ tokenId: string; outcome: string; shares: number; cost: number }> {
+  /** What we still hold, net of any partial exits. */
+  openPositions(bot: number, paper: boolean): OpenPosition[] {
+    const p = paper ? 1 : 0;
+    return this.db.prepare(NET_POSITION_SQL).all(bot, p, bot, p) as OpenPosition[];
+  }
+
+  /**
+   * Round trips that are fully closed, newest first.
+   *
+   * P&L is proceeds minus cost across every row for the outcome, so it covers
+   * a position closed in several partial exits as naturally as one sold in a
+   * single go. Settlement rows are ordinary SELLs - a loser is a sell for $0 -
+   * which is what keeps redeemed positions in the record alongside traded ones.
+   */
+  closedTrades(bot: number, paper: boolean): Array<{
+    tokenId: string;
+    outcome: string;
+    title: string;
+    eventSlug: string;
+    cost: number;
+    pnl: number;
+    closedAt: number;
+  }> {
     return this.db
       .prepare(
-        `SELECT token_id AS tokenId, outcome, shares, usd AS cost
+        `SELECT token_id AS tokenId, MIN(outcome) AS outcome, MIN(title) AS title,
+                MIN(event_slug) AS eventSlug,
+                SUM(CASE WHEN side = 'BUY' THEN usd ELSE 0 END) AS cost,
+                SUM(CASE WHEN side = 'SELL' THEN usd ELSE -usd END) AS pnl,
+                MAX(created_at) AS closedAt
            FROM copy_positions
-          WHERE status = 'filled' AND side = 'BUY' AND paper = ?
-            AND token_id NOT IN (
-              SELECT token_id FROM copy_positions WHERE status = 'filled' AND side = 'SELL' AND paper = ?
-            )`,
+          WHERE status = 'filled' AND bot = ? AND paper = ?
+          GROUP BY token_id
+         HAVING SUM(CASE WHEN side = 'BUY' THEN shares ELSE -shares END) <= ?
+            AND SUM(CASE WHEN side = 'BUY' THEN shares ELSE 0 END) > 0
+          ORDER BY closedAt DESC`,
       )
-      .all(paper ? 1 : 0, paper ? 1 : 0) as Array<{
+      .all(bot, paper ? 1 : 0, OPEN_DUST_SHARES) as Array<{
       tokenId: string;
       outcome: string;
-      shares: number;
+      title: string;
+      eventSlug: string;
       cost: number;
+      pnl: number;
+      closedAt: number;
     }>;
+  }
+
+  /**
+   * Wipe the paper trading record so a new run starts clean.
+   *
+   * Resetting the bankroll alone is incoherent: the cash goes back to the
+   * starting figure while the positions it bought stay open, so equity reads
+   * as the new bankroll PLUS holdings that were paid for with refunded money,
+   * and the closed-trade record still describes the previous run. The point of
+   * a reset is a fresh measurement window, so the trades go with the money.
+   *
+   * Live rows are never touched. `copy_entered` has no paper flag - it predates
+   * the split - so an outcome is only released when no live position holds it.
+   */
+  resetPaperRun(bot: number): { positions: number; entries: number } {
+    return this.db.transaction(() => {
+      const positions = this.db.prepare('DELETE FROM copy_positions WHERE bot = ? AND paper = 1').run(bot).changes;
+      // Only this bot's claims, and only where it holds no live position on the
+      // same outcome - a paper reset must never unlock a real one.
+      const entries = this.db
+        .prepare(
+          `DELETE FROM copy_entered
+            WHERE bot = ?
+              AND token_id NOT IN (SELECT token_id FROM copy_positions WHERE bot = ? AND paper = 0)`,
+        )
+        .run(bot, bot).changes;
+      return { positions, entries };
+    })();
+  }
+
+  /**
+   * Claim one chain log. False means it has already been handled.
+   *
+   * The insert is the claim, so two deliveries racing cannot both win.
+   */
+  claimFill(txHash: string, logIndex: number, now = Date.now()): boolean {
+    const res = this.db
+      .prepare('INSERT OR IGNORE INTO copy_seen_fills (tx_hash, log_index, seen_at) VALUES (?, ?, ?)')
+      .run(txHash, logIndex, now);
+    return res.changes > 0;
+  }
+
+  // ── provisional alerts, so a restart can finish them ──────────────────
+
+  rememberLiveAlert(groupKey: string, messageId: number, size: number, now = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO live_alerts (group_key, message_id, size, created_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(group_key) DO UPDATE SET message_id = excluded.message_id, size = excluded.size`,
+      )
+      .run(groupKey, messageId, size, now);
+  }
+
+  updateLiveAlertSize(groupKey: string, size: number): void {
+    this.db.prepare('UPDATE live_alerts SET size = ? WHERE group_key = ?').run(size, groupKey);
+  }
+
+  forgetLiveAlert(groupKey: string): void {
+    this.db.prepare('DELETE FROM live_alerts WHERE group_key = ?').run(groupKey);
+  }
+
+  /** Provisional alerts still awaiting completion, newer than `maxAgeMs`. */
+  liveAlerts(maxAgeMs: number, now = Date.now()): Array<{ groupKey: string; messageId: number; size: number }> {
+    const cutoff = now - maxAgeMs;
+    // Anything older will never be completed - its fills were marked seen long
+    // ago - so drop it rather than carrying it forever.
+    this.db.prepare('DELETE FROM live_alerts WHERE created_at < ?').run(cutoff);
+    return this.db
+      .prepare('SELECT group_key AS groupKey, message_id AS messageId, size FROM live_alerts')
+      .all() as Array<{ groupKey: string; messageId: number; size: number }>;
+  }
+
+  // ── the copied wallet's own book ──────────────────────────────────────
+
+  /**
+   * Fold one of their fills into our picture of what they hold.
+   *
+   * Returns the position size BEFORE this fill, which is the denominator a
+   * sell needs: "they sold 1,454 of the 2,270 they held" is only answerable
+   * against the holding as it stood when the sell arrived.
+   */
+  applySourceFill(tokenId: string, side: 'BUY' | 'SELL', shares: number, now = Date.now()): number {
+    const before = this.getSourceShares(tokenId);
+    const after = Math.max(0, side === 'BUY' ? before + shares : before - shares);
+    this.db
+      .prepare(
+        `INSERT INTO copy_source_book (token_id, shares, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(token_id) DO UPDATE SET shares = excluded.shares, updated_at = excluded.updated_at`,
+      )
+      .run(tokenId, after, now);
+    return before;
+  }
+
+  getSourceShares(tokenId: string): number {
+    const row = this.db.prepare('SELECT shares FROM copy_source_book WHERE token_id = ?').get(tokenId) as
+      | { shares: number }
+      | undefined;
+    return row?.shares ?? 0;
   }
 
   // ── module on/off, persisted across restarts ──────────────────────────
 
-  isModuleEnabled(name: 'alerts' | 'copy', fallback: boolean): boolean {
+  isModuleEnabled(name: string, fallback: boolean): boolean {
     const v = this.getMeta(`module_${name}`);
     if (v === undefined) return fallback;
     return v === '1';
   }
 
-  setModuleEnabled(name: 'alerts' | 'copy', on: boolean): void {
+  setModuleEnabled(name: string, on: boolean): void {
     this.setMeta(`module_${name}`, on ? '1' : '0');
   }
 
@@ -609,7 +864,11 @@ export class Store {
     const seen = this.db.prepare('DELETE FROM seen_trades WHERE seen_at < ?').run(cutoff);
     const acts = this.db.prepare('DELETE FROM activity WHERE ts < ?').run(cutoff);
     const cons = this.db.prepare('DELETE FROM consensus_sent WHERE sent_at < ?').run(cutoff);
-    const total = seen.changes + acts.changes + cons.changes;
+    const fills = this.db.prepare('DELETE FROM copy_seen_fills WHERE seen_at < ?').run(cutoff);
+    // Safe to drop: a market untouched for a week has long since resolved, so
+    // no exit will ever need its denominator again.
+    const book = this.db.prepare('DELETE FROM copy_source_book WHERE updated_at < ?').run(cutoff);
+    const total = seen.changes + acts.changes + cons.changes + fills.changes + book.changes;
     if (total > 0) log.debug(`pruned ${total} rows older than 7d`);
   }
 
