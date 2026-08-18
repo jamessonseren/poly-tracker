@@ -19,7 +19,8 @@
     "preflight": "tsx src/scripts/preflight.ts",
     "check:targets": "tsx src/scripts/analyze-targets.ts",
     "rank:bots": "tsx src/scripts/rank-bots.ts",
-    "trace:deposit": "tsx src/scripts/trace-deposit.ts"
+    "trace:deposit": "tsx src/scripts/trace-deposit.ts",
+    "check:activity": "tsx src/scripts/activity.ts"
   },
   "dependencies": {
     "@polymarket/clob-client": "^5.8.1",
