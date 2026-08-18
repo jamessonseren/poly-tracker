@@ -9,6 +9,7 @@ import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
 import { OrderPlacer } from './clob.js';
 import { Copier, type CopyDecision, type MarketMeta } from './copier.js';
+import { CollateralReader } from './collateral.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
@@ -51,6 +52,8 @@ export class CopyRunner {
   private readonly bots: BotRuntime[];
   private readonly placer: OrderPlacer | null;
   private readonly classifier: MarketClassifier;
+  /** Reads the real account. Present only when some bot trades live. */
+  private readonly collateral: CollateralReader | undefined;
   /** tokenId -> market, so repeated signals on one market cost no lookups. */
   private readonly marketCache = new Map<string, MarketMeta | null>();
   private queue: Promise<void> = Promise.resolve();
@@ -75,8 +78,22 @@ export class CopyRunner {
         ? null
         : new OrderPlacer(cfg.copyPrivateKey, cfg.copyFunder, cfg.copySignatureType);
 
+    // One reader for every live bot: they share the funder, because there is
+    // only one of it, and viem shares the socket underneath.
+    const collateral =
+      cfg.copyFunder && cfg.copyBots.some((b) => !b.paper)
+        ? new CollateralReader(cfg.polygonRpcUrl, cfg.copyFunder)
+        : undefined;
+    this.collateral = collateral;
+
     this.bots = cfg.copyBots.map((bot) => {
-      const ledger = new PaperLedger(store, bot.id, bot.paperStartBalance, bot.paper);
+      const ledger = new PaperLedger(
+        store,
+        bot.id,
+        bot.paperStartBalance,
+        bot.paper,
+        bot.paper ? undefined : collateral,
+      );
       return {
         cfg: bot,
         ledger,
@@ -264,6 +281,19 @@ export class CopyRunner {
     );
 
     await this.notifier.send(this.render(bot, decision, snapshot, market));
+  }
+
+  /**
+   * The real money behind a LIVE bot, for anything that would otherwise print
+   * its configured bankroll.
+   *
+   * null for a paper bot, which HAS no real account, and null when the chain
+   * cannot be read - a caller must say "unknown" rather than show a zero that
+   * reads as an empty wallet.
+   */
+  async liveCash(bot: BotRuntime): Promise<number | null> {
+    if (bot.cfg.paper || !this.collateral) return null;
+    return this.collateral.balance();
   }
 
   /** One bot's bankroll state, for /status and the periodic mark. */
@@ -575,6 +605,7 @@ export class CopyRunner {
       `<b>${bot.cfg.paper ? 'Paper balance' : 'Balance'}:</b> $${snap.balance.toFixed(2)}`,
       `<b>Equity:</b> $${snap.equity.toFixed(2)} <i>(from $${snap.startBalance.toFixed(2)})</i>`,
       `<b>Realised:</b> ${money(snap.realized)} · <b>total P&amp;L:</b> ${money(snap.totalPnl)}`,
+      `<b>Record:</b> ${this.recordSummary(bot)}`,
       ...(bot.cfg.paper
         ? []
         : ['', '<i>Winnings must still be claimed on Polymarket — settlement here is accounting only.</i>']),
@@ -613,6 +644,21 @@ export class CopyRunner {
 
     this.marketCache.set(tokenId, meta);
     return meta;
+  }
+
+  /**
+   * Closed-trade record for Telegram footers.
+   *
+   * Same definition as /status: a fully closed outcome is a win if P&L > 0.
+   * Scratch trades (exactly $0) count in the denominator, not as W or L.
+   */
+  private recordSummary(bot: BotRuntime): string {
+    const closed = this.store.closedTrades(bot.cfg.id, bot.cfg.paper);
+    if (closed.length === 0) return 'nothing closed yet';
+    const wins = closed.filter((t) => t.pnl > 0).length;
+    const losses = closed.filter((t) => t.pnl < 0).length;
+    const rate = (wins / closed.length) * 100;
+    return `${wins}W ${losses}L · ${rate.toFixed(0)}% (${closed.length} closed)`;
   }
 
   private render(bot: BotRuntime, d: CopyDecision, snap?: LedgerSnapshot, market?: MarketMeta | null): string {
@@ -661,6 +707,7 @@ export class CopyRunner {
         `<b>${paper ? 'Paper balance' : 'Balance'}:</b> $${snap.balance.toFixed(2)}`,
         `<b>Equity:</b> $${snap.equity.toFixed(2)} <i>(from $${snap.startBalance.toFixed(2)})</i>`,
         `<b>P&amp;L:</b> ${money(snap.totalPnl)} · realised ${money(snap.realized)} · open ${money(snap.unrealized)}`,
+        `<b>Record:</b> ${this.recordSummary(bot)}`,
         `<b>Open positions:</b> ${snap.openPositions}`,
       );
     }

@@ -376,7 +376,16 @@ export function renderAlert(
 export interface StartupState {
   alerts: boolean;
   copy: boolean;
-  bots: Array<{ cfg: CopyBotConfig; enabled: boolean }>;
+  bots: Array<{
+    cfg: CopyBotConfig;
+    enabled: boolean;
+    /**
+     * Real collateral behind a LIVE bot. null for a paper bot, and null when
+     * the chain could not be read - the two are reported differently, because
+     * "no account" and "could not look" are not the same claim.
+     */
+    liveCash?: number | null;
+  }>;
 }
 
 /**
@@ -409,7 +418,10 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
   );
   lines.push(`Trade feed: REST, polled every ${Math.round(cfg.pollIntervalMs / 1000)}s`);
 
-  const bots = state?.bots ?? cfg.copyBots.map((b) => ({ cfg: b, enabled: b.enabled }));
+  // The fallback has no account read, so a live bot reports "unreadable"
+  // rather than borrowing the paper bankroll.
+  const bots: StartupState['bots'] =
+    state?.bots ?? cfg.copyBots.map((b) => ({ cfg: b, enabled: b.enabled, liveCash: null }));
   lines.push('');
   if (bots.length === 0) {
     lines.push('🤖 <b>COPY</b> — not configured');
@@ -427,7 +439,7 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
     lines.push(
       `Chain feed: ${cfg.polygonRpcUrl.startsWith('ws') ? 'websocket (~2s)' : 'http polling (2s) — wss:// is faster and cheaper'}`,
     );
-    for (const { cfg: b, enabled } of bots) {
+    for (const { cfg: b, enabled, liveCash } of bots) {
       const shape =
         b.mode === 'consensus'
           ? `consensus ${b.consensusCount}+ of ${b.wallets.length} within ${Math.round(b.consensusWindowMs / 60_000)}m`
@@ -435,10 +447,18 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
       lines.push(
         `• <b>${escapeHtml(b.label)}</b> — ${onOff(enabled)} · ${b.paper ? 'paper' : '<b>⚠️ LIVE</b>'}`,
       );
+      // A live bot has no bankroll - PAPER_START_BALANCE is the virtual figure
+      // live mode ignores entirely, and printing it announced "$100.00" over an
+      // account holding $10.49. Live reports the real collateral instead.
+      const money = b.paper
+        ? `bankroll ${usd(b.paperStartBalance)}`
+        : liveCash === null || liveCash === undefined
+          ? 'account <b>unreadable</b>'
+          : `account <b>${usd(liveCash)}</b>`;
       lines.push(
         `  <i>${escapeHtml(shape)} · ${usd(b.sizeUsd)}/entry · ` +
           `${b.minCopyUsd > 0 ? `floor ${usd(b.minCopyUsd)}/${Math.round(b.minCopyWindowMs / 60_000)}m · ` : ''}` +
-          `exits ${b.exitMode} · bankroll ${usd(b.paperStartBalance)}</i>`,
+          `exits ${b.exitMode} · ${money}</i>`,
       );
     }
   }

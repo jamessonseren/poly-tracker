@@ -15,6 +15,7 @@ import { createPublicClient, formatUnits, http, webSocket } from 'viem';
 import { polygon } from 'viem/chains';
 import { privateKeyToAccount } from 'viem/accounts';
 import { ConfigError, loadConfig } from '../config.js';
+import { COLLATERAL_TOKEN } from '../copy/collateral.js';
 import { EXCHANGE_ADDRESS } from '../copy/onchain.js';
 
 /**
@@ -30,7 +31,7 @@ import { EXCHANGE_ADDRESS } from '../copy/onchain.js';
  * is stale too, but harmless - it is never read on the order path, which uses
  * only the exchange addresses.
  */
-const PUSD = '0xc011a7e12a19f7b1f670d46f03b03f3342e82dfb' as const;
+const PUSD = COLLATERAL_TOKEN;
 /** Legacy collateral, still reported for context so a migration is visible. */
 const USDC_E = '0x2791bca1f2de4661ed88a30c99a7a9449aa84174' as const;
 

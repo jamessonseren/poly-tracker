@@ -147,7 +147,15 @@ async function main(): Promise<void> {
   await tracker.announceStartup({
     alerts: modules.alerts,
     copy: modules.copy,
-    bots: copyRunner.roster.map((b) => ({ cfg: b.cfg, enabled: copyRunner.isEnabled(b) })),
+    // The real account is read once here so a LIVE bot announces its actual
+    // money rather than the virtual bankroll it never uses.
+    bots: await Promise.all(
+      copyRunner.roster.map(async (b) => ({
+        cfg: b.cfg,
+        enabled: copyRunner.isEnabled(b),
+        liveCash: await copyRunner.liveCash(b),
+      })),
+    ),
   });
   await tracker.run();
 }

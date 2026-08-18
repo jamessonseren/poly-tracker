@@ -1,6 +1,7 @@
 import { logger } from '../logger.js';
 import type { Store } from '../store.js';
 import { fetchMarkPrice } from './clob.js';
+import type { CollateralReader } from './collateral.js';
 
 const log = logger('ledger');
 
@@ -54,10 +55,59 @@ export class PaperLedger {
     private readonly bot: number,
     private readonly startBalance: number,
     private readonly paper: boolean,
+    /**
+     * Reads the account's REAL collateral. Supplied only for a live bot, where
+     * a virtual bankroll describes nothing that exists.
+     */
+    private readonly collateral?: CollateralReader,
   ) {}
 
   get balance(): number {
     return this.store.getPaperBalance(this.bot, this.startBalance);
+  }
+
+  /**
+   * Cash, from whichever source actually governs this bot.
+   *
+   * A paper run's balance is the number in the database - the whole point is
+   * that it depletes. A live bot's cash is on-chain and nothing here controls
+   * it, so reporting the virtual figure invents an account: it read $100.00
+   * for an account holding $11.79.
+   *
+   * A failed read falls back to the last value seen rather than to zero, so an
+   * RPC blip shows as stale rather than as a wiped account.
+   */
+  private async cash(): Promise<number> {
+    if (this.paper || !this.collateral) return this.balance;
+
+    const live = await this.collateral.balance();
+    const key = `live_balance_${this.bot}`;
+    if (live !== null) {
+      this.store.setMeta(key, String(live));
+      return live;
+    }
+    const last = this.store.getMeta(key);
+    return last === undefined ? 0 : Number(last);
+  }
+
+  /**
+   * What this run started with, so total P&L means something.
+   *
+   * For a live bot the baseline is whatever the account held the first time it
+   * was looked at, recorded once. Zero is never recorded as a baseline - that
+   * would be an unreadable chain masquerading as a fresh account, and every
+   * later report would measure against it.
+   */
+  private async startingCash(cash: number): Promise<number> {
+    if (this.paper || !this.collateral) return this.store.getPaperStart(this.bot, this.startBalance);
+
+    const key = `live_start_balance_${this.bot}`;
+    const v = this.store.getMeta(key);
+    if (v !== undefined) return Number(v);
+    if (cash <= 0) return 0;
+    this.store.setMeta(key, String(cash));
+    log.info(`live baseline for bot ${this.bot} recorded at $${cash.toFixed(2)}`);
+    return cash;
   }
 
   canAfford(usd: number): boolean {
@@ -73,11 +123,23 @@ export class PaperLedger {
 
   /**
    * Credit a sale and book the realised P&L against its cost basis.
+   *
+   * Realised P&L is booked either way: it is our own record of trades we made,
+   * and the chain does not hand it to us.
+   *
+   * The virtual balance is NOT credited for a live bot, and that asymmetry is
+   * the fix for a real bug rather than a style choice. A live BUY never debits
+   * - the money leaves the real account, not this one - so crediting live exits
+   * here made the balance climb on every sale and never fall on a purchase.
+   * Left alone it would have reported a bankroll growing without bound while
+   * the actual account drained.
    */
   credit(proceeds: number, costBasis: number): { balance: number; realized: number } {
+    const realized = this.store.addRealizedPnl(this.bot, proceeds - costBasis);
+    if (!this.paper) return { balance: this.balance, realized };
+
     const balance = this.balance + proceeds;
     this.store.setPaperBalance(this.bot, balance);
-    const realized = this.store.addRealizedPnl(this.bot, proceeds - costBasis);
     return { balance, realized };
   }
 
@@ -93,8 +155,8 @@ export class PaperLedger {
     const marketValue = open.reduce((sum, p) => sum + p.value, 0);
     const unrealized = open.reduce((sum, p) => sum + p.unrealized, 0);
 
-    const balance = this.balance;
-    const start = this.store.getPaperStart(this.bot, this.startBalance);
+    const balance = await this.cash();
+    const start = await this.startingCash(balance);
     const equity = balance + marketValue;
 
     return {
