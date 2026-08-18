@@ -12,14 +12,14 @@ import { join } from 'node:path';
 import { FillAggregator, isKnownOutcomeIndex, tradeKey } from '../aggregator.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import type { Config } from '../config.js';
-import { NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert } from '../format.js';
+import { NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress } from '../format.js';
 import { findConsensus, isGenericOutcome } from '../overlap.js';
 import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
 import { Copier } from '../copy/copier.js';
 import { parseFill } from '../copy/clob.js';
-import { type CopySignal, toSignal } from '../copy/onchain.js';
+import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { alertCutoffMs } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
 
@@ -43,6 +43,8 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     dailySpendLimitUsd: 1000,
     maxSlippageCents: 5,
     exitMode: 'manual',
+    takerOnly: false,
+    preGameOnly: false,
     paper: true,
     paperStartBalance: 100,
     consensusCount: 2,
@@ -61,8 +63,10 @@ const cfg: Config = {
     [WALLET_B, 'Whale-B'],
     [WALLET_C, 'Whale-C'],
   ]),
-  esportsOnly: true,
+  alertMutedWallets: [],
+  marketScope: 'esports',
   esportsTagSlugs: new Set(['esports']),
+  sportsTagSlugs: new Set(['sports']),
   minTradeUsd: 50,
   maxBuyPrice: 0.95,
   consensusScope: 'event',
@@ -136,6 +140,7 @@ const EVENT_INFO: EventInfo = {
   slug: 'lol-geng-t1-2026',
   title: 'LoL: Gen.G vs T1 - LCK Final',
   isEsports: true,
+  isSport: false,
   disciplines: ['lol'],
 };
 
@@ -415,6 +420,12 @@ console.log('\nOn-chain signal decoding');
 
   check('an unrelated wallet yields no signal', toSignal(filled, WALLET_A, '0xtx', 1n) === null);
   check('zero-size fills are rejected', toSignal({ ...filled, takerAmountFilled: 0n }, MAKER, '0xtx', 1n) === null);
+
+  // The maker/taker role has to reach the copier, not be consumed here: it is
+  // what TAKER_ONLY gates on, and the two are not the same trade to copy.
+  check('a maker fill is flagged isMaker', asMaker?.isMaker === true);
+  check('a taker fill is not', asTaker?.isMaker === false);
+  check('role is per-wallet, not per-event', sell?.isMaker === true && sellAsTaker?.isMaker === false);
 }
 
 // ── 1a-v. copy gates ────────────────────────────────────────────────────
@@ -454,6 +465,45 @@ console.log('\nCopy entry gates');
     check('copy flag persists', s.isModuleEnabled('copy', false));
     s.setModuleEnabled('alerts', false);
     check('alerts flag persists independently', !s.isModuleEnabled('alerts', true));
+
+    // Per-wallet alert mutes. The fallback argument is what lets
+    // ALERT_MUTED_WALLETS set a starting value WITHOUT overriding /unmute: once
+    // a row exists it wins, so a wallet unmuted in Telegram must not re-mute
+    // itself at the next restart.
+    check('an untouched wallet takes the fallback', s.isWalletMuted(WALLET_A, true));
+    check('…and is unmuted when the fallback says so', !s.isWalletMuted(WALLET_A, false));
+
+    s.setWalletMuted(WALLET_A, true);
+    check('a mute persists', s.isWalletMuted(WALLET_A, false));
+    check('mutes are per wallet', !s.isWalletMuted(WALLET_B, false));
+
+    s.setWalletMuted(WALLET_A, false);
+    check('an explicit unmute beats the env default', !s.isWalletMuted(WALLET_A, true));
+
+    s.setWalletMuted(WALLET_B, true);
+    s.setWalletMuted(WALLET_C, true);
+    const muted = s.mutedWallets().sort();
+    check('mutedWallets lists exactly the muted ones', muted.length === 2 && muted.includes(WALLET_B) && muted.includes(WALLET_C), muted.join(','));
+
+    // Addresses are compared lowercased everywhere else, so a checksummed
+    // paste must not create a second, invisible row.
+    s.setWalletMuted(WALLET_C.toUpperCase(), false);
+    check('mute lookups are case-insensitive', !s.isWalletMuted(WALLET_C, true));
+
+    // Naming the target. Getting this wrong mutes the wrong wallet silently,
+    // so an ambiguous argument must resolve to nothing rather than to a guess.
+    const targets = [WALLET_A, WALLET_B, WALLET_C];
+    const find = (q: string) => resolveTarget(q, targets, cfg);
+    check('resolves a full address', find(WALLET_B) === WALLET_B);
+    check('resolves a checksummed paste', find(WALLET_B.toUpperCase()) === WALLET_B);
+    check('resolves an alias', find('Whale-C') === WALLET_C);
+    check('aliases are case-insensitive', find('whale-c') === WALLET_C);
+    check('resolves the 0x1234…5678 form the alerts print', find(shortAddress(WALLET_A)) === WALLET_A);
+    check('…and the three-dot form a keyboard produces', find(shortAddress(WALLET_A).replace('…', '...')) === WALLET_A);
+    check('resolves a unique fragment', find('cccc') === WALLET_C);
+    check('an ambiguous fragment resolves to nothing', find('0x') === undefined);
+    check('an unknown target resolves to nothing', find('0xdead') === undefined);
+    check('an empty argument resolves to nothing', find('   ') === undefined);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -554,6 +604,7 @@ console.log('\nCommand authorisation');
       const state: ModuleState = { alerts: true, copy: false };
       const cl = new CommandListener({ ...cfg, telegramChatId: '@rio_alert', telegramAdminIds: new Set([8249192497]), ...c }, s, notifier, state, {
         kill: () => undefined,
+        start: async () => undefined,
         bots: () => [{ cfg: testBot() }],
         isEnabled: () => true,
         setEnabled: () => undefined,
@@ -694,7 +745,7 @@ console.log('\nMIN_COPY_USD size gate');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-mincopy-'));
   const s = new Store(join(dir, 'm.db'));
   try {
-    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true };
+    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true, isSport: false, gameStartMs: 0 };
     const build = (minCopyUsd: number) => {
       const c = { ...cfg, copyPaper: true };
       const b = testBot({ minCopyUsd, dailySpendLimitUsd: 1000, maxOpenPositions: 50 });
@@ -705,7 +756,7 @@ console.log('\nMIN_COPY_USD size gate');
     };
     const sig = (usd: number, token: string): CopySignal => ({
       wallet: WALLET_C, side: 'BUY', tokenId: token, shares: usd * 2, usd,
-      price: 0.5, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+      price: 0.5, isMaker: false, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
     });
     const blockedBySize = (r: { reason: string }) => r.reason.includes('MIN_COPY_USD');
 
@@ -742,6 +793,136 @@ console.log('\nMIN_COPY_USD size gate');
   }
 }
 
+// ── 1a-ix-b. TAKER_ONLY, PREGAME_ONLY and MARKET_SCOPE ──────────────────
+//
+// Three entry gates that exist because of measured behaviour on the tracked
+// wallets: passive fills are unprofitable to copy, in-play prices have already
+// moved by the time we arrive, and the roster trades traditional sport rather
+// than only esports.
+
+console.log('\nTAKER_ONLY / PREGAME_ONLY / MARKET_SCOPE gates');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-gates-'));
+  const s = new Store(join(dir, 'g.db'));
+  try {
+    const meta = (over: Partial<import('../copy/copier.js').MarketMeta> = {}) => ({
+      conditionId: '0xc',
+      outcome: 'X',
+      title: 't',
+      eventSlug: 'e',
+      isEsports: false,
+      isSport: true,
+      gameStartMs: 0,
+      ...over,
+    });
+    const build = (
+      botOver: Partial<import('../config.js').CopyBotConfig>,
+      cfgOver: Partial<Config> = {},
+      marketOver: Partial<import('../copy/copier.js').MarketMeta> = {},
+    ) => {
+      const b = testBot({ minCopyUsd: 0, dailySpendLimitUsd: 1000, maxOpenPositions: 50, ...botOver });
+      const ledger = new PaperLedger(s, b.id, 1000, true);
+      // A book lookup would need the network, so anything reaching it reports
+      // "no book" - which still proves the gate under test let it through.
+      return new Copier(
+        // The scope defaults to one that admits the fixture market, so a case
+        // testing one gate is never silently short-circuited by a different
+        // one - the base config is esports-only and the fixture is a sport.
+        { ...cfg, marketScope: 'both', ...cfgOver },
+        b,
+        s,
+        ledger,
+        async () => meta(marketOver),
+        async () => ({ ok: true, detail: 'ok' }),
+      );
+    };
+    const sig = (over: Partial<CopySignal> = {}): CopySignal => ({
+      wallet: WALLET_C,
+      side: 'BUY',
+      tokenId: `tok-${Math.random()}`,
+      shares: 200,
+      usd: 100,
+      price: 0.5,
+      isMaker: false,
+      txHash: '0x',
+      blockNumber: 1n,
+      logIndex: 0,
+      seenAt: Date.now(),
+      ...over,
+    });
+    const blocked = (r: { reason: string }, needle: string) => r.reason.includes(needle);
+
+    // ── TAKER_ONLY ──────────────────────────────────────────────────────
+    const off = build({ takerOnly: false });
+    check('TAKER_ONLY off: a maker fill is not blocked', !blocked(await off.handle(sig({ isMaker: true }), 0), 'TAKER_ONLY'));
+
+    const on = build({ takerOnly: true });
+    check('TAKER_ONLY on: a maker fill is skipped', blocked(await on.handle(sig({ isMaker: true }), 0), 'TAKER_ONLY'));
+    check('TAKER_ONLY on: a taker fill passes', !blocked(await on.handle(sig({ isMaker: false }), 0), 'TAKER_ONLY'));
+
+    // The gate sits AFTER the size accumulator on purpose: a position built
+    // passively and finished with a cross is still worth copying, on the cross.
+    // Two $100 fills against a $150 floor prove it - the second can only clear
+    // the floor if the first, a maker fill, was counted.
+    const mixed = build({ takerOnly: true, minCopyUsd: 150 });
+    const token = 'built-passively';
+    const passive = await mixed.handle(sig({ tokenId: token, usd: 100, isMaker: true }), 0);
+    const cross = await mixed.handle(sig({ tokenId: token, usd: 100, isMaker: false }), 0);
+    check('$100 of a $150 floor is still short', blocked(passive, 'MIN_COPY_USD'), passive.reason);
+    check('maker fills count toward MIN_COPY_USD', !blocked(cross, 'MIN_COPY_USD'), cross.reason);
+    check('and the taker fill that crosses it is copied', !blocked(cross, 'TAKER_ONLY'), cross.reason);
+
+    // A maker fill that clears the floor on its own is still refused - the
+    // gate rejects the fill, it does not merely defer it.
+    const bigMaker = build({ takerOnly: true, minCopyUsd: 150 });
+    const refused = await bigMaker.handle(sig({ usd: 200, isMaker: true }), 0);
+    check('a large maker fill is refused, not admitted', blocked(refused, 'TAKER_ONLY'), refused.reason);
+
+    // An exit is never blocked by it - refusing to sell because their sell was
+    // passive leaves you holding what you decided to be out of.
+    const exiting = build({ takerOnly: true, exitMode: 'auto' });
+    const exit = await exiting.handle(sig({ side: 'SELL', isMaker: true }), 500);
+    check('TAKER_ONLY never blocks an exit', !blocked(exit, 'TAKER_ONLY'), exit.reason);
+
+    // ── PREGAME_ONLY ────────────────────────────────────────────────────
+    const kickedOff = Date.now() - 20 * 60_000;
+    const soon = Date.now() + 60 * 60_000;
+
+    const anytime = build({ preGameOnly: false }, {}, { gameStartMs: kickedOff });
+    check('PREGAME_ONLY off: in-play is allowed', !blocked(await anytime.handle(sig(), 0), 'PREGAME_ONLY'));
+
+    const pre = build({ preGameOnly: true }, {}, { gameStartMs: kickedOff });
+    check('PREGAME_ONLY on: an in-play entry is skipped', blocked(await pre.handle(sig(), 0), 'PREGAME_ONLY'));
+
+    const early = build({ preGameOnly: true }, {}, { gameStartMs: soon });
+    check('PREGAME_ONLY on: before kickoff passes', !blocked(await early.handle(sig(), 0), 'PREGAME_ONLY'));
+
+    // A market with no kickoff cannot be in-play, so it must not be caught.
+    const futures = build({ preGameOnly: true }, {}, { gameStartMs: 0 });
+    check('a market with no kickoff time is unaffected', !blocked(await futures.handle(sig(), 0), 'PREGAME_ONLY'));
+
+    // ── MARKET_SCOPE ────────────────────────────────────────────────────
+    const sportMarket = { isEsports: false, isSport: true };
+    const esportMarket = { isEsports: true, isSport: false };
+    const neither = { isEsports: false, isSport: false };
+
+    const scoped = (scope: Config['marketScope'], market: Partial<import('../copy/copier.js').MarketMeta>) =>
+      build({}, { marketScope: scope }, market);
+
+    check('scope=esports rejects a sport', blocked(await scoped('esports', sportMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('scope=esports accepts an esport', !blocked(await scoped('esports', esportMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('scope=sports rejects an esport', blocked(await scoped('sports', esportMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('scope=sports accepts a sport', !blocked(await scoped('sports', sportMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('scope=both accepts a sport', !blocked(await scoped('both', sportMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('scope=both accepts an esport', !blocked(await scoped('both', esportMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('scope=both still rejects politics', blocked(await scoped('both', neither).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('scope=all accepts anything', !blocked(await scoped('all', neither).handle(sig(), 0), 'MARKET_SCOPE'));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ── 1a-x. Exits are scaled to what they actually sold ───────────────────
 //
 // The regression this exists for: the tracked wallet sold 1.3 shares of a
@@ -754,7 +935,7 @@ console.log('\nproportional exits');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-exit-'));
   const s = new Store(join(dir, 'e.db'));
   try {
-    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true };
+    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true, isSport: false, gameStartMs: 0 };
     const copier = () => {
       const c = { ...cfg, copyPaper: true };
       const b = testBot({ exitMode: 'auto' });
@@ -769,7 +950,7 @@ console.log('\nproportional exits');
       });
     const sell = (token: string, shares: number): CopySignal => ({
       wallet: WALLET_C, side: 'SELL', tokenId: token, shares, usd: shares * 0.5,
-      price: 0.5, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+      price: 0.5, isMaker: false, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
     });
     const isNoise = (r: { reason: string }) => r.reason.includes('exit threshold');
 
@@ -973,7 +1154,7 @@ console.log('\nconsensus mode');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-cons-'));
   const s = new Store(join(dir, 'c2.db'));
   try {
-    const meta = { conditionId: '0xc', outcome: 'Astralis', title: 'CS2: A vs B', eventSlug: 'cs-a-b', isEsports: true };
+    const meta = { conditionId: '0xc', outcome: 'Astralis', title: 'CS2: A vs B', eventSlug: 'cs-a-b', isEsports: true, isSport: false, gameStartMs: 0 };
     const build = (over = {}) => {
       const b = testBot({ mode: 'consensus', consensusCount: 2, wallets: [WALLET_A, WALLET_B, WALLET_C], ...over });
       return new Copier(
@@ -987,7 +1168,7 @@ console.log('\nconsensus mode');
     };
     const buy = (wallet: string, token: string): CopySignal => ({
       wallet, side: 'BUY', tokenId: token, shares: 100, usd: 50,
-      price: 0.5, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+      price: 0.5, isMaker: false, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
     });
     const waiting = (r: { reason: string }) => r.reason.includes('waiting for agreement');
 
@@ -1090,6 +1271,38 @@ console.log('\nbots are independent');
     s.close();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// ── 1a-xii-e. The chain endpoint is verified before it is trusted ───────
+//
+// The exchange contract exists only on Polygon, so an endpoint for any other
+// chain subscribes cleanly and returns nothing forever, with no error. The
+// liveness probe cannot catch it - the RPC IS responding. An eth-mainnet URL
+// ran for 35 minutes looking healthy while it could never have seen a fill.
+
+console.log('\nchain verification');
+{
+  const watcher = (url: string) => new OnChainWatcher(url, [WALLET_A], () => undefined);
+
+  // A wrong chain must refuse. Probed against a real endpoint, so this asserts
+  // the check works rather than that a mock returns what it was told to.
+  const eth = await watcher('https://ethereum-rpc.publicnode.com').verifyChain();
+  check('ethereum is refused', !eth.ok, eth.detail);
+  check('and the wrong chain id is named', eth.chainId === 1, `got ${eth.chainId}`);
+  check('with an explanation, not just a code', eth.detail.includes('Polygon'), eth.detail);
+
+  const poly = await watcher('https://polygon-bor-rpc.publicnode.com').verifyChain();
+  check('polygon is accepted', poly.ok, poly.detail);
+  check('and reported as 137', poly.chainId === 137, `got ${poly.chainId}`);
+
+  // Unreachable is NOT a wrong chain: that is transient, the watchdog handles
+  // it, and refusing to boot over a blip would be worse than starting.
+  const dead = await watcher('https://127.0.0.1:9/nope').verifyChain();
+  check('an unreachable rpc does not block startup', dead.ok, dead.detail);
+  check('but says the check was skipped', dead.detail.includes('skipped'), dead.detail);
+
+  check('wss is reported as websocket', watcher('wss://x/y').transport === 'websocket');
+  check('https is reported as polling', watcher('https://x/y').transport === 'http polling');
 }
 
 // ── 1a-xiii. Live fills are read from the order response ────────────────

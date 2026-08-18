@@ -40,6 +40,14 @@ export interface CopySignal {
   usd: number;
   /** usd / shares. */
   price: number;
+  /**
+   * Was OUR wallet the maker - a resting order that got hit?
+   *
+   * A maker was paid the spread; a taker crossed it. Copying the two is not the
+   * same trade, so the distinction has to survive as far as the copier rather
+   * than being consumed inside `toSignal`.
+   */
+  isMaker: boolean;
   txHash: string;
   blockNumber: bigint;
   /** Position within the block. With txHash it identifies the fill exactly. */
@@ -110,6 +118,7 @@ export function toSignal(
     shares,
     usd,
     price: usd / shares,
+    isMaker,
     txHash,
     blockNumber,
     logIndex,
@@ -173,6 +182,41 @@ export class OnChainWatcher {
       consecutiveErrors: this.consecutiveErrors,
       resubscribes: this.resubscribes,
     };
+  }
+
+  /**
+   * Confirm the RPC actually serves Polygon before trusting a word it says.
+   *
+   * The exchange contract exists only on Polygon, so an endpoint for any other
+   * chain subscribes cleanly, polls happily and returns nothing - forever, with
+   * no error. The liveness probe cannot catch it either: the RPC *is*
+   * responding. This happened - an `eth-mainnet` Alchemy URL ran for 35 minutes
+   * looking perfectly healthy while it could never have seen a single fill.
+   *
+   * A wrong chain is a configuration error and refuses the module. An
+   * unreachable RPC is not: that is transient, the watchdog already handles it,
+   * and refusing to boot over a blip would be worse than starting.
+   */
+  async verifyChain(): Promise<{ ok: boolean; chainId?: number; detail: string }> {
+    try {
+      const id = await this.client().client.getChainId();
+      if (id === polygon.id) return { ok: true, chainId: id, detail: `Polygon (${id})` };
+      return {
+        ok: false,
+        chainId: id,
+        detail:
+          `POLYGON_RPC_URL serves chain ${id}, but Polymarket settles on Polygon (${polygon.id}). ` +
+          'A wrong-chain endpoint sees zero fills forever without ever erroring.',
+      };
+    } catch (err) {
+      // Reachability is the watchdog's problem, not a reason to refuse to boot.
+      return { ok: true, detail: `chain check skipped: ${err instanceof Error ? err.message : String(err)}` };
+    }
+  }
+
+  /** How fills arrive: a websocket subscription, or repeated http polling. */
+  get transport(): 'websocket' | 'http polling' {
+    return this.rpcUrl.startsWith('ws') ? 'websocket' : 'http polling';
   }
 
   start(): void {

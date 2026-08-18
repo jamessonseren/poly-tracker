@@ -1,0 +1,976 @@
+/**
+ * Rank candidate copy-trade targets for THIS bot, not in the abstract.
+ *
+ * A wallet's headline win rate says almost nothing about whether copying it
+ * makes money here, because this bot has two properties the wallet does not:
+ *
+ *   - it stakes a FLAT $1, so a wallet whose edge lives in bet sizing loses
+ *     exactly that edge when it is mirrored;
+ *   - it arrives seconds late, so it never gets their price.
+ *
+ * Both push in the same direction and both are brutal on favourites: at 92c a
+ * 2c slip costs 2.3% of stake against a gross edge of 8.7%, while at 40c the
+ * same 2c costs 0.5% against 150%. So this grades every wallet as a flat-stake,
+ * slipped, hold-to-resolution book - which is what the bot actually is - and
+ * sweeps the MIN_COPY_USD amount filter to find where each one is best.
+ *
+ * Faithful to src/copy/copier.ts, in its order:
+ *   1. MAX_BUY_PRICE       (a rejected fill never counts toward the size gate)
+ *   2. MIN_COPY_USD        summed per wallet+token over MIN_COPY_WINDOW_MS
+ *   3. entered-before      one entry per token id, ever
+ *
+ * Not simulated: MAX_OPEN_POSITIONS, DAILY_SPEND_LIMIT_USD and book depth.
+ * Those cap what a config spends without changing which signals qualify, so
+ * entry counts here are an upper bound.
+ *
+ *   npx tsx src/scripts/analyze-targets.ts 0xaaa,0xbbb
+ *   npx tsx src/scripts/analyze-targets.ts --days=90 --slip=2
+ *   npx tsx src/scripts/analyze-targets.ts --drift        (measures adverse drift, slow)
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+// ── argv ──────────────────────────────────────────────────────────────────
+
+const argv = process.argv.slice(2);
+const flag = (name: string): string | undefined =>
+  argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+
+const DAYS = Number(flag('days') ?? 90);
+/** Headline slippage assumption, in cents. The full sweep is always printed. */
+const SLIP_CENTS = Number(flag('slip') ?? 2);
+const MAX_BUY_PRICE = Number(flag('max-price') ?? 0.95);
+/** Mirrors MIN_COPY_WINDOW_MS: how long their fills on one outcome are summed. */
+const MIN_WINDOW_MS = Number(flag('window') ?? 900_000);
+const MEASURE_DRIFT = argv.includes('--drift');
+const CACHE_DIR = flag('cache') ?? join(process.cwd(), '.analyze-cache');
+const OUT = flag('out') ?? join(process.cwd(), 'target-analysis.json');
+
+const WALLET_ARG = argv.find((a) => !a.startsWith('--'));
+
+/** The amount filters swept. $0 is the no-filter baseline every other must beat. */
+const MIN_USD_GRID = [0, 100, 250, 500, 1000, 2000, 5000, 10_000];
+/** Slippage assumptions swept, in cents of entry price. */
+const SLIP_GRID = [0, 1, 2, 3, 5];
+/** The user's floor: fewer entries than this a month is not a usable target. */
+const MIN_ENTRIES_PER_MONTH = 30;
+
+// ── http ──────────────────────────────────────────────────────────────────
+
+const DATA_API = 'https://data-api.polymarket.com';
+const GAMMA_API = 'https://gamma-api.polymarket.com';
+const CLOB_API = 'https://clob.polymarket.com';
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+async function getJson<T>(url: string, attempts = 5): Promise<T> {
+  let last: unknown;
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      const res = await fetch(url, {
+        headers: { accept: 'application/json', 'user-agent': 'poly-bot/analyze' },
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (res.ok) return (await res.json()) as T;
+      if (res.status !== 429 && res.status < 500) throw new Error(`${res.status} ${url.slice(0, 120)}`);
+      last = new Error(`${res.status}`);
+    } catch (err) {
+      last = err;
+    }
+    if (i < attempts) await sleep(400 * 2 ** (i - 1) + Math.random() * 200);
+  }
+  throw last instanceof Error ? last : new Error('request failed');
+}
+
+/** Run `jobs` with bounded concurrency, preserving order. */
+async function pool<T, R>(items: T[], width: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(width, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i] as T, i);
+      }
+    }),
+  );
+  return out;
+}
+
+// ── disk cache ────────────────────────────────────────────────────────────
+//
+// Raw history and settled markets never change, so a re-run with different
+// filters costs nothing. Only the fetch is cached; nothing derived is.
+
+function cacheRead<T>(key: string): T | null {
+  const file = join(CACHE_DIR, `${key}.json`);
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as T;
+  } catch {
+    return null;
+  }
+}
+
+function cacheWrite(key: string, value: unknown): void {
+  if (!existsSync(CACHE_DIR)) mkdirSync(CACHE_DIR, { recursive: true });
+  writeFileSync(join(CACHE_DIR, `${key}.json`), JSON.stringify(value));
+}
+
+// ── shapes ────────────────────────────────────────────────────────────────
+
+/**
+ * A trade row, stripped to the fields this needs.
+ *
+ * The API also returns the trader's avatar, optimised avatar, market icon, bio
+ * and pseudonym on EVERY row. On a wallet doing 180,000 fills a quarter those
+ * URLs are tens of megabytes of pure ballast, and keeping them ran the heap out
+ * of memory mid-fetch. They are dropped as the page is read, before anything
+ * accumulates.
+ */
+interface RawTrade {
+  side: 'BUY' | 'SELL';
+  asset: string;
+  conditionId: string;
+  size: number;
+  price: number;
+  timestamp: number;
+  title: string;
+  slug: string;
+  eventSlug: string;
+  outcome: string;
+  transactionHash: string;
+}
+
+interface Fill {
+  wallet: string;
+  tokenId: string;
+  conditionId: string;
+  slug: string;
+  eventSlug: string;
+  outcome: string;
+  title: string;
+  side: 'BUY' | 'SELL';
+  price: number;
+  shares: number;
+  usd: number;
+  /** Unix ms. */
+  at: number;
+  /** Did they cross the spread? A maker fill is much harder to copy. */
+  taker: boolean;
+}
+
+interface Market {
+  conditionId: string;
+  question: string;
+  slug: string;
+  eventSlug: string;
+  /** tokenId -> settlement price. Empty while the market still trades. */
+  settle: Record<string, number>;
+  resolved: boolean;
+  /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
+  gameStartMs: number;
+  /** Unix ms the market closed - used to order the equity curve. */
+  endMs: number;
+  sportsMarketType: string;
+  volume: number;
+}
+
+interface Entry {
+  wallet: string;
+  tokenId: string;
+  conditionId: string;
+  outcome: string;
+  title: string;
+  slug: string;
+  /** The price on the fill that crossed the amount filter - what we'd chase. */
+  price: number;
+  at: number;
+  /** Their running total on this outcome when the entry fired. */
+  committedUsd: number;
+  /** Price impact of their own order: last fill of the burst minus the first. */
+  burstImpact: number;
+  taker: boolean;
+  league: string;
+  inPlay: boolean;
+}
+
+// ── history ───────────────────────────────────────────────────────────────
+
+const PAGE = 500;
+/** Hard stop, so a pathological wallet cannot spin forever. */
+const MAX_PAGES = 400;
+
+async function fetchPage(
+  wallet: string,
+  offset: number,
+  takerOnly: boolean,
+  endSec?: number,
+): Promise<RawTrade[]> {
+  const params = new URLSearchParams({
+    user: wallet,
+    limit: String(PAGE),
+    offset: String(offset),
+    takerOnly: String(takerOnly),
+  });
+  if (endSec !== undefined) params.set('end', String(endSec));
+  const rows = await getJson<RawTrade[]>(`${DATA_API}/trades?${params}`);
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * Every trade back to `sinceSec`, newest first.
+ *
+ * Offset paging alone cannot do this. The data API refuses `offset` past 10,000
+ * ("max historical trades offset exceeded"), and the wallets worth analysing
+ * are exactly the ones that blow through it - one of these hit the ceiling
+ * after FIVE DAYS, which would have had the entries-per-month figure
+ * extrapolated from a single busy week.
+ *
+ * So paging walks backwards in time instead: page by offset until the cap, then
+ * restart at offset 0 with `end` set to the oldest timestamp seen. The cursor
+ * strictly decreases, so the window always advances and the ceiling never
+ * binds. Rows are deduplicated because an `end` boundary is inclusive and
+ * several fills routinely share one second.
+ */
+async function fetchHistory(
+  wallet: string,
+  sinceSec: number,
+  takerOnly: boolean,
+): Promise<{ trades: RawTrade[]; truncated: boolean }> {
+  const key = `trades-v2-${wallet}-${takerOnly ? 'taker' : 'all'}-${DAYS}`;
+  const hit = cacheRead<{ trades: RawTrade[]; truncated: boolean }>(key);
+  if (hit) return hit;
+
+  const byKey = new Map<string, RawTrade>();
+  let cursor: number | undefined;
+  let offset = 0;
+  let truncated = true;
+  let oldest = Number.POSITIVE_INFINITY;
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = await fetchPage(wallet, offset, takerOnly, cursor);
+    for (const r of rows) {
+      byKey.set(`${r.transactionHash}|${r.asset}|${r.size}|${r.price}|${r.timestamp}`, r);
+      oldest = Math.min(oldest, r.timestamp);
+    }
+
+    // Ran out of history entirely - this is the wallet's whole life.
+    if (rows.length < PAGE) {
+      truncated = false;
+      break;
+    }
+    if (oldest < sinceSec) {
+      truncated = false;
+      break;
+    }
+
+    offset += PAGE;
+    // Approaching the offset ceiling: re-anchor the window on the oldest row
+    // seen and start counting again.
+    if (offset >= 10_000 - PAGE) {
+      cursor = oldest;
+      offset = 0;
+    }
+  }
+
+  const out = {
+    trades: [...byKey.values()].filter((t) => t.timestamp >= sinceSec).sort((a, b) => b.timestamp - a.timestamp),
+    truncated,
+  };
+  cacheWrite(key, out);
+  return out;
+}
+
+/**
+ * Settled markets, in batches.
+ *
+ * `closed=true` is load-bearing: /markets defaults to OPEN markets and returns
+ * nothing for a resolved one, so without it every graded position looks
+ * unresolved forever. `outcomePrices` only means settlement behind that check.
+ */
+const BATCH = 20;
+
+async function fetchMarkets(conditionIds: string[]): Promise<Map<string, Market>> {
+  const out = new Map<string, Market>();
+  const missing: string[] = [];
+
+  for (const id of conditionIds) {
+    const hit = cacheRead<Market>(`market-${id}`);
+    if (hit) out.set(id, hit);
+    else missing.push(id);
+  }
+  if (missing.length === 0) return out;
+
+  const batches: string[][] = [];
+  for (let i = 0; i < missing.length; i += BATCH) batches.push(missing.slice(i, i + BATCH));
+
+  let done = 0;
+  await pool(batches, 5, async (batch) => {
+    const qs = `${batch.map((c) => `condition_ids=${c}`).join('&')}&closed=true&limit=100`;
+    let rows: Record<string, unknown>[] = [];
+    try {
+      rows = await getJson<Record<string, unknown>[]>(`${GAMMA_API}/markets?${qs}`);
+    } catch {
+      // A failed batch just leaves those markets ungraded.
+    }
+
+    const seen = new Set<string>();
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const market = toMarket(row);
+      if (!market) continue;
+      seen.add(market.conditionId);
+      out.set(market.conditionId, market);
+      cacheWrite(`market-${market.conditionId}`, market);
+    }
+    // A market that came back empty is still trading. Cache the negative so a
+    // re-run does not ask again - but only for markets old enough that they
+    // are unlikely to resolve between runs.
+    for (const id of batch) {
+      if (seen.has(id)) continue;
+      const stub: Market = {
+        conditionId: id,
+        question: '',
+        slug: '',
+        eventSlug: '',
+        settle: {},
+        resolved: false,
+        gameStartMs: 0,
+        endMs: 0,
+        sportsMarketType: '',
+        volume: 0,
+      };
+      out.set(id, stub);
+    }
+
+    done += batch.length;
+    if (done % 200 < BATCH) process.stdout.write(`\r  markets ${done}/${missing.length}   `);
+  });
+  process.stdout.write(`\r  markets ${missing.length}/${missing.length}   \n`);
+  return out;
+}
+
+function toMarket(row: Record<string, unknown>): Market | null {
+  const conditionId = String(row.conditionId ?? '');
+  if (!conditionId) return null;
+
+  const settle: Record<string, number> = {};
+  let resolved = false;
+  try {
+    const tokens = JSON.parse(String(row.clobTokenIds ?? '[]')) as string[];
+    const prices = JSON.parse(String(row.outcomePrices ?? '[]')) as string[];
+    // A market can close before UMA reports; settling then books a result that
+    // has not happened yet.
+    const uma = row.umaResolutionStatus;
+    const umaOk = !uma || uma === 'resolved';
+    if (row.closed === true && umaOk && tokens.length === prices.length && tokens.length > 0) {
+      let sum = 0;
+      tokens.forEach((token, i) => {
+        const p = Number(prices[i]);
+        if (Number.isFinite(p)) {
+          settle[token] = p;
+          sum += p;
+        }
+      });
+      // A resolved binary market's prices sum to 1. Anything else is a market
+      // still being priced, and grading against it would invent a result.
+      resolved = Math.abs(sum - 1) < 0.02;
+    }
+  } catch {
+    // Malformed arrays simply leave the market ungraded.
+  }
+
+  const events = (row.events ?? []) as { slug?: string }[];
+  return {
+    conditionId,
+    question: String(row.question ?? ''),
+    slug: String(row.slug ?? ''),
+    eventSlug: String(events[0]?.slug ?? ''),
+    settle,
+    resolved,
+    gameStartMs: row.gameStartTime ? Date.parse(String(row.gameStartTime).replace(' ', 'T').replace('+00', 'Z')) : 0,
+    endMs: row.endDate ? Date.parse(String(row.endDate)) : 0,
+    sportsMarketType: String(row.sportsMarketType ?? ''),
+    volume: Number(row.volumeNum ?? row.volume ?? 0),
+  };
+}
+
+// ── classification ────────────────────────────────────────────────────────
+
+/**
+ * League from the market slug.
+ *
+ * Polymarket names sports markets `<league>-<away>-<home>-<date>-…`, so the
+ * prefix IS the league. Reading it here costs nothing, where the event tags
+ * would be one request per event.
+ */
+const LEAGUES = new Set([
+  'mlb', 'nba', 'nfl', 'nhl', 'ncaab', 'ncaaf', 'cfb', 'wnba', 'ufc', 'mma', 'boxing',
+  'epl', 'lal', 'laliga', 'ucl', 'uel', 'seriea', 'bundesliga', 'ligue1', 'mls', 'fifa',
+  'atp', 'wta', 'tennis', 'golf', 'pga', 'f1', 'nascar', 'cricket', 'ipl', 'rugby',
+  'lol', 'cs2', 'csgo', 'dota2', 'valorant', 'kabaddi', 'afl', 'nrl', 'chess',
+]);
+
+function leagueOf(slug: string, eventSlug: string, title: string): string {
+  for (const source of [slug, eventSlug]) {
+    const head = source.split('-')[0]?.toLowerCase() ?? '';
+    if (LEAGUES.has(head)) return head;
+  }
+  const t = title.toLowerCase();
+  if (t.includes('ufc')) return 'ufc';
+  if (/\bnba\b/.test(t)) return 'nba';
+  if (/\bmlb\b/.test(t)) return 'mlb';
+  return 'other';
+}
+
+// ── simulation ────────────────────────────────────────────────────────────
+
+/**
+ * Replay one wallet's fills through the copier's entry gates.
+ *
+ * The burst impact is recorded here rather than guessed later: a wallet's order
+ * is filled against every resting order it crosses, so the spread between the
+ * first and last fill of one burst is the price move their own order caused -
+ * a hard floor on what a copier arriving after them pays.
+ */
+function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): Entry[] {
+  const recent = new Map<string, { usd: number; at: number }>();
+  const entered = new Set<string>();
+  const entries: Entry[] = [];
+
+  // Bursts: consecutive fills by this wallet on one token within 60s. Used only
+  // to measure their own impact, so the window is deliberately tight.
+  const burst = new Map<string, { first: number; last: number; at: number }>();
+
+  for (const fill of fills) {
+    if (fill.side !== 'BUY') continue;
+    // MAX_BUY_PRICE is tested before the size gate in the copier, so a fill
+    // above it must not contribute to the running total either.
+    if (fill.price > MAX_BUY_PRICE) continue;
+
+    const key = `${fill.wallet}|${fill.tokenId}`;
+
+    const b = burst.get(key);
+    if (b && fill.at - b.at <= 60_000) {
+      b.last = fill.price;
+      b.at = fill.at;
+    } else {
+      burst.set(key, { first: fill.price, last: fill.price, at: fill.at });
+    }
+
+    const prior = recent.get(key);
+    const committed = (prior && fill.at - prior.at <= MIN_WINDOW_MS ? prior.usd : 0) + fill.usd;
+    recent.set(key, { usd: committed, at: fill.at });
+    if (minUsd > 0 && committed < minUsd) continue;
+
+    if (entered.has(fill.tokenId)) continue;
+    entered.add(fill.tokenId);
+
+    const market = markets.get(fill.conditionId);
+    const impact = burst.get(key);
+    entries.push({
+      wallet: fill.wallet,
+      tokenId: fill.tokenId,
+      conditionId: fill.conditionId,
+      outcome: fill.outcome,
+      title: fill.title,
+      slug: fill.slug,
+      price: fill.price,
+      at: fill.at,
+      committedUsd: committed,
+      burstImpact: impact ? impact.last - impact.first : 0,
+      taker: fill.taker,
+      league: leagueOf(fill.slug || market?.slug || '', fill.eventSlug || market?.eventSlug || '', fill.title),
+      inPlay: (market?.gameStartMs ?? 0) > 0 && fill.at > (market?.gameStartMs ?? 0),
+    });
+  }
+
+  return entries;
+}
+
+// ── grading ───────────────────────────────────────────────────────────────
+
+interface Graded {
+  entry: Entry;
+  settle: number;
+  /** Unix ms the position was actually closed out, for the equity curve. */
+  closedAt: number;
+}
+
+function gradedSet(entries: Entry[], markets: Map<string, Market>): Graded[] {
+  const out: Graded[] = [];
+  for (const entry of entries) {
+    const market = markets.get(entry.conditionId);
+    if (!market?.resolved) continue;
+    const settle = market.settle[entry.tokenId];
+    if (settle === undefined) continue;
+    out.push({ entry, settle, closedAt: market.endMs || entry.at });
+  }
+  return out;
+}
+
+/** Profit on a $1 flat stake at `slipCents` of adverse fill. */
+function profit(g: Graded, slipCents: number): number {
+  // A copier can never buy above $1, and the book thins out near the cap.
+  const price = Math.min(0.995, g.entry.price + slipCents / 100);
+  return g.settle / price - 1;
+}
+
+function mean(xs: number[]): number {
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0;
+}
+
+function median(xs: number[]): number {
+  if (!xs.length) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[m] as number) : (((s[m - 1] as number) + (s[m] as number)) / 2);
+}
+
+/**
+ * 95% CI on mean profit per trade, by bootstrap.
+ *
+ * A normal-theory interval is wrong here for the reason that matters most: at
+ * 20c a win pays +$4 and a loss costs $1, so the per-trade distribution is
+ * violently right-skewed and a t-interval understates how easily a good-looking
+ * ROI is luck. Resampling makes no distributional claim.
+ */
+function bootstrapCI(xs: number[], iterations = 2000): [number, number] {
+  if (xs.length < 2) return [0, 0];
+  const means: number[] = [];
+  for (let i = 0; i < iterations; i++) {
+    let sum = 0;
+    for (let k = 0; k < xs.length; k++) sum += xs[(Math.random() * xs.length) | 0] as number;
+    means.push(sum / xs.length);
+  }
+  means.sort((a, b) => a - b);
+  return [means[Math.floor(iterations * 0.025)] as number, means[Math.floor(iterations * 0.975)] as number];
+}
+
+/**
+ * How many cents of slippage this book survives.
+ *
+ * Profit is monotonically decreasing in slippage, so a bisection is exact
+ * enough and needs no closed form across a mixed price distribution. This is
+ * the single most useful number for a late bot: an edge that dies at 1.2c is
+ * not an edge you can trade.
+ */
+function breakevenSlip(gs: Graded[]): number {
+  if (!gs.length || mean(gs.map((g) => profit(g, 0))) <= 0) return 0;
+  let lo = 0;
+  let hi = 25;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (mean(gs.map((g) => profit(g, mid))) > 0) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Worst peak-to-trough of the $1-flat equity curve, ordered by settlement. */
+function maxDrawdown(gs: Graded[], slipCents: number): { dd: number; longestLossStreak: number } {
+  const ordered = [...gs].sort((a, b) => a.closedAt - b.closedAt);
+  let equity = 0;
+  let peak = 0;
+  let dd = 0;
+  let streak = 0;
+  let longest = 0;
+  for (const g of ordered) {
+    const p = profit(g, slipCents);
+    equity += p;
+    peak = Math.max(peak, equity);
+    dd = Math.max(dd, peak - equity);
+    if (p < 0) {
+      streak++;
+      longest = Math.max(longest, streak);
+    } else streak = 0;
+  }
+  return { dd, longestLossStreak: longest };
+}
+
+interface Row {
+  minUsd: number;
+  entries: number;
+  resolved: number;
+  perMonth: number;
+  winRate: number;
+  /** Mean profit per $1 staked, by slippage assumption. */
+  roi: Record<number, number>;
+  ci: [number, number];
+  breakeven: number;
+  medPrice: number;
+  meanPrice: number;
+  highPriceShare: number;
+  takerShare: number;
+  inPlayShare: number;
+  meanBurstImpact: number;
+  drawdown: number;
+  longestLossStreak: number;
+  /** Profit share carried by the single best trade - a concentration check. */
+  topTradeShare: number;
+  monthlyProfit: number;
+  /** ROI at the headline slippage, split by entry price band. */
+  byPrice: { band: string; n: number; win: number; roi: number }[];
+  /** ROI in the most recent half of the window vs the older half. */
+  firstHalfRoi: number;
+  secondHalfRoi: number;
+}
+
+/**
+ * ROI by entry price band.
+ *
+ * The single most actionable cut for a late bot. Slippage is a fixed number of
+ * cents, so it is a rounding error on a 30c longshot and most of the edge on a
+ * 90c favourite - a wallet can be strongly profitable in one band and hopeless
+ * in the other, and a price filter is one line of config.
+ */
+const PRICE_BANDS: [string, number, number][] = [
+  ['<20¢', 0, 0.2],
+  ['20-40¢', 0.2, 0.4],
+  ['40-60¢', 0.4, 0.6],
+  ['60-80¢', 0.6, 0.8],
+  ['80-90¢', 0.8, 0.9],
+  ['≥90¢', 0.9, 1.01],
+];
+
+function priceBands(gs: Graded[], slipCents: number): { band: string; n: number; win: number; roi: number }[] {
+  return PRICE_BANDS.map(([band, lo, hi]) => {
+    const inBand = gs.filter((g) => g.entry.price >= lo && g.entry.price < hi);
+    return {
+      band,
+      n: inBand.length,
+      win: inBand.length ? inBand.filter((g) => g.settle > 0.5).length / inBand.length : 0,
+      roi: mean(inBand.map((g) => profit(g, slipCents))),
+    };
+  }).filter((b) => b.n > 0);
+}
+
+function summarise(entries: Entry[], markets: Map<string, Market>, spanDays: number, minUsd: number): Row {
+  const gs = gradedSet(entries, markets);
+  const perMonth = (entries.length / spanDays) * 30.44;
+
+  const roi: Record<number, number> = {};
+  for (const s of SLIP_GRID) roi[s] = mean(gs.map((g) => profit(g, s)));
+
+  const headline = gs.map((g) => profit(g, SLIP_CENTS));
+  const wins = gs.filter((g) => g.settle > 0.5).length;
+  const prices = entries.map((e) => e.price);
+  const { dd, longestLossStreak } = maxDrawdown(gs, SLIP_CENTS);
+
+  // Concentration: if one trade carries the whole result, the "edge" is a
+  // single lucky longshot rather than a repeatable process.
+  const positives = headline.filter((p) => p > 0);
+  const totalWin = positives.reduce((a, b) => a + b, 0);
+  const topTradeShare = totalWin > 0 ? Math.max(...positives, 0) / totalWin : 0;
+
+  // The resolved sample is what the ROI is measured on; the monthly rate comes
+  // from every entry. Scaling one by the other assumes the unresolved tail
+  // behaves like the resolved one, which is the only assumption available.
+  const roiHeadline = roi[SLIP_CENTS] ?? 0;
+
+  // Stability. One hot month inside the window produces exactly the same
+  // headline ROI as a steady edge, and only one of the two is worth copying.
+  const byTime = [...gs].sort((a, b) => a.entry.at - b.entry.at);
+  const half = Math.floor(byTime.length / 2);
+
+  return {
+    minUsd,
+    entries: entries.length,
+    resolved: gs.length,
+    perMonth,
+    winRate: gs.length ? wins / gs.length : 0,
+    roi,
+    ci: bootstrapCI(headline),
+    breakeven: breakevenSlip(gs),
+    medPrice: median(prices),
+    meanPrice: mean(prices),
+    highPriceShare: entries.length ? entries.filter((e) => e.price >= 0.9).length / entries.length : 0,
+    takerShare: entries.length ? entries.filter((e) => e.taker).length / entries.length : 0,
+    inPlayShare: entries.length ? entries.filter((e) => e.inPlay).length / entries.length : 0,
+    meanBurstImpact: mean(entries.map((e) => e.burstImpact)),
+    drawdown: dd,
+    longestLossStreak,
+    topTradeShare,
+    monthlyProfit: roiHeadline * perMonth,
+    byPrice: priceBands(gs, SLIP_CENTS),
+    firstHalfRoi: mean(byTime.slice(0, half).map((g) => profit(g, SLIP_CENTS))),
+    secondHalfRoi: mean(byTime.slice(half).map((g) => profit(g, SLIP_CENTS))),
+  };
+}
+
+// ── adverse drift (optional) ──────────────────────────────────────────────
+
+/**
+ * Where the price actually went right after they bought.
+ *
+ * The bot's real slippage is the ask a few seconds later, which no historical
+ * endpoint serves. The CLOB price history does serve 1-minute bars, and the
+ * move from the bar containing their fill to the next one is a strict UPPER
+ * bound on a few-seconds chase - useful precisely because a wallet whose price
+ * has already run away a minute later is one whose signal decays fast.
+ */
+async function measureDrift(entries: Entry[], sampleSize = 60): Promise<{ median: number; mean: number; n: number }> {
+  const step = Math.max(1, Math.floor(entries.length / sampleSize));
+  const sample = entries.filter((_, i) => i % step === 0).slice(0, sampleSize);
+
+  const moves = await pool(sample, 4, async (entry) => {
+    const ts = Math.floor(entry.at / 1000);
+    const key = `drift-${entry.tokenId}-${ts}`;
+    const hit = cacheRead<number | null>(key);
+    if (hit !== null) return hit;
+    try {
+      const url = `${CLOB_API}/prices-history?market=${entry.tokenId}&startTs=${ts - 120}&endTs=${ts + 180}&fidelity=1`;
+      const res = await getJson<{ history?: { t: number; p: number }[] }>(url);
+      const hist = res.history ?? [];
+      const before = [...hist].reverse().find((p) => p.t <= ts);
+      const after = hist.find((p) => p.t >= ts + 45);
+      if (!before || !after) {
+        cacheWrite(key, null);
+        return null;
+      }
+      const move = after.p - before.p;
+      cacheWrite(key, move);
+      return move;
+    } catch {
+      return null;
+    }
+  });
+
+  const clean = moves.filter((m): m is number => m !== null && Number.isFinite(m));
+  return { median: median(clean) * 100, mean: mean(clean) * 100, n: clean.length };
+}
+
+// ── exit behaviour ────────────────────────────────────────────────────────
+
+/**
+ * Do they hold to settlement, or trade out?
+ *
+ * The bot runs COPY_EXIT_MODE=manual, so every copy is held to resolution. If a
+ * wallet routinely sells before the whistle, the graded result above is not the
+ * trade they made - it is the trade the bot would make from their entry, and
+ * the gap between the two is the cost of not mirroring their exits.
+ */
+function exitBehaviour(fills: Fill[]): { soldShare: number; medHoldHours: number } {
+  const bought = new Map<string, { shares: number; firstAt: number }>();
+  const sold = new Map<string, number>();
+  for (const f of fills) {
+    if (f.side === 'BUY') {
+      const b = bought.get(f.tokenId) ?? { shares: 0, firstAt: f.at };
+      b.shares += f.shares;
+      b.firstAt = Math.min(b.firstAt, f.at);
+      bought.set(f.tokenId, b);
+    } else {
+      sold.set(f.tokenId, (sold.get(f.tokenId) ?? 0) + f.shares);
+    }
+  }
+
+  let closed = 0;
+  const holds: number[] = [];
+  for (const [token, b] of bought) {
+    const s = sold.get(token) ?? 0;
+    if (s >= b.shares * 0.5) closed++;
+    const lastSell = fills.filter((f) => f.tokenId === token && f.side === 'SELL').at(-1);
+    if (lastSell) holds.push((lastSell.at - b.firstAt) / 3_600_000);
+  }
+  return { soldShare: bought.size ? closed / bought.size : 0, medHoldHours: median(holds) };
+}
+
+// ── output ────────────────────────────────────────────────────────────────
+
+const pct = (v: number, dp = 0): string => `${(v * 100).toFixed(dp)}%`;
+const spct = (v: number, dp = 1): string => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(dp)}%`;
+const money = (v: number): string => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
+
+async function main(): Promise<void> {
+  const wallets = [
+    ...new Set(
+      (WALLET_ARG ? WALLET_ARG.split(',') : [])
+        .map((w) => w.trim().toLowerCase())
+        .filter((w) => w.startsWith('0x')),
+    ),
+  ];
+  if (wallets.length === 0) {
+    console.error('usage: npx tsx src/scripts/analyze-targets.ts 0xaaa,0xbbb [--days=90] [--slip=2] [--drift]');
+    process.exit(1);
+  }
+
+  const sinceSec = Math.floor(Date.now() / 1000) - DAYS * 86_400;
+  console.log(`\nTarget analysis — ${wallets.length} wallets · last ${DAYS} days`);
+  console.log(
+    `bot model: $1 flat · hold to resolution · MAX_BUY_PRICE=${MAX_BUY_PRICE} · ` +
+      `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢\n`,
+  );
+
+  // ── 1. history ────────────────────────────────────────────────────────
+  const byWallet = new Map<string, { fills: Fill[]; truncated: boolean; spanDays: number }>();
+  const conditionIds = new Set<string>();
+
+  for (const wallet of wallets) {
+    process.stdout.write(`  ${wallet.slice(0, 10)}…  `);
+    const [all, taker] = await Promise.all([
+      fetchHistory(wallet, sinceSec, false),
+      fetchHistory(wallet, sinceSec, true),
+    ]);
+
+    // takerOnly=true returns the subset the wallet crossed on. Matching on the
+    // full tuple rather than the tx hash keeps a multi-fill transaction honest.
+    const takerKeys = new Set(taker.trades.map((t) => `${t.transactionHash}|${t.asset}|${t.size}|${t.price}`));
+
+    const fills: Fill[] = all.trades
+      .map((t) => ({
+        wallet,
+        tokenId: t.asset,
+        conditionId: t.conditionId,
+        slug: t.slug ?? '',
+        eventSlug: t.eventSlug ?? '',
+        outcome: t.outcome ?? '',
+        title: t.title ?? '',
+        side: t.side,
+        price: t.price,
+        shares: t.size,
+        usd: t.size * t.price,
+        at: t.timestamp * 1000,
+        taker: takerKeys.has(`${t.transactionHash}|${t.asset}|${t.size}|${t.price}`),
+      }))
+      .sort((a, b) => a.at - b.at);
+
+    for (const f of fills) conditionIds.add(f.conditionId);
+
+    const oldest = fills[0]?.at ?? Date.now();
+    const newest = fills[fills.length - 1]?.at ?? Date.now();
+    const spanDays = Math.max(1, Math.min(DAYS, (Date.now() - oldest) / 86_400_000));
+    byWallet.set(wallet, { fills, truncated: all.truncated, spanDays });
+
+    // A wallet whose history simply starts inside the window is a NEW account,
+    // not a truncated read - and that is a first-class finding, because a
+    // three-week track record cannot be told apart from luck.
+    const short = spanDays < DAYS - 2;
+    console.log(
+      `${String(fills.length).padStart(6)} fills · ${String(new Set(fills.map((f) => f.conditionId)).size).padStart(4)} markets · ` +
+        `${new Date(oldest).toISOString().slice(0, 10)} → ${new Date(newest).toISOString().slice(0, 10)} ` +
+        `(${spanDays.toFixed(0)}d)${all.truncated ? ' ⚠TRUNCATED' : short ? ' ← full history: new account' : ''}`,
+    );
+  }
+
+  // ── 2. resolutions ────────────────────────────────────────────────────
+  console.log(`\nresolving ${conditionIds.size} markets…`);
+  const markets = await fetchMarkets([...conditionIds]);
+
+  // ── 3. per-wallet sweep ───────────────────────────────────────────────
+  const report: Record<string, unknown> = { generatedAt: new Date().toISOString(), days: DAYS, slipCents: SLIP_CENTS, wallets: {} };
+
+  for (const wallet of wallets) {
+    const data = byWallet.get(wallet);
+    if (!data || data.fills.length === 0) {
+      console.log(`\n${wallet} — no history`);
+      continue;
+    }
+
+    const simulated = new Map(MIN_USD_GRID.map((minUsd) => [minUsd, simulate(data.fills, minUsd, markets)]));
+    const rows = MIN_USD_GRID.map((minUsd) =>
+      summarise(simulated.get(minUsd) as Entry[], markets, data.spanDays, minUsd),
+    );
+    const exits = exitBehaviour(data.fills);
+
+    const baseline = simulated.get(0) as Entry[];
+    const leagues = new Map<string, number>();
+    for (const e of baseline) leagues.set(e.league, (leagues.get(e.league) ?? 0) + 1);
+    const leagueMix = [...leagues.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4)
+      .map(([l, n]) => `${l} ${Math.round((n / Math.max(1, baseline.length)) * 100)}%`)
+      .join(' · ');
+
+    let drift: { median: number; mean: number; n: number } | null = null;
+    if (MEASURE_DRIFT) {
+      process.stdout.write(`  measuring drift for ${wallet.slice(0, 10)}…`);
+      drift = await measureDrift(simulated.get(500) as Entry[]);
+      process.stdout.write(` median ${drift.median.toFixed(2)}¢ (n=${drift.n})\n`);
+    }
+
+    console.log(`\n${'═'.repeat(118)}`);
+    console.log(`${wallet}${data.truncated ? '   ⚠ history truncated at 10k fills' : ''}`);
+    console.log(
+      `  ${data.fills.length} fills · ${leagueMix} · sells ≥50% of a position ${pct(exits.soldShare)} of the time` +
+        (exits.medHoldHours ? ` (median hold ${exits.medHoldHours.toFixed(1)}h)` : ''),
+    );
+    if (drift) console.log(`  price 1m after their fill: median ${drift.median >= 0 ? '+' : ''}${drift.median.toFixed(2)}¢ · mean ${drift.mean >= 0 ? '+' : ''}${drift.mean.toFixed(2)}¢ (n=${drift.n})`);
+    console.log(`${'─'.repeat(118)}`);
+    console.log(
+      'min$'.padStart(7) +
+        'ent'.padStart(6) +
+        '/mo'.padStart(7) +
+        'res'.padStart(6) +
+        'win%'.padStart(7) +
+        'ROI@0¢'.padStart(9) +
+        'ROI@1¢'.padStart(9) +
+        `ROI@${SLIP_CENTS}¢`.padStart(9) +
+        'ROI@3¢'.padStart(9) +
+        'ROI@5¢'.padStart(9) +
+        'BE¢'.padStart(7) +
+        '95% CI'.padStart(17) +
+        '$/mo'.padStart(9) +
+        'medP'.padStart(7),
+    );
+
+    for (const r of rows) {
+      const ok = r.perMonth >= MIN_ENTRIES_PER_MONTH && r.resolved >= 20;
+      const mark = ok && (r.roi[SLIP_CENTS] ?? 0) > 0 ? '✓' : ok ? ' ' : '·';
+      console.log(
+        `${mark}${String(r.minUsd).padStart(6)}` +
+          String(r.entries).padStart(6) +
+          r.perMonth.toFixed(0).padStart(7) +
+          String(r.resolved).padStart(6) +
+          pct(r.winRate).padStart(7) +
+          spct(r.roi[0] ?? 0).padStart(9) +
+          spct(r.roi[1] ?? 0).padStart(9) +
+          spct(r.roi[SLIP_CENTS] ?? 0).padStart(9) +
+          spct(r.roi[3] ?? 0).padStart(9) +
+          spct(r.roi[5] ?? 0).padStart(9) +
+          r.breakeven.toFixed(1).padStart(7) +
+          `${spct(r.ci[0], 0)}..${spct(r.ci[1], 0)}`.padStart(17) +
+          money(r.monthlyProfit).padStart(9) +
+          `${(r.medPrice * 100).toFixed(0)}¢`.padStart(7),
+      );
+    }
+
+    const base = rows[0] as Row;
+    console.log(
+      `  no-filter shape: ${pct(base.highPriceShare)} of entries ≥90¢ · ${pct(base.takerShare)} taker · ` +
+        `${pct(base.inPlayShare)} in-play · own-order impact ${(base.meanBurstImpact * 100).toFixed(2)}¢ · ` +
+        `worst drawdown $${base.drawdown.toFixed(2)} · ${base.longestLossStreak} straight losses`,
+    );
+
+    // The best row that still meets the entry-rate floor, then its price
+    // breakdown - a price band is a second filter, and it is free to apply.
+    const usable = rows.filter((r) => r.perMonth >= MIN_ENTRIES_PER_MONTH && r.resolved >= 20);
+    const best = usable.sort((a, b) => b.monthlyProfit - a.monthlyProfit)[0];
+    if (best) {
+      console.log(
+        `  best usable filter MIN_COPY_USD=${best.minUsd} → ${best.perMonth.toFixed(0)}/mo · ` +
+          `${spct(best.roi[SLIP_CENTS] ?? 0)} ROI · ${money(best.monthlyProfit)}/mo · ` +
+          `first half ${spct(best.firstHalfRoi)} vs second half ${spct(best.secondHalfRoi)} · ` +
+          `top trade = ${pct(best.topTradeShare)} of gross profit`,
+      );
+      console.log(
+        `  by price @${best.minUsd}: ` +
+          best.byPrice.map((b) => `${b.band} n=${b.n} ${pct(b.win)}w ${spct(b.roi)}`).join(' | '),
+      );
+    }
+
+    (report.wallets as Record<string, unknown>)[wallet] = { rows, exits, leagueMix, drift, truncated: data.truncated, fills: data.fills.length };
+  }
+
+  writeFileSync(OUT, JSON.stringify(report, null, 2));
+  console.log(`\n${'═'.repeat(118)}`);
+  console.log(`full detail → ${OUT}`);
+  console.log(
+    `\n✓ = clears ${MIN_ENTRIES_PER_MONTH} entries/month with ≥20 resolved AND is profitable at ${SLIP_CENTS}¢ slippage.` +
+      `\nBE¢ = cents of slippage the edge survives. $/mo = expected profit at $1 flat, ${SLIP_CENTS}¢ slip.`,
+  );
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

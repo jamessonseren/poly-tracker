@@ -4,10 +4,10 @@ import { fetchEventBySlug, fetchMarketByConditionId } from './polymarket.js';
 import type { Store } from './store.js';
 import type { EventInfo, RawTrade } from './types.js';
 
-const log = logger('esports');
+const log = logger('markets');
 
 /**
- * Tags that only say "this is esports" and carry no discipline information.
+ * Tags that only name a category and carry no discipline information.
  * Excluded from the alert badge so it reads "CS2" rather than "Esports, CS2".
  */
 const UMBRELLA_TAGS = new Set(['esports', 'games', 'gaming', 'sports', 'all']);
@@ -48,7 +48,7 @@ export function disciplineLabel(slug: string): string {
     .join(' ');
 }
 
-export class EsportsClassifier {
+export class MarketClassifier {
   /** Short-lived mirror of the sqlite cache, saves a query per fill. */
   private readonly memo = new Map<string, EventInfo>();
 
@@ -58,10 +58,10 @@ export class EsportsClassifier {
   ) {}
 
   /**
-   * Resolve the event behind a trade and decide whether it is esports.
+   * Resolve the event behind a trade and decide which category it is.
    *
-   * Verdicts are cached both ways - a "not esports" answer is just as worth
-   * caching, since noisy wallets trade the same non-esports markets all day.
+   * Verdicts are cached both ways - an "out of scope" answer is just as worth
+   * caching, since noisy wallets trade the same irrelevant markets all day.
    */
   async classify(trade: RawTrade): Promise<EventInfo> {
     const slug = await this.resolveEventSlug(trade);
@@ -74,7 +74,7 @@ export class EsportsClassifier {
       // Blank the synthetic cache key back out - it is not a real event slug
       // and must never reach the polymarket.com/event/<slug> link builder.
       if (cached) return { ...cached, slug: '' };
-      const info: EventInfo = { slug: '', title: trade.title, isEsports: false, disciplines: [] };
+      const info: EventInfo = { slug: '', title: trade.title, isEsports: false, isSport: false, disciplines: [] };
       this.save(key, info);
       return info;
     }
@@ -86,7 +86,7 @@ export class EsportsClassifier {
     try {
       const event = await fetchEventBySlug(slug);
       if (!event) {
-        info = { slug, title: trade.title, isEsports: false, disciplines: [] };
+        info = { slug, title: trade.title, isEsports: false, isSport: false, disciplines: [] };
       } else {
         const tagSlugs = (event.tags ?? []).map((t) => (t.slug ?? '').toLowerCase()).filter(Boolean);
         const isEsports = tagSlugs.some((t) => this.cfg.esportsTagSlugs.has(t));
@@ -94,18 +94,24 @@ export class EsportsClassifier {
           slug,
           title: event.title || trade.title,
           isEsports,
+          // Esports events carry the `sports` and `games` tags too, so the
+          // esports verdict has to win outright - otherwise every CS2 match is
+          // also a traditional sport and the two scopes stop meaning anything.
+          isSport: !isEsports && tagSlugs.some((t) => this.cfg.sportsTagSlugs.has(t)),
           disciplines: tagSlugs.filter((t) => !UMBRELLA_TAGS.has(t)).slice(0, 3),
         };
       }
     } catch (err) {
       // A Gamma hiccup must not drop the trade. Return an uncached provisional
       // verdict so the next fill retries the lookup.
-      log.warn(`event lookup failed for "${slug}", treating as non-esports this round`, err);
-      return { slug, title: trade.title, isEsports: false, disciplines: [] };
+      log.warn(`event lookup failed for "${slug}", treating as out of scope this round`, err);
+      return { slug, title: trade.title, isEsports: false, isSport: false, disciplines: [] };
     }
 
     this.save(slug, info);
-    log.debug(`${slug} -> esports=${info.isEsports} tags=[${info.disciplines.join(',')}]`);
+    log.debug(
+      `${slug} -> ${info.isEsports ? 'esports' : info.isSport ? 'sport' : 'other'} tags=[${info.disciplines.join(',')}]`,
+    );
     return info;
   }
 

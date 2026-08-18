@@ -14,6 +14,29 @@ export type CopyMode = 'mirror' | 'consensus';
 /** What counts as two wallets backing the same thing. */
 export type ConsensusScope = 'token' | 'event';
 
+/**
+ * Which markets the bot is allowed to touch at all.
+ *
+ * `both` is the useful setting for a sports copy bot and `all` is not its
+ * synonym - `all` also lets in politics, crypto and every other Polymarket
+ * category, where none of the target analysis applies.
+ */
+export type MarketScope = 'esports' | 'sports' | 'both' | 'all';
+
+/** Does this event fall inside the configured scope? */
+export function inScope(scope: MarketScope, info: { isEsports: boolean; isSport: boolean }): boolean {
+  switch (scope) {
+    case 'all':
+      return true;
+    case 'esports':
+      return info.isEsports;
+    case 'sports':
+      return info.isSport;
+    case 'both':
+      return info.isEsports || info.isSport;
+  }
+}
+
 /** One independent copy bot. Configured as `COPY<N>_*` in the environment. */
 export interface CopyBotConfig {
   /** 1-based slot from `COPY<N>_*`. Also its key in the database. */
@@ -32,6 +55,32 @@ export interface CopyBotConfig {
   dailySpendLimitUsd: number;
   maxSlippageCents: number;
   exitMode: 'auto' | 'manual';
+  /**
+   * Enter only on fills where the wallet CROSSED the spread.
+   *
+   * A maker fill is a resting order that got hit, so the wallet was paid the
+   * spread you would have to pay. Copying it means buying what they sold you
+   * the other side of, seconds later and a spread worse. Measured on one of the
+   * tracked wallets: +21.4% on its 199 taker entries against -10.0% on its 212
+   * maker entries, from the same account in the same window.
+   *
+   * Applies to ENTRIES only. An exit is never blocked by it - refusing to sell
+   * because their sell was passive leaves you holding something you decided to
+   * be out of.
+   */
+  takerOnly: boolean;
+  /**
+   * Refuse entries once the fixture has kicked off.
+   *
+   * In-play prices move on the game, not on the book, so a bot that arrives
+   * seconds late is picking up whatever the market has already repriced to. One
+   * tracked wallet wins 64% of its in-play bets and is still uncopyable: a
+   * minute after it buys the price has moved 3.5c, against 3.1c of edge.
+   *
+   * Markets with no kickoff time - futures, season winners, anything not a
+   * scheduled fixture - are unaffected, because they cannot be in-play.
+   */
+  preGameOnly: boolean;
   /**
    * true = decide and log, place no real orders.
    *
@@ -54,8 +103,19 @@ export interface Config {
   telegramChatId: string;
   targetWallets: string[];
   walletAliases: Map<string, string>;
-  esportsOnly: boolean;
+  /**
+   * Wallets whose alerts start muted.
+   *
+   * A starting value only. `/mute` and `/unmute` write to the database, and the
+   * database wins from then on - otherwise unmuting something in Telegram would
+   * silently re-mute it at the next restart.
+   */
+  alertMutedWallets: string[];
+  /** Which market categories the alert and copy modules will act on. */
+  marketScope: MarketScope;
   esportsTagSlugs: Set<string>;
+  /** Tags that mark a traditional sport, e.g. `sports`. */
+  sportsTagSlugs: Set<string>;
   minTradeUsd: number;
   /** Ignore BUYs whose merged average price exceeds this (0..1). 1 disables. */
   maxBuyPrice: number;
@@ -243,9 +303,12 @@ function parseAliases(wallets: string[]): Map<string, string> {
 }
 
 /**
- * Wallets to mirror. Must already be tracked - the copy module reacts to the
- * same feed the alerts do, and copying an address you are not watching would
- * mean trading on a signal you never see.
+ * A comma-separated wallet list that must be a subset of TARGET_WALLETS.
+ *
+ * Used for COPY_WALLETS - copying an address you are not watching would mean
+ * trading on a signal you never see - and for ALERT_MUTED_WALLETS, where
+ * naming an untracked address is a typo that would otherwise silently do
+ * nothing.
  */
 function parseCopyWallets(tracked: string[], key = 'COPY_WALLETS'): string[] {
   const value = raw(key);
@@ -320,6 +383,13 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     if (n < min || n > max) throw new ConfigError(`${prefix || 'COPY_'}${key} must be between ${min} and ${max}, got ${n}`);
     return n;
   };
+  const pflag = (key: string, fallback: boolean): boolean => {
+    const v = pick(key)?.toLowerCase();
+    if (v === undefined) return fallback;
+    if (['true', '1', 'yes', 'y', 'on'].includes(v)) return true;
+    if (['false', '0', 'no', 'n', 'off'].includes(v)) return false;
+    throw new ConfigError(`${prefix || 'COPY_'}${key} must be true or false, got "${v}"`);
+  };
   const pchoice = <T extends string>(key: string, fallback: T, allowed: readonly T[]): T => {
     const v = pick(key)?.toLowerCase();
     if (v === undefined) return fallback;
@@ -354,6 +424,8 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     dailySpendLimitUsd: pnum('DAILY_SPEND_LIMIT_USD', 25, 0, 1_000_000),
     maxSlippageCents: pnum('MAX_SLIPPAGE_CENTS', 5, 0, 100),
     exitMode: pchoice('EXIT_MODE', 'manual' as 'auto' | 'manual', ['manual', 'auto']),
+    takerOnly: pflag('TAKER_ONLY', false),
+    preGameOnly: pflag('PREGAME_ONLY', false),
     // Defaults to paper, and stays paper unless a bot says otherwise. Real
     // money is never the fallback for a missing value.
     paper: pchoice('PAPER', 'true', ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off']) !== 'false',
@@ -362,6 +434,39 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     consensusWindowMs: pnum('CONSENSUS_WINDOW_MS', 1_800_000, 60_000, 24 * 3_600_000),
     consensusScope: pchoice('CONSENSUS_SCOPE', 'token' as ConsensusScope, ['token', 'event']),
   };
+}
+
+/**
+ * MARKET_SCOPE, honouring the ESPORTS_ONLY flag it replaces.
+ *
+ * The old flag was a boolean, so it could only say "esports" or "everything" -
+ * there was no way to ask for traditional sport, which is what the copy targets
+ * actually trade. It keeps working: an existing deployment that sets it gets
+ * exactly the behaviour it had, and only a config that says nothing at all gets
+ * the new default. Setting both is a contradiction rather than a precedence
+ * puzzle, so it is refused outright.
+ */
+function parseMarketScope(): MarketScope {
+  const explicit = raw('MARKET_SCOPE');
+  const legacy = raw('ESPORTS_ONLY');
+
+  if (explicit !== undefined && legacy !== undefined) {
+    throw new ConfigError(
+      `MARKET_SCOPE ("${explicit}") and ESPORTS_ONLY ("${legacy}") are both set.\n` +
+        '  ESPORTS_ONLY is the old name for the same setting - drop it and keep MARKET_SCOPE.',
+    );
+  }
+  if (explicit !== undefined) {
+    return choice('MARKET_SCOPE', 'both' as MarketScope, ['esports', 'sports', 'both', 'all']);
+  }
+  if (legacy !== undefined) {
+    const only = bool('ESPORTS_ONLY', true);
+    console.warn(
+      `WARN  [config] ESPORTS_ONLY is deprecated - use MARKET_SCOPE=${only ? 'esports' : 'all'} instead`,
+    );
+    return only ? 'esports' : 'all';
+  }
+  return 'both';
 }
 
 function parseAdminIds(): Set<number> {
@@ -403,8 +508,10 @@ export function loadConfig(): Config {
     telegramChatId: str('TELEGRAM_CHAT_ID'),
     targetWallets,
     walletAliases: parseAliases(targetWallets),
-    esportsOnly: bool('ESPORTS_ONLY', true),
+    alertMutedWallets: parseCopyWallets(targetWallets, 'ALERT_MUTED_WALLETS'),
+    marketScope: parseMarketScope(),
     esportsTagSlugs: new Set(list(str('ESPORTS_TAG_SLUGS', 'esports')).map((s) => s.toLowerCase())),
+    sportsTagSlugs: new Set(list(str('SPORTS_TAG_SLUGS', 'sports')).map((s) => s.toLowerCase())),
     minTradeUsd: num('MIN_TRADE_USD', 50, 0, 1_000_000),
     maxBuyPrice: num('MAX_BUY_PRICE', 0.95, 0.01, 1),
     consensusScope: choice('CONSENSUS_SCOPE', 'event', ['market', 'event']),
@@ -445,8 +552,11 @@ export function loadConfig(): Config {
     dryRun: bool('DRY_RUN', false),
   };
 
-  if (cfg.esportsOnly && cfg.esportsTagSlugs.size === 0) {
-    throw new ConfigError('ESPORTS_ONLY is true but ESPORTS_TAG_SLUGS is empty - nothing would ever match');
+  if ((cfg.marketScope === 'esports' || cfg.marketScope === 'both') && cfg.esportsTagSlugs.size === 0) {
+    throw new ConfigError(`MARKET_SCOPE is "${cfg.marketScope}" but ESPORTS_TAG_SLUGS is empty - nothing would ever match`);
+  }
+  if ((cfg.marketScope === 'sports' || cfg.marketScope === 'both') && cfg.sportsTagSlugs.size === 0) {
+    throw new ConfigError(`MARKET_SCOPE is "${cfg.marketScope}" but SPORTS_TAG_SLUGS is empty - nothing would ever match`);
   }
 
   return cfg;

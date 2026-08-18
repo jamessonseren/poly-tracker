@@ -7,8 +7,8 @@
  *
  *   npm run check:wallets
  */
-import { ConfigError, loadConfig } from '../config.js';
-import { EsportsClassifier } from '../esports.js';
+import { ConfigError, inScope, loadConfig } from '../config.js';
+import { MarketClassifier } from '../markets.js';
 import { shortAddress, walletLabel } from '../format.js';
 import { fetchTrades } from '../polymarket.js';
 import { Store } from '../store.js';
@@ -16,7 +16,7 @@ import { Store } from '../store.js';
 async function main(): Promise<void> {
   const cfg = loadConfig();
   const store = new Store(cfg.dbPath);
-  const classifier = new EsportsClassifier(cfg, store);
+  const classifier = new MarketClassifier(cfg, store);
 
   console.log(`\nChecking ${cfg.targetWallets.length} wallet(s)\n`);
   let problems = 0;
@@ -45,7 +45,7 @@ async function main(): Promise<void> {
 
       for (const trade of sample) {
         const info = await classifier.classify(trade);
-        if (info.isEsports) {
+        if (inScope(cfg.marketScope, info)) {
           esports++;
           seenEvents.set(info.title, (seenEvents.get(info.title) ?? 0) + 1);
         }
@@ -54,10 +54,10 @@ async function main(): Promise<void> {
       const newest = trades[0]!;
       const age = Math.round((Date.now() / 1000 - newest.timestamp) / 3600);
       console.log(`✅ ${trades.length} recent trades, last ${age}h ago`);
-      console.log(`     esports share (last ${sample.length}): ${esports}/${sample.length}`);
+      console.log(`     in-scope share (last ${sample.length}): ${esports}/${sample.length}`);
 
-      if (esports === 0 && cfg.esportsOnly) {
-        console.log('     ⚠️  no esports activity in the sample - with ESPORTS_ONLY=true');
+      if (esports === 0 && cfg.marketScope !== 'all') {
+        console.log(`     ⚠️  nothing in the sample matches MARKET_SCOPE=${cfg.marketScope} -`);
         console.log('        this wallet may stay quiet for a long time.');
       }
       for (const [title, count] of [...seenEvents].slice(0, 3)) {

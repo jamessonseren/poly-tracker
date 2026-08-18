@@ -14,7 +14,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "selftest": "tsx src/scripts/selftest.ts",
     "check:wallets": "tsx src/scripts/check-wallets.ts",
-    "check:telegram": "tsx src/scripts/check-telegram.ts"
+    "check:consensus": "tsx src/scripts/check-consensus.ts",
+    "check:telegram": "tsx src/scripts/check-telegram.ts",
+    "preflight": "tsx src/scripts/preflight.ts",
+    "check:targets": "tsx src/scripts/analyze-targets.ts",
+    "rank:bots": "tsx src/scripts/rank-bots.ts",
+    "trace:deposit": "tsx src/scripts/trace-deposit.ts"
   },
   "dependencies": {
     "@polymarket/clob-client": "^5.8.1",

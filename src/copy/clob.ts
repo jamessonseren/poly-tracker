@@ -240,17 +240,36 @@ export class OrderPlacer {
 
     const { ClobClient, Chain } = await import('@polymarket/clob-client');
     const { privateKeyToAccount } = await import('viem/accounts');
+    const { createWalletClient, http } = await import('viem');
+    const { polygon } = await import('viem/chains');
 
     const account = privateKeyToAccount(
       (this.privateKey.startsWith('0x') ? this.privateKey : `0x${this.privateKey}`) as `0x${string}`,
     );
 
+    /**
+     * The client takes an ethers signer OR a viem WalletClient - and a bare
+     * viem Account is neither.
+     *
+     * It sniffs the two apart by duck-typing: anything with `signTypedData` is
+     * treated as a WalletClient, and its address is then read from
+     * `.account.address`. An Account has `signTypedData` but keeps its address
+     * at `.address`, so it passes the sniff and fails the read with "wallet
+     * client is missing account address" - at `init()`, meaning EVERY live
+     * order fails while paper mode stays perfectly green, because paper never
+     * constructs this.
+     *
+     * Wrapping the account in a real WalletClient satisfies both. The transport
+     * is never used: a local account signs in-process, so no RPC call is made.
+     */
+    const wallet = createWalletClient({ account, chain: polygon, transport: http() });
+
     // L1 signature derives the L2 API credentials; nothing is stored server
     // side that we do not re-derive on each boot.
-    const bootstrap = new ClobClient(CLOB, Chain.POLYGON, account as never, undefined, this.signatureType, this.funder);
+    const bootstrap = new ClobClient(CLOB, Chain.POLYGON, wallet, undefined, this.signatureType, this.funder);
     const creds = await bootstrap.createOrDeriveApiKey();
 
-    this.client = new ClobClient(CLOB, Chain.POLYGON, account as never, creds, this.signatureType, this.funder);
+    this.client = new ClobClient(CLOB, Chain.POLYGON, wallet, creds, this.signatureType, this.funder);
     this.ready = true;
     log.info(`clob ready · signer ${account.address.slice(0, 10)}… · funder ${this.funder.slice(0, 10)}… · sigType ${this.signatureType}`);
   }

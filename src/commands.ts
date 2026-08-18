@@ -1,7 +1,7 @@
 import type { Config, CopyBotConfig } from './config.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
-import { escapeHtml } from './format.js';
+import { escapeHtml, resolveTarget, shortAddress, walletLabel } from './format.js';
 import type { TelegramNotifier } from './telegram.js';
 
 const log = logger('commands');
@@ -13,6 +13,8 @@ const HELP = [
   '/copy on|off — the whole copy module',
   '/copy&lt;N&gt; on|off — one bot, independently',
   '/alerts on|off — notifications',
+  '/mute &lt;target&gt; — silence alerts from one wallet',
+  '/unmute &lt;target&gt;|all — let them through again',
   '/status — current state',
   '/balance [bot] — account statement, record and open positions',
   "/paper reset [bot] — start that bot's run over (asks to confirm)",
@@ -49,6 +51,8 @@ export interface ModuleState {
 /** The copy module's controls, wired in by the runner that owns them. */
 export interface CopyControls {
   kill: () => void;
+  /** Brings the chain feed up. Idempotent, so /copy on can always call it. */
+  start: () => Promise<void>;
   /** Every configured bot, in slot order. */
   bots: () => Array<{ cfg: CopyBotConfig }>;
   isEnabled: (id: number) => boolean;
@@ -191,6 +195,12 @@ export class CommandListener {
       case '/alerts':
         await this.toggle('alerts', arg);
         break;
+      case '/mute':
+        await this.mute(arg, true);
+        break;
+      case '/unmute':
+        await this.mute(arg, false);
+        break;
       case '/status':
         await this.notifier.send(this.renderStatus());
         break;
@@ -236,6 +246,85 @@ export class CommandListener {
     }
   }
 
+  /**
+   * `/mute <target>` and `/unmute <target>|all`.
+   *
+   * Silences ALERTS about one wallet and nothing else. Its trades are still
+   * recorded, so it keeps counting toward other targets' consensus banners, and
+   * a copy bot following it keeps trading and keeps reporting - money moving is
+   * always worth a message. This is a volume control, not an off switch.
+   */
+  private async mute(arg: string | undefined, on: boolean): Promise<void> {
+    const verb = on ? 'mute' : 'unmute';
+
+    if (!arg) {
+      await this.notifier.send(this.renderMuteList(verb));
+      return;
+    }
+
+    if (!on && arg.toLowerCase() === 'all') {
+      const muted = this.mutedNow();
+      for (const w of muted) this.store.setWalletMuted(w, false);
+      await this.notifier.send(
+        muted.length === 0
+          ? 'Nothing was muted.'
+          : `🔔 <b>Unmuted ${muted.length} target${muted.length === 1 ? '' : 's'}</b>\n` +
+              muted.map((w) => `• ${escapeHtml(walletLabel(w, this.cfg))}`).join('\n'),
+      );
+      return;
+    }
+
+    const wallet = resolveTarget(arg, this.cfg.targetWallets, this.cfg);
+    if (!wallet) {
+      await this.notifier.send(
+        `❓ No tracked wallet matches <code>${escapeHtml(arg)}</code>\n\n${this.renderMuteList(verb)}`,
+      );
+      return;
+    }
+
+    const already = this.store.isWalletMuted(wallet, this.cfg.alertMutedWallets.includes(wallet));
+    this.store.setWalletMuted(wallet, on);
+    const name = escapeHtml(walletLabel(wallet, this.cfg));
+
+    if (already === on) {
+      await this.notifier.send(`${name} was already ${on ? 'muted' : 'unmuted'}.`);
+      return;
+    }
+    log.info(`${verb}d alerts for ${walletLabel(wallet, this.cfg)}`);
+    await this.notifier.send(
+      on
+        ? `🔕 <b>Muted ${name}</b>\nIts trades are still recorded and still count toward other targets' consensus. ` +
+            'Copy bots following it are unaffected.\nUndo with <code>/unmute ' +
+            escapeHtml(shortAddress(wallet)) +
+            '</code>'
+        : `🔔 <b>Unmuted ${name}</b> — its alerts are back.`,
+    );
+  }
+
+  /** Wallets muted right now, honouring the env default for untouched rows. */
+  private mutedNow(): string[] {
+    const out = new Set(this.store.mutedWallets());
+    for (const w of this.cfg.alertMutedWallets) {
+      if (this.store.isWalletMuted(w, true)) out.add(w);
+    }
+    return this.cfg.targetWallets.filter((w) => out.has(w));
+  }
+
+  private renderMuteList(verb: string): string {
+    const muted = new Set(this.mutedNow());
+    return [
+      `Usage: <code>/${verb} &lt;alias or address&gt;</code>`,
+      ...(verb === 'unmute' ? ['<code>/unmute all</code> clears every mute.'] : []),
+      '',
+      '<b>Targets</b>',
+      ...this.cfg.targetWallets.map(
+        (w) =>
+          `${muted.has(w) ? '🔕' : '🔔'} ${escapeHtml(walletLabel(w, this.cfg))} ` +
+          `<code>${escapeHtml(shortAddress(w))}</code>`,
+      ),
+    ].join('\n');
+  }
+
   private async toggle(name: 'copy' | 'alerts', arg?: string): Promise<void> {
     const wanted = arg?.toLowerCase();
     if (wanted !== 'on' && wanted !== 'off') {
@@ -251,6 +340,13 @@ export class CommandListener {
 
     this.state[name] = on;
     this.store.setModuleEnabled(name, on);
+    // The watcher is started at boot only when copy was already on, so turning
+    // it on later - or after /kill - has to actually bring the feed up. Without
+    // this the module reports itself enabled while nothing is listening.
+    if (name === 'copy') {
+      if (on) await this.copy.start();
+      else this.copy.kill();
+    }
     log.info(`${name} module ${on ? 'enabled' : 'disabled'} via Telegram`);
 
     // Only claim 'no real orders' when that is true of every bot.
@@ -394,6 +490,16 @@ export class CommandListener {
       `<b>Alerts:</b> ${this.state.alerts ? '✅ on' : '⏸ off'}`,
       `<b>Copy:</b>   ${this.state.copy ? '✅ on' : '⏸ off'}`,
     ];
+
+    // Muted targets are reported here because a silenced wallet is otherwise
+    // indistinguishable from one that has stopped trading.
+    const muted = this.mutedNow();
+    if (muted.length > 0) {
+      lines.push(
+        `<b>Muted:</b>  🔕 ${muted.length} of ${this.cfg.targetWallets.length} — ` +
+          muted.map((w) => escapeHtml(walletLabel(w, this.cfg))).join(', '),
+      );
+    }
 
     // One block per bot. They have separate bankrolls and separate books, so a
     // single combined figure would describe nothing that actually exists.

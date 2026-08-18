@@ -1,6 +1,6 @@
 import { FillAggregator, isKnownOutcomeIndex, tradeKey } from './aggregator.js';
-import type { Config } from './config.js';
-import { EsportsClassifier } from './esports.js';
+import { type Config, inScope } from './config.js';
+import { MarketClassifier } from './markets.js';
 import { type PositionContext, type StartupState, renderAlert, renderProvisionalAlert, renderStartup, walletLabel } from './format.js';
 import { logger } from './logger.js';
 import { findConsensus } from './overlap.js';
@@ -101,7 +101,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promis
 
 export class Tracker {
   private readonly aggregator: FillAggregator;
-  private readonly classifier: EsportsClassifier;
+  private readonly classifier: MarketClassifier;
   private readonly positions = new PositionTracker(POSITION_CACHE_MS);
   /**
    * Groups already posted to the channel while still filling, keyed by group
@@ -114,6 +114,8 @@ export class Tracker {
   private lastPrunedAt = 0;
   private running = false;
   private stopping = false;
+  /** ALERT_MUTED_WALLETS, used only as the default when the db has no row. */
+  private readonly bootMuted: Set<string>;
 
   constructor(
     private readonly cfg: Config,
@@ -121,7 +123,24 @@ export class Tracker {
     private readonly notifier: TelegramNotifier,
   ) {
     this.aggregator = new FillAggregator(cfg.aggregationWindowMs);
-    this.classifier = new EsportsClassifier(cfg, store);
+    this.classifier = new MarketClassifier(cfg, store);
+    this.bootMuted = new Set(cfg.alertMutedWallets.map((w) => w.toLowerCase()));
+  }
+
+  /**
+   * Is this target silenced?
+   *
+   * Read from the database every time rather than cached, so `/mute` takes
+   * effect on the next alert instead of the next restart. It is a primary-key
+   * lookup on a table of a few dozen rows.
+   *
+   * The env list is only the fallback, which is what lets `/unmute` stick: once
+   * a row exists the database wins, so a wallet unmuted in Telegram does not
+   * quietly re-mute itself the next time the process starts.
+   */
+  private isMuted(wallet: string): boolean {
+    const w = wallet.toLowerCase();
+    return this.store.isWalletMuted(w, this.bootMuted.has(w));
   }
 
   /**
@@ -370,7 +389,7 @@ export class Tracker {
 
     const info = await this.classifier.classify(trade);
 
-    if (this.cfg.esportsOnly && !info.isEsports) {
+    if (!inScope(this.cfg.marketScope, info)) {
       // Retire it permanently - this market will never become interesting.
       this.store.markSeen([key]);
       return;
@@ -448,6 +467,16 @@ export class Tracker {
       const text = renderAlert(event, consensus, this.cfg, ctx);
       const posted = this.live.get(event.key);
       this.dropLive(event.key);
+
+      // Muted: no NEW message. A provisional one already in the channel is
+      // still completed, because a Telegram edit is silent - leaving it would
+      // strand a "still filling" alert that never resolves, which is worse
+      // than the one notification the user already received before the mute.
+      if (this.isMuted(event.wallet)) {
+        if (posted) await this.notifier.edit(posted.messageId, text);
+        log.debug(`muted ${walletLabel(event.wallet, this.cfg)} - alert suppressed`);
+        continue;
+      }
 
       // Completing the message already in the channel keeps this to one
       // notification. Only if that edit fails does a fresh message go out,
@@ -569,6 +598,7 @@ export class Tracker {
 
       if (!existing) {
         if (this.disqualify(event)) continue;
+        if (this.isMuted(event.wallet)) continue;
         // Provisional alerts share the channel's ~20 messages/minute with real
         // ones. Capping them per tick stops a burst from spending the whole
         // budget and stalling the completed alerts behind a rate-limit hold.

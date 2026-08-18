@@ -61,8 +61,8 @@ npm start
 offline — no network, no Telegram. Run it after changing any of that logic.
 
 `npm run check:wallets` is worth reading closely: as well as catching a wrong address, it reports
-what share of each wallet's recent activity is actually esports, so you find out up front if a
-target is going to be quiet under `ESPORTS_ONLY=true`.
+what share of each wallet's recent activity is actually in scope, so you find out up front if a
+target is going to be quiet under your `MARKET_SCOPE`.
 
 For development: `npm run dev` (watch mode). To see alerts on the console instead of Telegram,
 set `DRY_RUN=true`.
@@ -74,9 +74,9 @@ poll data-api /trades?user=…      every POLL_INTERVAL_MS, per wallet
         ↓
 skip trades already in SQLite     dedup by a hash of the fill
         ↓
-resolve event → gamma /events     cached; keeps the esports verdict
+resolve event → gamma /events     cached; keeps the sport / esport verdict
         ↓
-drop non-esports                  ESPORTS_ONLY, matched on the `esports` tag
+drop out-of-scope markets         MARKET_SCOPE, matched on the event's tags
         ↓
 merge fills                       AGGREGATION_WINDOW_MS debounce
         ↓
@@ -118,7 +118,24 @@ Polymarket's own categorisation rather than keyword matching on titles, so it do
 markets that merely mention a team name. Events also carry a discipline tag (`lol`, `cs2`, `dota`,
 `valorant`, …) which becomes the badge on the alert.
 
-Widen or narrow the net with `ESPORTS_TAG_SLUGS`, or set `ESPORTS_ONLY=false` to track everything.
+A traditional sport is recognised the same way, on the `sports` tag. Esports events carry `sports`
+and `games` **as well as** their discipline, so the esports verdict wins outright — otherwise every
+CS2 match would also count as a traditional sport and the two scopes would stop meaning anything.
+
+`MARKET_SCOPE` picks which of those the bot acts on:
+
+| Value | Acts on |
+| --- | --- |
+| `esports` | esports only — the old `ESPORTS_ONLY=true` |
+| `sports` | traditional sport only |
+| `both` | **default.** Sport and esports |
+| `all` | every market, including politics and crypto |
+
+Widen or narrow what counts with `ESPORTS_TAG_SLUGS` and `SPORTS_TAG_SLUGS`.
+
+`ESPORTS_ONLY` is the old name for this setting and still works on its own (`true` → `esports`,
+`false` → `all`), with a deprecation warning. Setting both it and `MARKET_SCOPE` is refused rather
+than silently resolved.
 
 ### Consensus detection
 
@@ -204,11 +221,12 @@ likely to tune:
 | --- | --- | --- |
 | `POLL_INTERVAL_MS` | `10000` | Detection latency. Below ~5s you are mostly polling for nothing. |
 | `MIN_TRADE_USD` | `50` | Raise it if the channel is noisy. |
+| `ALERT_MUTED_WALLETS` | *(empty)* | Targets whose alerts start silenced. See `/mute`. |
 | `MAX_BUY_PRICE` | `0.95` | Ignore BUYs above this price. Sells are exempt. `1` disables. |
 | `CONSENSUS_SCOPE` | `event` | `market` = exact market only; `event` = also match a team across the match. |
 | `AGGREGATION_WINDOW_MS` | `45000` | Higher merges more aggressively but delays alerts. |
 | `OVERLAP_WINDOW_MS` | `3600000` | 1h. Raise to catch slower accumulation. |
-| `ESPORTS_ONLY` | `true` | `false` tracks every market. |
+| `MARKET_SCOPE` | `both` | `esports` / `sports` / `both` / `all`. Replaces `ESPORTS_ONLY`. |
 | `TRACK_SELLS` | `true` | `false` for entries only. |
 | `BACKFILL_ON_START` | `false` | `true` replays recent history as alerts — testing only. |
 | `MAX_TRADE_AGE_MS` | `21600000` | 6h ceiling on how old an alertable trade may be. |
@@ -384,6 +402,12 @@ Three things address it:
   tested is whether the RPC still answers at all.
 - **Going blind is announced to Telegram** (`🔌 COPY FEED DOWN`) once per transition, with a matching
   notice when it recovers.
+- **The endpoint is verified before it is trusted.** The exchange contract exists only on Polygon, so
+  an RPC for any other chain subscribes cleanly, polls happily and returns nothing — forever, with no
+  error. The watchdog cannot catch that one: the RPC *is* responding. So the chain id is checked at
+  startup and a mismatch refuses the module outright, naming the chain it found. An *unreachable* RPC
+  is treated differently and still starts, because that is transient and the watchdog already covers
+  it. This is not hypothetical — an `eth-mainnet` URL ran for 35 minutes looking perfectly healthy.
 
 A `wss://` endpoint avoids the filter problem entirely and is worth the upgrade; the module warns at
 startup when it is polling over http.
@@ -465,7 +489,9 @@ reason, so a quiet module can always be explained.
 | `COPY_EXIT_MODE=manual` | ignore sells; settlement closes positions instead |
 | `MAX_BUY_PRICE` | skip if their fill was above it |
 | `MIN_COPY_USD` / `MIN_COPY_WINDOW_MS` | skip unless they committed that much within the window |
-| esports filter | same tag check as the alerts |
+| `COPY_TAKER_ONLY` | skip fills where *they* were the maker |
+| `MARKET_SCOPE` | same tag check as the alerts |
+| `COPY_PREGAME_ONLY` | skip once the fixture has kicked off |
 | **entered before** | **one entry per outcome, ever — re-entry is never allowed** |
 | `COPY_MAX_OPEN_POSITIONS` | cap concurrent positions |
 | `COPY_DAILY_SPEND_LIMIT_USD` | hard daily stop |
@@ -513,6 +539,46 @@ orders the floor exists to select for. Summing instead means the copy fires on w
 the running total past the threshold, with no waiting.
 
 Totals are tracked per wallet **and** per outcome, so unrelated positions never pool into one number.
+
+### Only the fills they crossed on (`COPY_TAKER_ONLY`)
+
+A fill has two sides. When the tracked wallet was the **taker** it crossed the spread — it wanted in
+badly enough to pay for immediacy. When it was the **maker**, a resting order of theirs got hit:
+they were *paid* the spread that you would have to pay to follow them. Those are not the same trade,
+and mirroring the second one means buying the thing they just sold you the other side of, seconds
+later and a spread worse.
+
+It is measurable, and the size of it is the reason this gate exists. Splitting one tracked wallet by
+role over 90 days:
+
+| Its entries | n | Return per $1 |
+| --- | --- | --- |
+| taker — it crossed | 199 | **+21.4%** |
+| maker — it was hit | 212 | **−10.0%** |
+
+Same account, same window, opposite sign. The role comes off the chain for free: `OrderFilled`
+carries indexed `maker` and `taker` fields, so `toSignal()` already knows which one we were.
+
+Two deliberate limits on the gate:
+
+- **Maker fills still count toward `MIN_COPY_USD`.** It is money they put behind the view, so it
+  belongs in the conviction total — it just cannot be the fill acted on. A position built passively
+  and finished with a cross is still copied, on the cross.
+- **It never blocks an exit.** Refusing to sell because their sell happened to be passive leaves you
+  holding something you had already decided to be out of.
+
+### Before the whistle only (`COPY_PREGAME_ONLY`)
+
+Once a game is under way its price moves on the game, not on the book. A bot that arrives seconds
+late is not paying a spread, it is buying something the market has already repriced around a goal it
+has not seen yet.
+
+One tracked wallet makes the point: 97% of its entries are in-play, it wins **64%** of them, and it
+is still uncopyable. A minute after it buys, the price has moved **3.5¢** — against an edge that
+only survives 3.1¢. Its skill is reaction time, which is exactly the thing a copy bot does not have.
+
+Kickoff comes from `gameStartTime` on the Gamma market. Markets that do not have one — futures,
+season winners, anything not a scheduled fixture — are unaffected, because they cannot be in-play.
 
 ### Slippage is structural
 
@@ -650,8 +716,11 @@ empty** — `/copy on` spends real money, and channel membership is a weaker cla
 
 ```
 /copy on|off      the whole copy module
+/copy<N> on|off   one bot, independently
 /alerts on|off    notifications
-/status           modules, spend today, open positions, fill stats
+/mute <target>    silence alerts from ONE wallet
+/unmute <target>  let them through again (/unmute all clears every mute)
+/status           modules, muted targets, spend today, open positions, fill stats
 /balance          full account statement (alias /paper)
 /paper reset      start a new paper run (asks to confirm)
 /kill             stop copy trading immediately
@@ -659,6 +728,36 @@ empty** — `/copy on` spends real money, and channel membership is a weaker cla
 
 Both switches persist, so `/copy off` before a reboot stays off. Turning alerts off still records
 activity, so consensus history stays intact and turning them back on is seamless.
+
+### Muting one target (`/mute`)
+
+With ten targets on one channel the problem is rarely `MIN_TRADE_USD` — it is that one or two
+wallets trade far more than the rest and drown out the ones worth reading. `/mute` silences a single
+target without touching anything else.
+
+What a mute does **not** do is as important as what it does:
+
+| | Muted target |
+| --- | --- |
+| New alerts about its trades | suppressed |
+| Its trades recorded in the database | **still recorded** |
+| Counting toward *other* targets consensus banners | **still counts** |
+| Copy bots following it | **unaffected — they keep trading and keep reporting** |
+
+That last row is deliberate. A mute is a volume control on the alert feed, and money actually moving
+is always worth a message. If you want a copy bot quiet, turn the bot off with `/copy<N> off`.
+
+The target can be named however it appears on screen — an alias, a full address, the
+`0x1234…5678` short form the alerts print, or any unique fragment. An **ambiguous** argument
+resolves to nothing rather than to a guess, because silently muting the wrong wallet looks exactly
+like a wallet that stopped trading.
+
+A provisional `FAST_ALERTS` message already in the channel is still completed by a silent edit when
+its group flushes, so muting mid-fill never strands a "still filling" alert that never resolves.
+
+`ALERT_MUTED_WALLETS` sets which targets start muted. It is only a default: `/mute` and `/unmute`
+write to the database and win from then on, so unmuting in Telegram is not undone by the next
+restart.
 
 ### `/balance`
 

@@ -1,4 +1,4 @@
-import type { Config, CopyBotConfig } from '../config.js';
+import { type Config, type CopyBotConfig, inScope } from '../config.js';
 import { logger } from '../logger.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
@@ -114,6 +114,10 @@ export interface MarketMeta {
   title: string;
   eventSlug: string;
   isEsports: boolean;
+  /** Traditional sport, exclusive of `isEsports`. */
+  isSport: boolean;
+  /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
+  gameStartMs: number;
 }
 
 /**
@@ -350,12 +354,44 @@ export class Copier {
       };
     }
 
+    // Deliberately AFTER the size gate, not before it. A passive fill is still
+    // money they put behind the view, so it counts toward what they committed -
+    // what it cannot do is be the fill we act on, because their resting order
+    // was collecting the spread we would have to pay. So a position built
+    // passively and finished with a taker fill is still copied, on that fill.
+    if (this.bot.takerOnly && signal.isMaker) {
+      return {
+        action: 'skipped',
+        reason: 'they were the maker on this fill (TAKER_ONLY) — waiting for one they cross on',
+        signal,
+        latencyMs,
+      };
+    }
+
     const market = await this.resolveMarket(signal.tokenId);
     if (!market) {
       return { action: 'skipped', reason: 'could not resolve the market for this token', signal, latencyMs };
     }
-    if (this.cfg.esportsOnly && !market.isEsports) {
-      return { action: 'skipped', reason: 'not an esports market', signal, latencyMs };
+    if (!inScope(this.cfg.marketScope, market)) {
+      return {
+        action: 'skipped',
+        reason: `outside MARKET_SCOPE=${this.cfg.marketScope}`,
+        signal,
+        latencyMs,
+      };
+    }
+
+    // A market with no kickoff time cannot be in-play, so it is unaffected -
+    // this gate exists for scheduled fixtures, where the price after the whistle
+    // moves on the game rather than on the book.
+    if (this.bot.preGameOnly && market.gameStartMs > 0 && Date.now() >= market.gameStartMs) {
+      const mins = Math.round((Date.now() - market.gameStartMs) / 60_000);
+      return {
+        action: 'skipped',
+        reason: `in-play — kicked off ${mins}m ago (PREGAME_ONLY)`,
+        signal,
+        latencyMs,
+      };
     }
 
     // A consensus bot does not follow anyone in particular - it enters only

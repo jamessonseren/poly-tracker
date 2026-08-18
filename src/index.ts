@@ -1,5 +1,5 @@
 import { CommandListener, type ModuleState } from './commands.js';
-import { ConfigError, loadConfig } from './config.js';
+import { type Config, ConfigError, loadConfig } from './config.js';
 import { CopyRunner } from './copy/runner.js';
 import { logger } from './logger.js';
 import { Store } from './store.js';
@@ -8,13 +8,25 @@ import { Tracker } from './tracker.js';
 
 const log = logger('main');
 
+/** Which tag lists the configured scope actually consults. */
+function scopeTags(cfg: Config): string {
+  const parts: string[] = [];
+  if (cfg.marketScope === 'esports' || cfg.marketScope === 'both') {
+    parts.push(`esports [${[...cfg.esportsTagSlugs].join(', ')}]`);
+  }
+  if (cfg.marketScope === 'sports' || cfg.marketScope === 'both') {
+    parts.push(`sports [${[...cfg.sportsTagSlugs].join(', ')}]`);
+  }
+  return parts.length > 0 ? parts.join(' + ') : 'every market, unfiltered';
+}
+
 async function main(): Promise<void> {
   const cfg = loadConfig();
 
   log.info('─'.repeat(60));
   log.info('Polymarket esports tracker');
   log.info(`  wallets:   ${cfg.targetWallets.length}`);
-  log.info(`  scope:     ${cfg.esportsOnly ? `esports only [${[...cfg.esportsTagSlugs].join(', ')}]` : 'all markets'}`);
+  log.info(`  scope:     ${cfg.marketScope} — ${scopeTags(cfg)}`);
   log.info(`  min size:  $${cfg.minTradeUsd}`);
   log.info(`  sells:     ${cfg.trackSells ? 'tracked' : 'ignored'}`);
   log.info(`  poll:      ${cfg.pollIntervalMs}ms`);
@@ -88,6 +100,7 @@ async function main(): Promise<void> {
   };
   const commands = new CommandListener(cfg, store, notifier, modules, {
     kill: () => copyRunner.stop(),
+    start: () => copyRunner.start(),
     bots: () => copyRunner.roster,
     isEnabled: (id) => copyRunner.isEnabled(bot(id)),
     setEnabled: (id, on) => copyRunner.setEnabled(bot(id), on),
@@ -104,7 +117,7 @@ async function main(): Promise<void> {
 
   commands.start();
   if (modules.copy) {
-    copyRunner.start();
+    await copyRunner.start();
     // Redeem anything that resolved while the bot was down, rather than
     // leaving it until the first timer tick. Forced past the interval gate,
     // since a restart is exactly when there is most likely to be a backlog.

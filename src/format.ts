@@ -1,5 +1,5 @@
-import type { Config, CopyBotConfig } from './config.js';
-import { disciplineLabel } from './esports.js';
+import type { Config, CopyBotConfig, MarketScope } from './config.js';
+import { disciplineLabel } from './markets.js';
 import type { ConsensusResult } from './overlap.js';
 import { formatDateTime } from './time.js';
 import type { PositionEvent, RemainingPosition, TrackedEntry } from './types.js';
@@ -16,6 +16,14 @@ export interface PositionContext {
   history: TrackedEntry[];
 }
 
+/** How MARKET_SCOPE reads in the startup banner and /status. */
+export const SCOPE_LABEL: Record<MarketScope, string> = {
+  esports: 'Esports only',
+  sports: 'Sports only',
+  both: 'Sports & esports',
+  all: 'All markets',
+};
+
 /** Telegram HTML parse_mode only requires these three to be escaped. */
 export function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -27,6 +35,42 @@ export function shortAddress(address: string): string {
 
 export function walletLabel(address: string, cfg: Config): string {
   return cfg.walletAliases.get(address.toLowerCase()) ?? shortAddress(address);
+}
+
+/**
+ * Find one tracked wallet from whatever the operator typed.
+ *
+ * Accepts a full address, an alias, the `0x1234…5678` short form the alerts
+ * themselves print - which is what someone is most likely to copy off their
+ * screen, and what a plain `startsWith` would fail on - or any unique
+ * fragment of either.
+ *
+ * Returns undefined when nothing matches AND when several do: silently acting
+ * on the first of two candidates is how the wrong wallet gets muted.
+ */
+export function resolveTarget(arg: string, wallets: string[], cfg: Config): string | undefined {
+  const q = arg.trim().toLowerCase();
+  if (!q) return undefined;
+
+  const exact = wallets.find((w) => w.toLowerCase() === q);
+  if (exact) return exact;
+
+  const byAlias = wallets.find((w) => walletLabel(w, cfg).toLowerCase() === q);
+  if (byAlias) return byAlias;
+
+  // `0x1234…5678`, with either the real ellipsis or three plain dots.
+  const parts = q.split(/…|\.\.\./);
+  const head = parts[0];
+  const tail = parts[1];
+  if (parts.length === 2 && head && tail) {
+    const hit = wallets.filter((w) => w.toLowerCase().startsWith(head) && w.toLowerCase().endsWith(tail));
+    if (hit.length === 1) return hit[0];
+  }
+
+  const loose = wallets.filter(
+    (w) => w.toLowerCase().includes(q) || walletLabel(w, cfg).toLowerCase().includes(q),
+  );
+  return loose.length === 1 ? loose[0] : undefined;
 }
 
 function num(value: number, decimals: number): string {
@@ -356,14 +400,14 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
     lines.push(`• ${escapeHtml(walletLabel(wallet, cfg))} — <code>${escapeHtml(shortAddress(wallet))}</code>`);
   }
   lines.push(
-    `${cfg.esportsOnly ? 'Esports only' : 'All markets'} · min ${usd(cfg.minTradeUsd)} · ` +
+    `${SCOPE_LABEL[cfg.marketScope]} · min ${usd(cfg.minTradeUsd)} · ` +
       `max ${cfg.maxBuyPrice >= 1 ? 'off' : cents(cfg.maxBuyPrice)} · sells ${cfg.trackSells ? 'tracked' : 'ignored'}`,
   );
   lines.push(
     `Consensus: ${cfg.consensusScope === 'event' ? 'same team across the match' : 'exact market only'}, ` +
       `within ${Math.round(cfg.overlapWindowMs / 60_000)}m`,
   );
-  lines.push(`Poll: every ${Math.round(cfg.pollIntervalMs / 1000)}s`);
+  lines.push(`Trade feed: REST, polled every ${Math.round(cfg.pollIntervalMs / 1000)}s`);
 
   const bots = state?.bots ?? cfg.copyBots.map((b) => ({ cfg: b, enabled: b.enabled }));
   lines.push('');
@@ -375,6 +419,13 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
       `🤖 <b>COPY</b> — ${state ? onOff(state.copy) : 'off'} · ${bots.length} bot${bots.length === 1 ? '' : 's'}` +
         // Real money is worth saying twice, in the one message that is always read.
         `${live > 0 ? ` · <b>⚠️ ${live} LIVE</b>` : ' · all paper'}`,
+    );
+    // Named because the alerts section above says "Poll: every 10s" and the two
+    // are unrelated: that is REST polling for alerts, this is how fills reach
+    // the copy module. Without this line the banner looks like it contradicts
+    // a wss:// endpoint.
+    lines.push(
+      `Chain feed: ${cfg.polygonRpcUrl.startsWith('ws') ? 'websocket (~2s)' : 'http polling (2s) — wss:// is faster and cheaper'}`,
     );
     for (const { cfg: b, enabled } of bots) {
       const shape =

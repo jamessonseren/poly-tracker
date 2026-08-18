@@ -142,7 +142,14 @@ export async function fetchPositions(wallet: string, conditionId?: string): Prom
  */
 export async function fetchMarketByTokenId(
   tokenId: string,
-): Promise<{ conditionId: string; question: string; outcome: string; eventSlug: string } | null> {
+): Promise<{
+  conditionId: string;
+  question: string;
+  outcome: string;
+  eventSlug: string;
+  /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
+  gameStartMs: number;
+} | null> {
   const params = new URLSearchParams({ clob_token_ids: tokenId });
   const rows = await getJson<GammaMarket[]>(`${GAMMA_API}/markets?${params.toString()}`);
   const market = Array.isArray(rows) ? rows[0] : undefined;
@@ -163,7 +170,21 @@ export async function fetchMarketByTokenId(
     question: market.question ?? '',
     outcome,
     eventSlug: market.events?.[0]?.slug ?? '',
+    gameStartMs: parseGameStart((market as { gameStartTime?: string }).gameStartTime),
   };
+}
+
+/**
+ * Gamma reports kickoff as `2026-08-17 17:40:00+00` - a space instead of the
+ * `T`, and a two-digit UTC offset. Safari and Node disagree about whether that
+ * parses at all, so it is normalised to ISO-8601 first rather than handed
+ * straight to `Date.parse`.
+ */
+function parseGameStart(value: string | undefined): number {
+  if (!value) return 0;
+  const iso = value.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00');
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
 }
 
 export interface Resolution {

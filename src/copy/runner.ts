@@ -1,6 +1,6 @@
 import type { ModuleState } from '../commands.js';
 import type { Config, CopyBotConfig } from '../config.js';
-import { EsportsClassifier } from '../esports.js';
+import { MarketClassifier } from '../markets.js';
 import { escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
 import { fetchMarketByTokenId, fetchResolution } from '../polymarket.js';
@@ -50,7 +50,7 @@ export class CopyRunner {
   private readonly watcher: OnChainWatcher;
   private readonly bots: BotRuntime[];
   private readonly placer: OrderPlacer | null;
-  private readonly classifier: EsportsClassifier;
+  private readonly classifier: MarketClassifier;
   /** tokenId -> market, so repeated signals on one market cost no lookups. */
   private readonly marketCache = new Map<string, MarketMeta | null>();
   private queue: Promise<void> = Promise.resolve();
@@ -65,7 +65,7 @@ export class CopyRunner {
     private readonly notifier: TelegramNotifier,
     private readonly modules: ModuleState,
   ) {
-    this.classifier = new EsportsClassifier(cfg, store);
+    this.classifier = new MarketClassifier(cfg, store);
 
     // One signer serves every live bot; they share the funder wallet because
     // there is only one of it.
@@ -125,11 +125,36 @@ export class CopyRunner {
     this.store.setModuleEnabled(`copy${bot.cfg.id}`, on);
   }
 
-  start(): void {
+  /**
+   * Bring the chain feed up, verifying the endpoint first.
+   *
+   * Safe to call repeatedly - the watcher ignores a start it is already running
+   * - which is what lets `/copy on` reach it after a boot with copy off or
+   * after `/kill`. Without that the module would report itself enabled while
+   * nothing was actually listening.
+   */
+  async start(): Promise<void> {
     if (this.bots.length === 0) {
       log.warn('no copy bots configured - set COPY1_WALLETS (or COPY_WALLETS) to enable copying');
       return;
     }
+    if (this.watcher.isRunning) return;
+
+    const chain = await this.watcher.verifyChain();
+    if (!chain.ok) {
+      log.error(chain.detail);
+      await this.notifier.send(
+        [
+          '⛔ <b>COPY REFUSED TO START</b>',
+          '',
+          escapeHtml(chain.detail),
+          '',
+          `<i>${escapeHtml(this.cfg.polygonRpcUrl.replace(/\/v2\/.+$/, '/v2/…'))}</i>`,
+        ].join('\n'),
+      );
+      return;
+    }
+    log.info(`rpc verified: ${chain.detail} · ${this.watcher.transport}`);
     // A live bot with no credentials is disabled on its own rather than taking
     // the module down - the paper bots beside it have nothing to do with it.
     for (const b of this.bots) {
@@ -578,6 +603,8 @@ export class CopyRunner {
           title: market.question,
           eventSlug: info.slug || market.eventSlug,
           isEsports: info.isEsports,
+          isSport: info.isSport,
+          gameStartMs: market.gameStartMs,
         };
       }
     } catch (err) {

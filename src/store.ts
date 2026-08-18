@@ -108,6 +108,7 @@ export class Store {
         slug        TEXT PRIMARY KEY,
         title       TEXT    NOT NULL,
         is_esports  INTEGER NOT NULL,
+        is_sport    INTEGER NOT NULL DEFAULT 0,
         disciplines TEXT    NOT NULL,
         fetched_at  INTEGER NOT NULL
       );
@@ -207,6 +208,30 @@ export class Store {
     `);
 
     this.migrateCopyToBots();
+    this.migrateEventScope();
+  }
+
+  /**
+   * Add `is_sport` to an event cache created before traditional sport was a
+   * scope.
+   *
+   * `CREATE TABLE IF NOT EXISTS` does not add columns to an existing table, so
+   * without this every cached event reads back as "not a sport" through a
+   * column that is not there and the query throws. Rows written before the
+   * split have no sport verdict to recover - the tag list was never stored -
+   * so they are expired rather than guessed at, and the next lookup refetches
+   * them. That costs one Gamma call per event, once.
+   */
+  private migrateEventScope(): void {
+    const cols = this.db.prepare('PRAGMA table_info(event_cache)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'is_sport')) return;
+
+    log.warn('adding is_sport to the event cache - cached verdicts are refetched once');
+    this.db.transaction(() => {
+      this.db.exec('ALTER TABLE event_cache ADD COLUMN is_sport INTEGER NOT NULL DEFAULT 0');
+      // Force a refetch: a stale fetched_at is how getEvent already expires a row.
+      this.db.exec('UPDATE event_cache SET fetched_at = 0');
+    })();
   }
 
   /**
@@ -591,6 +616,33 @@ export class Store {
     this.setMeta(`module_${name}`, on ? '1' : '0');
   }
 
+  // ── per-wallet alert mutes ────────────────────────────────────────────
+  //
+  // A mute silences ALERTS about one target. It deliberately does not touch
+  // anything else: activity is still recorded, so the wallet keeps counting
+  // toward other targets' consensus banners, and the copy module - which reads
+  // the chain, not this feed - is unaffected. Muting is about how loud the
+  // channel is, not about pretending a wallet stopped trading.
+
+  /** Persisted so a mute survives a restart, like the module switches. */
+  isWalletMuted(wallet: string, fallback = false): boolean {
+    const v = this.getMeta(`alert_mute_${wallet.toLowerCase()}`);
+    if (v === undefined) return fallback;
+    return v === '1';
+  }
+
+  setWalletMuted(wallet: string, muted: boolean): void {
+    this.setMeta(`alert_mute_${wallet.toLowerCase()}`, muted ? '1' : '0');
+  }
+
+  /** Every wallet currently muted, for /status and the boot banner. */
+  mutedWallets(): string[] {
+    const rows = this.db
+      .prepare("SELECT k FROM meta WHERE k LIKE 'alert_mute_%' AND v = '1'")
+      .all() as Array<{ k: string }>;
+    return rows.map((r) => r.k.slice('alert_mute_'.length));
+  }
+
   // ── asset -> outcome index ────────────────────────────────────────────
 
   getAssetOutcome(asset: string): number | undefined {
@@ -831,7 +883,7 @@ export class Store {
 
   getEvent(slug: string): EventInfo | undefined {
     const row = this.db.prepare('SELECT * FROM event_cache WHERE slug = ?').get(slug) as
-      | { slug: string; title: string; is_esports: number; disciplines: string; fetched_at: number }
+      | { slug: string; title: string; is_esports: number; is_sport: number; disciplines: string; fetched_at: number }
       | undefined;
     if (!row) return undefined;
     if (Date.now() - row.fetched_at > EVENT_CACHE_TTL_MS) return undefined;
@@ -839,6 +891,7 @@ export class Store {
       slug: row.slug,
       title: row.title,
       isEsports: row.is_esports === 1,
+      isSport: row.is_sport === 1,
       disciplines: row.disciplines ? row.disciplines.split(',') : [],
     };
   }
@@ -846,15 +899,16 @@ export class Store {
   putEvent(info: EventInfo): void {
     this.db
       .prepare(
-        `INSERT INTO event_cache (slug, title, is_esports, disciplines, fetched_at)
-         VALUES (?, ?, ?, ?, ?)
+        `INSERT INTO event_cache (slug, title, is_esports, is_sport, disciplines, fetched_at)
+         VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(slug) DO UPDATE SET
            title       = excluded.title,
            is_esports  = excluded.is_esports,
+           is_sport    = excluded.is_sport,
            disciplines = excluded.disciplines,
            fetched_at  = excluded.fetched_at`,
       )
-      .run(info.slug, info.title, info.isEsports ? 1 : 0, info.disciplines.join(','), Date.now());
+      .run(info.slug, info.title, info.isEsports ? 1 : 0, info.isSport ? 1 : 0, info.disciplines.join(','), Date.now());
   }
 
   // ── maintenance ───────────────────────────────────────────────────────

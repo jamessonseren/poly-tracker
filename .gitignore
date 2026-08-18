@@ -12,3 +12,7 @@ npm-debug.log*
 *.log
 .DS_Store
 logs/
+.analyze-cache/
+TARGET-ANALYSIS.md
+ta-test.json
+target-analysis*.json

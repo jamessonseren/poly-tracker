@@ -64,12 +64,21 @@ export interface GammaEvent {
   markets?: GammaMarket[];
 }
 
-/** Cached esports verdict for one event slug. */
+/** Cached classification for one event slug. */
 export interface EventInfo {
   slug: string;
   title: string;
   isEsports: boolean;
-  /** Non-umbrella tags, e.g. ["lol"] or ["cs2"] - used for the alert badge. */
+  /**
+   * A traditional sport - football, MLB, UFC, tennis.
+   *
+   * Deliberately EXCLUSIVE of `isEsports`: Polymarket tags esports events with
+   * `sports` and `games` as well as their discipline, so a plain "has the sports
+   * tag" test would call every CS2 match a traditional sport and make the two
+   * scopes impossible to tell apart.
+   */
+  isSport: boolean;
+  /** Non-umbrella tags, e.g. ["lol"] or ["ufc"] - used for the alert badge. */
   disciplines: string[];
 }
 
