@@ -161,25 +161,32 @@ export function profileUrl(address: string): string {
 const MAX_LISTED_ORDERS = 12;
 
 function orderLine(n: number, e: TrackedEntry): string {
-  return `<b>#${n}:</b> ${shares(e.size)}sh * ${cents(e.avgPrice)} = ${usd(e.usd)}`;
+  const sell = e.side === 'SELL';
+  // A sell is rendered as the negative it is, so the column sums to the net
+  // by eye. A reader should not have to know the sign convention to add up.
+  const size = `${sell ? '-' : ''}${shares(e.size)}sh`;
+  const money = `${sell ? '-' : ''}${usd(e.usd)}`;
+  return `<b>#${n}</b> ${sell ? 'SELL' : 'BUY '} ${size} * ${cents(e.avgPrice)} = ${money}`;
 }
 
 /**
- * Itemised order history plus its total.
+ * Itemised order history, netted.
  *
- * Every order the bot has recorded for this wallet on this outcome is listed
- * in the order it happened, so the total is auditable against the lines above
- * it rather than being a number the reader has to trust.
+ * Lists every order on this outcome in the order it happened - BUYS AND SELLS
+ * - and ends on what the wallet is left holding. Summing buys alone reported a
+ * wallet that had bought 3,400 and sold 2,000 as holding 3,400: the position
+ * shown was one the target had already largely exited.
  *
- * Returns null for a first order - one line and a total restating it adds
- * nothing.
+ * Returns null for a lone first order, where a total would only restate the
+ * line above it.
  */
-function renderHistoryBlock(history: TrackedEntry[]): string[] | null {
+function renderHistoryBlock(history: TrackedEntry[], live?: RemainingPosition | null): string[] | null {
   if (history.length < 2) return null;
 
-  const size = history.reduce((sum, e) => sum + e.size, 0);
-  const spend = history.reduce((sum, e) => sum + e.usd, 0);
-  // Blended across every order, so it is the true average paid.
+  const signed = (e: TrackedEntry) => (e.side === 'SELL' ? -1 : 1);
+  const size = history.reduce((sum, e) => sum + signed(e) * e.size, 0);
+  const spend = history.reduce((sum, e) => sum + signed(e) * e.usd, 0);
+  // Net cost over net shares: what the remaining position actually cost.
   const avgPrice = size > 0 ? spend / size : 0;
 
   const lines: string[] = ['━━━━━━━━━━━━━━━━━━━━'];
@@ -194,7 +201,21 @@ function renderHistoryBlock(history: TrackedEntry[]): string[] | null {
     history.slice(omitted).forEach((e, i) => lines.push(orderLine(omitted + i + 1, e)));
   }
 
-  lines.push(`<b>Total:</b> ${shares(size)}sh * ${cents(avgPrice)} = ${usd(spend)}`);
+  const closed = size <= 0.01;
+  lines.push(
+    closed
+      ? '<b>Position:</b> closed'
+      : `<b>Position:</b> ${shares(size)}sh * ${cents(avgPrice)} = ${usd(spend)}`,
+  );
+
+  // The live figure is the wallet's REAL holding, which includes anything it
+  // bought before tracking began. Shown only when it disagrees with what we
+  // watched, so the usual case stays one line and the exception is explicit
+  // rather than silently wrong.
+  if (live && live.size > 0.01 && Math.abs(live.size - size) > Math.max(0.01, size * 0.01)) {
+    lines.push(`<i>live holding ${shares(live.size)}sh — includes buys from before tracking</i>`);
+  }
+
   lines.push('━━━━━━━━━━━━━━━━━━━━');
   return lines;
 }
@@ -211,12 +232,12 @@ function renderHistoryBlock(history: TrackedEntry[]): string[] | null {
  *   5. Trader
  *   6. Links
  *   7. Date
- *   8. Same-side overlap (when applicable)
+ *   8. Other targets in this market (when applicable)
  */
 /** Consensus placeholder for an alert sent before the order has settled. */
 export const NO_CONSENSUS: ConsensusResult = {
   peers: [],
-  related: [],
+  agree: true,
   isNew: false,
   totalSize: 0,
   totalUsd: 0,
@@ -245,16 +266,19 @@ export function renderAlert(
   const badge = event.disciplines.length > 0 ? ` · ${escapeHtml(disciplineLabel(event.disciplines[0]!))}` : '';
 
   const history = ctx?.history ?? [];
-  const orderNumber = Math.max(1, history.length);
-  // Buys only: a sell already reports what is left, which is the useful figure
-  // when reducing.
-  const historyBlock = isBuy ? renderHistoryBlock(history) : null;
+  // Runs on BOTH sides. A sell needs it most: "what is left" is the whole
+  // question when a target trims, and buys-only meant a sell said nothing
+  // about the position it had just reduced.
+  const historyBlock = renderHistoryBlock(history, ctx?.holding);
+  const netSize = history.reduce((sum, e) => sum + (e.side === 'SELL' ? -e.size : e.size), 0);
 
-  let verb = isBuy ? 'BUY' : 'SELL';
-  if (isBuy && historyBlock) {
-    verb = `BUY · ADD #${orderNumber}`;
+  let verb: string = event.side;
+  if (historyBlock) {
+    // Same-side count only, so "ADD #3" means the third BUY rather than the
+    // third time the wallet touched this outcome.
+    const sameSide = history.filter((e) => e.side === event.side).length;
+    verb = isBuy ? `BUY · ADD #${sameSide}` : netSize <= 0.01 ? 'SELL · CLOSED' : 'SELL · PARTIAL';
   }
-
   const lines: string[] = [];
 
   // 1. Header
@@ -301,69 +325,70 @@ export function renderAlert(
   const fillNote = event.fillCount > 1 ? ` · ${event.fillCount} fills merged` : '';
   lines.push(`<i>${formatDateTime(event.lastFillAt)}${fillNote}</i>`);
 
-  // 8. Same-side overlap
+  // 8. Other targets in this same market
   // Full banner once per distinct wallet set; later top-ups get a one-liner.
-  const hasOverlap = consensus.peers.length > 0 || consensus.related.length > 0;
-
-  if (hasOverlap && !consensus.isNew) {
-    const names = [...consensus.peers, ...consensus.related]
+  if (consensus.peers.length > 0 && !consensus.isNew) {
+    const names = consensus.peers
       .map((p) => escapeHtml(walletLabel(p.wallet, cfg)))
       .filter((name, i, all) => all.indexOf(name) === i)
       .join(', ');
-    lines.push(`👥 <i>Same side as ${names} — consensus already posted</i>`);
+    lines.push(`👥 <i>Also here: ${names} — already posted</i>`);
   }
 
-  if (hasOverlap && consensus.isNew) {
+  if (consensus.peers.length > 0 && consensus.isNew) {
     const window = Math.round(cfg.overlapWindowMs / 60_000);
-    const allWallets = new Set([
-      event.wallet,
-      ...consensus.peers.map((p) => p.wallet),
-      ...consensus.related.map((r) => r.wallet),
-    ]);
+    const total = new Set([event.wallet, ...consensus.peers.map((p) => p.wallet)]).size;
 
     lines.push('');
     lines.push('━━━━━━━━━━━━━━━━━━━━');
+    // Agreement and disagreement are opposite signals and never share a
+    // headline: calling two wallets on opposite sides "the same side" was
+    // simply false, and the split is what a reader most needs to notice.
+    lines.push(
+      consensus.agree
+        ? `🔥 <b>${total} TARGETS AGREE</b> <i>(within ${window}m)</i>`
+        : `⚔️ <b>${total} TARGETS IN THIS MARKET — SPLIT</b> <i>(within ${window}m)</i>`,
+    );
+    lines.push('');
 
-    if (consensus.peers.length > 0) {
+    // Every row names its outcome, so a split reads at a glance instead of
+    // asking the reader to remember who backed what.
+    const row = (
+      label: string,
+      outcome: string,
+      side: string,
+      sz: number,
+      px: number,
+      val: number,
+      when: string,
+    ): string =>
+      `• <b>${escapeHtml(label)}</b> — ${escapeHtml(outcome)} ` +
+      `${side === 'SELL' ? 'SELL ' : ''}${shares(sz)} sh @ ${cents(px)} (${usd(val)})  ${when}`;
+
+    lines.push(
+      row(walletLabel(event.wallet, cfg), event.outcome, event.side, event.size, event.avgPrice, event.usd, '← this trade'),
+    );
+    for (const peer of consensus.peers) {
       lines.push(
-        `🔥 <b>${consensus.peers.length + 1} TARGETS ON THE SAME SIDE</b> <i>(within ${window}m)</i>`,
+        row(
+          walletLabel(peer.wallet, cfg),
+          peer.outcome,
+          peer.side,
+          peer.size,
+          peer.avgPrice,
+          peer.usd,
+          ago(peer.ts, event.lastFillAt),
+        ),
       );
-      lines.push('');
-      lines.push(
-        `• <b>${escapeHtml(walletLabel(event.wallet, cfg))}</b> — ` +
-          `${shares(event.size)} sh @ ${cents(event.avgPrice)} (${usd(event.usd)})  ← this trade`,
-      );
-      for (const peer of consensus.peers) {
-        lines.push(
-          `• <b>${escapeHtml(walletLabel(peer.wallet, cfg))}</b> — ` +
-            `${shares(peer.size)} sh @ ${cents(peer.avgPrice)} (${usd(peer.usd)})  ${ago(peer.ts, event.lastFillAt)}`,
-        );
-      }
-      lines.push('');
-      lines.push(`<b>Combined:</b> ${shares(consensus.totalSize)} sh · ${usd(consensus.totalUsd)}`);
-    } else {
-      lines.push(
-        `🔥 <b>${allWallets.size} TARGETS BACKING ${escapeHtml(event.outcome.toUpperCase())}</b>`,
-      );
-      lines.push(`<i>same match, different markets, within ${window}m</i>`);
     }
 
-    if (consensus.related.length > 0) {
+    if (consensus.agree) {
       lines.push('');
-      lines.push(`↔️ <b>Also on ${escapeHtml(event.outcome)} elsewhere in this match:</b>`);
-      for (const rel of consensus.related) {
-        lines.push(
-          `• <b>${escapeHtml(walletLabel(rel.wallet, cfg))}</b> — ${escapeHtml(marketLabel(rel.title))}`,
-        );
-        lines.push(
-          `   ${shares(rel.size)} sh @ ${cents(rel.avgPrice)} (${usd(rel.usd)})  ${ago(rel.ts, event.lastFillAt)}`,
-        );
-      }
+      lines.push(`<b>Combined:</b> ${shares(consensus.totalSize)} sh · ${usd(consensus.totalUsd)}`);
     }
 
     lines.push('');
-    for (const wallet of allWallets) {
-      if (wallet === event.wallet) continue;
+    for (const wallet of new Set(consensus.peers.map((p) => p.wallet))) {
       lines.push(`<code>${escapeHtml(wallet)}</code>`);
     }
   }
@@ -413,7 +438,7 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
       `max ${cfg.maxBuyPrice >= 1 ? 'off' : cents(cfg.maxBuyPrice)} · sells ${cfg.trackSells ? 'tracked' : 'ignored'}`,
   );
   lines.push(
-    `Consensus: ${cfg.consensusScope === 'event' ? 'same team across the match' : 'exact market only'}, ` +
+    'Consensus: same market only. ' +
       `within ${Math.round(cfg.overlapWindowMs / 60_000)}m`,
   );
   lines.push(`Trade feed: REST, polled every ${Math.round(cfg.pollIntervalMs / 1000)}s`);

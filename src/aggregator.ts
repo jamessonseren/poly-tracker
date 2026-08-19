@@ -21,6 +21,45 @@ export function tradeKey(t: RawTrade): string {
 }
 
 /**
+ * Identity of one fill, derived identically from either feed.
+ *
+ * Alerts now arrive from two places - the chain, ~3s after the block, and the
+ * REST poller behind it as a safety net - and the same fill reaches both. They
+ * describe it differently (REST has an exchange timestamp and a rounded price;
+ * the chain has a log index and integer amounts), so a key built from either
+ * one's incidentals cannot match the other and the fill would be counted twice:
+ * once by each feed, doubling the size in the alert.
+ *
+ * Share counts are the anchor. Both sources carry the same 6-decimal integer,
+ * so rounding to micro-units gives a value that is equal on both sides rather
+ * than merely close.
+ */
+export function fillKey(
+  txHash: string,
+  wallet: string,
+  tokenId: string,
+  side: string,
+  shares: number,
+): string {
+  return createHash('sha1')
+    .update(
+      [
+        txHash.toLowerCase(),
+        wallet.toLowerCase(),
+        tokenId,
+        side,
+        Math.round(shares * 1_000_000),
+      ].join('|'),
+    )
+    .digest('hex');
+}
+
+/** The canonical key for a REST trade row. */
+export function restFillKey(t: RawTrade): string {
+  return fillKey(t.transactionHash, t.proxyWallet, t.asset, t.side, t.size);
+}
+
+/**
  * `outcomeIndex` the data API uses when it has not resolved the outcome yet.
  * Such rows can still carry a correct `asset` and sometimes a correct outcome
  * name, and they resolve to the real index minutes later.
@@ -71,6 +110,23 @@ export class FillAggregator {
 
   isInFlight(key: string): boolean {
     return this.inFlight.has(key);
+  }
+
+  /**
+   * Retire a second key alongside the one already folded in.
+   *
+   * A REST fill has both a legacy `tradeKey` and the canonical cross-feed key.
+   * Only the canonical one groups the fill, but both must be written to
+   * `seen_trades` when the group flushes, or the next poll re-reads the row
+   * under its legacy identity and alerts on it a second time.
+   */
+  markAlias(key: string, alias: string): void {
+    if (alias === key) return;
+    for (const group of this.pending.values()) {
+      if (!group.tradeKeys.includes(key)) continue;
+      if (!group.tradeKeys.includes(alias)) group.tradeKeys.push(alias);
+      return;
+    }
   }
 
   /** Fold one fill into its group, opening the group if it is the first. */

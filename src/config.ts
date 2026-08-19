@@ -119,11 +119,14 @@ export interface Config {
   minTradeUsd: number;
   /** Ignore BUYs whose merged average price exceeds this (0..1). 1 disables. */
   maxBuyPrice: number;
-  /** 'market' = same market only; 'event' = also match a team across markets. */
-  consensusScope: 'market' | 'event';
   trackSells: boolean;
   /** Post as soon as a fill is seen, then edit the same message as it completes. */
   fastAlerts: boolean;
+  /**
+   * Read fills straight off Polygon instead of waiting for the REST feed.
+   * The poller stays on behind it as backfill either way.
+   */
+  chainAlerts: boolean;
   pollIntervalMs: number;
   aggregationWindowMs: number;
   overlapWindowMs: number;
@@ -514,9 +517,9 @@ export function loadConfig(): Config {
     sportsTagSlugs: new Set(list(str('SPORTS_TAG_SLUGS', 'sports')).map((s) => s.toLowerCase())),
     minTradeUsd: num('MIN_TRADE_USD', 50, 0, 1_000_000),
     maxBuyPrice: num('MAX_BUY_PRICE', 0.95, 0.01, 1),
-    consensusScope: choice('CONSENSUS_SCOPE', 'event', ['market', 'event']),
     trackSells: bool('TRACK_SELLS', true),
     fastAlerts: bool('FAST_ALERTS', true),
+    chainAlerts: bool('CHAIN_ALERTS', true),
     pollIntervalMs: num('POLL_INTERVAL_MS', 10_000, 2_000, 600_000),
     aggregationWindowMs: num('AGGREGATION_WINDOW_MS', 45_000, 0, 600_000),
     overlapWindowMs: num('OVERLAP_WINDOW_MS', 3_600_000, 60_000, 30 * 86_400_000),

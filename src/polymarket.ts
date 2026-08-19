@@ -146,6 +146,8 @@ export async function fetchMarketByTokenId(
   conditionId: string;
   question: string;
   outcome: string;
+  /** Position of this token in the market's outcomes. -1 when unresolvable. */
+  outcomeIndex: number;
   eventSlug: string;
   /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
   gameStartMs: number;
@@ -156,11 +158,15 @@ export async function fetchMarketByTokenId(
   if (!market?.conditionId) return null;
 
   let outcome = '';
+  let outcomeIndex = -1;
   try {
     const ids = JSON.parse((market as { clobTokenIds?: string }).clobTokenIds ?? '[]') as string[];
     const names = JSON.parse(market.outcomes ?? '[]') as string[];
     const index = ids.indexOf(tokenId);
-    if (index >= 0 && names[index]) outcome = names[index]!;
+    if (index >= 0) {
+      outcomeIndex = index;
+      if (names[index]) outcome = names[index]!;
+    }
   } catch {
     // Malformed JSON in either field just means we report an unnamed outcome.
   }
@@ -169,6 +175,7 @@ export async function fetchMarketByTokenId(
     conditionId: market.conditionId,
     question: market.question ?? '',
     outcome,
+    outcomeIndex,
     eventSlug: market.events?.[0]?.slug ?? '',
     gameStartMs: parseGameStart((market as { gameStartTime?: string }).gameStartTime),
   };

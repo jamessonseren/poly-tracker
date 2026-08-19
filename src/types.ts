@@ -116,23 +116,23 @@ export interface PositionEvent {
   tradeKeys: string[];
 }
 
-/** A prior position event by a *different* wallet on the same outcome+side. */
-export interface PeerActivity {
+/**
+ * Another tracked wallet active in the same market.
+ *
+ * Carries its own outcome and side, because peers are now grouped by MARKET
+ * rather than by outcome - two targets on opposite sides of one market are the
+ * case this exists to surface, and that is only legible if each row says which
+ * side it took.
+ */
+export interface MarketPeer {
   wallet: string;
+  outcome: string;
+  outcomeIndex: number;
+  side: Side;
   size: number;
   avgPrice: number;
   usd: number;
   ts: number;
-}
-
-/**
- * A peer backing the same outcome name inside the same event, but through a
- * different market - "Astralis to win Map 1" vs "Astralis to win the series".
- */
-export interface RelatedPeer extends PeerActivity {
-  conditionId: string;
-  /** The market question, so the alert can say which bet it was. */
-  title: string;
 }
 
 /** One row from `GET https://data-api.polymarket.com/positions?user=…`. */
@@ -161,8 +161,10 @@ export interface RawPosition {
   outcomeIndex: number;
 }
 
-/** One recorded order by a wallet on one outcome and side. */
+/** One recorded order by a wallet on one outcome. */
 export interface TrackedEntry {
+  /** BUY adds to the position, SELL reduces it. */
+  side: Side;
   size: number;
   avgPrice: number;
   usd: number;

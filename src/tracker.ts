@@ -1,10 +1,11 @@
-import { FillAggregator, isKnownOutcomeIndex, tradeKey } from './aggregator.js';
+import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from './aggregator.js';
 import { type Config, inScope } from './config.js';
 import { MarketClassifier } from './markets.js';
 import { type PositionContext, type StartupState, renderAlert, renderProvisionalAlert, renderStartup, walletLabel } from './format.js';
 import { logger } from './logger.js';
 import { findConsensus } from './overlap.js';
-import { fetchTrades } from './polymarket.js';
+import { type CopySignal, OnChainWatcher } from './copy/onchain.js';
+import { fetchMarketByTokenId, fetchTrades } from './polymarket.js';
 import { PositionTracker } from './positions.js';
 import type { Store } from './store.js';
 import type { TelegramNotifier } from './telegram.js';
@@ -12,6 +13,9 @@ import { formatDateTime } from './time.js';
 import type { PositionEvent, RawTrade } from './types.js';
 
 const log = logger('tracker');
+
+/** Market metadata a chain fill needs and does not carry. */
+type TokenMarket = NonNullable<Awaited<ReturnType<typeof fetchMarketByTokenId>>>;
 
 /** Wallets polled at once. Keeps a 20-wallet config inside a 10s tick. */
 const WALLET_CONCURRENCY = 4;
@@ -103,6 +107,10 @@ export class Tracker {
   private readonly aggregator: FillAggregator;
   private readonly classifier: MarketClassifier;
   private readonly positions = new PositionTracker(POSITION_CACHE_MS);
+  /** Fast feed. The REST poller stays as backfill; see `startChainFeed`. */
+  private readonly chain: OnChainWatcher;
+  /** tokenId -> market metadata the chain does not carry. */
+  private readonly tokenCache = new Map<string, TokenMarket | null>();
   /**
    * Groups already posted to the channel while still filling, keyed by group
    * key, so the flush can edit that message instead of sending a second one.
@@ -112,6 +120,8 @@ export class Tracker {
   private trackingSince = 0;
   private modules: { alerts: boolean } = { alerts: true };
   private lastPrunedAt = 0;
+  /** Serialises chain fills so two in one block cannot race the dedup check. */
+  private chainQueue: Promise<void> = Promise.resolve();
   private running = false;
   private stopping = false;
   /** ALERT_MUTED_WALLETS, used only as the default when the db has no row. */
@@ -123,6 +133,11 @@ export class Tracker {
     private readonly notifier: TelegramNotifier,
   ) {
     this.aggregator = new FillAggregator(cfg.aggregationWindowMs);
+    this.chain = new OnChainWatcher(cfg.polygonRpcUrl, cfg.targetWallets, (signal) => {
+      this.chainQueue = this.chainQueue
+        .then(() => this.onChainFill(signal))
+        .catch((err) => log.error('chain fill failed', err));
+    });
     this.classifier = new MarketClassifier(cfg, store);
     this.bootMuted = new Set(cfg.alertMutedWallets.map((w) => w.toLowerCase()));
   }
@@ -379,11 +394,23 @@ export class Tracker {
     return fresh.reverse();
   }
 
+  /**
+   * Fold one fill into the aggregator, from whichever feed found it.
+   *
+   * Two keys, not one. `tradeKey` is the historical REST identity and is kept
+   * so a database full of already-seen rows still suppresses them - switching
+   * to a new scheme alone would re-alert everything inside the age cutoff. The
+   * canonical `fillKey` is what the two feeds share, and is what stops the same
+   * fill being counted once by the chain and again by the poller behind it.
+   */
   private async ingest(trade: RawTrade): Promise<void> {
     const key = tradeKey(trade);
+    const canonical = restFillKey(trade);
+
+    if (this.store.hasSeenTrade(canonical) || this.aggregator.isInFlight(canonical)) return;
 
     if (trade.side === 'SELL' && !this.cfg.trackSells) {
-      this.store.markSeen([key]);
+      this.store.markSeen([key, canonical]);
       return;
     }
 
@@ -391,11 +418,112 @@ export class Tracker {
 
     if (!inScope(this.cfg.marketScope, info)) {
       // Retire it permanently - this market will never become interesting.
-      this.store.markSeen([key]);
+      this.store.markSeen([key, canonical]);
       return;
     }
 
-    this.aggregator.add(trade, key, info);
+    // Both keys ride with the group so the flush retires the fill for either
+    // feed at once.
+    this.aggregator.add(trade, canonical, info);
+    this.aggregator.markAlias(canonical, key);
+  }
+
+
+  /**
+   * Start the chain feed for ALL tracked wallets.
+   *
+   * The REST poller keeps running behind it. That is deliberate redundancy,
+   * not indecision: the chain is ~3s where REST is ~11s, but it is a single
+   * subscription that can silently stop delivering, and a dropped filter looks
+   * exactly like a quiet market. The poller is the floor under that, and the
+   * canonical fill key means a trade found twice is still alerted once.
+   *
+   * A wrong-chain RPC disables the feed rather than the bot: alerts still work
+   * on REST alone, just slower.
+   */
+  async startChainFeed(): Promise<void> {
+    if (!this.cfg.chainAlerts || this.cfg.targetWallets.length === 0) return;
+
+    const chain = await this.chain.verifyChain();
+    if (!chain.ok) {
+      log.error(`alert chain feed disabled: ${chain.detail}`);
+      return;
+    }
+    this.chain.start();
+    log.info(
+      `alert chain feed live · ${this.cfg.targetWallets.length} wallet(s) · ${this.chain.transport} · ` +
+        'REST poller retained as backfill',
+    );
+  }
+
+  /**
+   * Turn one on-chain fill into the same shape the REST path produces.
+   *
+   * The chain carries amounts and a token id and nothing else - no outcome
+   * name, no market question, no event. Those come from one cached lookup per
+   * token, so the first fill in a market pays for it and the rest are free.
+   *
+   * A fill whose market cannot be resolved is dropped rather than guessed at:
+   * an alert naming the wrong market is worse than one that is late, and the
+   * REST poller carries it a few seconds later with full metadata.
+   */
+  private async onChainFill(signal: CopySignal): Promise<void> {
+    if (!this.modules.alerts) return;
+
+    const key = fillKey(signal.txHash, signal.wallet, signal.tokenId, signal.side, signal.shares);
+    if (this.store.hasSeenTrade(key) || this.aggregator.isInFlight(key)) return;
+
+    // The per-wallet watermark still applies: a wallet added to the watchlist
+    // today must not have its back catalogue announced just because the chain
+    // feed can see it.
+    if (signal.seenAt < this.cutoff(signal.wallet)) return;
+
+    const market = await this.resolveToken(signal.tokenId);
+    if (!market) {
+      log.debug(`chain fill on unresolvable token ${signal.tokenId.slice(0, 14)}… - leaving it to REST`);
+      return;
+    }
+
+    const trade: RawTrade = {
+      proxyWallet: signal.wallet,
+      side: signal.side,
+      asset: signal.tokenId,
+      conditionId: market.conditionId,
+      size: signal.shares,
+      price: signal.price,
+      // The block is seconds old; our own clock keeps it inside the age cutoff
+      // and is close enough for a timestamp nobody reconciles.
+      timestamp: Math.floor(signal.seenAt / 1000),
+      title: market.question,
+      slug: '',
+      icon: '',
+      eventSlug: market.eventSlug,
+      outcome: market.outcome,
+      outcomeIndex: market.outcomeIndex,
+      name: '',
+      pseudonym: '',
+      transactionHash: signal.txHash,
+    };
+
+    await this.ingest(trade);
+  }
+
+  /** tokenId -> market, cached: one lookup per market rather than per fill. */
+  private async resolveToken(tokenId: string): Promise<TokenMarket | null> {
+    const cached = this.tokenCache.get(tokenId);
+    if (cached !== undefined) return cached;
+
+    let meta: TokenMarket | null = null;
+    try {
+      const m = await fetchMarketByTokenId(tokenId);
+      if (m && m.outcomeIndex >= 0) meta = m;
+    } catch (err) {
+      log.debug(`token lookup failed for ${tokenId.slice(0, 14)}…`, err);
+      // NOT cached: a transient failure must not blind this market forever.
+      return null;
+    }
+    this.tokenCache.set(tokenId, meta);
+    return meta;
   }
 
   private async pollWallets(): Promise<void> {
@@ -536,12 +664,9 @@ export class Tracker {
   private async positionContext(event: PositionEvent): Promise<PositionContext> {
     this.positions.invalidate(event.wallet, event.conditionId);
 
-    const history = this.store.tradeHistory(
-      event.wallet,
-      event.conditionId,
-      event.outcomeIndex,
-      event.side,
-    );
+    // Both sides: a running total built from buys alone reported a wallet as
+    // holding what it had already sold.
+    const history = this.store.tradeHistory(event.wallet, event.conditionId, event.outcomeIndex);
 
     const holding = await this.positions.remaining(event.wallet, event.conditionId, event.asset);
 
@@ -671,6 +796,7 @@ export class Tracker {
 
   /** Flush buffered fills so a restart does not swallow an in-progress order. */
   async shutdown(): Promise<void> {
+    this.chain.stop();
     if (this.stopping) return;
     this.stopping = true;
     this.running = false;

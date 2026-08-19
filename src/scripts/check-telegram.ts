@@ -49,19 +49,9 @@ async function main(): Promise<void> {
 
   const consensus = {
     peers: [
-      { wallet: '0x329e4846f2e4dff8dedc1e0d89cc1e88f45096ea', size: 850, avgPrice: 0.44, usd: 374, ts: Date.now() - 120_000 },
+      { wallet: '0x329e4846f2e4dff8dedc1e0d89cc1e88f45096ea', outcome: 'Astralis', outcomeIndex: 1, side: 'BUY' as const, size: 850, avgPrice: 0.44, usd: 374, ts: Date.now() - 120_000 },
     ],
-    related: [
-      {
-        wallet: '0x945a49252f772a10c6ddd1d1e1e24ee20438a48c',
-        conditionId: '0xother',
-        title: 'Counter-Strike: Team Falcons vs Astralis (BO3) - Esports World Cup',
-        size: 400,
-        avgPrice: 0.51,
-        usd: 204,
-        ts: Date.now() - 600_000,
-      },
-    ],
+    agree: true,
     isNew: true,
     totalSize: 2050,
     totalUsd: 879.2,
@@ -73,9 +63,9 @@ async function main(): Promise<void> {
     renderAlert(SAMPLE, consensus, cfg, {
       holding: null,
       history: [
-        { size: 1000, avgPrice: 0.352, usd: 352, ts: now - 5_400_000 },
-        { size: 1200, avgPrice: 0.376, usd: 451.2, ts: now - 1_800_000 },
-        { size: 1200, avgPrice: 0.421, usd: 505.2, ts: now },
+        { side: 'BUY' as const, size: 1000, avgPrice: 0.352, usd: 352, ts: now - 5_400_000 },
+        { side: 'BUY' as const, size: 1200, avgPrice: 0.376, usd: 451.2, ts: now - 1_800_000 },
+        { side: 'BUY' as const, size: 1200, avgPrice: 0.421, usd: 505.2, ts: now },
       ],
     }),
   );
@@ -83,9 +73,9 @@ async function main(): Promise<void> {
   // Second sample: a sell on the same market.
   const sellEvent = { ...SAMPLE, side: 'SELL' as const, size: 700, avgPrice: 0.58, usd: 406, fillCount: 4 };
   await notifier.send(
-    renderAlert(sellEvent, { peers: [], related: [], isNew: false, totalSize: 700, totalUsd: 406 }, cfg, {
+    renderAlert(sellEvent, { peers: [], agree: true, isNew: false, totalSize: 700, totalUsd: 406 }, cfg, {
       holding: null,
-      history: [{ size: 700, avgPrice: 0.58, usd: 406, ts: now }],
+      history: [{ side: 'BUY' as const, size: 700, avgPrice: 0.58, usd: 406, ts: now }],
     }),
   );
 

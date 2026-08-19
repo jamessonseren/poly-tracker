@@ -9,11 +9,11 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FillAggregator, isKnownOutcomeIndex, tradeKey } from '../aggregator.js';
+import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import type { Config } from '../config.js';
 import { NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress } from '../format.js';
-import { findConsensus, isGenericOutcome } from '../overlap.js';
+import { findConsensus } from '../overlap.js';
 import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
@@ -69,9 +69,9 @@ const cfg: Config = {
   sportsTagSlugs: new Set(['sports']),
   minTradeUsd: 50,
   maxBuyPrice: 0.95,
-  consensusScope: 'event',
   trackSells: true,
   fastAlerts: true,
+  chainAlerts: true,
   copyWallets: [WALLET_C],
   copySizeUsd: 1,
   minCopyUsd: 0,
@@ -1653,12 +1653,16 @@ try {
   });
   store.recordActivity(otherOutcome);
   const cOther = findConsensus(otherOutcome, store, cfg);
-  check('opposite outcome on the same event is NOT consensus', cOther.peers.length === 0, `got ${cOther.peers.length}`);
+  // Scope is the market, so the opposing outcome IS a peer now - reported as
+  // a split rather than as agreement.
+  check('opposite outcome in the market is a peer', cOther.peers.length > 0, `got ${cOther.peers.length}`);
+  check('and is not called agreement', !cOther.agree);
 
   const sellSide = makeEvent(WALLET_A, { side: 'SELL', key: `${WALLET_A}|${CONDITION}|0|SELL`, tradeKeys: ['k-a-sell'] });
   store.recordActivity(sellSide);
   const cSell = findConsensus(sellSide, store, cfg);
-  check('opposite side is NOT consensus', cSell.peers.length === 0, `got ${cSell.peers.length}`);
+  check('the opposite side is a peer too', cSell.peers.length > 0, `got ${cSell.peers.length}`);
+  check('a sell against a buy is a split', !cSell.agree);
 
   const stale = makeEvent(WALLET_C, {
     lastFillAt: Date.now() + cfg.overlapWindowMs + 60_000,
@@ -1672,75 +1676,80 @@ try {
   );
 
   // ── 2b. cross-market consensus ────────────────────────────────────────
+  // ── 2b. market-scoped consensus ───────────────────────────────────────
   //
-  // One esports match is listed as ~20 markets, so two targets can back the
-  // same team through different markets and never share a conditionId.
+  // Scope is ONE market. A fixture is ~20 markets, and a wallet backing a team
+  // on Game 2 has bought a different contract from one backing it on Game 1 -
+  // reporting those together read as agreement when the positions were
+  // unrelated. Opposite outcomes inside one market DO count, and are reported
+  // as a split rather than as agreement.
 
-  console.log('\nCross-market consensus');
+  console.log('\nMarket-scoped consensus');
   {
-    const OTHER_MARKET = '0xmap1000000000000000000000000000000000000000000000000000000000001';
+    const GAME1 = '0xgame1000000000000000000000000000000000000000000000000000000001';
+    const GAME2 = '0xgame2000000000000000000000000000000000000000000000000000000002';
 
-    // Whale-A backed Astralis on the series market...
-    const series = makeEvent(WALLET_A, {
-      outcome: 'Astralis',
-      title: 'CS: Team Falcons vs Astralis (BO3) - Esports World Cup',
-      key: `${WALLET_A}|${CONDITION}|0|BUY`,
-      tradeKeys: ['k-a-astralis'],
+    // X buys team A on Game 1 winner.
+    const xOnA = makeEvent(WALLET_A, {
+      conditionId: GAME1, outcome: 'A team', outcomeIndex: 0,
+      title: 'LoL: A vs B - Game 1 Winner', key: 'x-a-g1', tradeKeys: ['k-x-a-g1'],
     });
-    store.recordActivity(series);
+    store.recordActivity(xOnA);
 
-    // ...Whale-B backed Astralis on Map 1 Winner, a different conditionId.
-    const map1 = makeEvent(WALLET_B, {
-      conditionId: OTHER_MARKET,
-      outcome: 'Astralis',
-      title: 'CS: Team Falcons vs Astralis - Map 1 Winner',
-      key: `${WALLET_B}|${OTHER_MARKET}|0|BUY`,
-      tradeKeys: ['k-b-astralis-map1'],
+    // Y buys team B on the SAME market - the opposite side of one contract.
+    const yOnB = makeEvent(WALLET_B, {
+      conditionId: GAME1, outcome: 'B team', outcomeIndex: 1,
+      title: 'LoL: A vs B - Game 1 Winner', key: 'y-b-g1', tradeKeys: ['k-y-b-g1'],
     });
-    store.recordActivity(map1);
+    store.recordActivity(yOnB);
 
-    const cross = findConsensus(map1, store, cfg);
-    check('no exact-market peer (different conditionId)', cross.peers.length === 0, `got ${cross.peers.length}`);
-    check('cross-market backer IS detected', cross.related.length === 1, `got ${cross.related.length}`);
-    check('related peer is Whale-A', cross.related[0]?.wallet === WALLET_A);
-    check('related peer carries its market name', cross.related[0]?.title.includes('Esports World Cup') === true);
+    const split = findConsensus(yOnB, store, cfg);
+    check('opposite side in the SAME market is a peer', split.peers.length === 1, `got ${split.peers.length}`);
+    check('peer carries its own outcome', split.peers[0]?.outcome === 'A team');
+    check('and is flagged as a split, not agreement', !split.agree);
 
-    const rendered = renderAlert(map1, cross, cfg);
-    check('headline reports cross-market agreement', rendered.includes('TARGETS BACKING ASTRALIS'));
-    check('the other market is named', rendered.includes('Esports World Cup'));
+    const splitText = renderAlert(yOnB, split, cfg);
+    check('split headline says SPLIT', splitText.includes('SPLIT'));
+    check('split headline avoids "AGREE"', !splitText.includes('TARGETS AGREE'));
+    check('both outcomes are named in the rows', splitText.includes('A team') && splitText.includes('B team'));
+    check('no combined total on a split', !splitText.includes('Combined:'));
 
-    // Scope=market must switch the second tier off entirely.
-    const strict = findConsensus(map1, store, { ...cfg, consensusScope: 'market' });
-    check('CONSENSUS_SCOPE=market disables cross-market matching', strict.related.length === 0);
-
-    // The neg-risk trap: on "LCK Season Winner" every contender is its own
-    // market with Yes/No outcomes. Matching on "Yes" across markets would
-    // report two targets backing OPPOSITE teams as agreement.
-    const gengYes = makeEvent(WALLET_A, {
-      conditionId: '0xgeng00000000000000000000000000000000000000000000000000000000001',
-      outcome: 'Yes',
-      title: 'Will Gen.G win the LCK 2026 season playoffs?',
-      key: 'a-geng',
-      tradeKeys: ['k-a-geng-yes'],
+    // Z buys team A on Game 2 winner - same team, DIFFERENT market. Ignored.
+    const zOnAGame2 = makeEvent(WALLET_C, {
+      conditionId: GAME2, outcome: 'A team', outcomeIndex: 0,
+      title: 'LoL: A vs B - Game 2 Winner', key: 'z-a-g2', tradeKeys: ['k-z-a-g2'],
     });
-    store.recordActivity(gengYes);
-    const t1Yes = makeEvent(WALLET_B, {
-      conditionId: '0xt1000000000000000000000000000000000000000000000000000000000002',
-      outcome: 'Yes',
-      title: 'Will T1 win the LCK 2026 season playoffs?',
-      key: 'b-t1',
-      tradeKeys: ['k-b-t1-yes'],
-    });
-    store.recordActivity(t1Yes);
+    store.recordActivity(zOnAGame2);
+    const g2 = findConsensus(zOnAGame2, store, cfg);
+    check('same team in another market is NOT a peer', g2.peers.length === 0, `got ${g2.peers.length}`);
 
-    const negRisk = findConsensus(t1Yes, store, cfg);
-    check(
-      'opposing neg-risk bets are NOT reported as agreement',
-      negRisk.related.length === 0,
-      `got ${negRisk.related.length}`,
-    );
-    check('"Yes" recognised as a generic outcome', isGenericOutcome('Yes') && isGenericOutcome('over'));
-    check('a team name is not generic', !isGenericOutcome('Astralis'));
+    // A third wallet joining Game 1 on team A agrees with X.
+    const wOnA = makeEvent(WALLET_C, {
+      conditionId: GAME1, outcome: 'A team', outcomeIndex: 0,
+      title: 'LoL: A vs B - Game 1 Winner', key: 'w-a-g1', tradeKeys: ['k-w-a-g1'],
+    });
+    store.recordActivity(wOnA);
+    const three = findConsensus(wOnA, store, cfg);
+    check('all wallets in the market are peers', three.peers.length === 2, `got ${three.peers.length}`);
+    check('a mixed market is still a split', !three.agree);
+
+    // Agreement: two wallets, same market, same outcome, same side.
+    const AGREED = '0xagree000000000000000000000000000000000000000000000000000000003';
+    const p1 = makeEvent(WALLET_A, {
+      conditionId: AGREED, outcome: 'Astralis', outcomeIndex: 0,
+      title: 'CS: Falcons vs Astralis - Map 1', key: 'p1', tradeKeys: ['k-p1'],
+    });
+    store.recordActivity(p1);
+    const p2 = makeEvent(WALLET_B, {
+      conditionId: AGREED, outcome: 'Astralis', outcomeIndex: 0,
+      title: 'CS: Falcons vs Astralis - Map 1', key: 'p2', tradeKeys: ['k-p2'],
+    });
+    store.recordActivity(p2);
+    const agreed = findConsensus(p2, store, cfg);
+    check('same outcome + side is agreement', agreed.agree && agreed.peers.length === 1);
+    const agreeText = renderAlert(p2, agreed, cfg);
+    check('agreement headline says AGREE', agreeText.includes('TARGETS AGREE'));
+    check('agreement shows a combined total', agreeText.includes('Combined:'));
   }
 
   // ── 2c. price filter ──────────────────────────────────────────────────
@@ -1761,14 +1770,14 @@ try {
 
   console.log('\nRendering');
   const rendered = renderAlert(c, cc, cfg);
-  check('banner rendered', rendered.includes('3 TARGETS ON THE SAME SIDE'));
+  check('banner rendered', /TARGETS (AGREE|IN THIS MARKET)/.test(rendered));
   check('all three wallet labels present', ['Whale-A', 'Whale-B', 'Whale-C'].every((n) => rendered.includes(n)));
   check('peer addresses shown in full', rendered.includes(WALLET_A) && rendered.includes(WALLET_B));
   check('market link built', rendered.includes('polymarket.com/event/lol-geng-t1-2026'));
   check('within Telegram length limit', rendered.length <= 4096, `${rendered.length} chars`);
 
   const quiet = renderAlert(bAgain, cbAgain, cfg);
-  check('suppressed banner degrades to a one-liner', quiet.includes('Same side as') && !quiet.includes('TARGETS ON THE SAME SIDE'));
+  check('suppressed banner degrades to a one-liner', quiet.includes('Also here:') && !/TARGETS (AGREE|IN THIS MARKET)/.test(quiet));
 
   const escaped = renderAlert(makeEvent(WALLET_A, { outcome: 'Team <A> & "B"', tradeKeys: ['k-esc'] }), ca, cfg);
   check('html in market data is escaped', escaped.includes('Team &lt;A&gt; &amp; "B"'));
@@ -1794,11 +1803,11 @@ try {
       });
 
     store.recordActivity(mk(1000, 0.4, '1'));
-    check('first buy is a one-entry history', store.tradeHistory(WALLET_C, MARKET, 0, 'BUY').length === 1);
+    check('first buy is a one-entry history', store.tradeHistory(WALLET_C, MARKET, 0).length === 1);
 
     store.recordActivity(mk(500, 0.5, '2'));
     store.recordActivity(mk(700, 0.6, '3'));
-    const hist = store.tradeHistory(WALLET_C, MARKET, 0, 'BUY');
+    const hist = store.tradeHistory(WALLET_C, MARKET, 0);
     check('three separate orders recorded', hist.length === 3, `got ${hist.length}`);
     check('history is oldest first', hist[0]?.size === 1000 && hist[2]?.size === 700);
     check(
@@ -1816,19 +1825,25 @@ try {
         tradeKeys: ['k-scale-sell'],
       }),
     );
-    check('a sell does not enter the buy history', store.tradeHistory(WALLET_C, MARKET, 0, 'BUY').length === 3);
+    // Sells belong in the history now: a total built from buys alone reported
+    // a wallet as holding what it had already sold.
+    check('a sell DOES enter the history', store.tradeHistory(WALLET_C, MARKET, 0).length === 4);
+    const netAfterSell = store
+      .tradeHistory(WALLET_C, MARKET, 0)
+      .reduce((sum, e) => sum + (e.side === 'SELL' ? -e.size : e.size), 0);
+    check('and is netted out of the position', netAfterSell === 1200, `got ${netAfterSell}`);
 
     const third = mk(700, 0.6, '3');
-    const none = { peers: [], related: [], isNew: false, totalSize: 0, totalUsd: 0 };
+    const none = { peers: [], agree: true, isNew: false, totalSize: 0, totalUsd: 0 };
     const rendered = renderAlert(third, none, cfg, { holding: null, history: hist });
 
     check('headline marks it as an add', rendered.includes('BUY · ADD #3'));
     check('this tranche still shown separately', rendered.includes('Shares:') && rendered.includes('700.00'));
-    check('order #1 itemised', rendered.includes('#1:') && rendered.includes('1,000sh * 40.0¢ = $400'));
-    check('order #2 itemised', rendered.includes('#2:') && rendered.includes('500.00sh * 50.0¢ = $250'));
-    check('order #3 itemised', rendered.includes('#3:') && rendered.includes('700.00sh * 60.0¢ = $420'));
+    check('order #1 itemised', rendered.includes('#1') && rendered.includes('1,000sh * 40.0¢ = $400'));
+    check('order #2 itemised', rendered.includes('#2') && rendered.includes('500.00sh * 50.0¢ = $250'));
+    check('order #3 itemised', rendered.includes('#3') && rendered.includes('700.00sh * 60.0¢ = $420'));
     // 2200 shares, 400+250+420 = 1070 spent -> 48.6c blended
-    check('total sums the listed orders', rendered.includes('Total:') && rendered.includes('2,200sh'));
+    check('total sums the listed orders', rendered.includes('Position:') && rendered.includes('2,200sh'));
     check('total price is blended, not the last fill', rendered.includes('48.6¢'));
     check('total spend matches the items', rendered.includes('$1,070'));
 
@@ -1838,13 +1853,14 @@ try {
     // A first-ever buy must not carry the block at all.
     const first = renderAlert(mk(1000, 0.4, '1'), none, cfg, {
       holding: null,
-      history: [{ size: 1000, avgPrice: 0.4, usd: 400, ts: Date.now() }],
+      history: [{ side: 'BUY' as const, size: 1000, avgPrice: 0.4, usd: 400, ts: Date.now() }],
     });
     check('first buy shows no history block', !first.includes('Total:') && !first.includes('#1:'));
     check('first buy is not labelled an add', !first.includes('ADD #'));
 
     // Long histories collapse their oldest entries but keep absolute numbering.
     const many = Array.from({ length: 17 }, (_, i) => ({
+      side: 'BUY' as const,
       size: 100,
       avgPrice: 0.5,
       usd: 50,
@@ -1852,7 +1868,7 @@ try {
     }));
     const long = renderAlert(mk(100, 0.5, 'long'), none, cfg, { holding: null, history: many });
     check('long history is truncated', long.includes('earlier orders'));
-    check('truncation keeps absolute numbering', long.includes('#17:') && !long.includes('#5:'));
+    check('truncation keeps absolute numbering', long.includes('#17') && !long.includes('#5 '));
     check('truncated total still covers every order', long.includes('1,700sh') && long.includes('$850'));
     check('long alert stays within Telegram limits', long.length <= 4096, `${long.length} chars`);
 
@@ -1864,10 +1880,10 @@ try {
 
   console.log('\nSell alerts');
   {
-    const none = { peers: [], related: [], isNew: false, totalSize: 0, totalUsd: 0 };
+    const none = { peers: [], agree: true, isNew: false, totalSize: 0, totalUsd: 0 };
     const sold = makeEvent(WALLET_A, { side: 'SELL', size: 700, avgPrice: 0.58, usd: 406, tradeKeys: ['k-sell'] });
 
-    const oneSell: TrackedEntry[] = [{ size: 700, avgPrice: 0.58, usd: 406, ts: Date.now() }];
+    const oneSell: TrackedEntry[] = [{ side: 'BUY' as const, size: 700, avgPrice: 0.58, usd: 406, ts: Date.now() }];
 
     const partial = renderAlert(sold, none, cfg, { holding: null, history: oneSell });
     check('sell uses plain SELL headline', partial.includes('SELL') && !partial.includes('PARTIAL') && !partial.includes('CLOSED'));
@@ -1879,7 +1895,7 @@ try {
     // itself and would only get longer for no gain.
     const secondSell = renderAlert(sold, none, cfg, {
       holding: null,
-      history: [...oneSell, { size: 700, avgPrice: 0.58, usd: 406, ts: Date.now() }],
+      history: [...oneSell, { side: 'BUY' as const, size: 700, avgPrice: 0.58, usd: 406, ts: Date.now() }],
     });
     check('a second sell gets no history block', !secondSell.includes('Total:') && !secondSell.includes('#1:'));
     check('a sell is never labelled ADD', !secondSell.includes('ADD #'));
@@ -1896,6 +1912,53 @@ try {
   store.close();
   rmSync(dir, { recursive: true, force: true });
 }
+
+// ── cross-feed dedup ────────────────────────────────────────────────────
+//
+// Alerts now arrive from the chain AND the REST poller behind it. The same
+// fill reaches both, so if their keys differ it is counted twice and the alert
+// reports double the size.
+
+console.log('\nCross-feed dedup');
+{
+  const TX = '0x2F1BD40B8678A43B5FD687C236B28CA31934DB0FF93EAF14072930C9CA626689';
+  const TOKEN = '238732093376040969487630604582';
+  const W = '0xb589734f08a5b12a7b6f30b782a5deeace3f91e3';
+
+  // Exactly what each feed carries for one real fill: 5338.97 shares @ $0.17.
+  const fromRest = restFillKey({
+    ...makeTrade({}),
+    transactionHash: TX,
+    proxyWallet: W,
+    asset: TOKEN,
+    side: 'BUY',
+    size: 5338.97,
+    price: 0.17,
+    timestamp: 1786279861,
+  });
+  const fromChain = fillKey(TX, W, TOKEN, 'BUY', 5338.97);
+  check('the same fill keys identically from both feeds', fromRest === fromChain);
+
+  // Case must not matter: chain hashes are checksummed, REST returns lowercase.
+  check(
+    'transaction hash case is normalised',
+    fillKey(TX.toLowerCase(), W, TOKEN, 'BUY', 5338.97) === fromChain,
+  );
+  check('wallet case is normalised', fillKey(TX, W.toUpperCase(), TOKEN, 'BUY', 5338.97) === fromChain);
+
+  // Float noise must not split a key: 5338.97 * 1e6 is not exact in binary.
+  check(
+    'share counts round to micro-units',
+    fillKey(TX, W, TOKEN, 'BUY', 5338.9700000001) === fromChain,
+  );
+
+  // Genuinely different fills must stay distinct.
+  check('a different size is a different fill', fillKey(TX, W, TOKEN, 'BUY', 5338.98) !== fromChain);
+  check('the other side is a different fill', fillKey(TX, W, TOKEN, 'SELL', 5338.97) !== fromChain);
+  check('another token is a different fill', fillKey(TX, W, `${TOKEN}9`, 'BUY', 5338.97) !== fromChain);
+  check('another wallet is a different fill', fillKey(TX, WALLET_A, TOKEN, 'BUY', 5338.97) !== fromChain);
+}
+
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);
 process.exit(failures === 0 ? 0 : 1);

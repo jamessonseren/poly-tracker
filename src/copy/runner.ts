@@ -683,6 +683,10 @@ export class CopyRunner {
       `${head} <i>· ${escapeHtml(bot.cfg.label)}</i>`,
       '',
       ...(market?.title ? [escapeHtml(market.title), ''] : []),
+      // WHICH SIDE they took. The market title alone names the fixture but not
+      // the bet - "Iron Wing vs Team Liquid" says nothing about who was backed,
+      // and that is the single most important fact in the message.
+      ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
       `<b>Source:</b> ${escapeHtml(walletLabel(d.signal.wallet, this.cfg))} <code>${escapeHtml(shortAddress(d.signal.wallet))}</code>`,
       `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
       '',

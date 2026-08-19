@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { logger } from './logger.js';
-import type { EventInfo, PeerActivity, PositionEvent, RelatedPeer, Side, TrackedEntry } from './types.js';
+import type { EventInfo, MarketPeer, PositionEvent, Side, TrackedEntry } from './types.js';
 
 const log = logger('store');
 
@@ -93,9 +93,7 @@ export class Store {
         ts            INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_activity_lookup
-        ON activity (condition_id, outcome_index, side, ts);
-      CREATE INDEX IF NOT EXISTS idx_activity_related
-        ON activity (event_slug, outcome, side, ts);
+        ON activity (condition_id, ts);
       CREATE INDEX IF NOT EXISTS idx_activity_ts ON activity (ts);
 
       CREATE TABLE IF NOT EXISTS consensus_sent (
@@ -732,34 +730,43 @@ export class Store {
   }
 
   /**
-   * Other tracked wallets that hit the same outcome on the same side inside
-   * the window. Multiple entries by one wallet are folded together so a wallet
-   * that scaled in over three orders counts once, with its totals summed.
+   * Other tracked wallets active in the SAME market inside the window.
+   *
+   * Grouped by market and outcome rather than by outcome alone, because two
+   * targets taking OPPOSITE sides of one market is the thing worth seeing -
+   * "X backed A, Y backed B, same Game 1 winner" is a disagreement between
+   * wallets you follow, and filtering it out hides that entirely.
+   *
+   * Deliberately does NOT reach across markets: the same team on Game 2, on
+   * the moneyline, or on "to advance" is a different bet, and treating those
+   * as the same call produced banners that read as agreement when the two
+   * wallets had bought unrelated contracts.
+   *
+   * One wallet on one outcome is folded to a single row, so scaling in over
+   * three orders counts once with its totals summed.
    */
-  findPeers(
-    conditionId: string,
-    outcomeIndex: number,
-    side: Side,
-    excludeWallet: string,
-    sinceTs: number,
-  ): PeerActivity[] {
+  findMarketPeers(conditionId: string, excludeWallet: string, sinceTs: number): MarketPeer[] {
     const rows = this.db
       .prepare(
         `SELECT wallet,
+                outcome,
+                outcome_index      AS outcomeIndex,
+                side,
                 SUM(size)          AS size,
                 SUM(usd)           AS usd,
                 MAX(ts)            AS ts
            FROM activity
           WHERE condition_id  = ?
-            AND outcome_index = ?
-            AND side          = ?
             AND wallet       != ?
             AND ts           >= ?
-          GROUP BY wallet
+          GROUP BY wallet, outcome_index, side
           ORDER BY ts DESC`,
       )
-      .all(conditionId, outcomeIndex, side, excludeWallet, sinceTs) as Array<{
+      .all(conditionId, excludeWallet, sinceTs) as Array<{
       wallet: string;
+      outcome: string;
+      outcomeIndex: number;
+      side: Side;
       size: number;
       usd: number;
       ts: number;
@@ -767,6 +774,9 @@ export class Store {
 
     return rows.map((r) => ({
       wallet: r.wallet,
+      outcome: r.outcome,
+      outcomeIndex: r.outcomeIndex,
+      side: r.side,
       size: r.size,
       usd: r.usd,
       // Reconstruct the blended price across that wallet's merged orders.
@@ -776,94 +786,30 @@ export class Store {
   }
 
   /**
-   * Everything this wallet has done on one outcome and side, across separate
-   * orders.
+   * Every order this wallet has placed on one outcome, BOTH sides, oldest
+   * first.
    *
-   * The fill aggregator only merges bursts inside its debounce window, so a
-   * target that adds again an hour later produces a second position event.
-   * This is what lets an alert say "4th buy, 3,400 shares total" instead of
-   * reporting each tranche as though it stood alone.
+   * Sells are included and carry their side, because a running total built
+   * from buys alone is simply wrong the moment a wallet trims: a target that
+   * bought 3,400 and sold 2,000 was being reported as holding 3,400. The
+   * caller nets them.
    *
-   * Counts everything still retained (7 days), and includes the event that was
-   * just recorded - so the count is the running total including this trade.
+   * Covers everything still retained (7 days), including the event just
+   * recorded, so the list is the running position including this trade.
    */
-  tradeHistory(
-    wallet: string,
-    conditionId: string,
-    outcomeIndex: number,
-    side: Side,
-  ): TrackedEntry[] {
+  tradeHistory(wallet: string, conditionId: string, outcomeIndex: number): TrackedEntry[] {
     return this.db
       .prepare(
-        `SELECT size, avg_price AS avgPrice, usd, ts
+        `SELECT size, avg_price AS avgPrice, usd, ts, side
            FROM activity
           WHERE wallet        = ?
             AND condition_id  = ?
             AND outcome_index = ?
-            AND side          = ?
           ORDER BY ts ASC, id ASC`,
       )
-      .all(wallet, conditionId, outcomeIndex, side) as TrackedEntry[];
+      .all(wallet, conditionId, outcomeIndex) as TrackedEntry[];
   }
 
-  /**
-   * Peers backing the SAME outcome name inside the same event through a
-   * DIFFERENT market.
-   *
-   * A single esports match is listed as ~20 markets (Map 1 Winner, Map 2
-   * Winner, series, handicaps, totals), so two targets can hold the same
-   * directional view on a team and never share a conditionId. Grouping by
-   * wallet and market keeps "which bet did they take" visible.
-   *
-   * Callers must exclude generic outcome names first - see `isGenericOutcome`.
-   */
-  findRelatedPeers(
-    eventSlug: string,
-    outcome: string,
-    side: Side,
-    excludeConditionId: string,
-    excludeWallet: string,
-    sinceTs: number,
-  ): RelatedPeer[] {
-    if (!eventSlug || !outcome) return [];
-
-    const rows = this.db
-      .prepare(
-        `SELECT wallet,
-                condition_id       AS conditionId,
-                title,
-                SUM(size)          AS size,
-                SUM(usd)           AS usd,
-                MAX(ts)            AS ts
-           FROM activity
-          WHERE event_slug    = ?
-            AND outcome       = ?
-            AND side          = ?
-            AND condition_id != ?
-            AND wallet       != ?
-            AND ts           >= ?
-          GROUP BY wallet, condition_id
-          ORDER BY ts DESC`,
-      )
-      .all(eventSlug, outcome, side, excludeConditionId, excludeWallet, sinceTs) as Array<{
-      wallet: string;
-      conditionId: string;
-      title: string;
-      size: number;
-      usd: number;
-      ts: number;
-    }>;
-
-    return rows.map((r) => ({
-      wallet: r.wallet,
-      conditionId: r.conditionId,
-      title: r.title,
-      size: r.size,
-      usd: r.usd,
-      avgPrice: r.size > 0 ? r.usd / r.size : 0,
-      ts: r.ts,
-    }));
-  }
 
   // ── consensus de-duplication ──────────────────────────────────────────
 

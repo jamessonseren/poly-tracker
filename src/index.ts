@@ -157,6 +157,10 @@ async function main(): Promise<void> {
       })),
     ),
   });
+  // Fast feed for alerts. Started after bootstrap so the watermark is set
+  // before any chain fill can be judged against it.
+  await tracker.startChainFeed();
+
   await tracker.run();
 }
 
