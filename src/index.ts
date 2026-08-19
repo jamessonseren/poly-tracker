@@ -144,7 +144,13 @@ async function main(): Promise<void> {
   });
 
   await tracker.bootstrap();
+  // Before the banner, so it reports the feed that actually came up rather
+  // than the one that was configured. Bootstrap first: the watermark has to
+  // exist before any chain fill is judged against it.
+  const alertChain = await tracker.startChainFeed();
+
   await tracker.announceStartup({
+    alertChain,
     alerts: modules.alerts,
     copy: modules.copy,
     // The real account is read once here so a LIVE bot announces its actual
@@ -157,10 +163,6 @@ async function main(): Promise<void> {
       })),
     ),
   });
-  // Fast feed for alerts. Started after bootstrap so the watermark is set
-  // before any chain fill can be judged against it.
-  await tracker.startChainFeed();
-
   await tracker.run();
 }
 

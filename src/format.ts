@@ -401,6 +401,14 @@ export function renderAlert(
 export interface StartupState {
   alerts: boolean;
   copy: boolean;
+  /**
+   * Did the alert chain feed actually come up?
+   *
+   * Reported rather than inferred from config: a wrong-chain RPC disables the
+   * feed and leaves alerts on REST alone, and a banner that announced the fast
+   * path anyway would be the one place an operator looks to check.
+   */
+  alertChain?: { live: boolean; transport: string };
   bots: Array<{
     cfg: CopyBotConfig;
     enabled: boolean;
@@ -437,11 +445,15 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
     `${SCOPE_LABEL[cfg.marketScope]} · min ${usd(cfg.minTradeUsd)} · ` +
       `max ${cfg.maxBuyPrice >= 1 ? 'off' : cents(cfg.maxBuyPrice)} · sells ${cfg.trackSells ? 'tracked' : 'ignored'}`,
   );
+  lines.push(`Consensus: same market only, within ${Math.round(cfg.overlapWindowMs / 60_000)}m`);
+  // Both feeds, because both are running: the chain is what makes an alert
+  // fast, and the poller behind it is what makes a dropped subscription cost
+  // latency rather than silence.
   lines.push(
-    'Consensus: same market only. ' +
-      `within ${Math.round(cfg.overlapWindowMs / 60_000)}m`,
+    state?.alertChain?.live
+      ? `Trade feed: chain ${state.alertChain.transport} (~3s) · REST backfill every ${Math.round(cfg.pollIntervalMs / 1000)}s`
+      : `Trade feed: REST only, polled every ${Math.round(cfg.pollIntervalMs / 1000)}s${cfg.chainAlerts ? ' — chain feed did not start' : ''}`,
   );
-  lines.push(`Trade feed: REST, polled every ${Math.round(cfg.pollIntervalMs / 1000)}s`);
 
   // The fallback has no account read, so a live bot reports "unreadable"
   // rather than borrowing the paper bankroll.

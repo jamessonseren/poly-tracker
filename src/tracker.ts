@@ -441,19 +441,23 @@ export class Tracker {
    * A wrong-chain RPC disables the feed rather than the bot: alerts still work
    * on REST alone, just slower.
    */
-  async startChainFeed(): Promise<void> {
-    if (!this.cfg.chainAlerts || this.cfg.targetWallets.length === 0) return;
+  async startChainFeed(): Promise<{ live: boolean; transport: string }> {
+    const transport = this.chain.transport;
+    if (!this.cfg.chainAlerts || this.cfg.targetWallets.length === 0) {
+      return { live: false, transport };
+    }
 
     const chain = await this.chain.verifyChain();
     if (!chain.ok) {
       log.error(`alert chain feed disabled: ${chain.detail}`);
-      return;
+      return { live: false, transport };
     }
     this.chain.start();
     log.info(
-      `alert chain feed live · ${this.cfg.targetWallets.length} wallet(s) · ${this.chain.transport} · ` +
+      `alert chain feed live · ${this.cfg.targetWallets.length} wallet(s) · ${transport} · ` +
         'REST poller retained as backfill',
     );
+    return { live: true, transport };
   }
 
   /**
