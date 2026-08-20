@@ -1,8 +1,15 @@
-import { type Config, type CopyBotConfig, inScope } from '../config.js';
+import { type Config, type CopyBotConfig, type CopySizeMode, inScope } from '../config.js';
 import { logger } from '../logger.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
-import { type BookQuote, type ExitQuote, fetchBookQuote, fetchExitQuote } from './clob.js';
+import {
+  type BookQuote,
+  type ExitQuote,
+  fetchBookQuote,
+  fetchExitQuote,
+  fetchMarketLimits,
+  type MarketLimits,
+} from './clob.js';
 import type { PaperLedger } from './ledger.js';
 
 const log = logger('copy');
@@ -49,6 +56,88 @@ const DUST_SHARES = 1;
  * opening.
  */
 const MIN_FILL_FRACTION = 0.25;
+
+/** Round a dollar figure UP to the cent, so a budget never lands a hair short. */
+function ceilCents(usd: number): number {
+  return Math.ceil(usd * 100 - 1e-9) / 100;
+}
+
+/**
+ * Polymarket's floor for a MARKET order, in dollars.
+ *
+ * The two order types take different minimums, and confusing them is expensive:
+ *
+ *   market (FOK/FAK) — denominated in DOLLARS, minimum $1
+ *   limit  (GTC/GTD) — denominated in SHARES,  minimum `minimum_order_size` (5)
+ *
+ * A market's `minimum_order_size: 5` is therefore NOT a constraint on the
+ * copies this bot places. Measured against 1,000 recent taker trades: 20% of
+ * taker buys are between one and five shares, and they cluster at exactly
+ * $1.00 across prices from 59c to 98c - $1 market orders, filling at one or two
+ * shares apiece.
+ */
+const MARKET_ORDER_MIN_USD = 1;
+
+/** How an entry will actually be sent, once the mode and the minimums are applied. */
+export interface EntryPlan {
+  /** FAK market order priced in dollars, or GTC limit order priced in shares. */
+  kind: 'market' | 'limit';
+  /** Worst-case dollars this entry can cost — what the budget gates check. */
+  cost: number;
+  /** Dollar amount for a market order. */
+  usd?: number;
+  /** Share count for a limit order. */
+  shares?: number;
+  /** Limit price for a limit order, already on the market's tick. */
+  limitPrice?: number;
+}
+
+/**
+ * How to express one entry, given the mode and the two different minimums.
+ *
+ * The order types are not interchangeable and neither is strictly better:
+ *
+ *   market (FAK) — dollars, $1 minimum. Cheapest instrument ABOVE 20c.
+ *   limit  (GTC) — shares,  5-share minimum. Cheapest BELOW 20c, where five
+ *                  shares of a nickel outcome is 25c and no market order can
+ *                  go under a dollar.
+ *
+ * `usd` spends the configured size as a market order. `share` buys the share
+ * minimum as a limit order, which is the only way to enter a cheap outcome for
+ * less than a dollar.
+ *
+ * The limit is priced at `maxPrice` — the slippage cap — so the order CROSSES
+ * the book and takes liquidity immediately instead of resting. Rounded DOWN to
+ * the tick, because rounding up would pay past the cap the caller set.
+ */
+export function planEntry(
+  sizeUsd: number,
+  mode: CopySizeMode,
+  maxPrice: number,
+  limits: MarketLimits | null,
+): EntryPlan {
+  if (mode === 'share' && limits !== null) {
+    const limitPrice = floorToTick(maxPrice, limits.tickSize);
+    // Enough shares to spend the configured size, but never under the minimum.
+    const shares = Math.max(limits.minOrderSize, sizeUsd / limitPrice);
+    return { kind: 'limit', shares, limitPrice, cost: ceilCents(shares * limitPrice) };
+  }
+  const usd = Math.max(sizeUsd, MARKET_ORDER_MIN_USD);
+  return { kind: 'market', usd, cost: usd };
+}
+
+/**
+ * Round a price DOWN onto the market's tick.
+ *
+ * The epsilon and the re-rounding are not cosmetic: `0.2 / 0.001` is
+ * 199.99999999999997 in binary, and a price of 0.19999999999999998 is rejected
+ * outright as off the tick.
+ */
+export function floorToTick(price: number, tickSize: number): number {
+  const ticks = Math.floor(price / tickSize + 1e-9);
+  const decimals = Math.max(0, Math.ceil(-Math.log10(tickSize)));
+  return Number((ticks * tickSize).toFixed(decimals));
+}
 
 /**
  * Running total of what a wallet has committed to one outcome recently.
@@ -141,6 +230,8 @@ export class Copier {
     private readonly resolveMarket: (tokenId: string, conditionId?: string) => Promise<MarketMeta | null>,
     private readonly placeOrder: (tokenId: string, usd: number, maxPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }>,
     private readonly sellOrder: (tokenId: string, shares: number, minPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> = async () => ({ ok: false, detail: 'live selling not configured' }),
+    /** GTC limit buy, for COPY_SIZE_MODE=share. Shares, not dollars. */
+    private readonly placeLimitOrder: (tokenId: string, shares: number, limitPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> = async () => ({ ok: false, detail: 'limit orders not configured' }),
   ) {
     this.recentSize = new RecentSize(bot.minCopyWindowMs);
     this.consensus = new ConsensusTracker(bot.consensusWindowMs);
@@ -430,11 +521,24 @@ export class Copier {
     if (open >= this.bot.maxOpenPositions) {
       return { action: 'skipped', reason: `at MAX_OPEN_POSITIONS (${open})`, signal, latencyMs };
     }
+    // Cap the order at their price plus the allowance, never at the raw book -
+    // otherwise a thin book fills us far above the signal we are copying.
+    const maxPrice = Math.min(signal.price + this.bot.maxSlippageCents / 100, this.cfg.maxBuyPrice);
+
+    // Which instrument this entry is, and what it can cost. Known HERE, before
+    // the daily limit and the bankroll are checked, because in `share` mode the
+    // cost is not the configured size.
+    const limits = await fetchMarketLimits(market.conditionId);
+    const plan = planEntry(this.bot.sizeUsd, this.bot.sizeMode, maxPrice, limits);
+    const budget = plan.cost;
+
     const spent = this.store.spentToday(this.bot.id);
-    if (spent + this.bot.sizeUsd > this.bot.dailySpendLimitUsd) {
+    if (spent + budget > this.bot.dailySpendLimitUsd) {
       return {
         action: 'skipped',
-        reason: `daily limit reached ($${spent.toFixed(2)} of $${this.bot.dailySpendLimitUsd})`,
+        reason:
+          `daily limit reached ($${spent.toFixed(2)} of $${this.bot.dailySpendLimitUsd}` +
+          `${budget > this.bot.sizeUsd ? `, this entry needs $${budget.toFixed(2)}` : ''})`,
         signal,
         latencyMs,
       };
@@ -442,10 +546,10 @@ export class Copier {
 
     // The virtual bankroll is a real constraint: a paper run that keeps buying
     // from an infinite wallet cannot tell you whether the strategy survives.
-    if (this.bot.paper && !this.ledger.canAfford(this.bot.sizeUsd)) {
+    if (this.bot.paper && !this.ledger.canAfford(budget)) {
       return {
         action: 'skipped',
-        reason: `paper balance exhausted ($${this.ledger.balance.toFixed(2)} left, need $${this.bot.sizeUsd})`,
+        reason: `paper balance exhausted ($${this.ledger.balance.toFixed(2)} left, need $${budget.toFixed(2)})`,
         signal,
         latencyMs,
       };
@@ -455,7 +559,7 @@ export class Copier {
     // is that their order is WHY the price moved.
     let quote: BookQuote | null = null;
     try {
-      quote = await fetchBookQuote(signal.tokenId, this.bot.sizeUsd);
+      quote = await fetchBookQuote(signal.tokenId, budget);
     } catch (err) {
       log.warn('order book lookup failed', err);
     }
@@ -489,13 +593,43 @@ export class Copier {
     // routinely less than we asked for. Sizing off the requested amount instead
     // was booking a whole dollar against twenty cents of asks - a paper result
     // flattered by liquidity that was never there.
-    const spend = Math.min(this.bot.sizeUsd, quote.fillableUsd);
-    if (spend < this.bot.sizeUsd * MIN_FILL_FRACTION) {
+    const spend = Math.min(budget, quote.fillableUsd);
+    if (spend < budget * MIN_FILL_FRACTION) {
       return {
         action: 'skipped',
         reason:
           `book holds only $${quote.available.toFixed(2)} of asks — ` +
-          `fills $${spend.toFixed(2)} of $${this.bot.sizeUsd}`,
+          `fills $${spend.toFixed(2)} of $${budget.toFixed(2)}`,
+        signal,
+        fillPrice: quote.avgPrice,
+        latencyMs,
+      };
+    }
+
+    // Whichever instrument this is, the book has to support its own minimum.
+    //
+    // A thin book is what breaks this: `spend` is capped by what the asks can
+    // absorb, so a $1 market order against 80c of liquidity sends 80c and is
+    // refused, and a 5-share limit order against 3 shares of asks cannot be
+    // shrunk to fit. Caught here rather than at the exchange.
+    if (plan.kind === 'market' && spend < MARKET_ORDER_MIN_USD) {
+      return {
+        action: 'failed',
+        reason:
+          `$${spend.toFixed(2)} is below Polymarket's $${MARKET_ORDER_MIN_USD.toFixed(2)} market-order minimum ` +
+          `(the book held only $${quote.available.toFixed(2)} of asks at or under ${cents(maxPrice)})`,
+        signal,
+        fillPrice: quote.avgPrice,
+        latencyMs,
+      };
+    }
+    if (plan.kind === 'limit' && limits !== null && spend < limits.minOrderSize * plan.limitPrice! - 1e-9) {
+      return {
+        action: 'failed',
+        reason:
+          `the book cannot fill this market's ${limits.minOrderSize}-share limit-order minimum: ` +
+          `$${quote.available.toFixed(2)} of asks at or under ${cents(plan.limitPrice!)}, ` +
+          `and ${limits.minOrderSize} shares there costs $${(limits.minOrderSize * plan.limitPrice!).toFixed(2)}`,
         signal,
         fillPrice: quote.avgPrice,
         latencyMs,
@@ -508,17 +642,24 @@ export class Copier {
       return { action: 'skipped', reason: 'another signal claimed this outcome first', signal, latencyMs };
     }
 
-    // Cap the order at their price plus the allowance, never at the raw book -
-    // otherwise a thin book fills us far above the signal we are copying.
-    const maxPrice = Math.min(signal.price + this.bot.maxSlippageCents / 100, this.cfg.maxBuyPrice);
-    const shares = spend / quote.avgPrice;
-    const partial = spend < this.bot.sizeUsd - 1e-9;
+    // A limit order buys a SHARE COUNT, so the simulated fill has to be that
+    // count at the book price - not the dollar budget divided by it, which
+    // would quietly hand paper more shares than the live order asks for and
+    // make the two modes incomparable. Live trading is geoblocked from this
+    // host, so paper is the only place `share` mode can be evaluated at all;
+    // it has to be the same trade.
+    const shares =
+      plan.kind === 'limit'
+        ? Math.min(plan.shares!, spend / quote.avgPrice)
+        : spend / quote.avgPrice;
+    const cost = plan.kind === 'limit' ? shares * quote.avgPrice : spend;
+    const partial = plan.kind === 'limit' ? shares < plan.shares! - 1e-9 : spend < budget - 1e-9;
     const partialNote = partial ? ` · partial: book held $${quote.available.toFixed(2)}` : '';
 
     if (this.bot.paper) {
       // Debit before recording, so the balance in the log line reflects the
       // trade that line describes.
-      this.ledger.debit(spend);
+      this.ledger.debit(cost);
       this.store.recordCopy({
         bot: this.bot.id,
         tokenId: signal.tokenId,
@@ -530,24 +671,38 @@ export class Copier {
         side: 'BUY',
         sourcePrice: signal.price,
         fillPrice: quote.avgPrice,
-        usd: spend,
+        usd: cost,
         shares,
         paper: true,
         status: 'filled',
-        detail: `paper · slip ${slipCents.toFixed(1)}¢${partialNote}`,
+        detail: `paper ${plan.kind} · slip ${slipCents.toFixed(1)}¢${partialNote}`,
       });
       return {
         action: 'filled',
-        reason: `PAPER · would buy at ${cents(quote.avgPrice)} (slip ${slipCents.toFixed(1)}¢)${partialNote}`,
+        reason:
+          `PAPER · would ${plan.kind === 'limit' ? `bid ${cents(plan.limitPrice!)} for ${plan.shares!.toFixed(2)} sh` : 'buy'}` +
+          ` at ${cents(quote.avgPrice)} (slip ${slipCents.toFixed(1)}¢)${partialNote}`,
         signal,
         fillPrice: quote.avgPrice,
         shares,
-        usd: spend,
+        usd: cost,
         latencyMs,
       };
     }
 
-    const result = await this.placeOrder(signal.tokenId, spend, maxPrice);
+    // The two instruments take their size in different units, which is the
+    // whole distinction COPY_SIZE_MODE selects between: dollars for a market
+    // order, shares for a limit order. `spend` is capped by the book, so the
+    // limit order's share count is re-derived from what the book can actually
+    // fill rather than from the plan's optimistic figure.
+    const result =
+      plan.kind === 'limit'
+        ? await this.placeLimitOrder(
+            signal.tokenId,
+            Math.max(limits?.minOrderSize ?? 0, spend / plan.limitPrice!),
+            plan.limitPrice!,
+          )
+        : await this.placeOrder(signal.tokenId, spend, maxPrice);
     if (!result.ok) {
       // Free the outcome so a genuine later signal is not permanently blocked
       // by an order that never existed.

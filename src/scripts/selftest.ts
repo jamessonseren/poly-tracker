@@ -17,8 +17,8 @@ import { findConsensus } from '../overlap.js';
 import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
-import { Copier } from '../copy/copier.js';
-import { parseFill } from '../copy/clob.js';
+import { Copier, floorToTick, planEntry } from '../copy/copier.js';
+import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { alertCutoffMs } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -37,6 +37,7 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     enabled: true,
     wallets: [],
     sizeUsd: 1,
+    sizeMode: 'usd',
     minCopyUsd: 0,
     minCopyWindowMs: 900_000,
     maxOpenPositions: 50,
@@ -86,6 +87,7 @@ const cfg: Config = {
   logDir: './logs',
   copyExitMode: 'manual',
   copySignatureType: 1,
+  limitFillWaitMs: 5_000,
   polygonRpcUrl: 'https://polygon-bor-rpc.publicnode.com',
   telegramAdminIds: new Set<number>([1]),
   telegramAllowChannelCommands: true,
@@ -1402,6 +1404,145 @@ console.log('\nlive fill parsing');
   // The important negative: invent nothing, so the caller falls back to the quote.
   check('an unrecognised response yields nothing', parseFill({ status: 'matched' }, 'BUY').price === undefined);
   check('zero amounts are not a fill', parseFill({ makingAmount: '0', takingAmount: '0' }, 'BUY').price === undefined);
+}
+
+// ── 1a-xiii-b. A rejection is never reported as a fill ───────────────────
+//
+// Regression for a live $1 buy that Telegram announced as COPIED while the
+// account made no trade at all. The CLOB answered `{ error, status }` and the
+// old test - `res.success !== false && !res.errorMsg` - passed it twice over:
+// `undefined !== false`, and the error was under `error`, not `errorMsg`. The
+// ledger then tracked a position that did not exist, so every later mark, exit
+// and P&L figure derived from it was fiction.
+//
+// The rule these lock in: only a response positively known to have matched is
+// a fill. Everything else is a miss.
+
+console.log('\nrejections are not fills');
+{
+  const rejected = readOrderResult({ error: 'not enough balance / allowance', status: 'error' });
+  check('an `error` field is a rejection', !rejected.ok);
+  check('and its text is what gets reported', rejected.detail.includes('balance'), rejected.detail);
+
+  check('`errorMsg` still works', !readOrderResult({ errorMsg: 'invalid order' }).ok);
+  check('so does snake_case `error_msg`', !readOrderResult({ error_msg: 'invalid order' }).ok);
+  check('so does a bare `message`', !readOrderResult({ message: 'order too small' }).ok);
+  check('success:false is a rejection with no error text', !readOrderResult({ success: false }).ok);
+
+  // FAK cancels whatever it cannot match. Acceptance is not a fill.
+  check('an unmatched FAK is not a fill', !readOrderResult({ success: true, status: 'unmatched' }).ok);
+  check('nor is a cancelled one', !readOrderResult({ success: true, status: 'canceled' }).ok);
+  check('a miss reads as not-filled, not as an error', readOrderResult({ status: 'unmatched' }).detail.includes('not filled'));
+
+  // The one trace the phantom position left on disk was an empty order id.
+  check('an accepted order without an id is refused', !readOrderResult({ success: true, status: 'matched' }).ok);
+
+  // The positive cases still have to pass, or the bot never trades again.
+  const filled = readOrderResult({ success: true, status: 'matched', orderID: '0xabc' });
+  check('a matched order with an id is a fill', filled.ok);
+  check('and the id is carried out', filled.orderId === '0xabc', String(filled.orderId));
+  check('so is a delayed match', readOrderResult({ success: true, status: 'delayed', orderID: '0xabc' }).ok);
+  check('an empty error string is not an error', readOrderResult({ success: true, error: '', status: 'matched', orderID: '0xabc' }).ok);
+}
+
+// ── 1a-xiii-c. Pricing an order to a 5-share LIMIT minimum ───────────────
+//
+// `minimum_order_size` (5 shares) governs LIMIT orders, not the market orders
+// this bot places - a market order takes the $1 dollar minimum instead. The
+// helper stays because COPY_SIZE_MODE=share sizes entries so they would ALSO
+// be legal as a limit order, and because getting the tick rounding wrong is a
+// silent rejection either way.
+
+console.log('\npricing to a 5-share limit-order minimum');
+{
+  const lim = { minOrderSize: 5, tickSize: 0.001 };
+  const p = priceForMinSize(1, lim);
+  // 1/5/0.001 is 199.99999999999997 in binary; without the epsilon this is 0.199.
+  check('$1 against a 5-share minimum prices at 20c', p === 0.2, `got ${p}`);
+  check('and 20c declares exactly the minimum', Math.abs(1 / p - 5) < 1e-9);
+  check('the price sits on the tick', Number.isInteger(Math.round(p / lim.tickSize)) && p.toFixed(3) === '0.200');
+
+  // Rounding must go DOWN, so the declared count can only exceed the minimum.
+  const odd = priceForMinSize(1, { minOrderSize: 3, tickSize: 0.01 });
+  check('an inexact quotient rounds down', odd === 0.33, `got ${odd}`);
+  check('so the share count stays above the minimum', 1 / odd > 3);
+
+  // A cent-tick market, and a size that clears the minimum outright.
+  check('a 1c tick is respected', priceForMinSize(1, { minOrderSize: 5, tickSize: 0.01 }) === 0.2);
+  check('a larger budget prices higher', priceForMinSize(5, { minOrderSize: 5, tickSize: 0.01 }) === 1);
+
+  // Too small to price at all: floor gives zero ticks, and the caller must skip.
+  check('an impossible size prices at zero', priceForMinSize(0.01, { minOrderSize: 5, tickSize: 0.01 }) === 0);
+}
+
+// ── 1a-xiii-d. COPY_SIZE_MODE picks the ORDER TYPE ────────────────────────
+//
+// The two instruments take their size in different units and enforce different
+// minimums, and conflating them cost two phantom positions:
+//
+//   market (FAK) — dollars, $1 minimum
+//   limit  (GTC) — shares,  minimum_order_size (5)
+//
+// Neither dominates. They cross at 20c: below it a 5-share limit order is the
+// smaller trade (5 shares of a nickel outcome is 25c, which no market order can
+// express); above it the $1 market order is. An earlier build applied the
+// LIMIT rule to a MARKET order and would have refused ~90% of copies for a
+// constraint that does not govern them - measured against 1,000 recent taker
+// trades, 20% of taker buys are 1-5 shares and cluster at exactly $1.00 from
+// 59c to 98c.
+
+console.log('\nCOPY_SIZE_MODE picks the order type');
+{
+  const lim = { minOrderSize: 5, tickSize: 0.01 };
+
+  // usd -> FAK market order, priced in dollars.
+  const mkt = planEntry(1, 'usd', 0.55, lim);
+  check('usd mode sends a market order', mkt.kind === 'market');
+  check('sized in dollars, not shares', mkt.usd === 1 && mkt.shares === undefined);
+  check('and the 5-share rule does not touch it', planEntry(1, 'usd', 0.95, lim).usd === 1);
+  check('a sub-$1 size is lifted to the $1 market minimum', planEntry(0.5, 'usd', 0.3, lim).usd === 1);
+  check('which holds with no market data at all', planEntry(0.25, 'usd', 0.3, null).usd === 1);
+
+  // share -> GTC limit order, priced in shares.
+  const lmt = planEntry(1, 'share', 0.55, lim);
+  check('share mode sends a limit order', lmt.kind === 'limit');
+  check('sized in shares, not dollars', lmt.shares === 5 && lmt.usd === undefined);
+  check('priced at the slippage cap so it crosses', lmt.limitPrice === 0.55);
+  check('costing 5 x 55c = $2.75', lmt.cost === 2.75, `got ${lmt.cost}`);
+
+  // A $1 size still spends $1 - at a nickel that is 20 shares, not the floor.
+  const dollarAtNickel = planEntry(1, 'share', 0.05, lim);
+  check('$1 at 5c buys 20 shares, not the 5-share floor', dollarAtNickel.shares === 20);
+  check('and still costs $1', dollarAtNickel.cost === 1);
+
+  // The capability only a limit order has: an entry under a dollar. A market
+  // order cannot express it at any price, because its floor is the dollar
+  // itself; a limit order's floor is five shares, which at 5c is a quarter.
+  const cheap = planEntry(0.25, 'share', 0.05, lim);
+  check('a 25c size at 5c is exactly the 5-share floor', cheap.shares === 5);
+  check('and costs 25c', cheap.cost === 0.25, `got ${cheap.cost}`);
+  check('the same size as a market order is forced up to $1', planEntry(0.25, 'usd', 0.05, lim).usd === 1);
+
+  // A configured size above the minimum buys more shares, not the floor.
+  const big = planEntry(10, 'share', 0.5, lim);
+  check('a larger size buys proportionally more shares', big.shares === 20, `got ${big.shares}`);
+  check('and never fewer than the minimum', planEntry(0.1, 'share', 0.5, lim).shares === 5);
+
+  // Unreadable market data cannot produce a limit order - there is no minimum
+  // or tick to price against, so it falls back to the market instrument.
+  const blind = planEntry(1, 'share', 0.55, null);
+  check('unknown limits fall back to a market order', blind.kind === 'market' && blind.usd === 1);
+
+  // The limit price must land on the tick, DOWN so it never exceeds the cap.
+  check('a price already on the tick is unchanged', floorToTick(0.55, 0.01) === 0.55);
+  check('an off-tick price rounds down', floorToTick(0.557, 0.01) === 0.55);
+  check('never up, so the slippage cap holds', floorToTick(0.559, 0.01) <= 0.559);
+  // 0.2/0.001 is 199.99999999999997 in binary; without the epsilon this is 0.199.
+  check('binary error does not cost a tick', floorToTick(0.2, 0.001) === 0.2);
+  check('and the result is not a float smear', floorToTick(0.2, 0.001).toFixed(3) === '0.200');
+  const fine = planEntry(1, 'share', 0.333, { minOrderSize: 5, tickSize: 0.001 });
+  check('a fine tick is respected', fine.limitPrice === 0.333);
+  check('and the cost rounds up to the cent', fine.cost === 1.67, `got ${fine.cost}`);
 }
 
 // ── 1a-xiv. Chain logs are handled exactly once ─────────────────────────

@@ -169,14 +169,149 @@ export async function fetchMarkPrice(tokenId: string): Promise<number | null> {
   }
 }
 
+export interface MarketLimits {
+  /** Smallest order the market accepts, in SHARES. */
+  minOrderSize: number;
+  /** Price granularity. A price off the tick is rejected before it is sized. */
+  tickSize: number;
+}
+
 /**
- * Places market orders on Polymarket.
+ * The size and price granularity this market enforces.
  *
- * Constructed lazily and only when live trading is on, so the bot runs in
- * paper mode with no key present. `amount` on a market BUY is a DOLLAR figure
- * (the client's own typing: "BUY orders: $$$ Amount to buy"), which is why a
- * $1 copy is possible even though limit orders have a 5-share minimum.
+ * Not a formality: the minimum is what rejected the first live order this bot
+ * ever placed. A market BUY is sized at the LIMIT price, not the book price -
+ * the client computes `shares = dollars / price` - so a $1 copy of a 20c fill
+ * with 5c of slippage allowance declares 1/0.25 = 4 shares. The market's
+ * minimum was 5, and the CLOB refused it. The book quote said 5.26 shares at
+ * 19c, which is why paper mode saw nothing wrong.
+ *
+ * Cached forever: neither figure moves over a market's life, and this is
+ * consulted on the hot path of every entry.
  */
+const limitsCache = new Map<string, MarketLimits>();
+
+export async function fetchMarketLimits(conditionId: string): Promise<MarketLimits | null> {
+  const hit = limitsCache.get(conditionId);
+  if (hit !== undefined) return hit;
+  try {
+    const res = await fetch(`${CLOB}/markets/${conditionId}`, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { minimum_order_size?: number | string; minimum_tick_size?: number | string };
+    const minOrderSize = Number(body.minimum_order_size);
+    const tickSize = Number(body.minimum_tick_size);
+    if (!Number.isFinite(minOrderSize) || minOrderSize <= 0) return null;
+    const limits: MarketLimits = {
+      minOrderSize,
+      tickSize: Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.01,
+    };
+    limitsCache.set(conditionId, limits);
+    return limits;
+  } catch {
+    // Unknown is not zero. The caller proceeds rather than blocking every entry
+    // on one failed lookup - a rejection is now reported honestly either way.
+    return null;
+  }
+}
+
+/**
+ * The highest limit price at which `spend` still declares `minOrderSize` shares.
+ *
+ * Down to the tick, never up: a lower price declares MORE shares
+ * (`shares = dollars / price`), so rounding this way cannot fall back under the
+ * minimum. The epsilon and the re-rounding are not cosmetic - `1/5/0.001` is
+ * 199.99999999999997 in binary, and a price of 0.19999999999999998 is rejected
+ * outright as off the tick.
+ */
+export function priceForMinSize(spend: number, limits: MarketLimits): number {
+  const ticks = Math.floor(spend / limits.minOrderSize / limits.tickSize + 1e-9);
+  const decimals = Math.max(0, Math.ceil(-Math.log10(limits.tickSize)));
+  return Number((ticks * limits.tickSize).toFixed(decimals));
+}
+
+/**
+ * Will this host be allowed to trade at all?
+ *
+ * Polymarket serves market data to everyone and accepts orders from a subset of
+ * regions. A blocked host reads books, positions and trades perfectly and gets
+ * HTTP 403 on every order — so the bot looks completely healthy right up to the
+ * moment it tries to spend money, and paper mode never reveals it.
+ *
+ * That is not hypothetical: it is what actually stopped this bot's first live
+ * orders, and it cost two phantom positions and two wrong diagnoses before the
+ * rejection text was finally logged. Checked once at startup, so a live bot
+ * says so up front instead of failing one signal at a time.
+ *
+ * Returns null when the check itself could not be made — unknown is not the
+ * same as blocked, and a flaky lookup must not read as a verdict.
+ */
+export async function checkTradingAllowed(): Promise<{ blocked: boolean; country?: string; region?: string } | null> {
+  try {
+    const res = await fetch('https://polymarket.com/api/geoblock', {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { blocked?: boolean; country?: string; region?: string };
+    if (typeof body.blocked !== 'boolean') return null;
+    return { blocked: body.blocked, country: body.country, region: body.region };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Did the exchange actually accept and match this order?
+ *
+ * A rejection is not always shaped like one. The response that prompted this
+ * carried `{ error, status }` and no `success` field at all, so a check of
+ * `success !== false && !errorMsg` passed it: `undefined !== false` is true and
+ * the error lived under `error`, not `errorMsg`. The bot announced "COPIED" for
+ * an order the account never made, and the position it then tracked did not
+ * exist.
+ *
+ * FAK is fill-and-kill, so acceptance alone is not a fill either - an order can
+ * be taken, match nothing, and be cancelled, which is a normal outcome and not
+ * an error. Anything not positively known to have matched is reported as
+ * unfilled, because inventing a position is far worse than missing one.
+ */
+export function readOrderResult(res: Record<string, unknown>): {
+  ok: boolean;
+  detail: string;
+  status?: string;
+  orderId?: string;
+} {
+  const text = (v: unknown): string | undefined =>
+    typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+
+  // Any error field, under any of its spellings, is a rejection.
+  const error = text(res.error) ?? text(res.errorMsg) ?? text(res.error_msg) ?? text(res.message);
+  if (res.success === false || error) {
+    return { ok: false, detail: error ?? 'order rejected', status: text(res.status) };
+  }
+
+  const status = text(res.status)?.toLowerCase();
+  // Statuses the CLOB uses for an order that took no liquidity. Reported as a
+  // miss rather than an error - the book simply moved.
+  if (status && ['unmatched', 'cancelled', 'canceled', 'expired', 'killed'].includes(status)) {
+    return { ok: false, detail: `not filled (status ${status})`, status };
+  }
+
+  // An accepted order always comes back with an id. The rejection that started
+  // all this had none - and the bot recorded the position with `order_id: ''`,
+  // which was the only trace on disk that nothing had happened. Requiring the
+  // id turns that silent tell into a refusal.
+  const orderId = text(res.orderID) ?? text(res.orderId) ?? text(res.order_id);
+  if (!orderId) {
+    return { ok: false, detail: 'no order id in the response', status };
+  }
+
+  return { ok: true, detail: status ? `filled (${status})` : 'filled', status, orderId };
+}
+
 /**
  * Pull the achieved size and price out of an order response.
  *
@@ -225,6 +360,14 @@ export function parseFill(res: Record<string, unknown>, side: 'BUY' | 'SELL'): {
   return price !== undefined ? { price } : {};
 }
 
+/**
+ * Places market orders on Polymarket.
+ *
+ * Constructed lazily and only when live trading is on, so the bot runs in
+ * paper mode with no key present. `amount` on a market BUY is a DOLLAR figure
+ * (the client's own typing: "BUY orders: $$$ Amount to buy"), which is why a
+ * $1 copy is possible even though limit orders have a 5-share minimum.
+ */
 export class OrderPlacer {
   private client: unknown = null;
   private ready = false;
@@ -299,24 +442,158 @@ export class OrderPlacer {
         OrderType.FAK,
       );
 
-      const success = res.success !== false && !res.errorMsg;
-      if (!success) {
-        return { ok: false, detail: String(res.errorMsg ?? 'order rejected') };
+      const verdict = readOrderResult(res);
+      if (!verdict.ok) {
+        // The whole response, not just its keys: the next rejection has to be
+        // diagnosable from the log without reproducing it against real money.
+        log.error(`buy rejected: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 400)}`);
+        return { ok: false, detail: verdict.detail };
       }
       const fill = parseFill(res, 'BUY');
       if (fill.price === undefined) {
-        log.warn(`buy filled but the response carried no size/price (keys: ${Object.keys(res).join(',')})`);
+        log.warn(
+          `buy accepted but the response carried no size/price · ${JSON.stringify(res).slice(0, 400)}`,
+        );
       }
       return {
         ok: true,
-        orderId: String(res.orderID ?? res.orderId ?? ''),
+        orderId: verdict.orderId,
         price: fill.price,
         shares: fill.shares,
-        detail: 'filled',
+        detail: verdict.detail,
       };
     } catch (err) {
       return { ok: false, detail: err instanceof Error ? err.message : String(err) };
     }
+  }
+
+  /**
+   * Buy `shares` as a GTC LIMIT order, priced at `price` or better.
+   *
+   * The other instrument, and a genuinely different one. A market order is
+   * denominated in dollars with a $1 floor; a limit order is denominated in
+   * shares with a 5-share floor. Below 20c the limit order is the smaller
+   * trade - five shares of a nickel outcome is 25c, which no market order can
+   * express - and above 20c the market order is.
+   *
+   * GTC rests if it does not match, which for a copy bot is a liability rather
+   * than a feature: an order that fills forty minutes later is a different
+   * trade on a stale thesis. So it is priced to CROSS (at `maxPrice`, at or
+   * above the book) and then watched for `waitMs`; whatever has not matched by
+   * then is cancelled. In practice a crossing order matches on the first poll
+   * and the cancel never runs.
+   *
+   * The bounded wait is what lets this keep the same shape as `buy()` - post,
+   * learn the outcome, return it - instead of needing a whole pending-order
+   * subsystem. The cost is that the caller is blocked for up to `waitMs`.
+   */
+  async buyLimit(
+    tokenId: string,
+    shares: number,
+    price: number,
+    waitMs: number,
+  ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
+    try {
+      await this.init();
+      const { OrderType, Side } = await import('@polymarket/clob-client');
+      const client = this.client as {
+        createAndPostOrder: (o: unknown, opts: unknown, t: unknown) => Promise<Record<string, unknown>>;
+      };
+
+      const res = await client.createAndPostOrder(
+        { tokenID: tokenId, price, size: shares, side: Side.BUY },
+        {},
+        OrderType.GTC,
+      );
+
+      const verdict = readOrderResult(res);
+      if (!verdict.ok) {
+        log.error(`limit buy rejected: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 400)}`);
+        return { ok: false, detail: verdict.detail };
+      }
+
+      return await this.settleLimitOrder(verdict.orderId as string, shares, price, waitMs);
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Wait for a resting order to match, then cancel whatever is left.
+   *
+   * A limit order's POST response says "accepted", never "filled", so the
+   * position cannot be booked from it - doing that is how a rejection became a
+   * phantom position in the first place. The truth is `size_matched`, read back
+   * from the exchange.
+   *
+   * Cancelling is best-effort by necessity: the order can fill in the gap
+   * between the timeout and the cancel landing. So the order is re-read AFTER
+   * the cancel and that reading is what gets booked, which makes a lost race
+   * harmless rather than a silent overstatement.
+   */
+  private async settleLimitOrder(
+    orderId: string,
+    requested: number,
+    limitPrice: number,
+    waitMs: number,
+  ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
+    const client = this.client as {
+      getOrder: (id: string) => Promise<Record<string, unknown>>;
+      cancelOrder: (p: { orderID: string }) => Promise<unknown>;
+    };
+
+    const read = async (): Promise<{ matched: number; price: number; live: boolean } | null> => {
+      try {
+        const o = await client.getOrder(orderId);
+        const matched = Number(o.size_matched ?? 0);
+        const price = Number(o.price ?? limitPrice);
+        const status = String(o.status ?? '').toUpperCase();
+        return {
+          matched: Number.isFinite(matched) ? matched : 0,
+          price: Number.isFinite(price) && price > 0 ? price : limitPrice,
+          // Anything terminal means no more can match.
+          live: !['MATCHED', 'CANCELED', 'CANCELLED', 'EXPIRED'].includes(status),
+        };
+      } catch {
+        return null;
+      }
+    };
+
+    const deadline = Date.now() + waitMs;
+    let last = await read();
+    while (Date.now() < deadline && (last === null || (last.live && last.matched < requested))) {
+      await new Promise((r) => setTimeout(r, 400));
+      last = await read();
+    }
+
+    // Anything still resting is not a copy any more.
+    if (last === null || (last.live && last.matched < requested)) {
+      try {
+        await client.cancelOrder({ orderID: orderId });
+      } catch (err) {
+        log.warn(`cancel of ${orderId} failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      // Re-read AFTER cancelling: it may have filled while the cancel was in
+      // flight, and booking the pre-cancel number would understate the position
+      // we are actually holding.
+      last = (await read()) ?? last;
+    }
+
+    const matched = last?.matched ?? 0;
+    if (matched <= 0) {
+      return { ok: false, detail: `limit order did not fill within ${Math.round(waitMs / 1000)}s — cancelled` };
+    }
+
+    const partial = matched < requested - 1e-9;
+    return {
+      ok: true,
+      orderId,
+      price: last?.price ?? limitPrice,
+      shares: matched,
+      detail: partial
+        ? `limit filled ${matched.toFixed(2)} of ${requested.toFixed(2)} shares — rest cancelled`
+        : `limit filled ${matched.toFixed(2)} shares`,
+    };
   }
 
   /**
@@ -343,19 +620,23 @@ export class OrderPlacer {
         OrderType.FAK,
       );
 
-      if (res.success === false || res.errorMsg) {
-        return { ok: false, detail: String(res.errorMsg ?? 'sell rejected') };
+      const verdict = readOrderResult(res);
+      if (!verdict.ok) {
+        log.error(`sell rejected: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 400)}`);
+        return { ok: false, detail: verdict.detail };
       }
       const fill = parseFill(res, 'SELL');
       if (fill.price === undefined) {
-        log.warn(`sell filled but the response carried no size/price (keys: ${Object.keys(res).join(',')})`);
+        log.warn(
+          `sell accepted but the response carried no size/price · ${JSON.stringify(res).slice(0, 400)}`,
+        );
       }
       return {
         ok: true,
-        orderId: String(res.orderID ?? res.orderId ?? ''),
+        orderId: verdict.orderId,
         price: fill.price,
         shares: fill.shares,
-        detail: 'sold',
+        detail: verdict.detail,
       };
     } catch (err) {
       return { ok: false, detail: err instanceof Error ? err.message : String(err) };

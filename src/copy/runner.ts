@@ -7,7 +7,7 @@ import { fetchMarketByTokenId, fetchResolution } from '../polymarket.js';
 import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
-import { OrderPlacer } from './clob.js';
+import { checkTradingAllowed, OrderPlacer } from './clob.js';
 import { Copier, type CopyDecision, type MarketMeta } from './copier.js';
 import { CollateralReader } from './collateral.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
@@ -113,6 +113,10 @@ export class CopyRunner {
             if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
             return this.placer.sell(tokenId, shares, minPrice);
           },
+          async (tokenId: string, shares: number, limitPrice: number) => {
+            if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
+            return this.placer.buyLimit(tokenId, shares, limitPrice, cfg.limitFillWaitMs);
+          },
         ),
       };
     });
@@ -172,6 +176,32 @@ export class CopyRunner {
       return;
     }
     log.info(`rpc verified: ${chain.detail} · ${this.watcher.transport}`);
+
+    // Can this host place an order at all? Only worth asking when something
+    // would actually try. A blocked host reads every public endpoint normally
+    // and 403s on orders alone, so without this the module reports itself
+    // healthy and fails one signal at a time — which is exactly how two
+    // rejected orders got recorded as fills before anyone knew why.
+    if (this.bots.some((b) => !b.cfg.paper)) {
+      const geo = await checkTradingAllowed();
+      if (geo?.blocked) {
+        const where = [geo.region, geo.country].filter(Boolean).join(', ') || 'this location';
+        log.error(`TRADING BLOCKED: Polymarket refuses orders from ${where} — every live order will return 403`);
+        await this.notifier.send(
+          [
+            '⛔ <b>LIVE TRADING BLOCKED</b>',
+            '',
+            `Polymarket does not accept orders from <b>${escapeHtml(where)}</b>, where this server is.`,
+            'Market data, alerts and paper bots are unaffected — only order placement is refused.',
+            '',
+            `<i>Every live order will fail with HTTP 403. Paper bots keep running normally.</i>`,
+          ].join('\n'),
+        );
+      } else if (geo === null) {
+        log.warn('could not check whether this host is allowed to trade - proceeding');
+      }
+    }
+
     // A live bot with no credentials is disabled on its own rather than taking
     // the module down - the paper bots beside it have nothing to do with it.
     for (const b of this.bots) {
@@ -666,16 +696,19 @@ export class CopyRunner {
     const isExit = d.signal.side === 'SELL';
     const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
 
-    const head =
-      d.action === 'failed'
-        ? `⚠️ <b>COPY ${isExit ? 'EXIT ' : ''}FAILED</b>`
-        : isExit
-          ? paper
-            ? '📝 <b>PAPER EXIT</b>'
-            : '💰 <b>EXITED</b>'
-          : paper
-            ? '📝 <b>PAPER COPY</b>'
-            : '🤖 <b>COPIED</b>';
+    // A failure has no fill to describe. Run through the normal template it
+    // printed "We paid: 0.0¢ · Size: $0.00 · Slippage: +0.0¢" and buried the
+    // one fact that matters — WHY — in small italics at the bottom, under a
+    // balance block describing money that never moved.
+    if (d.action === 'failed') return this.renderFailure(bot, d, market);
+
+    const head = isExit
+      ? paper
+        ? '📝 <b>PAPER EXIT</b>'
+        : '💰 <b>EXITED</b>'
+      : paper
+        ? '📝 <b>PAPER COPY</b>'
+        : '🤖 <b>COPIED</b>';
 
     const slip = d.fillPrice !== undefined ? (d.fillPrice - d.signal.price) * 100 : 0;
 
@@ -717,6 +750,35 @@ export class CopyRunner {
     }
 
     lines.push('', `<i>${escapeHtml(d.reason)}</i>`);
+    return lines.join('\n');
+  }
+
+  /**
+   * A copy that did not happen, and exactly why.
+   *
+   * The reason is reproduced whole — the exchange's own rejection text, or the
+   * pre-flight refusal that spared us sending it — because a paraphrased reason
+   * is the difference between "fix the config" and another night of guessing.
+   * `<code>` rather than `<i>`: it is a verbatim quote, not a remark.
+   */
+  private renderFailure(bot: BotRuntime, d: CopyDecision, market?: MarketMeta | null): string {
+    const isExit = d.signal.side === 'SELL';
+    const lines = [
+      `⚠️ <b>COPY ${isExit ? 'EXIT ' : ''}FAILED</b> <i>· ${escapeHtml(bot.cfg.label)}${bot.cfg.paper ? ' · paper' : ''}</i>`,
+      '',
+      ...(market?.title ? [escapeHtml(market.title), ''] : []),
+      ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
+      `<b>Source:</b> ${escapeHtml(walletLabel(d.signal.wallet, this.cfg))} <code>${escapeHtml(shortAddress(d.signal.wallet))}</code>`,
+      `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
+      `<b>We tried:</b> $${bot.cfg.sizeUsd.toFixed(2)} · COPY_SIZE_MODE=${bot.cfg.sizeMode}`,
+      '',
+      '<b>Reason:</b>',
+      `<code>${escapeHtml(d.reason)}</code>`,
+    ];
+
+    const url = eventUrl(market?.eventSlug ?? '');
+    if (url) lines.push('', `📈 <a href="${url}">View market</a>`);
+    lines.push('', `<i>nothing was bought — no money moved · ${d.latencyMs}ms after the block</i>`);
     return lines.join('\n');
   }
 }

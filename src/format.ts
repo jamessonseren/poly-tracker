@@ -493,7 +493,8 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
           ? 'account <b>unreadable</b>'
           : `account <b>${usd(liveCash)}</b>`;
       lines.push(
-        `  <i>${escapeHtml(shape)} · ${usd(b.sizeUsd)}/entry · ` +
+        // `$1+/entry` in share mode: the size is a floor, not a fixed cost.
+        `  <i>${escapeHtml(shape)} · ${usd(b.sizeUsd)}${b.sizeMode === 'share' ? '+' : ''}/entry · ` +
           `${b.minCopyUsd > 0 ? `floor ${usd(b.minCopyUsd)}/${Math.round(b.minCopyWindowMs / 60_000)}m · ` : ''}` +
           `exits ${b.exitMode} · ${money}</i>`,
       );

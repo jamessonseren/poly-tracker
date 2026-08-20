@@ -517,7 +517,7 @@ export class CommandListener {
         '',
         `<b>${escapeHtml(b.label)}</b> ${b.paper ? '<i>paper</i>' : '<b>⚠️ LIVE</b>'} — ${this.copy.isEnabled(b.id) ? '✅ on' : '⏸ off'}`,
         `<code>${escapeHtml(shape)}</code>`,
-        `Size $${b.sizeUsd} · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,
+        `Size $${b.sizeUsd} (${b.sizeMode}) · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,
         `Spent today $${spent.toFixed(2)} of $${b.dailySpendLimitUsd} · open ${open} of ${b.maxOpenPositions}`,
         `${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed`,
       );

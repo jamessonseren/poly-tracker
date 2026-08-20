@@ -15,6 +15,14 @@ export type CopyMode = 'mirror' | 'consensus';
 export type ConsensusScope = 'token' | 'event';
 
 /**
+ * Whether the copy size is a fixed dollar amount or "the smallest legal order".
+ *
+ * Polymarket's minimum is denominated in shares, so a fixed dollar size is not
+ * a legal order at every price. See `CopyBotConfig.sizeMode`.
+ */
+export type CopySizeMode = 'usd' | 'share';
+
+/**
  * Which markets the bot is allowed to touch at all.
  *
  * `both` is the useful setting for a sports copy bot and `all` is not its
@@ -49,6 +57,21 @@ export interface CopyBotConfig {
   /** Whose trades this bot watches. Must be a subset of targetWallets. */
   wallets: string[];
   sizeUsd: number;
+  /**
+   * What `sizeUsd` means when the market's minimum gets in the way.
+   *
+   * Polymarket's minimum order size is denominated in SHARES - 5 on every open
+   * market sampled - and a market BUY declares `dollars / limit price` shares.
+   * So a fixed $1 is only a legal order at 20c or cheaper; at 50c it declares
+   * 2 shares and the exchange refuses it.
+   *
+   * `usd`   - spend exactly `sizeUsd`, and pass on any signal too expensive to
+   *           reach the minimum with it. Predictable cost, missed entries.
+   * `share` - let the spend float up to whatever the smallest legal order
+   *           costs (`minimum × limit`). Every signal is reachable, but a 90c
+   *           outcome commits ~4.5x what a 20c one does for the same 5 shares.
+   */
+  sizeMode: CopySizeMode;
   minCopyUsd: number;
   minCopyWindowMs: number;
   maxOpenPositions: number;
@@ -179,6 +202,16 @@ export interface Config {
   copyFunder?: string;
   /** 0 EOA, 1 POLY_PROXY (email login), 2 POLY_GNOSIS_SAFE. */
   copySignatureType: number;
+  /**
+   * How long a GTC limit order is given to fill before it is cancelled.
+   *
+   * COPY_SIZE_MODE=share only. The order is priced to cross the book, so it
+   * should match on the first poll; this bounds the case where the book moved
+   * between the quote and the post. A resting order that fills much later is
+   * not a copy, it is a different trade on a stale thesis - and the copier is
+   * blocked for this long while it waits, so it stays short.
+   */
+  limitFillWaitMs: number;
   polygonRpcUrl: string;
   /** Telegram user ids allowed to run commands. Empty = commands disabled. */
   telegramAdminIds: Set<number>;
@@ -421,6 +454,7 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     enabled: (pick('ENABLED') ?? 'true').toLowerCase() !== 'false',
     wallets,
     sizeUsd: pnum('SIZE_USD', 1, 0.1, 100_000),
+    sizeMode: pchoice('SIZE_MODE', 'usd' as CopySizeMode, ['usd', 'share']),
     minCopyUsd: pnum('MIN_COPY_USD', 0, 0, 1_000_000),
     minCopyWindowMs: pnum('MIN_COPY_WINDOW_MS', 900_000, 1_000, 6 * 3_600_000),
     maxOpenPositions: pnum('MAX_OPEN_POSITIONS', 5, 1, 1000),
@@ -543,6 +577,7 @@ export function loadConfig(): Config {
     copyPrivateKey: raw('COPY_PRIVATE_KEY'),
     copyFunder: raw('COPY_FUNDER')?.toLowerCase(),
     copySignatureType: num('COPY_SIGNATURE_TYPE', 1, 0, 2),
+    limitFillWaitMs: num('COPY_LIMIT_FILL_WAIT_MS', 5_000, 500, 60_000),
     polygonRpcUrl: str('POLYGON_RPC_URL', 'https://polygon-bor-rpc.publicnode.com'),
     telegramAdminIds: parseAdminIds(),
     telegramAllowChannelCommands: bool('TELEGRAM_ALLOW_CHANNEL_COMMANDS', true),
