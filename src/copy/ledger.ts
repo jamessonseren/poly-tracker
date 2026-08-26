@@ -5,6 +5,14 @@ import type { CollateralReader } from './collateral.js';
 
 const log = logger('ledger');
 
+/**
+ * Open positions marked at once when valuing a book.
+ *
+ * Wide enough that a full book is priced in well under a second, narrow enough
+ * that fifteen bots marking together do not read as a burst to the exchange.
+ */
+const MARK_CONCURRENCY = 6;
+
 export interface LedgerSnapshot {
   /** Cash available to spend. */
   balance: number;
@@ -208,19 +216,39 @@ export class PaperLedger {
   /**
    * Open positions valued at the live bid.
    *
-   * Sequential on purpose: one book request per position, bounded by
-   * COPY_MAX_OPEN_POSITIONS, which can be set to 100 - firing those at the
-   * exchange at once to render a balance line is not worth the rate limit.
+   * This used to walk the book one position at a time, to be gentle on the
+   * exchange. That was affordable when it only rendered a balance command, but
+   * `snapshot()` is called for every non-skip decision and runs INSIDE the
+   * serialised signal queue - so at COPY_MAX_OPEN_POSITIONS=25 and a measured
+   * 131ms book request, a single fill stalled every following signal for 3.3
+   * seconds. The chain feed's whole advantage is ~2s detection; spending it
+   * here to draw one log line was backwards.
+   *
+   * A small fixed width restores most of that without becoming a burst: the
+   * same 25 positions now take about 0.7s, and the book already caches for
+   * 2.5s so bots holding the same token pay once between them.
    */
   async positions(): Promise<MarkedPosition[]> {
-    const out: MarkedPosition[] = [];
-    for (const pos of this.store.openPositions(this.bot, this.paper)) {
-      const mark = await fetchMarkPrice(pos.tokenId);
-      // A failed lookup falls back to cost, so a flaky request shows as flat
-      // rather than as a fabricated loss.
-      const value = mark === null ? pos.cost : pos.shares * mark;
-      out.push({ ...pos, mark, value, unrealized: value - pos.cost });
-    }
+    const open = this.store.openPositions(this.bot, this.paper);
+    const out: MarkedPosition[] = new Array(open.length);
+    let cursor = 0;
+
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const index = cursor++;
+        if (index >= open.length) return;
+        const pos = open[index]!;
+        const mark = await fetchMarkPrice(pos.tokenId);
+        // A failed lookup falls back to cost, so a flaky request shows as flat
+        // rather than as a fabricated loss.
+        const value = mark === null ? pos.cost : pos.shares * mark;
+        out[index] = { ...pos, mark, value, unrealized: value - pos.cost };
+      }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(MARK_CONCURRENCY, open.length) }, () => worker()),
+    );
     return out;
   }
 

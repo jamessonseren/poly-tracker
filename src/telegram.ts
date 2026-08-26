@@ -16,6 +16,16 @@ const MAX_SENDS_PER_WINDOW = 20;
 const MAX_EDITS_PER_WINDOW = 60;
 const MAX_ATTEMPTS = 4;
 const REQUEST_TIMEOUT_MS = 20_000;
+/**
+ * Ceiling on the backlog.
+ *
+ * Copy decisions no longer wait for their message to be delivered - a fill is
+ * worth more than a notification about it - which removed the backpressure
+ * that used to bound this queue implicitly. So it needs a bound of its own: a
+ * burst that outruns 20/minute for long enough is producing alerts that will
+ * be useless by the time they land.
+ */
+const MAX_QUEUE = 200;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -40,6 +50,8 @@ export class TelegramNotifier {
   private readonly editedAt: number[] = [];
   private draining = false;
   private stopped = false;
+  /** Alerts discarded to keep the backlog bounded. Reported, never silent. */
+  private dropped = 0;
   /** Stands in for real message ids under DRY_RUN so edits can be traced. */
   private dryRunSeq = 0;
 
@@ -59,9 +71,38 @@ export class TelegramNotifier {
   send(text: string): Promise<number | null> {
     if (this.stopped) return Promise.resolve(null);
     return new Promise<number | null>((resolve) => {
+      this.makeRoom();
       this.queue.push({ kind: 'send', text, resolve });
       void this.drain();
     });
+  }
+
+  /**
+   * Keep the backlog bounded, dropping the STALEST new message first.
+   *
+   * Edits are spared deliberately. An edit completes a provisional alert that
+   * is already sitting in the channel, so dropping one strands that message on
+   * "still filling" forever - worse than a missing alert, not better.
+   *
+   * The dropped promise is resolved rather than left hanging: a caller that
+   * does await this must not be parked for the life of the process.
+   */
+  private makeRoom(): void {
+    if (this.queue.length < MAX_QUEUE) return;
+
+    const idx = this.queue.findIndex((q) => q.kind === 'send');
+    const [dropped] = this.queue.splice(idx === -1 ? 0 : idx, 1);
+    if (!dropped) return;
+
+    if (dropped.kind === 'send') dropped.resolve(null);
+    else dropped.resolve(false);
+
+    this.dropped++;
+    // Loud once, then periodically - a dropped alert is a real loss of
+    // visibility and must never be inferred from silence.
+    if (this.dropped === 1 || this.dropped % 25 === 0) {
+      log.warn(`alert backlog past ${MAX_QUEUE} - ${this.dropped} stale alert(s) dropped so far`);
+    }
   }
 
   /**
@@ -74,6 +115,7 @@ export class TelegramNotifier {
   edit(messageId: number, text: string): Promise<boolean> {
     if (this.stopped) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
+      this.makeRoom();
       this.queue.push({ kind: 'edit', messageId, text, resolve });
       void this.drain();
     });

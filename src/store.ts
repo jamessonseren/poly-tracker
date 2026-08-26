@@ -201,6 +201,19 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS idx_copy_positions_at ON copy_positions (created_at);
       CREATE INDEX IF NOT EXISTS idx_copy_positions_token ON copy_positions (token_id);
+      -- The book index. Every hot-path question - what is open, what has been
+      -- realised, what has been spent today - filters on exactly this prefix
+      -- and then sums shares and usd, so carrying those two columns lets the
+      -- whole answer come from the index without touching the table.
+      --
+      -- It matters because copy_positions is the P&L ledger and is therefore
+      -- never pruned: it grows for the life of the deployment. Measured on a
+      -- synthetic 100k-row book, the difference is not marginal -
+      -- realisedPnl 110ms -> 2.4ms, openPositions 107ms -> 2.6ms - and those
+      -- run inside the serialised signal queue, where every millisecond is
+      -- latency on the next copy.
+      CREATE INDEX IF NOT EXISTS idx_copy_positions_book
+        ON copy_positions (bot, paper, status, side, token_id, shares, usd, created_at);
 
       -- Per-wallet tracking watermark. A wallet added to TARGET_WALLETS after
       -- the bot has already run is new to THIS database even though the global

@@ -385,8 +385,19 @@ function parseCopyWallets(tracked: string[], key = 'COPY_WALLETS'): string[] {
   return [...new Set(wallets)];
 }
 
-/** Highest bot slot read from the environment. */
-const MAX_COPY_BOTS = 9;
+/**
+ * Highest bot slot read from the environment.
+ *
+ * Slots are cheap - an unused one costs a `raw()` lookup at boot and nothing
+ * afterwards - so this is a ceiling, not a target. What does NOT scale with it
+ * is the Telegram budget: every filled or failed copy sends a message, the send
+ * is awaited inside the serialised signal queue, and the channel takes 20 sends
+ * a minute. Bots sharing a wallet all decide on the same fill, so a wallet
+ * followed by ten bots turns one fill into ten messages and holds every later
+ * signal behind them. Spread bots across distinct wallets rather than stacking
+ * variants of one.
+ */
+const MAX_COPY_BOTS = 20;
 
 /**
  * Read `COPY<N>_*` into one bot per slot that defines wallets.

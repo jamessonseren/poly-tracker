@@ -377,7 +377,16 @@ export class CopyRunner {
       decision.action === 'failed' ? undefined : snapshot,
     );
 
-    await this.notifier.send(this.render(bot, decision, snapshot, market));
+    // NOT awaited. `send` resolves only once Telegram has actually taken the
+    // message, and the channel accepts 20 a minute - so awaiting it here put
+    // the whole serialised signal queue behind the alert budget. Fifteen paper
+    // bots reporting fills could stall a LIVE bot's next entry for a minute,
+    // by which time the slippage gate rejects it and the trade is simply
+    // missed. Paper bots cost nothing in money and exactly as much as a live
+    // one in alert budget, which is what made this bite at scale.
+    void this.notifier
+      .send(this.render(bot, decision, snapshot, market))
+      .catch((err) => log.warn('copy alert failed to send', err));
   }
 
   /**
@@ -698,7 +707,13 @@ export class CopyRunner {
       );
 
       log.info(`settled ${verdict}: ${pos.outcome} · ${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`);
-      await this.notifier.send(this.renderSettlement(bot, pos, resolution.price, pnl, verdict, snap, slug));
+      // Also unawaited, and for a sharper reason than the entry path: matches
+      // resolve in clusters, so one sweep across a dozen bots can produce
+      // thirty settlements at once. The book and the ledger are already
+      // updated above; only the telling of it is queued.
+      void this.notifier
+        .send(this.renderSettlement(bot, pos, resolution.price, pnl, verdict, snap, slug))
+        .catch((err) => log.warn('settlement alert failed to send', err));
     }
 
     return settled;
