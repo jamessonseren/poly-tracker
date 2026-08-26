@@ -1,10 +1,7 @@
 node_modules/
 dist/
-# Keep a shared analysis snapshot of the bot DB in git; ignore WAL sidecars.
-data/**
-!data/poly-bot.db
+data/
 *.db
-!data/poly-bot.db
 *.db-journal
 *.db-wal
 *.db-shm

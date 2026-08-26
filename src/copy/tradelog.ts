@@ -1,9 +1,9 @@
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { eventUrl } from '../format.js';
+import { eventUrl, shortAddress } from '../format.js';
 import { logger } from '../logger.js';
 import { formatDateTime } from '../time.js';
-import type { LedgerSnapshot } from './ledger.js';
+import type { LedgerSnapshot, MarkedPosition } from './ledger.js';
 
 const log = logger('tradelog');
 
@@ -15,12 +15,36 @@ export interface TradeLogEntry {
   price?: number;
   shares?: number;
   usd?: number;
+  /** Cost basis of the closed / redeemed slice (exits only). */
+  cost?: number;
+  /** Booked P&L on an exit or redeem. */
+  realizedPnl?: number;
   /** The price the copied wallet got, for slippage. */
   sourcePrice?: number;
+  /** Their fill size / notional, for context. */
+  sourceShares?: number;
+  sourceUsd?: number;
   sourceWallet?: string;
+  /** Polymarket token / condition ids — required to join logs across VPS. */
+  tokenId?: string;
+  conditionId?: string;
   /** Event slug, rendered as a polymarket.com link on acted-on lines. */
   eventSlug?: string;
+  /** ms from on-chain fill to our decision. */
+  latencyMs?: number;
   detail: string;
+}
+
+/** Session metadata written once at bot start so a log file is self-describing. */
+export interface TradeLogSession {
+  botId: number;
+  label: string;
+  paper: boolean;
+  mode: string;
+  sizeUsd: number;
+  exitMode: string;
+  wallets: string[];
+  startBalance: number;
 }
 
 /** Identical back-to-back skips are collapsed until this many are pending. */
@@ -41,8 +65,8 @@ interface PendingSkip {
  * are never interleaved in one file.
  *
  * Every balance-changing line carries the balance and P&L *after* the action,
- * so the file is a self-contained account of the run and can be read without
- * replaying anything.
+ * plus token/condition ids and source wallet, so the file is enough to analyse
+ * a bot across VPS instances without sharing the SQLite database.
  *
  * Repeated skips are collapsed rather than written one per fill. A wallet
  * building a position emits a fill per resting order it crosses - one entry
@@ -69,6 +93,19 @@ export class TradeLog {
 
   get file(): string {
     return this.path;
+  }
+
+  /**
+   * Describe the bot so a log copied off a VPS is self-contained for analysis.
+   * Written once after construction, before any fills.
+   */
+  writeSession(session: TradeLogSession): void {
+    const wallets = session.wallets.map((w) => shortAddress(w)).join(', ') || '(none)';
+    this.append(
+      `bot #${session.botId} · ${session.label} · ${session.paper ? 'PAPER' : 'LIVE'} · ` +
+        `${session.mode} · size $${session.sizeUsd} · exit ${session.exitMode} · ` +
+        `start $${session.startBalance.toFixed(2)} · wallets ${wallets}`,
+    );
   }
 
   /**
@@ -106,12 +143,31 @@ export class TradeLog {
       cols.push(
         `│ bal ${`$${snapshot.balance.toFixed(2)}`.padStart(8)}` +
           ` eq ${`$${snapshot.equity.toFixed(2)}`.padStart(8)}` +
-          ` pnl ${signed(snapshot.totalPnl).padStart(7)}`,
+          ` pnl ${signed(snapshot.totalPnl).padStart(7)}` +
+          ` real ${signed(snapshot.realized).padStart(7)}` +
+          ` open ${signed(snapshot.unrealized).padStart(7)}`,
       );
     }
 
     cols.push(`│ ${truncate(entry.market, 52)}`);
     if (entry.detail) cols.push(`│ ${entry.detail}`);
+
+    // Stable analysis keys — keep these last so grep/awk can pick them up.
+    const tags: string[] = [];
+    if (entry.tokenId) tags.push(`token=${entry.tokenId}`);
+    if (entry.conditionId) tags.push(`cond=${entry.conditionId}`);
+    if (entry.sourceWallet && entry.sourceWallet !== 'resolution') {
+      tags.push(`src=${entry.sourceWallet.toLowerCase()}`);
+    }
+    if (entry.sourceShares !== undefined || entry.sourceUsd !== undefined) {
+      const sh = entry.sourceShares !== undefined ? `${entry.sourceShares.toFixed(2)}sh` : '';
+      const usd = entry.sourceUsd !== undefined ? `$${entry.sourceUsd.toFixed(2)}` : '';
+      tags.push(`their ${[sh, usd].filter(Boolean).join('/')}`);
+    }
+    if (entry.cost !== undefined) tags.push(`cost=$${entry.cost.toFixed(2)}`);
+    if (entry.realizedPnl !== undefined) tags.push(`tradePnl=${signed(entry.realizedPnl)}`);
+    if (entry.latencyMs !== undefined) tags.push(`lat=${entry.latencyMs}ms`);
+    if (tags.length > 0) cols.push(`│ ${tags.join(' ')}`);
 
     const url = eventUrl(entry.eventSlug ?? '');
     if (url) cols.push(`│ ${url}`);
@@ -119,8 +175,13 @@ export class TradeLog {
     this.append(cols.join(' '));
   }
 
-  /** Periodic mark-to-market line, so an idle run still shows drift. */
-  writeSnapshot(snapshot: LedgerSnapshot, note = 'mark-to-market'): void {
+  /**
+   * Periodic mark-to-market line, so an idle run still shows drift.
+   *
+   * When open positions are supplied, each is listed so the inventory can be
+   * reconstructed from the log alone.
+   */
+  writeSnapshot(snapshot: LedgerSnapshot, note = 'mark-to-market', open: MarkedPosition[] = []): void {
     this.flush();
     this.append(
       `${formatDateTime(Date.now())} ${'MARK'.padEnd(6)} ${' '.repeat(20)} ` +
@@ -131,6 +192,20 @@ export class TradeLog {
         `│ real ${signed(snapshot.realized)} · open ${signed(snapshot.unrealized)} · ` +
         `${snapshot.openPositions} position${snapshot.openPositions === 1 ? '' : 's'} · ${note}`,
     );
+
+    for (const p of open) {
+      const mark = p.mark === null ? '?' : `${(p.mark * 100).toFixed(1)}¢`;
+      this.append(
+        `  OPEN   ${truncate(p.outcome, 20).padEnd(20)} ` +
+          `${p.shares.toFixed(2).padStart(8)}sh ` +
+          `cost $${p.cost.toFixed(2).padStart(7)} ` +
+          `entry ${(p.entryPrice * 100).toFixed(1).padStart(5)}¢ ` +
+          `mark ${mark.padStart(6)} ` +
+          `unreal ${signed(p.unrealized).padStart(7)} ` +
+          `│ token=${p.tokenId}` +
+          (p.eventSlug ? ` │ ${eventUrl(p.eventSlug) ?? p.eventSlug}` : ''),
+      );
+    }
   }
 
   /**
@@ -160,11 +235,15 @@ export class TradeLog {
       return;
     }
     this.flush();
+    const tags: string[] = [];
+    if (entry.tokenId) tags.push(`token=${entry.tokenId}`);
+    if (entry.sourceWallet) tags.push(`src=${entry.sourceWallet.toLowerCase()}`);
     this.pending = {
       key,
       line:
         `${formatDateTime(Date.now())} ${'SKIP'.padEnd(6)} ${truncate(entry.outcome, 20).padEnd(20)} ` +
-        `│ ${truncate(entry.market, 52)} │ ${entry.detail}`,
+        `│ ${truncate(entry.market, 52)} │ ${entry.detail}` +
+        (tags.length ? ` │ ${tags.join(' ')}` : ''),
       count: 1,
       firstAt: Date.now(),
     };
