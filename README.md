@@ -608,15 +608,22 @@ the moment you need out. Marking at the ask would hide it.
 is later opened, copied or pasted. Separate files also make two strategies directly comparable —
 diffing two bots is diffing two files.
 
-Every balance-changing line carries the state *after* the action:
+Every balance-changing line carries the state *after* the action, plus ids needed to
+analyse a bot **without the SQLite database** (token, condition, source wallet, trade P&L):
 
 ```
-02:37 GMT-3 BUY    LGD Gaming    68.0¢     $1.00     1.47sh  slip +0.0¢ │ bal   $99.00 eq   $99.99 pnl  -$0.01 │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ first-hold-258 · 0ms · PAPER │ https://polymarket.com/event/dota2-lgd-xg-2026-08-15
-02:38 GMT-3 SKIP   LGD Gaming   │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ already entered this outcome once (re-entry disabled)  ×108 over 3m
-02:53 GMT-3 SELL   LGD Gaming    79.0¢     $0.99     1.25sh  slip -1.0¢ │ bal   $99.99 eq   $99.99 pnl  -$0.01 │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ PAPER EXIT · 64% of position · 80.0¢ → 79.0¢ · -$0.01 │ https://polymarket.com/event/dota2-lgd-xg-2026-08-15
-03:04 GMT-3 REDEEM LGD Gaming   100.0¢     $1.69     1.69sh             │ bal  $101.68 eq  $101.68 pnl  +$1.68 │ Dota 2: LGD Gaming vs Xtreme Gaming (BO3) │ WON · +$0.69 │ https://polymarket.com/event/dota2-lgd-xg-2026-08-15
-03:04 GMT-3 MARK                                                        │ bal  $101.68 eq  $101.68 pnl  +$1.68 │ real +$1.68 · open +$0.00 · 0 positions · 1 settled
+──── session start · PAPER · 2026-08-26 04:00 GMT-3 ────
+bot #1 · solo-c65 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc65c…dea39
+02:37 GMT-3 BUY    LGD Gaming    68.0¢     $1.00     1.47sh  slip +0.0¢ │ bal   $99.00 eq   $99.99 pnl  -$0.01 real  +$0.00 open  -$0.01 │ Dota 2: LGD vs Xtreme │ first-hold-258 · 0ms · PAPER │ token=123… src=0xc65c… their 1200.00sh/$816.00 lat=0ms │ https://polymarket.com/event/…
+02:38 GMT-3 SKIP   LGD Gaming   │ Dota 2: LGD vs Xtreme │ already entered this outcome once │ token=123… src=0xc65c…  ×108 over 3m
+02:53 GMT-3 SELL   LGD Gaming    79.0¢     $0.99     1.25sh  slip -1.0¢ │ bal … │ … │ cost=$1.00 tradePnl=-$0.01 │ …
+03:04 GMT-3 REDEEM LGD Gaming  100.0¢     $1.69     1.69sh             │ bal … │ WON · +$0.69 │ token=… cost=$1.00 tradePnl=+$0.69 │ …
+03:04 GMT-3 MARK                                                        │ bal … │ real +$1.68 · open +$0.00 · 1 positions · mark-to-market
+  OPEN   Team Liquid             1.50sh cost $   1.00 entry  55.0¢ mark  61.0¢ unreal  +$0.09 │ token=…
 ```
+
+Do **not** commit `data/poly-bot.db` across VPS hosts — concurrent writers corrupt state.
+Share `logs/<bot>-paper.log` / `logs/<bot>-real.log` for analysis instead.
 
 Every acted-on line carries a **market link**, so a trade in the log is one click from the book it
 was priced against.

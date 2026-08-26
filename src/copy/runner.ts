@@ -115,10 +115,21 @@ export class CopyRunner {
         sharedAccount,
       );
       const placer = this.placers.get(bot.id);
+      const tradeLog = new TradeLog(cfg.logDir, bot.label, bot.paper);
+      tradeLog.writeSession({
+        botId: bot.id,
+        label: bot.label,
+        paper: bot.paper,
+        mode: bot.mode,
+        sizeUsd: bot.sizeUsd,
+        exitMode: bot.exitMode,
+        wallets: bot.wallets,
+        startBalance: bot.paperStartBalance,
+      });
       return {
         cfg: bot,
         ledger,
-        tradeLog: new TradeLog(cfg.logDir, bot.label, bot.paper),
+        tradeLog,
         wallets: new Set(bot.wallets.map((w) => w.toLowerCase())),
         copier: new Copier(
           cfg,
@@ -323,7 +334,13 @@ export class CopyRunner {
         market: market?.title ?? signal.tokenId.slice(0, 20),
         price: decision.fillPrice,
         sourcePrice: signal.price,
+        sourceShares: signal.shares,
+        sourceUsd: signal.usd,
         sourceWallet: signal.wallet,
+        tokenId: signal.tokenId,
+        conditionId: market?.conditionId,
+        eventSlug: market?.eventSlug,
+        latencyMs: decision.latencyMs,
         detail: decision.reason,
       });
       return;
@@ -343,9 +360,18 @@ export class CopyRunner {
         price: decision.fillPrice,
         shares: decision.shares,
         usd: decision.usd,
+        cost: decision.realizedPnl !== undefined && decision.usd !== undefined
+          ? decision.usd - decision.realizedPnl
+          : undefined,
+        realizedPnl: decision.realizedPnl,
         sourcePrice: signal.price,
+        sourceShares: signal.shares,
+        sourceUsd: signal.usd,
         sourceWallet: signal.wallet,
+        tokenId: signal.tokenId,
+        conditionId: market?.conditionId,
         eventSlug: market?.eventSlug,
+        latencyMs: decision.latencyMs,
         detail: `${walletLabel(signal.wallet, this.cfg)} · ${decision.latencyMs}ms · ${decision.reason}`,
       },
       decision.action === 'failed' ? undefined : snapshot,
@@ -404,9 +430,12 @@ export class CopyRunner {
     for (const bot of this.bots) {
       const settled = due ? await this.settleResolved(bot) : 0;
       if (settled > 0 || dueForMark) {
+        const snap = await bot.ledger.snapshot();
+        const open = await bot.ledger.positions();
         bot.tradeLog.writeSnapshot(
-          await bot.ledger.snapshot(),
+          snap,
           settled > 0 ? `${settled} settled` : 'mark-to-market',
+          open,
         );
       }
     }
@@ -658,6 +687,10 @@ export class CopyRunner {
           price: resolution.price,
           shares: pos.shares,
           usd: proceeds,
+          cost: pos.cost,
+          realizedPnl: pnl,
+          tokenId: pos.tokenId,
+          conditionId: pos.conditionId,
           eventSlug: slug,
           detail: `${verdict} · ${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`,
         },
