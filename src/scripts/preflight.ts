@@ -58,7 +58,6 @@ const ERC20 = [
     outputs: [{ name: '', type: 'uint256' }],
   },
 ] as const;
-const BALANCE_OF = ERC20;
 
 let fails = 0;
 let warns = 0;
@@ -89,64 +88,86 @@ async function main(): Promise<void> {
   const live = cfg.copyBots.filter((b) => !b.paper);
   const enabledLive = live.filter((b) => b.enabled);
 
+  // Distinct live accounts (same key+funder+sigType collapse to one).
+  type LiveAccount = {
+    label: string;
+    privateKey: string;
+    funder: string;
+    signatureType: number;
+    bots: typeof live;
+  };
+  const accountMap = new Map<string, LiveAccount>();
+  for (const b of live) {
+    if (!b.privateKey || !b.funder) continue;
+    const normKey = b.privateKey.startsWith('0x') ? b.privateKey.toLowerCase() : `0x${b.privateKey.toLowerCase()}`;
+    const id = `${b.funder}|${b.signatureType}|${normKey}`;
+    const existing = accountMap.get(id);
+    if (existing) existing.bots.push(b);
+    else {
+      accountMap.set(id, {
+        label: b.funder.slice(0, 10) + '…',
+        privateKey: b.privateKey,
+        funder: b.funder,
+        signatureType: b.signatureType,
+        bots: [b],
+      });
+    }
+  }
+  const accounts = [...accountMap.values()];
+
   // ── 1. credentials ──────────────────────────────────────────────────
   console.log('CREDENTIALS');
-  let signer: string | null = null;
 
-  if (!cfg.copyPrivateKey) {
-    if (live.length > 0) {
+  if (live.length === 0) {
+    ok('no live bots', '(fine — every bot is paper)');
+  }
+
+  for (const b of live) {
+    const tag = b.label;
+    if (!b.privateKey) {
       fail(
-        'COPY_PRIVATE_KEY is empty but a bot is set to LIVE',
-        'The runner disables that bot at startup AND persists the disable, so adding the key later\n' +
-          '      is not enough — you would also need /copy<N> on. Set the key first.',
+        `${tag}: private key missing`,
+        'Set COPY_PRIVATE_KEY or COPY<N>_PRIVATE_KEY. The runner disables this bot at startup\n' +
+          '      AND persists the disable, so adding the key later also needs /copy<N> on.',
       );
-    } else {
-      ok('COPY_PRIVATE_KEY empty', '(fine — every bot is paper)');
+      continue;
     }
-  } else {
+    if (!b.funder) {
+      fail(`${tag}: funder missing`, 'Set COPY_FUNDER or COPY<N>_FUNDER.');
+      continue;
+    }
+    let signer: string;
     try {
-      const key = cfg.copyPrivateKey.startsWith('0x') ? cfg.copyPrivateKey : `0x${cfg.copyPrivateKey}`;
+      const key = b.privateKey.startsWith('0x') ? b.privateKey : `0x${b.privateKey}`;
       signer = privateKeyToAccount(key as `0x${string}`).address;
-      ok('COPY_PRIVATE_KEY parses', `signer ${signer}`);
+      ok(`${tag}: key parses`, `signer ${signer} · funder ${b.funder}`);
     } catch (err) {
-      fail('COPY_PRIVATE_KEY is not a valid private key', err instanceof Error ? err.message : String(err));
+      fail(`${tag}: private key is invalid`, err instanceof Error ? err.message : String(err));
+      continue;
     }
-  }
 
-  if (!cfg.copyFunder) {
-    if (live.length > 0) fail('COPY_FUNDER is empty but a bot is set to LIVE');
-    else ok('COPY_FUNDER empty', '(fine — every bot is paper)');
-  } else {
-    ok('COPY_FUNDER set', cfg.copyFunder);
-  }
-
-  if (signer && cfg.copyFunder && signer.toLowerCase() === cfg.copyFunder.toLowerCase()) {
-    // Signer == funder means a plain EOA, which is signature type 0.
-    if (cfg.copySignatureType !== 0) {
+    if (signer.toLowerCase() === b.funder.toLowerCase()) {
+      if (b.signatureType !== 0) {
+        fail(
+          `${tag}: signer and funder are the same but SIGNATURE_TYPE=${b.signatureType}`,
+          'Same address means a plain EOA — that is type 0. Types 1–3 expect a proxy funder\n' +
+            '      distinct from the signer, and orders will be rejected as unauthorised.',
+        );
+      } else ok(`${tag}: signer is the funder`, 'plain EOA, consistent with sigType 0');
+    } else if (b.signatureType === 0) {
       fail(
-        `signer and funder are the same address but COPY_SIGNATURE_TYPE=${cfg.copySignatureType}`,
-        'Same address means a plain EOA — that is type 0. Types 1–3 expect a proxy funder\n' +
-          '      distinct from the signer, and orders will be rejected as unauthorised.',
-      );
-    } else ok('signer is the funder', 'plain EOA, consistent with sigType 0');
-  } else if (signer && cfg.copyFunder) {
-    if (cfg.copySignatureType === 0) {
-      fail(
-        `signer and funder differ but COPY_SIGNATURE_TYPE=0`,
+        `${tag}: signer and funder differ but SIGNATURE_TYPE=0`,
         'Type 0 signs for the signer itself. With a separate funder use 1 (legacy email proxy),\n' +
           '      2 (browser Safe), or 3 (Deposit Wallet — required for CLOB V2 on new accounts).',
       );
     } else {
       const kind =
-        cfg.copySignatureType === 1
+        b.signatureType === 1
           ? 'legacy email/Magic proxy'
-          : cfg.copySignatureType === 2
+          : b.signatureType === 2
             ? 'Gnosis Safe'
             : 'Deposit Wallet (POLY_1271)';
-      ok(`signer signs for the funder proxy`, `sigType ${cfg.copySignatureType} (${kind})`);
-      // Whether the signer really controls this funder is settled under AUTH,
-      // where deriving the API key either succeeds or does not.
-      console.log('     (the signer→funder link is proved under AUTH below)');
+      ok(`${tag}: proxy funder`, `sigType ${b.signatureType} (${kind})`);
     }
   }
 
@@ -178,11 +199,15 @@ async function main(): Promise<void> {
   // really does control this funder. If it did not, every order would come
   // back unauthorised and a quiet bot would look identical to a patient one.
   console.log('\nAUTH');
-  if (cfg.copyPrivateKey && cfg.copyFunder) {
+  if (accounts.length === 0) {
+    console.log('  — skipped, no live credentials configured');
+  }
+  for (const acct of accounts) {
+    const who = acct.bots.map((b) => b.label).join(', ');
     try {
       const { ClobClient, Chain } = await import('@polymarket/clob-client-v2');
       const { createWalletClient } = await import('viem');
-      const key = cfg.copyPrivateKey.startsWith('0x') ? cfg.copyPrivateKey : `0x${cfg.copyPrivateKey}`;
+      const key = acct.privateKey.startsWith('0x') ? acct.privateKey : `0x${acct.privateKey}`;
       const account = privateKeyToAccount(key as `0x${string}`);
       // Must be a WalletClient, not a bare Account — see the note in clob.ts.
       const wallet = createWalletClient({ account, chain: polygon, transport: http() });
@@ -191,20 +216,18 @@ async function main(): Promise<void> {
         host: 'https://clob.polymarket.com',
         chain: Chain.POLYGON,
         signer: wallet,
-        signatureType: cfg.copySignatureType,
-        funderAddress: cfg.copyFunder,
+        signatureType: acct.signatureType,
+        funderAddress: acct.funder,
       });
       await bootstrap.createOrDeriveApiKey();
-      ok('API credentials derived', 'the signer controls this funder');
+      ok(`API credentials derived (${who})`, `funder ${acct.funder}`);
     } catch (err) {
       fail(
-        'could not authenticate with Polymarket',
+        `could not authenticate for ${who}`,
         `${err instanceof Error ? err.message : String(err)}\n` +
-          '      The signer does not control COPY_FUNDER, so every order would be rejected.',
+          '      The signer does not control this funder, so every order would be rejected.',
       );
     }
-  } else {
-    console.log('  — skipped, no credentials configured');
   }
 
   // ── 4. funds ────────────────────────────────────────────────────────
@@ -214,112 +237,134 @@ async function main(): Promise<void> {
   // and reports a flat zero for a funded pUSD account. Believing it would have
   // meant calling a ready account unfunded on the day it went live.
   console.log('\nFUNDS');
-  let tradeable: number | null = null;
-  if (chainOk && cfg.copyFunder) {
-    const funder = cfg.copyFunder as `0x${string}`;
-    try {
-      const raw = (await client.readContract({
-        address: PUSD,
-        abi: ERC20,
-        functionName: 'balanceOf',
-        args: [funder],
-      })) as bigint;
-      tradeable = Number(formatUnits(raw, 6));
-
-      if (tradeable > 0) ok(`pUSD balance ${money(tradeable)}`, 'Polymarket USD — the live collateral');
-      else if (enabledLive.length > 0) fail('no pUSD collateral', 'Every live order will fail until the account is funded.');
-      else warn('no pUSD collateral', 'Fund the account before switching a bot to live.');
-    } catch {
-      warn('could not read the pUSD balance');
-    }
-
-    // Approvals. An account can hold collateral and still be unable to trade,
-    // and that failure is invisible from the app.
-    let approved = 0;
-    for (const [name, exchange] of EXCHANGES) {
+  const tradeableByFunder = new Map<string, number>();
+  if (!chainOk) {
+    console.log('  — skipped, RPC unavailable');
+  } else if (accounts.length === 0) {
+    console.log('  — skipped, no live funder configured');
+  } else {
+    const seenFunders = new Set<string>();
+    for (const acct of accounts) {
+      if (seenFunders.has(acct.funder)) continue;
+      seenFunders.add(acct.funder);
+      const funder = acct.funder as `0x${string}`;
+      const who = acct.bots.map((b) => b.label).join(', ');
+      let tradeable: number | null = null;
       try {
         const raw = (await client.readContract({
           address: PUSD,
           abi: ERC20,
-          functionName: 'allowance',
-          args: [funder, exchange as `0x${string}`],
+          functionName: 'balanceOf',
+          args: [funder],
         })) as bigint;
-        const v = Number(formatUnits(raw, 6));
-        if (v > 0) approved++;
-        console.log(`     ${v > 0 ? '✅' : '⛔'} ${name.padEnd(20)} ${v > 1e12 ? 'unlimited' : money(v)}`);
+        tradeable = Number(formatUnits(raw, 6));
+        tradeableByFunder.set(acct.funder, tradeable);
+
+        if (tradeable > 0) ok(`pUSD ${money(tradeable)} on ${funder.slice(0, 10)}…`, who);
+        else if (acct.bots.some((b) => b.enabled)) fail(`no pUSD on ${funder.slice(0, 10)}… (${who})`, 'Every live order will fail until the account is funded.');
+        else warn(`no pUSD on ${funder.slice(0, 10)}… (${who})`, 'Fund the account before switching a bot to live.');
       } catch {
-        warn(`could not read the ${name} allowance`);
+        warn(`could not read the pUSD balance for ${funder.slice(0, 10)}…`);
+      }
+
+      // Approvals. An account can hold collateral and still be unable to trade,
+      // and that failure is invisible from the app.
+      let approved = 0;
+      for (const [name, exchange] of EXCHANGES) {
+        try {
+          const raw = (await client.readContract({
+            address: PUSD,
+            abi: ERC20,
+            functionName: 'allowance',
+            args: [funder, exchange as `0x${string}`],
+          })) as bigint;
+          const v = Number(formatUnits(raw, 6));
+          if (v > 0) approved++;
+          console.log(`     ${v > 0 ? '✅' : '⛔'} ${name.padEnd(20)} ${v > 1e12 ? 'unlimited' : money(v)}`);
+        } catch {
+          warn(`could not read the ${name} allowance`);
+        }
+      }
+      if (approved === 0) {
+        const detail =
+          'The exchanges cannot move this account\'s collateral. One manual trade in the\n' +
+          '      Polymarket app sets all three approvals, once and permanently.';
+        if (acct.bots.some((b) => b.enabled)) fail(`no exchange approvals (${who})`, detail);
+        else warn(`no exchange approvals (${who})`, detail);
+      } else if (approved < EXCHANGES.length) {
+        warn(`only ${approved} of ${EXCHANGES.length} exchanges approved (${who})`, 'Markets on the unapproved ones will fail.');
+      }
+
+      // Legacy collateral, shown only if any is stranded there.
+      try {
+        const raw = (await client.readContract({
+          address: USDC_E,
+          abi: ERC20,
+          functionName: 'balanceOf',
+          args: [funder],
+        })) as bigint;
+        const legacy = Number(formatUnits(raw, 6));
+        if (legacy > 0) warn(`${money(legacy)} of legacy USDC.e on ${funder.slice(0, 10)}…`, 'Polymarket now trades pUSD; this is not usable collateral.');
+      } catch {
+        // Not worth a warning — the legacy balance is informational only.
       }
     }
-    if (approved === 0) {
-      const detail =
-        'The exchanges cannot move this account\'s collateral. One manual trade in the\n' +
-        '      Polymarket app sets all three approvals, once and permanently.';
-      if (enabledLive.length > 0) fail('no exchange approvals', detail);
-      else warn('no exchange approvals', detail);
-    } else if (approved < EXCHANGES.length) {
-      warn(`only ${approved} of ${EXCHANGES.length} exchanges approved`, 'Markets on the unapproved ones will fail.');
-    }
-
-    // Legacy collateral, shown only if any is stranded there.
-    try {
-      const raw = (await client.readContract({
-        address: USDC_E,
-        abi: ERC20,
-        functionName: 'balanceOf',
-        args: [funder],
-      })) as bigint;
-      const legacy = Number(formatUnits(raw, 6));
-      if (legacy > 0) warn(`${money(legacy)} of legacy USDC.e is sitting on the proxy`, 'Polymarket now trades pUSD; this is not usable collateral.');
-    } catch {
-      // Not worth a warning — the legacy balance is informational only.
-    }
-  } else if (!cfg.copyFunder) {
-    console.log('  — skipped, no funder configured');
-  } else {
-    console.log('  — skipped, RPC unavailable');
   }
 
-  // ── 4. bots ─────────────────────────────────────────────────────────
+  // ── 5. bots ─────────────────────────────────────────────────────────
   console.log('\nBOTS');
   console.log(
-    `  ${'#'.padEnd(3)}${'label'.padEnd(26)}${'mode'.padEnd(11)}${'money'.padEnd(8)}${'on'.padEnd(5)}` +
-      `${'min$'.padStart(7)}${'open'.padStart(6)}${'day$'.padStart(7)}${'slip'.padStart(6)}`,
+    `  ${'#'.padEnd(3)}${'label'.padEnd(18)}${'mode'.padEnd(11)}${'money'.padEnd(8)}${'on'.padEnd(5)}` +
+      `${'funder'.padEnd(14)}${'min$'.padStart(7)}${'day$'.padStart(7)}`,
   );
   for (const b of cfg.copyBots) {
+    const funder = b.paper ? '—' : b.funder ? `${b.funder.slice(0, 8)}…` : 'MISSING';
     console.log(
-      `  ${String(b.id).padEnd(3)}${b.label.slice(0, 25).padEnd(26)}${b.mode.padEnd(11)}` +
+      `  ${String(b.id).padEnd(3)}${b.label.slice(0, 17).padEnd(18)}${b.mode.padEnd(11)}` +
         `${(b.paper ? 'paper' : 'LIVE').padEnd(8)}${(b.enabled ? 'yes' : 'no').padEnd(5)}` +
-        `${String(b.minCopyUsd).padStart(7)}${String(b.maxOpenPositions).padStart(6)}` +
-        `${String(b.dailySpendLimitUsd).padStart(7)}${`${b.maxSlippageCents}¢`.padStart(6)}`,
+        `${funder.padEnd(14)}${String(b.minCopyUsd).padStart(7)}` +
+        `${String(b.dailySpendLimitUsd).padStart(7)}`,
     );
   }
 
   console.log('');
   if (live.length === 0) {
     ok('every bot is on paper', 'no real money can move');
-  } else if (live.length === 1) {
-    ok(`exactly one live bot: ${live[0]?.label}`);
   } else {
-    warn(
-      `${live.length} bots are LIVE simultaneously`,
-      `They share one funder and one balance: ${live.map((b) => b.label).join(', ')}.\n` +
-        '      Start with one so a bad result is attributable.',
-    );
+    ok(`${accounts.length} live account(s) · ${live.length} live bot(s)`);
+    for (const acct of accounts) {
+      if (acct.bots.length > 1) {
+        ok(
+          `shared account ${acct.funder.slice(0, 10)}…`,
+          `${acct.bots.map((b) => b.label).join(', ')} — each keeps its own P&L book`,
+        );
+      }
+    }
   }
 
-  // The real exposure ceiling, which is not any one bot's limit.
-  const worstDay = enabledLive.reduce((s, b) => s + b.dailySpendLimitUsd, 0);
-  const worstOpen = enabledLive.reduce((s, b) => s + b.maxOpenPositions * b.sizeUsd, 0);
+  // The real exposure ceiling, which is not any one bot's limit — group by funder.
   if (enabledLive.length > 0) {
-    console.log(`  worst-case spend in one day across live bots: ${money(worstDay)}`);
-    console.log(`  worst-case capital tied up in positions:      ${money(worstOpen)}`);
-    if (tradeable !== null && tradeable > 0 && worstDay > tradeable) {
-      warn(
-        `the daily limit (${money(worstDay)}) is larger than the balance (${money(tradeable ?? 0)})`,
-        'Not unsafe — orders simply fail once the money runs out — but the balance, not the\n' +
-          '      config, is what is actually capping you, and failed orders look like errors.',
-      );
+    const byFunder = new Map<string, typeof enabledLive>();
+    for (const b of enabledLive) {
+      const f = b.funder ?? 'missing';
+      const list = byFunder.get(f) ?? [];
+      list.push(b);
+      byFunder.set(f, list);
+    }
+    for (const [funder, bots] of byFunder) {
+      const worstDay = bots.reduce((s, b) => s + b.dailySpendLimitUsd, 0);
+      const worstOpen = bots.reduce((s, b) => s + b.maxOpenPositions * b.sizeUsd, 0);
+      const tradeable = tradeableByFunder.get(funder) ?? null;
+      console.log(`  account ${funder.slice(0, 10)}… (${bots.map((b) => b.label).join(', ')})`);
+      console.log(`    worst-case spend in one day: ${money(worstDay)}`);
+      console.log(`    worst-case capital in positions: ${money(worstOpen)}`);
+      if (tradeable !== null && tradeable > 0 && worstDay > tradeable) {
+        warn(
+          `daily limit (${money(worstDay)}) > balance (${money(tradeable)}) on ${funder.slice(0, 10)}…`,
+          'Not unsafe — orders simply fail once the money runs out — but the balance, not the\n' +
+            '      config, is what is actually capping you, and failed orders look like errors.',
+        );
+      }
     }
   }
 

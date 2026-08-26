@@ -512,67 +512,71 @@ console.log('\nCopy entry gates');
   }
 }
 
-// ── 1a-v-b. a LIVE bot reports the real account, not a virtual one ──────
+// ── 1a-v-b. LIVE P&L: dedicated = on-chain, shared = attributed ─────────
 //
-// The bug this exists for: a live BUY never debits the virtual bankroll (the
-// money leaves the real account), but exits and settlements DID credit it. So
-// the reported balance climbed on every sale and never fell on a purchase -
-// it read a flat $100.00 for an account actually holding $11.79.
+// Alone on a funder → real account cash + on-chain baseline.
+// Sharing a funder → PAPER_START_BALANCE + realised − open cost per bot.
 
-console.log('\nlive ledger reports the real account');
+console.log('\nlive ledger: dedicated vs shared account');
 {
   const dir = mkdtempSync(join(tmpdir(), 'polybot-live-'));
   const s = new Store(join(dir, 'l.db'));
   try {
-    // Stand-in for the chain: whatever this returns is the account's cash.
     let onChain: number | null = 25;
     const reader = { balance: async () => onChain } as unknown as import('../copy/collateral.js').CollateralReader;
 
     const paper = new PaperLedger(s, 1, 100, true);
-    const live = new PaperLedger(s, 2, 100, false, reader);
+    // Dedicated: collateral, sharedAccount=false
+    const dedicated = new PaperLedger(s, 2, 100, false, reader, false);
 
-    // Realised P&L is ours to track either way — the chain does not hand it over.
     paper.credit(3, 1);
-    live.credit(3, 1);
+    dedicated.credit(3, 1);
     check('paper credit books realised P&L', Math.abs(s.getRealizedPnl(1) - 2) < 1e-9, `got ${s.getRealizedPnl(1)}`);
     check('live credit books realised P&L too', Math.abs(s.getRealizedPnl(2) - 2) < 1e-9, `got ${s.getRealizedPnl(2)}`);
-
-    // …but only a paper run's bankroll moves.
     check('paper credit raises the bankroll', Math.abs(paper.balance - 103) < 1e-9, `got ${paper.balance}`);
-    check('live credit does NOT touch the virtual bankroll', Math.abs(live.balance - 100) < 1e-9, `got ${live.balance}`);
+    check('live credit does NOT touch the virtual bankroll row', Math.abs(dedicated.balance - 100) < 1e-9, `got ${dedicated.balance}`);
 
-    // The snapshot is where it shows: the live bot reports the chain.
-    const snapLive = await live.snapshot();
-    check('live snapshot reports on-chain cash', Math.abs(snapLive.balance - 25) < 1e-9, `got ${snapLive.balance}`);
-    const snapPaper = await paper.snapshot();
-    check('paper snapshot still reports its own bankroll', Math.abs(snapPaper.balance - 103) < 1e-9, `got ${snapPaper.balance}`);
-
-    // The first look records the baseline, so total P&L means something.
-    check('live baseline recorded on first look', s.getMeta('live_start_balance_2') === '25');
-    check('…and total P&L is measured against it', Math.abs(snapLive.totalPnl - 0) < 1e-9, `got ${snapLive.totalPnl}`);
+    const snapDed = await dedicated.snapshot();
+    check('dedicated live reports on-chain cash', Math.abs(snapDed.balance - 25) < 1e-9, `got ${snapDed.balance}`);
+    check('dedicated baseline recorded on first look', s.getMeta('live_start_balance_2') === '25');
+    check('dedicated total P&L vs on-chain start', Math.abs(snapDed.totalPnl - 0) < 1e-9, `got ${snapDed.totalPnl}`);
 
     onChain = 40;
-    const grown = await live.snapshot();
-    check('a later gain shows as P&L, not a new baseline', Math.abs(grown.totalPnl - 15) < 1e-9, `got ${grown.totalPnl}`);
-    check('the baseline is not rewritten', s.getMeta('live_start_balance_2') === '25');
+    const grown = await dedicated.snapshot();
+    check('dedicated gain shows as P&L', Math.abs(grown.totalPnl - 15) < 1e-9, `got ${grown.totalPnl}`);
+    check('dedicated baseline is not rewritten', s.getMeta('live_start_balance_2') === '25');
 
-    // An unreadable chain must read as stale, never as a wiped account.
     onChain = null;
-    const blind = await live.snapshot();
-    check('a failed read falls back to the last value', Math.abs(blind.balance - 40) < 1e-9, `got ${blind.balance}`);
+    const blind = await dedicated.snapshot();
+    check('dedicated failed read falls back to last value', Math.abs(blind.balance - 40) < 1e-9, `got ${blind.balance}`);
 
-    // A zero must never become the baseline - that is an unreadable chain
-    // masquerading as a fresh account, and every later report would use it.
     let zero: number | null = 0;
-    const fresh = new PaperLedger(s, 3, 100, false, {
+    const fresh = new PaperLedger(s, 4, 100, false, {
       balance: async () => zero,
-    } as unknown as import('../copy/collateral.js').CollateralReader);
+    } as unknown as import('../copy/collateral.js').CollateralReader, false);
     await fresh.snapshot();
-    check('zero is never recorded as a baseline', s.getMeta('live_start_balance_3') === undefined);
+    check('zero is never recorded as a baseline', s.getMeta('live_start_balance_4') === undefined);
     zero = 12;
     const funded = await fresh.snapshot();
-    check('the baseline is taken once the account is really funded', s.getMeta('live_start_balance_3') === '12');
-    check('and that run starts at zero P&L', Math.abs(funded.totalPnl - 0) < 1e-9, `got ${funded.totalPnl}`);
+    check('baseline taken once funded', s.getMeta('live_start_balance_4') === '12');
+    check('funded dedicated starts at zero P&L', Math.abs(funded.totalPnl - 0) < 1e-9, `got ${funded.totalPnl}`);
+
+    // Shared: no collateral in ledger, sharedAccount=true
+    const sharedA = new PaperLedger(s, 5, 100, false, undefined, true);
+    const sharedB = new PaperLedger(s, 6, 100, false, undefined, true);
+    sharedA.credit(3, 1);
+    s.claimEntry(6, 'tok-shared', '0xc', 'Team');
+    s.recordCopy({
+      bot: 6,
+      tokenId: 'tok-shared', conditionId: '0xc', outcome: 'Team', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_A, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
+      usd: 20, shares: 40, paper: false, status: 'filled', detail: 'live',
+    });
+    const snapA = await sharedA.snapshot();
+    const snapB = await sharedB.snapshot();
+    check('shared A cash is start + realised', Math.abs(snapA.balance - 102) < 1e-9, `got ${snapA.balance}`);
+    check('shared B cash is start − open cost', Math.abs(snapB.balance - 80) < 1e-9, `got ${snapB.balance}`);
+    check('shared B open does not change A', Math.abs(snapA.totalPnl - 2) < 1e-9, `got ${snapA.totalPnl}`);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });

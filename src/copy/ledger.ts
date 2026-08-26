@@ -37,15 +37,16 @@ export interface MarkedPosition {
 }
 
 /**
- * Tracks a virtual bankroll for paper runs.
+ * Tracks a bot's bankroll and P&L.
  *
- * The point of a paper run is to find out whether copying these wallets makes
- * money after slippage, and that question is meaningless without a balance
- * that actually depletes. Buys are debited, so the run can run out - which is
- * itself a result worth seeing.
+ * Paper: virtual balance that depletes on buys.
  *
- * Balance and realised P&L live in the database, so a restart resumes the run
- * rather than quietly refilling the account.
+ * Live, dedicated account (this bot alone on the funder): on-chain cash and an
+ * on-chain baseline — PAPER_START_BALANCE is unused.
+ *
+ * Live, shared account (two+ live bots on the same funder): cash is attributed
+ * from this bot's own book (PAPER_START_BALANCE + realised − open cost) so each
+ * bot's P&L stays separate. On-chain wallet cash is read elsewhere (liveCash).
  */
 export class PaperLedger {
   constructor(
@@ -56,30 +57,32 @@ export class PaperLedger {
     private readonly startBalance: number,
     private readonly paper: boolean,
     /**
-     * Reads the account's REAL collateral. Supplied only for a live bot, where
-     * a virtual bankroll describes nothing that exists.
+     * On-chain reader for a LIVE bot that owns its funder alone.
+     * Omit when paper, or when the funder is shared (use attributed cash).
      */
     private readonly collateral?: CollateralReader,
+    /** True when another live bot uses the same funder. */
+    private readonly sharedAccount = false,
   ) {}
 
   get balance(): number {
     return this.store.getPaperBalance(this.bot, this.startBalance);
   }
 
+  /** Live shared-account cash: start + realised − cost still open. */
+  private attributedCash(realized: number, openCost: number): number {
+    const start = this.store.getPaperStart(this.bot, this.startBalance);
+    return start + realized - openCost;
+  }
+
   /**
-   * Cash, from whichever source actually governs this bot.
-   *
-   * A paper run's balance is the number in the database - the whole point is
-   * that it depletes. A live bot's cash is on-chain and nothing here controls
-   * it, so reporting the virtual figure invents an account: it read $100.00
-   * for an account holding $11.79.
+   * Cash for a dedicated live bot: the funder's on-chain balance.
    *
    * A failed read falls back to the last value seen rather than to zero, so an
    * RPC blip shows as stale rather than as a wiped account.
    */
-  private async cash(): Promise<number> {
-    if (this.paper || !this.collateral) return this.balance;
-
+  private async onChainCash(): Promise<number> {
+    if (!this.collateral) return 0;
     const live = await this.collateral.balance();
     const key = `live_balance_${this.bot}`;
     if (live !== null) {
@@ -91,16 +94,11 @@ export class PaperLedger {
   }
 
   /**
-   * What this run started with, so total P&L means something.
-   *
-   * For a live bot the baseline is whatever the account held the first time it
-   * was looked at, recorded once. Zero is never recorded as a baseline - that
-   * would be an unreadable chain masquerading as a fresh account, and every
-   * later report would measure against it.
+   * Baseline for a dedicated live bot: first non-zero on-chain look, once.
+   * Zero is never recorded — that would be an unreadable chain masquerading as
+   * a fresh account.
    */
-  private async startingCash(cash: number): Promise<number> {
-    if (this.paper || !this.collateral) return this.store.getPaperStart(this.bot, this.startBalance);
-
+  private async onChainStart(cash: number): Promise<number> {
     const key = `live_start_balance_${this.bot}`;
     const v = this.store.getMeta(key);
     if (v !== undefined) return Number(v);
@@ -124,15 +122,10 @@ export class PaperLedger {
   /**
    * Credit a sale and book the realised P&L against its cost basis.
    *
-   * Realised P&L is booked either way: it is our own record of trades we made,
-   * and the chain does not hand it to us.
-   *
-   * The virtual balance is NOT credited for a live bot, and that asymmetry is
-   * the fix for a real bug rather than a style choice. A live BUY never debits
-   * - the money leaves the real account, not this one - so crediting live exits
-   * here made the balance climb on every sale and never fall on a purchase.
-   * Left alone it would have reported a bankroll growing without bound while
-   * the actual account drained.
+   * Realised P&L is booked either way. The virtual balance is only credited
+   * for paper — live dedicated cash is on-chain; live shared cash is derived
+   * from start + realised − open cost. Crediting the paper_balance row on
+   * live exits (without matching buy debits) was the old unbounded-growth bug.
    */
   credit(proceeds: number, costBasis: number): { balance: number; realized: number } {
     const realized = this.store.addRealizedPnl(this.bot, proceeds - costBasis);
@@ -154,15 +147,31 @@ export class PaperLedger {
     const open = await this.positions();
     const marketValue = open.reduce((sum, p) => sum + p.value, 0);
     const unrealized = open.reduce((sum, p) => sum + p.unrealized, 0);
+    const openCost = open.reduce((sum, p) => sum + p.cost, 0);
+    const realized = this.store.getRealizedPnl(this.bot);
 
-    const balance = await this.cash();
-    const start = await this.startingCash(balance);
+    let balance: number;
+    let start: number;
+
+    if (this.paper) {
+      balance = this.balance;
+      start = this.store.getPaperStart(this.bot, this.startBalance);
+    } else if (this.sharedAccount || !this.collateral) {
+      // Shared funder (or misconfigured live without a reader): attribute.
+      start = this.store.getPaperStart(this.bot, this.startBalance);
+      balance = this.attributedCash(realized, openCost);
+    } else {
+      // Dedicated account: real wallet cash.
+      balance = await this.onChainCash();
+      start = await this.onChainStart(balance);
+    }
+
     const equity = balance + marketValue;
 
     return {
       balance,
       equity,
-      realized: this.store.getRealizedPnl(this.bot),
+      realized,
       unrealized,
       openPositions: open.length,
       totalPnl: equity - start,

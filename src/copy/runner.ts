@@ -50,10 +50,11 @@ export interface BotRuntime {
 export class CopyRunner {
   private readonly watcher: OnChainWatcher;
   private readonly bots: BotRuntime[];
-  private readonly placer: OrderPlacer | null;
+  /** Per-bot order placer (shared instance when bots share credentials). */
+  private readonly placers = new Map<number, OrderPlacer>();
   private readonly classifier: MarketClassifier;
-  /** Reads the real account. Present only when some bot trades live. */
-  private readonly collateral: CollateralReader | undefined;
+  /** Per-bot collateral reader, keyed by bot id. Shared funder → shared reader. */
+  private readonly collaterals = new Map<number, CollateralReader>();
   /** tokenId -> market, so repeated signals on one market cost no lookups. */
   private readonly marketCache = new Map<string, MarketMeta | null>();
   private queue: Promise<void> = Promise.resolve();
@@ -70,30 +71,50 @@ export class CopyRunner {
   ) {
     this.classifier = new MarketClassifier(cfg, store);
 
-    // One signer serves every live bot; they share the funder wallet because
-    // there is only one of it.
-    const anyLive = cfg.copyBots.some((b) => !b.paper);
-    this.placer =
-      !anyLive || !cfg.copyPrivateKey || !cfg.copyFunder
-        ? null
-        : new OrderPlacer(cfg.copyPrivateKey, cfg.copyFunder, cfg.copySignatureType);
+    // One OrderPlacer / CollateralReader per distinct account. Bots that share
+    // the same key+funder+sigType reuse the same instances; separate accounts
+    // get their own.
+    const accounts = new Map<string, { placer: OrderPlacer; collateral: CollateralReader }>();
+    for (const bot of cfg.copyBots) {
+      if (bot.paper) continue;
+      if (!bot.privateKey || !bot.funder) continue;
+      const key = accountKey(bot.privateKey, bot.funder, bot.signatureType);
+      let account = accounts.get(key);
+      if (!account) {
+        account = {
+          placer: new OrderPlacer(bot.privateKey, bot.funder, bot.signatureType),
+          collateral: new CollateralReader(cfg.polygonRpcUrl, bot.funder),
+        };
+        accounts.set(key, account);
+      }
+      this.placers.set(bot.id, account.placer);
+      this.collaterals.set(bot.id, account.collateral);
+    }
 
-    // One reader for every live bot: they share the funder, because there is
-    // only one of it, and viem shares the socket underneath.
-    const collateral =
-      cfg.copyFunder && cfg.copyBots.some((b) => !b.paper)
-        ? new CollateralReader(cfg.polygonRpcUrl, cfg.copyFunder)
-        : undefined;
-    this.collateral = collateral;
+    // How many LIVE bots sit on each funder — decides dedicated vs shared P&L.
+    const livePerFunder = new Map<string, number>();
+    for (const bot of cfg.copyBots) {
+      if (bot.paper || !bot.funder) continue;
+      const f = bot.funder.toLowerCase();
+      livePerFunder.set(f, (livePerFunder.get(f) ?? 0) + 1);
+    }
 
     this.bots = cfg.copyBots.map((bot) => {
+      const sharedAccount =
+        !bot.paper && !!bot.funder && (livePerFunder.get(bot.funder.toLowerCase()) ?? 0) > 1;
+      const collateral = this.collaterals.get(bot.id);
+      // Dedicated live: feed the on-chain reader into the ledger.
+      // Shared live: ledger attributes via PAPER_START_BALANCE; collateral is
+      // only for liveCash() status.
       const ledger = new PaperLedger(
         store,
         bot.id,
         bot.paperStartBalance,
         bot.paper,
-        bot.paper ? undefined : collateral,
+        sharedAccount || bot.paper ? undefined : collateral,
+        sharedAccount,
       );
+      const placer = this.placers.get(bot.id);
       return {
         cfg: bot,
         ledger,
@@ -106,16 +127,16 @@ export class CopyRunner {
           ledger,
           (tokenId: string) => this.resolveMarket(tokenId),
           async (tokenId: string, usd: number, maxPrice: number) => {
-            if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
-            return this.placer.buy(tokenId, usd, maxPrice);
+            if (!placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
+            return placer.buy(tokenId, usd, maxPrice);
           },
           async (tokenId: string, shares: number, minPrice: number) => {
-            if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
-            return this.placer.sell(tokenId, shares, minPrice);
+            if (!placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
+            return placer.sell(tokenId, shares, minPrice);
           },
           async (tokenId: string, shares: number, limitPrice: number) => {
-            if (!this.placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
-            return this.placer.buyLimit(tokenId, shares, limitPrice, cfg.limitFillWaitMs);
+            if (!placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
+            return placer.buyLimit(tokenId, shares, limitPrice, cfg.limitFillWaitMs);
           },
         ),
       };
@@ -205,19 +226,39 @@ export class CopyRunner {
     // A live bot with no credentials is disabled on its own rather than taking
     // the module down - the paper bots beside it have nothing to do with it.
     for (const b of this.bots) {
-      if (!b.cfg.paper && !this.placer) {
-        log.error(`${b.cfg.label} is LIVE but COPY_PRIVATE_KEY/COPY_FUNDER are missing - disabling it`);
+      if (!b.cfg.paper && !this.placers.has(b.cfg.id)) {
+        log.error(
+          `${b.cfg.label} is LIVE but COPY${b.cfg.id}_PRIVATE_KEY/COPY${b.cfg.id}_FUNDER ` +
+            `(or shared COPY_PRIVATE_KEY/COPY_FUNDER) are missing - disabling it`,
+        );
         this.setEnabled(b, false);
       }
     }
 
     this.watcher.start();
     const live = this.bots.filter((b) => !b.cfg.paper).length;
-    log.info(`copy module started · ${this.bots.length} bot(s)${live > 0 ? ` · ${live} LIVE` : ' · all paper'}`);
+    const accounts = new Set(
+      this.bots.filter((b) => !b.cfg.paper && b.cfg.funder).map((b) => b.cfg.funder!.toLowerCase()),
+    );
+    log.info(
+      `copy module started · ${this.bots.length} bot(s)` +
+        `${live > 0 ? ` · ${live} LIVE across ${accounts.size} account(s)` : ' · all paper'}`,
+    );
     for (const b of this.bots) {
+      const account =
+        b.cfg.paper || !b.cfg.funder
+          ? ''
+          : ` · funder ${b.cfg.funder.slice(0, 10)}…`;
+      const bankrollNote = b.cfg.paper
+        ? ` · bankroll ${b.cfg.paperStartBalance}`
+        : this.bots.filter(
+              (x) => !x.cfg.paper && x.cfg.funder && b.cfg.funder && x.cfg.funder === b.cfg.funder,
+            ).length > 1
+          ? ` · shared bankroll ${b.cfg.paperStartBalance}`
+          : '';
       log.info(
         `  ${b.cfg.label} [${b.cfg.paper ? 'paper' : 'LIVE'}]: ${b.cfg.mode}${b.cfg.mode === 'consensus' ? ` (${b.cfg.consensusCount}+ of ${b.cfg.wallets.length})` : ''} · ` +
-          `${b.cfg.wallets.length} wallet(s) · ${b.cfg.sizeUsd}/entry · bankroll ${b.cfg.paperStartBalance} · ` +
+          `${b.cfg.wallets.length} wallet(s) · ${b.cfg.sizeUsd}/entry${bankrollNote}${account} · ` +
           `${this.isEnabled(b) ? 'on' : 'off'} · ${b.tradeLog.file}`,
       );
     }
@@ -320,10 +361,15 @@ export class CopyRunner {
    * null for a paper bot, which HAS no real account, and null when the chain
    * cannot be read - a caller must say "unknown" rather than show a zero that
    * reads as an empty wallet.
+   *
+   * This is the funder's on-chain cash (possibly shared with other bots). The
+   * bot's own P&L statement uses attributed cash from its trade book instead.
    */
   async liveCash(bot: BotRuntime): Promise<number | null> {
-    if (bot.cfg.paper || !this.collateral) return null;
-    return this.collateral.balance();
+    if (bot.cfg.paper) return null;
+    const collateral = this.collaterals.get(bot.cfg.id);
+    if (!collateral) return null;
+    return collateral.balance();
   }
 
   /** One bot's bankroll state, for /status and the periodic mark. */
@@ -460,6 +506,7 @@ export class CopyRunner {
     const snap = await bot.ledger.snapshot();
     const open = await bot.ledger.positions();
     const closed = this.store.closedTrades(bot.cfg.id, bot.cfg.paper);
+    const accountCash = bot.cfg.paper ? null : await this.liveCash(bot);
 
     const wins = closed.filter((t) => t.pnl > 0);
     const losses = closed.filter((t) => t.pnl < 0);
@@ -489,6 +536,21 @@ export class CopyRunner {
         `Total        ${signedMoney(snap.totalPnl).padStart(10)}`,
       ]),
     ];
+
+    if (!bot.cfg.paper) {
+      const sharing =
+        this.bots.filter(
+          (b) => !b.cfg.paper && b.cfg.funder && bot.cfg.funder && b.cfg.funder === bot.cfg.funder,
+        ).length > 1;
+      if (sharing) {
+        const funder = bot.cfg.funder ? shortAddress(bot.cfg.funder) : '?';
+        const cashLine = accountCash === null ? 'unreadable' : money(accountCash);
+        lines.push(
+          '',
+          `<i>Wallet ${escapeHtml(funder)}: ${cashLine} on-chain · shared — P&amp;L above is this bot's book</i>`,
+        );
+      }
+    }
 
     if (closed.length > 0) {
       const best = closed.reduce((a, b) => (b.pnl > a.pnl ? b : a));
@@ -781,4 +843,10 @@ export class CopyRunner {
     lines.push('', `<i>nothing was bought — no money moved · ${d.latencyMs}ms after the block</i>`);
     return lines.join('\n');
   }
+}
+
+/** Stable identity for a trading account so bots with the same credentials share one placer. */
+function accountKey(privateKey: string, funder: string, signatureType: number): string {
+  const key = privateKey.startsWith('0x') ? privateKey.toLowerCase() : `0x${privateKey.toLowerCase()}`;
+  return `${funder.toLowerCase()}|${signatureType}|${key}`;
 }

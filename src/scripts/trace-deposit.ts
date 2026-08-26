@@ -74,15 +74,23 @@ async function main(): Promise<void> {
   });
 
   const watch = new Map<string, string>();
-  if (cfg.copyPrivateKey) {
-    const key = cfg.copyPrivateKey.startsWith('0x') ? cfg.copyPrivateKey : `0x${cfg.copyPrivateKey}`;
+  const keys = new Set<string>();
+  const funders = new Set<string>();
+  if (cfg.copyPrivateKey) keys.add(cfg.copyPrivateKey);
+  if (cfg.copyFunder) funders.add(cfg.copyFunder.toLowerCase());
+  for (const b of cfg.copyBots) {
+    if (b.privateKey) keys.add(b.privateKey);
+    if (b.funder) funders.add(b.funder.toLowerCase());
+  }
+  for (const raw of keys) {
+    const key = raw.startsWith('0x') ? raw : `0x${raw}`;
     try {
       watch.set(privateKeyToAccount(key as `0x${string}`).address.toLowerCase(), 'signer EOA');
     } catch {
-      console.log('COPY_PRIVATE_KEY did not parse — skipping the signer');
+      console.log('a COPY_*_PRIVATE_KEY did not parse — skipping that signer');
     }
   }
-  if (cfg.copyFunder) watch.set(cfg.copyFunder.toLowerCase(), 'funder proxy');
+  for (const f of funders) watch.set(f, 'funder proxy');
 
   // Extra addresses on the command line, so the deposit address the Polymarket
   // app shows can be checked against the configured funder side by side.
@@ -92,7 +100,7 @@ async function main(): Promise<void> {
   }
 
   if (watch.size === 0) {
-    console.log('Neither COPY_PRIVATE_KEY nor COPY_FUNDER is set — nothing to trace.');
+    console.log('Neither COPY_PRIVATE_KEY / COPY_FUNDER nor any per-bot credentials are set — nothing to trace.');
     return;
   }
 

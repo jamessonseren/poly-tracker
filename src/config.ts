@@ -111,7 +111,7 @@ export interface CopyBotConfig {
    * real money on its own while the others keep running virtually beside it.
    */
   paper: boolean;
-  /** Its own virtual bankroll, so each bot's result stands on its own. */
+  /** Its own virtual bankroll (paper), or P&L start when sharing a live funder. */
   paperStartBalance: number;
   /** consensus mode: how many distinct wallets must agree. */
   consensusCount: number;
@@ -119,6 +119,20 @@ export interface CopyBotConfig {
   consensusWindowMs: number;
   /** consensus mode: `token` = identical outcome, `event` = same team anywhere in the match. */
   consensusScope: ConsensusScope;
+  /**
+   * Live trading credentials for THIS bot.
+   *
+   * Falls back to the shared `COPY_PRIVATE_KEY` / `COPY_FUNDER` /
+   * `COPY_SIGNATURE_TYPE` when unset, so one account still serves every bot
+   * by default. Set `COPY<N>_PRIVATE_KEY` + `COPY<N>_FUNDER` to give a bot its
+   * own account; leave them matching (or unset) across bots to share one.
+   *
+   * PnL is always per-bot either way — sharing an account does not merge books.
+   */
+  privateKey?: string;
+  funder?: string;
+  /** 0 EOA, 1 POLY_PROXY, 2 POLY_GNOSIS_SAFE, 3 Deposit Wallet. */
+  signatureType: number;
 }
 
 export interface Config {
@@ -157,11 +171,9 @@ export interface Config {
   maxTradeAgeMs: number;
   // ── copy trading ──────────────────────────────────────────────────────
   /**
-   * Independent copy bots, each with its own wallets, sizing and bankroll.
-   *
-   * Separate rather than one module with several wallets because the point is
-   * to find out which logic works: a shared budget means one bot spending it
-   * silently starves another, and their results stop being comparable.
+   * Independent copy bots, each with its own wallets, sizing, bankroll and
+   * (optionally) trading account. Bots may share one funder or each use a
+   * different one; P&L is always tracked per bot either way.
    */
   copyBots: CopyBotConfig[];
   /** Union of every bot's wallets - what the chain watcher subscribes to. */
@@ -197,10 +209,15 @@ export interface Config {
   logDir: string;
   /** 'auto' mirrors their exits; 'manual' means entries only. */
   copyExitMode: 'auto' | 'manual';
+  /**
+   * Shared live credentials. Used when a bot does not set its own
+   * `COPY<N>_PRIVATE_KEY` / `COPY<N>_FUNDER`. Prefer per-bot fields for
+   * multi-account setups; these remain so a single-account `.env` keeps working.
+   */
   copyPrivateKey?: string;
   /** Proxy address holding the funds. Signer signs on its behalf. */
   copyFunder?: string;
-  /** 0 EOA, 1 POLY_PROXY (email login), 2 POLY_GNOSIS_SAFE. */
+  /** 0 EOA, 1 POLY_PROXY (email login), 2 POLY_GNOSIS_SAFE, 3 Deposit Wallet. */
   copySignatureType: number;
   /**
    * How long a GTC limit order is given to fill before it is cancelled.
@@ -447,6 +464,15 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     );
   }
 
+  const privateKey = pick('PRIVATE_KEY');
+  const funderRaw = pick('FUNDER');
+  const funder = funderRaw?.toLowerCase();
+  if (funder !== undefined && !ADDRESS_RE.test(funder)) {
+    throw new ConfigError(
+      `${prefix || 'COPY_'}FUNDER is not a valid address: ${funderRaw}`,
+    );
+  }
+
   return {
     id,
     label: pick('LABEL') ?? (prefix ? `copy${id}` : 'copy'),
@@ -470,6 +496,9 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     consensusCount,
     consensusWindowMs: pnum('CONSENSUS_WINDOW_MS', 1_800_000, 60_000, 24 * 3_600_000),
     consensusScope: pchoice('CONSENSUS_SCOPE', 'token' as ConsensusScope, ['token', 'event']),
+    privateKey,
+    funder,
+    signatureType: pnum('SIGNATURE_TYPE', 3, 0, 3),
   };
 }
 

@@ -484,14 +484,22 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
       lines.push(
         `• <b>${escapeHtml(b.label)}</b> — ${onOff(enabled)} · ${b.paper ? 'paper' : '<b>⚠️ LIVE</b>'}`,
       );
-      // A live bot has no bankroll - PAPER_START_BALANCE is the virtual figure
-      // live mode ignores entirely, and printing it announced "$100.00" over an
-      // account holding $10.49. Live reports the real collateral instead.
+      // Dedicated live: on-chain account. Shared live: notional bankroll + wallet.
+      const sharing =
+        !b.paper &&
+        !!b.funder &&
+        bots.filter((x) => !x.cfg.paper && x.cfg.funder === b.funder).length > 1;
       const money = b.paper
         ? `bankroll ${usd(b.paperStartBalance)}`
-        : liveCash === null || liveCash === undefined
-          ? 'account <b>unreadable</b>'
-          : `account <b>${usd(liveCash)}</b>`;
+        : sharing
+          ? liveCash === null || liveCash === undefined
+            ? `bankroll ${usd(b.paperStartBalance)} · shared account <b>unreadable</b>`
+            : `bankroll ${usd(b.paperStartBalance)} · shared account <b>${usd(liveCash)}</b>` +
+              (b.funder ? ` <code>${escapeHtml(shortAddress(b.funder))}</code>` : '')
+          : liveCash === null || liveCash === undefined
+            ? 'account <b>unreadable</b>'
+            : `account <b>${usd(liveCash)}</b>` +
+              (b.funder ? ` <code>${escapeHtml(shortAddress(b.funder))}</code>` : '');
       lines.push(
         // `$1+/entry` in share mode: the size is a floor, not a fixed cost.
         `  <i>${escapeHtml(shape)} · ${usd(b.sizeUsd)}${b.sizeMode === 'share' ? '+' : ''}/entry · ` +
