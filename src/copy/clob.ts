@@ -18,6 +18,26 @@ const UNIT = 1_000_000;
  */
 const BOOK_TTL_MS = 2_500;
 
+/**
+ * Statuses meaning "taken, outcome unknown" rather than "filled".
+ *
+ * Lowercased, because the POST response spells status in lower case while
+ * `getOrder` returns it upper.
+ */
+const PENDING_STATUSES = ['delayed', 'pending', 'matching'];
+
+/** Terminal order states - nothing more can match. */
+const TERMINAL_STATUSES = ['MATCHED', 'CANCELED', 'CANCELLED', 'EXPIRED'];
+
+/**
+ * How long a `delayed` accept is given to resolve before we book what it has.
+ *
+ * The copy queue is serialised, so this blocks other signals - kept short for
+ * that reason. A market order that has not matched within this has almost
+ * certainly matched nothing.
+ */
+const PENDING_CONFIRM_MS = 6_000;
+
 export interface BookQuote {
   /** Size-weighted price of the portion the book can actually fill. */
   avgPrice: number;
@@ -283,6 +303,18 @@ export function readOrderResult(res: Record<string, unknown>): {
   detail: string;
   status?: string;
   orderId?: string;
+  /**
+   * Accepted, but the exchange has NOT said what it matched yet.
+   *
+   * `status: "delayed"` comes back with `success: true`, a real order id, and
+   * empty `makingAmount`/`takingAmount`. It passed every check here and was
+   * booked as a fill at the price we had quoted - a position recorded from our
+   * own estimate rather than from anything the exchange confirmed. Seen twice
+   * in production; both did eventually match, which is luck, not correctness.
+   *
+   * The caller must read the order back before booking anything.
+   */
+  pending?: boolean;
 } {
   const text = (v: unknown): string | undefined =>
     typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
@@ -307,6 +339,10 @@ export function readOrderResult(res: Record<string, unknown>): {
   const orderId = text(res.orderID) ?? text(res.orderId) ?? text(res.order_id);
   if (!orderId) {
     return { ok: false, detail: 'no order id in the response', status };
+  }
+
+  if (status && PENDING_STATUSES.includes(status)) {
+    return { ok: true, pending: true, detail: `accepted but not yet matched (status ${status})`, status, orderId };
   }
 
   return { ok: true, detail: status ? `filled (${status})` : 'filled', status, orderId };
@@ -478,6 +514,12 @@ export class OrderPlacer {
         log.error(`buy rejected: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 400)}`);
         return { ok: false, detail: verdict.detail };
       }
+      // Accepted with no outcome yet: the response carries no amounts, so the
+      // only honest size comes from reading the order back.
+      if (verdict.pending && verdict.orderId) {
+        log.warn(`buy accepted as "${verdict.status}" - confirming against the exchange before booking it`);
+        return await this.confirmPending(verdict.orderId, maxPrice);
+      }
       const fill = parseFill(res, 'BUY');
       if (fill.price === undefined) {
         log.warn(
@@ -548,6 +590,83 @@ export class OrderPlacer {
   }
 
   /**
+   * Read one order back from the exchange. Null when it could not be read.
+   *
+   * `size_matched` is the only figure that says what actually happened - the
+   * POST response says at most that the order was accepted.
+   */
+  private async readOrder(
+    orderId: string,
+    fallbackPrice = 0,
+  ): Promise<{ matched: number; price: number; live: boolean; status: string } | null> {
+    const client = this.client as { getOrder: (id: string) => Promise<Record<string, unknown>> };
+    try {
+      const o = await client.getOrder(orderId);
+      const matched = Number(o.size_matched ?? 0);
+      const price = Number(o.price ?? fallbackPrice);
+      const status = String(o.status ?? '').toUpperCase();
+      return {
+        matched: Number.isFinite(matched) ? matched : 0,
+        price: Number.isFinite(price) && price > 0 ? price : fallbackPrice,
+        // Anything terminal means no more can match.
+        live: !TERMINAL_STATUSES.includes(status),
+        status: status || 'UNKNOWN',
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Resolve an order the exchange accepted without saying what it matched.
+   *
+   * An unreadable order is reported as a FAILURE, not a fill. That understates
+   * a position which may genuinely exist, and it is deliberately the safer
+   * direction - the caller records nothing and releases the outcome, where
+   * booking an imagined fill would leave the bot tracking a position it does
+   * not hold and exiting one it never entered. The detail names the order id so
+   * the one case that needs a human can be reconciled by hand.
+   */
+  private async confirmPending(
+    orderId: string,
+    fallbackPrice: number,
+    waitMs = PENDING_CONFIRM_MS,
+  ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
+    const deadline = Date.now() + waitMs;
+    let last = await this.readOrder(orderId, fallbackPrice);
+    while (Date.now() < deadline && (last === null || last.live)) {
+      await new Promise((r) => setTimeout(r, 400));
+      last = await this.readOrder(orderId, fallbackPrice);
+    }
+
+    if (last === null) {
+      log.error(
+        `order ${orderId} was accepted as "delayed" and could not be read back - ` +
+          'NOTHING recorded; reconcile this one by hand',
+      );
+      return {
+        ok: false,
+        detail:
+          `accepted as "delayed" but could not be read back within ${Math.round(waitMs / 1000)}s — ` +
+          `UNCONFIRMED, check order ${orderId.slice(0, 12)}… on Polymarket`,
+      };
+    }
+    if (last.matched <= 0) {
+      return {
+        ok: false,
+        detail: `delayed order matched nothing within ${Math.round(waitMs / 1000)}s (status ${last.status})`,
+      };
+    }
+    return {
+      ok: true,
+      orderId,
+      price: last.price > 0 ? last.price : undefined,
+      shares: last.matched,
+      detail: `filled ${last.matched.toFixed(2)} shares after a delayed accept`,
+    };
+  }
+
+  /**
    * Wait for a resting order to match, then cancel whatever is left.
    *
    * A limit order's POST response says "accepted", never "filled", so the
@@ -567,26 +686,9 @@ export class OrderPlacer {
     waitMs: number,
   ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
     const client = this.client as {
-      getOrder: (id: string) => Promise<Record<string, unknown>>;
       cancelOrder: (p: { orderID: string }) => Promise<unknown>;
     };
-
-    const read = async (): Promise<{ matched: number; price: number; live: boolean } | null> => {
-      try {
-        const o = await client.getOrder(orderId);
-        const matched = Number(o.size_matched ?? 0);
-        const price = Number(o.price ?? limitPrice);
-        const status = String(o.status ?? '').toUpperCase();
-        return {
-          matched: Number.isFinite(matched) ? matched : 0,
-          price: Number.isFinite(price) && price > 0 ? price : limitPrice,
-          // Anything terminal means no more can match.
-          live: !['MATCHED', 'CANCELED', 'CANCELLED', 'EXPIRED'].includes(status),
-        };
-      } catch {
-        return null;
-      }
-    };
+    const read = () => this.readOrder(orderId, limitPrice);
 
     const deadline = Date.now() + waitMs;
     let last = await read();
@@ -653,6 +755,10 @@ export class OrderPlacer {
       if (!verdict.ok) {
         log.error(`sell rejected: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 400)}`);
         return { ok: false, detail: verdict.detail };
+      }
+      if (verdict.pending && verdict.orderId) {
+        log.warn(`sell accepted as "${verdict.status}" - confirming against the exchange before booking it`);
+        return await this.confirmPending(verdict.orderId, minPrice);
       }
       const fill = parseFill(res, 'SELL');
       if (fill.price === undefined) {

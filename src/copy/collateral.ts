@@ -27,6 +27,15 @@ const BALANCE_OF = [
 ] as const;
 
 /**
+ * How long one balance read is reused.
+ *
+ * Short enough that an entry is still gated on a current figure, long enough
+ * to matter: the cash check now sits on the entry path, and a burst of fills
+ * in one block would otherwise be one `eth_call` per signal per bot.
+ */
+const BALANCE_TTL_MS = 10_000;
+
+/**
  * Reads the real collateral balance of a Polymarket account.
  *
  * One client is kept for the process rather than built per call: viem caches
@@ -35,6 +44,7 @@ const BALANCE_OF = [
  */
 export class CollateralReader {
   private client: ReturnType<typeof createPublicClient> | null = null;
+  private cached: { at: number; value: number } | null = null;
 
   constructor(
     private readonly rpcUrl: string,
@@ -43,6 +53,7 @@ export class CollateralReader {
 
   /** Dollars of pUSD, or null when the chain could not be read. */
   async balance(): Promise<number | null> {
+    if (this.cached && Date.now() - this.cached.at < BALANCE_TTL_MS) return this.cached.value;
     try {
       if (!this.client) {
         this.client = createPublicClient({
@@ -56,9 +67,12 @@ export class CollateralReader {
         functionName: 'balanceOf',
         args: [this.funder as `0x${string}`],
       })) as bigint;
-      return Number(formatUnits(raw, 6));
+      const value = Number(formatUnits(raw, 6));
+      this.cached = { at: Date.now(), value };
+      return value;
     } catch (err) {
       log.warn('could not read the collateral balance', err);
+      // NOT cached: a failed read must not pin a stale figure for the TTL.
       return null;
     }
   }

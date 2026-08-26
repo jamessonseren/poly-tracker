@@ -16,7 +16,7 @@ import { polygon } from 'viem/chains';
 import { privateKeyToAccount } from 'viem/accounts';
 import { ConfigError, loadConfig } from '../config.js';
 import { COLLATERAL_TOKEN } from '../copy/collateral.js';
-import { EXCHANGE_ADDRESS } from '../copy/onchain.js';
+import { EXCHANGE_ADDRESSES } from '../copy/onchain.js';
 
 /**
  * What Polymarket ACTUALLY settles in today: "Polymarket USD" (pUSD), 6dp.
@@ -387,7 +387,10 @@ async function main(): Promise<void> {
     warn('TELEGRAM_ADMIN_IDS is empty', 'Commands are disabled — you could not /kill a running bot from Telegram.');
   } else ok(`${cfg.telegramAdminIds.size} Telegram admin(s)`, '/kill is available');
 
-  ok(`watching ${cfg.copyWallets.length} wallet(s) on-chain`, `at ${EXCHANGE_ADDRESS.slice(0, 10)}…`);
+  ok(
+    `watching ${cfg.copyWallets.length} wallet(s) on-chain`,
+    `across ${EXCHANGE_ADDRESSES.length} exchange(s): ${EXCHANGE_ADDRESSES.map((a) => `${a.slice(0, 10)}…`).join(' + ')}`,
+  );
 
   // ── verdict ─────────────────────────────────────────────────────────
   console.log('\n═════════════════════════════════════════════════════════════════');

@@ -94,4 +94,29 @@ export function formatLogTime(ms: number): string {
   );
 }
 
+/**
+ * The instant today began, in the CONFIGURED zone.
+ *
+ * The daily spend limit resets at midnight, and "midnight" was the host's,
+ * not the operator's - a server on UTC rolls the limit over three hours early
+ * for an operator in São Paulo, in the middle of a European evening's fixtures.
+ *
+ * Derived from the wall clock rather than from a fixed offset, so a zone that
+ * observes DST stays right across the changeover.
+ */
+export function startOfDayMs(now = Date.now()): number {
+  const parts = active.log.formatToParts(now);
+  const hours = Number(part(parts, 'hour'));
+  const minutes = Number(part(parts, 'minute'));
+  const seconds = Number(part(parts, 'second'));
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes) || !Number.isFinite(seconds)) {
+    // Unformattable is not worth throwing over - fall back to the host's day.
+    const d = new Date(now);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+  const elapsed = ((hours * 60 + minutes) * 60 + seconds) * 1000 + (now % 1000);
+  return now - elapsed;
+}
+
 export { DEFAULT_TIMEZONE };

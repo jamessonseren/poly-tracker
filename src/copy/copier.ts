@@ -323,7 +323,7 @@ export class Copier {
       `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)`;
 
     if (this.bot.paper) {
-      this.ledger.credit(proceeds, costSold);
+      this.ledger.credit(proceeds);
       this.recordExit(signal, position, quote.avgPrice, proceeds, sellShares, true, 'filled', undefined, `paper · ${summary}`);
       return {
         action: 'filled',
@@ -350,7 +350,7 @@ export class Copier {
     const filledShares = result.shares ?? sellShares;
     const realProceeds = filledPrice * filledShares;
     const realCost = position.cost * Math.min(1, filledShares / position.shares);
-    this.ledger.credit(realProceeds, realCost);
+    this.ledger.credit(realProceeds);
     this.recordExit(signal, position, filledPrice, realProceeds, filledShares, false, 'filled', result.orderId, summary);
 
     return {
@@ -514,7 +514,7 @@ export class Copier {
     }
 
     // Cheap checks before the claim, so a rejected signal leaves no trace.
-    if (this.store.hasEnteredBefore(this.bot.id, signal.tokenId)) {
+    if (this.store.hasEnteredBefore(this.bot.id, signal.tokenId, this.bot.paper)) {
       return { action: 'skipped', reason: 'already entered this outcome once (re-entry disabled)', signal, latencyMs };
     }
     const open = this.store.openCopyPositions(this.bot.id, this.bot.paper);
@@ -532,7 +532,7 @@ export class Copier {
     const plan = planEntry(this.bot.sizeUsd, this.bot.sizeMode, maxPrice, limits);
     const budget = plan.cost;
 
-    const spent = this.store.spentToday(this.bot.id);
+    const spent = this.store.spentToday(this.bot.id, this.bot.paper);
     if (spent + budget > this.bot.dailySpendLimitUsd) {
       return {
         action: 'skipped',
@@ -544,12 +544,18 @@ export class Copier {
       };
     }
 
-    // The virtual bankroll is a real constraint: a paper run that keeps buying
-    // from an infinite wallet cannot tell you whether the strategy survives.
-    if (this.bot.paper && !this.ledger.canAfford(budget)) {
+    // The bankroll is a real constraint in BOTH books. A paper run that keeps
+    // buying from an infinite wallet cannot tell you whether the strategy
+    // survives; a live bot with no cash check simply sends orders the account
+    // cannot pay for, and learns that one exchange rejection at a time - which
+    // is how two live bots sharing a funder starve each other silently.
+    const cash = await this.ledger.availableCash();
+    if (cash + 1e-9 < budget) {
       return {
         action: 'skipped',
-        reason: `paper balance exhausted ($${this.ledger.balance.toFixed(2)} left, need $${budget.toFixed(2)})`,
+        reason:
+          `${this.bot.paper ? 'paper balance' : 'account cash'} exhausted ` +
+          `($${cash.toFixed(2)} left, need $${budget.toFixed(2)})`,
         signal,
         latencyMs,
       };
@@ -638,7 +644,7 @@ export class Copier {
 
     // Claim the outcome. The insert is atomic, so two signals racing in the
     // same tick cannot both proceed and double the position.
-    if (!this.store.claimEntry(this.bot.id, signal.tokenId, market.conditionId, market.outcome)) {
+    if (!this.store.claimEntry(this.bot.id, signal.tokenId, market.conditionId, market.outcome, this.bot.paper)) {
       return { action: 'skipped', reason: 'another signal claimed this outcome first', signal, latencyMs };
     }
 
@@ -706,7 +712,7 @@ export class Copier {
     if (!result.ok) {
       // Free the outcome so a genuine later signal is not permanently blocked
       // by an order that never existed.
-      this.store.releaseEntry(this.bot.id, signal.tokenId);
+      this.store.releaseEntry(this.bot.id, signal.tokenId, this.bot.paper);
       this.store.recordCopy({
         bot: this.bot.id,
         tokenId: signal.tokenId,

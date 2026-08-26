@@ -514,7 +514,7 @@ export class CommandListener {
     for (const bot of this.copy.bots()) {
       const b = bot.cfg;
       const stats = this.store.copyStats(b.id);
-      const spent = this.store.spentToday(b.id);
+      const spent = this.store.spentToday(b.id, b.paper);
       const open = this.store.openCopyPositions(b.id, b.paper);
       const closed = this.store.closedTrades(b.id, b.paper);
       const wins = closed.filter((t) => t.pnl > 0).length;

@@ -51,6 +51,7 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     consensusCount: 2,
     consensusWindowMs: 1_800_000,
     consensusScope: 'token',
+    signatureType: 3,
     ...over,
   };
 }
@@ -438,10 +439,16 @@ console.log('\nCopy entry gates');
   const s = new Store(join(dir, 'c.db'));
   try {
     const TOKEN = 'token-astralis-1';
-    check('a fresh outcome has not been entered', !s.hasEnteredBefore(1, TOKEN));
-    check('first claim succeeds', s.claimEntry(1, TOKEN, '0xcond', 'Astralis'));
-    check('second claim is refused', !s.claimEntry(1, TOKEN, '0xcond', 'Astralis'));
-    check('and it now reads as entered', s.hasEnteredBefore(1, TOKEN));
+    check('a fresh outcome has not been entered', !s.hasEnteredBefore(1, TOKEN, true));
+    check('first claim succeeds', s.claimEntry(1, TOKEN, '0xcond', 'Astralis', true));
+    check('second claim is refused', !s.claimEntry(1, TOKEN, '0xcond', 'Astralis', true));
+    check('and it now reads as entered', s.hasEnteredBefore(1, TOKEN, true));
+
+    // The two books claim separately. One shared lock meant a bot promoted to
+    // real money could never enter anything it had already simulated.
+    check('the live book is not blocked by a paper claim', !s.hasEnteredBefore(1, TOKEN, false));
+    check('and can claim the same outcome', s.claimEntry(1, TOKEN, '0xcond', 'Astralis', false));
+    check('the paper claim still stands', s.hasEnteredBefore(1, TOKEN, true));
 
     // Re-entry is disabled permanently: closing must NOT free the outcome.
     s.recordCopy({
@@ -450,15 +457,15 @@ console.log('\nCopy entry gates');
       sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.4, fillPrice: 0.42,
       usd: 1, shares: 2.38, paper: true, status: 'filled',
     });
-    check('still blocked after the position exists', !s.claimEntry(1, TOKEN, '0xcond', 'Astralis'));
+    check('still blocked after the position exists', !s.claimEntry(1, TOKEN, '0xcond', 'Astralis', true));
 
     // A failed order releases the claim so a later genuine signal can retry.
     const T2 = 'token-faze-2';
-    s.claimEntry(1, T2, '0xcond2', 'FaZe');
-    s.releaseEntry(1, T2);
-    check('a released claim can be retaken', s.claimEntry(1, T2, '0xcond2', 'FaZe'));
+    s.claimEntry(1, T2, '0xcond2', 'FaZe', true);
+    s.releaseEntry(1, T2, true);
+    check('a released claim can be retaken', s.claimEntry(1, T2, '0xcond2', 'FaZe', true));
 
-    check('spend counts only filled copies', Math.abs(s.spentToday(1) - 1) < 1e-9, `got ${s.spentToday(1)}`);
+    check('spend counts only filled copies', Math.abs(s.spentToday(1, true) - 1) < 1e-9, `got ${s.spentToday(1, true)}`);
     check('open positions counted', s.openCopyPositions(1, true) === 1, `got ${s.openCopyPositions(1, true)}`);
 
     // Module flags survive a restart.
@@ -529,10 +536,30 @@ console.log('\nlive ledger: dedicated vs shared account');
     // Dedicated: collateral, sharedAccount=false
     const dedicated = new PaperLedger(s, 2, 100, false, reader, false);
 
-    paper.credit(3, 1);
-    dedicated.credit(3, 1);
-    check('paper credit books realised P&L', Math.abs(s.getRealizedPnl(1) - 2) < 1e-9, `got ${s.getRealizedPnl(1)}`);
-    check('live credit books realised P&L too', Math.abs(s.getRealizedPnl(2) - 2) < 1e-9, `got ${s.getRealizedPnl(2)}`);
+    // Realised P&L comes from the trade rows now. The running counter it
+    // replaced was keyed by bot alone and summed the two books together, so a
+    // promoted bot opened its live account already reporting the paper profit
+    // that had earned it the promotion.
+    const roundTrip = (bot: number, isPaper: boolean, token: string): void => {
+      s.recordCopy({
+        bot, tokenId: token, conditionId: '0xc', outcome: 'R', title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_A, side: 'BUY', sourcePrice: 0.25, fillPrice: 0.25,
+        usd: 1, shares: 4, paper: isPaper, status: 'filled',
+      });
+      s.recordCopy({
+        bot, tokenId: token, conditionId: '0xc', outcome: 'R', title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_A, side: 'SELL', sourcePrice: 0.75, fillPrice: 0.75,
+        usd: 3, shares: 4, paper: isPaper, status: 'filled',
+      });
+    };
+    roundTrip(1, true, 'tok-r1');
+    roundTrip(2, false, 'tok-r2');
+    check('paper realised P&L is derived from the rows', Math.abs(s.realizedPnl(1, true) - 2) < 1e-9, `got ${s.realizedPnl(1, true)}`);
+    check('live realised P&L is derived too', Math.abs(s.realizedPnl(2, false) - 2) < 1e-9, `got ${s.realizedPnl(2, false)}`);
+    check('the books do not bleed into each other', s.realizedPnl(1, false) === 0 && s.realizedPnl(2, true) === 0);
+
+    paper.credit(3);
+    dedicated.credit(3);
     check('paper credit raises the bankroll', Math.abs(paper.balance - 103) < 1e-9, `got ${paper.balance}`);
     check('live credit does NOT touch the virtual bankroll row', Math.abs(dedicated.balance - 100) < 1e-9, `got ${dedicated.balance}`);
 
@@ -564,8 +591,8 @@ console.log('\nlive ledger: dedicated vs shared account');
     // Shared: no collateral in ledger, sharedAccount=true
     const sharedA = new PaperLedger(s, 5, 100, false, undefined, true);
     const sharedB = new PaperLedger(s, 6, 100, false, undefined, true);
-    sharedA.credit(3, 1);
-    s.claimEntry(6, 'tok-shared', '0xc', 'Team');
+    roundTrip(5, false, 'tok-r5'); // gives shared A a realised +$2 from its own rows
+    s.claimEntry(6, 'tok-shared', '0xc', 'Team', false);
     s.recordCopy({
       bot: 6,
       tokenId: 'tok-shared', conditionId: '0xc', outcome: 'Team', title: 't', eventSlug: 'e',
@@ -595,7 +622,7 @@ console.log('\nExit accounting');
     check('bankroll seeds from config', ledger.balance === 100, `got ${ledger.balance}`);
 
     // Enter: 4 shares at 25c for $1.
-    s.claimEntry(1, TOKEN, '0xc', 'Astralis');
+    s.claimEntry(1, TOKEN, '0xc', 'Astralis', true);
     ledger.debit(1);
     s.recordCopy({
       bot: 1,
@@ -606,27 +633,29 @@ console.log('\nExit accounting');
     check('buy debits the bankroll', ledger.balance === 99, `got ${ledger.balance}`);
     check('position is findable', s.findOpenPosition(1, TOKEN, true)?.shares === 4);
     check('counts as one open position', s.openCopyPositions(1, true) === 1);
-    check('spend today is the entry only', Math.abs(s.spentToday(1) - 1) < 1e-9, `got ${s.spentToday(1)}`);
+    check('spend today is the entry only', Math.abs(s.spentToday(1, true) - 1) < 1e-9, `got ${s.spentToday(1, true)}`);
 
     // Exit at 40c: 4 shares -> $1.60, so +$0.60 realised.
     const proceeds = 4 * 0.4;
-    const { balance, realized } = ledger.credit(proceeds, 1);
+    const balance = ledger.credit(proceeds);
     s.recordCopy({
       bot: 1,
       tokenId: TOKEN, conditionId: '', outcome: 'Astralis', title: 't', eventSlug: '',
       sourceWallet: WALLET_C, side: 'SELL', sourcePrice: 0.4, fillPrice: 0.4,
       usd: proceeds, shares: 4, paper: true, status: 'filled',
     });
+    // Read AFTER the row is written - that row is where the figure comes from.
+    const realized = s.realizedPnl(1, true);
     check('sale credits the bankroll', Math.abs(balance - 100.6) < 1e-9, `got ${balance}`);
     check('realised P&L booked', Math.abs(realized - 0.6) < 1e-9, `got ${realized}`);
     check('position no longer open', s.findOpenPosition(1, TOKEN, true) === undefined);
     check('slot freed for a new position', s.openCopyPositions(1, true) === 0, `got ${s.openCopyPositions(1, true)}`);
 
     // The daily cap must not see sale proceeds as spending.
-    check('sale does not inflate spend today', Math.abs(s.spentToday(1) - 1) < 1e-9, `got ${s.spentToday(1)}`);
+    check('sale does not inflate spend today', Math.abs(s.spentToday(1, true) - 1) < 1e-9, `got ${s.spentToday(1, true)}`);
 
     // Re-entry stays barred after a completed round trip.
-    check('cannot re-enter after exiting', !s.claimEntry(1, TOKEN, '0xc', 'Astralis'));
+    check('cannot re-enter after exiting', !s.claimEntry(1, TOKEN, '0xc', 'Astralis', true));
 
     // A loss books negative.
     const T2 = 'tok-exit-2';
@@ -639,9 +668,15 @@ console.log('\nExit accounting');
     });
     // Exit at 10c: 2 shares -> $0.20 against a $1 cost, so -$0.80 on the trade.
     // `credit` reports the RUNNING total, so +0.60 then -0.80 nets to -0.20.
-    const loss = ledger.credit(2 * 0.1, 1);
-    check('a losing exit books a negative', Math.abs(loss.realized - -0.2) < 1e-9, `got ${loss.realized}`);
-    check('bankroll reflects the loss', Math.abs(loss.balance - 99.8) < 1e-9, `got ${loss.balance}`);
+    const lossBalance = ledger.credit(2 * 0.1);
+    s.recordCopy({
+      bot: 1,
+      tokenId: T2, conditionId: '', outcome: 'B', title: 't', eventSlug: '',
+      sourceWallet: WALLET_C, side: 'SELL', sourcePrice: 0.1, fillPrice: 0.1,
+      usd: 2 * 0.1, shares: 2, paper: true, status: 'filled',
+    });
+    check('a losing exit books a negative', Math.abs(s.realizedPnl(1, true) - -0.2) < 1e-9, `got ${s.realizedPnl(1, true)}`);
+    check('bankroll reflects the loss', Math.abs(lossBalance - 99.8) < 1e-9, `got ${lossBalance}`);
 
     // Paper and live ledgers never mix.
     s.recordCopy({
@@ -755,7 +790,7 @@ console.log('\nResolution settlement');
     // Both sides of one market at 50c, $1 each: one must win, one must lose.
     const enter = (token: string, outcome: string) => {
       ledger.debit(1);
-      s.claimEntry(1, token, '0xc', outcome);
+      s.claimEntry(1, token, '0xc', outcome, true);
       s.recordCopy({
         bot: 1,
         tokenId: token, conditionId: '0xc', outcome, title: 't', eventSlug: 'e',
@@ -766,14 +801,16 @@ console.log('\nResolution settlement');
     const settle = (token: string, outcome: string, price: number) => {
       const pos = s.findOpenPosition(1, token, true)!;
       const proceeds = pos.shares * price;
-      const res = ledger.credit(proceeds, pos.cost);
+      const balance = ledger.credit(proceeds);
       s.recordCopy({
         bot: 1,
         tokenId: token, conditionId: '', outcome, title: 't', eventSlug: '',
         sourceWallet: 'resolution', side: 'SELL', sourcePrice: price, fillPrice: price,
         usd: proceeds, shares: pos.shares, paper: true, status: 'filled', detail: 'settled',
       });
-      return res;
+      // Realised is read back from the rows, so the settlement row has to exist
+      // first - the same ordering the runner uses.
+      return { balance, realized: s.realizedPnl(1, true) };
     };
 
     enter('tok-yes', 'Yes');
@@ -789,7 +826,7 @@ console.log('\nResolution settlement');
     // Both sides of one market cost $1 total per pair and pay $1 - net zero.
     check('holding both sides nets to zero', Math.abs(won.realized - 0) < 1e-9, `got ${won.realized}`);
     check('no positions left open', s.openCopyPositions(1, true) === 0);
-    check('settled markets stay barred from re-entry', !s.claimEntry(1, 'tok-no', '0xc', 'No'));
+    check('settled markets stay barred from re-entry', !s.claimEntry(1, 'tok-no', '0xc', 'No', true));
 
     // A 50/50 split resolution returns half.
     enter('tok-split', 'Split');
@@ -1179,7 +1216,7 @@ console.log('\npaper run reset');
   try {
     const ledger = new PaperLedger(s, 1, 100, true);
     const buy = (token: string, usd: number, shares: number, paper = true) => {
-      s.claimEntry(1, token, '0xc', token);
+      s.claimEntry(1, token, '0xc', token, paper);
       s.recordCopy({
         bot: 1,
         tokenId: token, conditionId: '0xc', outcome: token, title: 't', eventSlug: 'e',
@@ -1198,26 +1235,26 @@ console.log('\npaper run reset');
       usd: 3, shares: 4, paper: true, status: 'filled',
     });
     buy('closed', 1, 4);
-    ledger.credit(3, 1);
+    ledger.credit(3);
     buy('live-position', 5, 10, false); // a live row that must survive
 
     check('the run has positions before reset', s.openCopyPositions(1, true) === 2, `got ${s.openCopyPositions(1, true)}`);
-    check('and a realised result', Math.abs(s.getRealizedPnl(1) - 2) < 1e-9, `got ${s.getRealizedPnl(1)}`);
+    check('and a realised result', Math.abs(s.realizedPnl(1, true) - 2) < 1e-9, `got ${s.realizedPnl(1, true)}`);
 
     const cleared = ledger.reset(250);
 
     check('bankroll is the new figure', Math.abs(ledger.balance - 250) < 1e-9, `got ${ledger.balance}`);
     check('start balance moves with it', Math.abs(s.getPaperStart(1, 100) - 250) < 1e-9);
-    check('realised P&L is zeroed', s.getRealizedPnl(1) === 0);
+    check('realised P&L goes with the rows', s.realizedPnl(1, true) === 0);
     // The bug this exists for: money reset, positions left behind.
     check('open positions are gone', s.openCopyPositions(1, true) === 0, `got ${s.openCopyPositions(1, true)}`);
     check('closed trades are gone', s.closedTrades(1, true).length === 0);
     check('rows were actually deleted', cleared.positions === 4, `got ${cleared.positions}`);
-    check('outcomes are re-enterable', s.claimEntry(1, 'open-a', '0xc', 'open-a'));
+    check('outcomes are re-enterable', s.claimEntry(1, 'open-a', '0xc', 'open-a', true));
 
     // A live position and its entry lock must be untouched by a paper reset.
     check('live positions survive', s.openCopyPositions(1, false) === 1, `got ${s.openCopyPositions(1, false)}`);
-    check('live entry stays barred', !s.claimEntry(1, 'live-position', '0xc', 'live-position'));
+    check('live entry stays barred', !s.claimEntry(1, 'live-position', '0xc', 'live-position', false));
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -1297,7 +1334,7 @@ console.log('\nbots are independent');
   const s = new Store(join(dir, 'm2.db'));
   try {
     const buy = (bot: number, token: string, usd: number) => {
-      s.claimEntry(bot, token, '0xc', token);
+      s.claimEntry(bot, token, '0xc', token, true);
       s.recordCopy({
         bot, tokenId: token, conditionId: '0xc', outcome: token, title: 't', eventSlug: 'e',
         sourceWallet: WALLET_C, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5,
@@ -1306,16 +1343,16 @@ console.log('\nbots are independent');
     };
 
     // Both bots want the same outcome, and both get it.
-    check('bot 1 claims the outcome', s.claimEntry(1, 'shared', '0xc', 'X'));
-    check('bot 2 claims it too', s.claimEntry(2, 'shared', '0xc', 'X'));
-    check('but neither can claim twice', !s.claimEntry(1, 'shared', '0xc', 'X'));
+    check('bot 1 claims the outcome', s.claimEntry(1, 'shared', '0xc', 'X', true));
+    check('bot 2 claims it too', s.claimEntry(2, 'shared', '0xc', 'X', true));
+    check('but neither can claim twice', !s.claimEntry(1, 'shared', '0xc', 'X', true));
 
     buy(1, 'tok-a', 5);
     buy(2, 'tok-b', 3);
     check('bot 1 sees only its own position', s.openCopyPositions(1, true) === 1);
     check('bot 2 sees only its own', s.openCopyPositions(2, true) === 1);
-    check("bot 1's spend excludes bot 2's", Math.abs(s.spentToday(1) - 5) < 1e-9, `got ${s.spentToday(1)}`);
-    check("bot 2's spend excludes bot 1's", Math.abs(s.spentToday(2) - 3) < 1e-9, `got ${s.spentToday(2)}`);
+    check("bot 1's spend excludes bot 2's", Math.abs(s.spentToday(1, true) - 5) < 1e-9, `got ${s.spentToday(1, true)}`);
+    check("bot 2's spend excludes bot 1's", Math.abs(s.spentToday(2, true) - 3) < 1e-9, `got ${s.spentToday(2, true)}`);
 
     // Separate bankrolls.
     const l1 = new PaperLedger(s, 1, 100, true);
@@ -1323,16 +1360,26 @@ console.log('\nbots are independent');
     l1.debit(10);
     check('bot 1 bankroll moved', Math.abs(l1.balance - 90) < 1e-9, `got ${l1.balance}`);
     check('bot 2 bankroll untouched', Math.abs(l2.balance - 500) < 1e-9, `got ${l2.balance}`);
-    l2.credit(20, 5);
-    check('realised P&L is per bot', Math.abs(s.getRealizedPnl(2) - 15) < 1e-9 && s.getRealizedPnl(1) === 0);
+    // A closed round trip for bot 2 alone: $5 in, $20 out = +$15 realised.
+    // Left as rows rather than a counter, which is where the figure now comes
+    // from - and bot 1 must see none of it.
+    buy(2, 'tok-c', 5);
+    s.recordCopy({
+      bot: 2, tokenId: 'tok-c', conditionId: '0xc', outcome: 'tok-c', title: 't', eventSlug: 'e',
+      sourceWallet: WALLET_C, side: 'SELL', sourcePrice: 2, fillPrice: 2,
+      usd: 20, shares: 10, paper: true, status: 'filled',
+    });
+    l2.credit(20);
+    check('realised P&L is per bot', Math.abs(s.realizedPnl(2, true) - 15) < 1e-9 && s.realizedPnl(1, true) === 0,
+      `got ${s.realizedPnl(2, true)} / ${s.realizedPnl(1, true)}`);
 
     // Resetting one leaves the other alone.
     l1.reset(100);
     check('reset cleared bot 1', s.openCopyPositions(1, true) === 0);
     check('reset left bot 2 holding', s.openCopyPositions(2, true) === 1, `got ${s.openCopyPositions(2, true)}`);
     check('and left its bankroll', Math.abs(l2.balance - 520) < 1e-9, `got ${l2.balance}`);
-    check('bot 1 can re-enter what it released', s.claimEntry(1, 'tok-a', '0xc', 'tok-a'));
-    check("bot 2's claim survived", !s.claimEntry(2, 'tok-b', '0xc', 'tok-b'));
+    check('bot 1 can re-enter what it released', s.claimEntry(1, 'tok-a', '0xc', 'tok-a', true));
+    check("bot 2's claim survived", !s.claimEntry(2, 'tok-b', '0xc', 'tok-b', true));
 
     // Bot 3 runs LIVE alongside them. Its book must not mix with the paper ones
     // in either direction, or a virtual result could be read as a real one.

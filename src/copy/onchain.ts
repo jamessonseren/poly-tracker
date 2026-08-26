@@ -14,6 +14,32 @@ const log = logger('onchain');
 export const EXCHANGE_ADDRESS = '0xe111180000d2663c0091e4f400237545b87b996b' as const;
 
 /**
+ * The OTHER contract fills arrive through, and the reason a soccer bot can sit
+ * silent for a week while the wallet it follows trades every day.
+ *
+ * Multi-outcome markets - a 3-way match with a draw, anything with more than
+ * two contracts - settle through the neg-risk adapter, which emits the SAME
+ * `OrderFilled` event from a different address. Watching only the CTF exchange
+ * therefore does not lose a few edge cases: measured over 60 recent blocks it
+ * carried 741 fills against the CTF exchange's 4174, and one tracked wallet had
+ * 15 of its last 15 fills here - it was invisible to the copier in full.
+ *
+ * The neg-risk EXCHANGE (0xd91E80cF…) is a third address that this event never
+ * comes from - zero in the same window - so it is deliberately not watched.
+ * `preflight` still checks its allowance, which is a separate question.
+ */
+export const NEG_RISK_ADAPTER = '0xe2222d279d744050d28e00520010520000310f59' as const;
+
+/**
+ * Every address a fill can reach us from.
+ *
+ * Missed fills are not recoverable: alerts have the REST poller behind them,
+ * but the copy module's only source is this subscription, so an address left
+ * off this list is trades that are simply never copied.
+ */
+export const EXCHANGE_ADDRESSES = [EXCHANGE_ADDRESS, NEG_RISK_ADAPTER] as const;
+
+/**
  * The live event shape, which differs from the documented one - it carries a
  * single `tokenId` plus an explicit `side`, rather than maker/taker asset ids.
  *
@@ -253,7 +279,9 @@ export class OnChainWatcher {
     // fields will match, and either is a fill worth copying.
     const stops = (['maker', 'taker'] as const).map((role) =>
       client.watchEvent({
-        address: EXCHANGE_ADDRESS,
+        // Spread, because the constant is a readonly tuple and viem wants a
+        // mutable array. One subscription covers both contracts.
+        address: [...EXCHANGE_ADDRESSES],
         event: ORDER_FILLED,
         args: { [role]: targets } as never,
         // Websocket transports subscribe; http transports fall back to polling.
@@ -291,7 +319,7 @@ export class OnChainWatcher {
 
     log.info(
       `watching ${targets.length} wallet(s) on-chain via ${useWs ? 'websocket' : 'http polling'} ` +
-        `at ${EXCHANGE_ADDRESS.slice(0, 10)}…`,
+        `at ${EXCHANGE_ADDRESSES.map((a) => `${a.slice(0, 10)}…`).join(' + ')}`,
     );
   }
 

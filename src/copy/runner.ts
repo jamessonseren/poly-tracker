@@ -453,7 +453,7 @@ export class CopyRunner {
       positions: this.store.openPositions(bot.cfg.id, bot.cfg.paper).length,
       closed: this.store.closedTrades(bot.cfg.id, bot.cfg.paper).length,
       startBalance: this.store.getPaperStart(bot.cfg.id, bot.cfg.paperStartBalance),
-      realized: this.store.getRealizedPnl(bot.cfg.id),
+      realized: this.store.realizedPnl(bot.cfg.id, bot.cfg.paper),
     };
   }
 
@@ -657,7 +657,7 @@ export class CopyRunner {
       const won = resolution.price >= 0.99;
       const verdict = won ? 'WON' : resolution.price <= 0.01 ? 'LOST' : `SPLIT ${(resolution.price * 100).toFixed(0)}¢`;
 
-      bot.ledger.credit(proceeds, pos.cost);
+      bot.ledger.credit(proceeds);
       this.store.recordCopy({
         bot: bot.cfg.id,
         tokenId: pos.tokenId,

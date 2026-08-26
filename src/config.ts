@@ -464,6 +464,37 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     );
   }
 
+  // A bot-specific key with an inherited funder - or the reverse - is not a
+  // partial override, it is a broken account: the new signer has no authority
+  // over the shared proxy, so every order it sends comes back unauthorised.
+  // Refused here because the symptom (a live bot that logs rejections and
+  // never fills) looks nothing like the cause.
+  if (prefix) {
+    const ownKey = raw(`${prefix}PRIVATE_KEY`) !== undefined;
+    const ownFunder = raw(`${prefix}FUNDER`) !== undefined;
+    if (ownKey !== ownFunder) {
+      const set = ownKey ? 'PRIVATE_KEY' : 'FUNDER';
+      const missing = ownKey ? 'FUNDER' : 'PRIVATE_KEY';
+      throw new ConfigError(
+        `${prefix}${set} is set but ${prefix}${missing} is not.\n` +
+          '  A per-bot account needs BOTH - a signer only has authority over its own funder,\n' +
+          `  so ${prefix}${set} alone would sign for the shared account and every order would\n` +
+          '  be rejected as unauthorised.\n' +
+          `  Set ${prefix}${missing} too, or drop ${prefix}${set} to inherit COPY_PRIVATE_KEY / COPY_FUNDER.`,
+      );
+    }
+    // Its own account but the shared signature type. Types are per ACCOUNT, not
+    // per deployment: a new deposit wallet is type 3 while an older email proxy
+    // is type 1, and inheriting the wrong one fails at authentication.
+    if (ownKey && raw(`${prefix}SIGNATURE_TYPE`) === undefined && raw('COPY_SIGNATURE_TYPE') !== undefined) {
+      console.warn(
+        `WARN  [config] ${prefix}PRIVATE_KEY/${prefix}FUNDER set their own account, but ` +
+          `${prefix}SIGNATURE_TYPE is not - inheriting COPY_SIGNATURE_TYPE=${raw('COPY_SIGNATURE_TYPE')}. ` +
+          'Run `npm run preflight` to confirm that type authenticates for this account.',
+      );
+    }
+  }
+
   const privateKey = pick('PRIVATE_KEY');
   const funderRaw = pick('FUNDER');
   const funder = funderRaw?.toLowerCase();

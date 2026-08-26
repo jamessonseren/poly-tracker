@@ -112,6 +112,29 @@ export class PaperLedger {
     return this.balance + 1e-9 >= usd;
   }
 
+  /**
+   * Cash this bot can actually commit right now, whatever kind of book it is.
+   *
+   * The entry gate consulted the bankroll for PAPER bots only, so a live bot
+   * had no cash check at all: its spending was bounded by the daily limit and
+   * nothing else, and two live bots sharing one funder could each be told they
+   * had a full bankroll while the money behind them was already gone. The
+   * failure surfaced as an exchange rejection per signal.
+   *
+   * Async because a dedicated live bot's answer is on-chain. Open cost comes
+   * straight from the trade rows rather than from marked positions - this sits
+   * on the entry path, and pricing every holding to answer "can I afford one
+   * more dollar" would cost a book request per open position.
+   */
+  async availableCash(): Promise<number> {
+    if (this.paper) return this.balance;
+    if (this.sharedAccount || !this.collateral) {
+      const openCost = this.store.openPositions(this.bot, false).reduce((sum, p) => sum + p.cost, 0);
+      return this.attributedCash(this.store.realizedPnl(this.bot, false), openCost);
+    }
+    return this.onChainCash();
+  }
+
   /** Debit a purchase. Returns the new balance. */
   debit(usd: number): number {
     const next = this.balance - usd;
@@ -120,20 +143,23 @@ export class PaperLedger {
   }
 
   /**
-   * Credit a sale and book the realised P&L against its cost basis.
+   * Credit a sale's proceeds to the virtual bankroll.
    *
-   * Realised P&L is booked either way. The virtual balance is only credited
-   * for paper — live dedicated cash is on-chain; live shared cash is derived
-   * from start + realised − open cost. Crediting the paper_balance row on
-   * live exits (without matching buy debits) was the old unbounded-growth bug.
+   * Realised P&L is NOT booked here any more. It is derived from the trade rows
+   * by `Store.realizedPnl`, so the figure and the trades it describes can no
+   * longer disagree - the running counter this replaced was keyed by bot alone
+   * and summed the paper and live books together.
+   *
+   * The balance is credited for paper only: live dedicated cash is on-chain and
+   * live shared cash is attributed from the rows. Crediting `paper_balance` on
+   * live exits, without matching buy debits, was the old unbounded-growth bug.
    */
-  credit(proceeds: number, costBasis: number): { balance: number; realized: number } {
-    const realized = this.store.addRealizedPnl(this.bot, proceeds - costBasis);
-    if (!this.paper) return { balance: this.balance, realized };
+  credit(proceeds: number): number {
+    if (!this.paper) return this.balance;
 
     const balance = this.balance + proceeds;
     this.store.setPaperBalance(this.bot, balance);
-    return { balance, realized };
+    return balance;
   }
 
   /**
@@ -148,7 +174,7 @@ export class PaperLedger {
     const marketValue = open.reduce((sum, p) => sum + p.value, 0);
     const unrealized = open.reduce((sum, p) => sum + p.unrealized, 0);
     const openCost = open.reduce((sum, p) => sum + p.cost, 0);
-    const realized = this.store.getRealizedPnl(this.bot);
+    const realized = this.store.realizedPnl(this.bot, this.paper);
 
     let balance: number;
     let start: number;
@@ -208,7 +234,8 @@ export class PaperLedger {
     const cleared = this.store.resetPaperRun(this.bot);
     this.store.setPaperBalance(this.bot, to);
     this.store.setMeta(`paper_start_balance_${this.bot}`, String(to));
-    this.store.setMeta(`paper_realized_pnl_${this.bot}`, '0');
+    // Realised P&L needs no zeroing: it is derived from the paper trade rows,
+    // which resetPaperRun has just deleted.
     log.warn(
       `paper run reset to $${to.toFixed(2)} · discarded ${cleared.positions} position row(s), ` +
         `released ${cleared.entries} outcome(s) for re-entry`,

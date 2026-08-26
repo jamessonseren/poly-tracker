@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { logger } from './logger.js';
+import { startOfDayMs } from './time.js';
 import type { EventInfo, MarketPeer, PositionEvent, Side, TrackedEntry } from './types.js';
 
 const log = logger('store');
@@ -127,13 +128,19 @@ export class Store {
       -- Every outcome the copy module has ever entered. Re-entry is refused
       -- forever, so this is an append-only ledger rather than open positions:
       -- closing a position must not make it eligible again.
+      -- The paper flag is part of the key, not a detail. Without it a bot
+      -- promoted from paper to real money inherits a permanent blocklist of
+      -- every outcome it ever simulated, so its first live week is spent
+      -- declining the very signals that earned it the promotion. The two books
+      -- are separate ledgers and their claims are separate too.
       CREATE TABLE IF NOT EXISTS copy_entered (
         bot           INTEGER NOT NULL,
         token_id      TEXT    NOT NULL,
         condition_id  TEXT    NOT NULL,
         outcome       TEXT    NOT NULL,
+        paper         INTEGER NOT NULL DEFAULT 1,
         entered_at    INTEGER NOT NULL,
-        PRIMARY KEY (bot, token_id)
+        PRIMARY KEY (bot, token_id, paper)
       );
 
       -- What the COPIED wallet holds of each outcome, accumulated from the
@@ -207,6 +214,63 @@ export class Store {
 
     this.migrateCopyToBots();
     this.migrateEventScope();
+    this.migrateEnteredPaper();
+  }
+
+  /**
+   * Split existing entry claims into paper and live.
+   *
+   * sqlite cannot add a column to a primary key in place, so the table is
+   * rebuilt. The old rows do not say which book they belong to, and guessing
+   * wrong in one direction is expensive: read a LIVE claim as paper and the bot
+   * may re-enter an outcome it already holds with real money, doubling the
+   * position. So the flag is recovered from `copy_positions` where a matching
+   * row exists, and where none does the claim is written for BOTH books - which
+   * preserves exactly the behaviour those rows have today (blocked either way)
+   * rather than inventing a permission that was never granted.
+   */
+  private migrateEnteredPaper(): void {
+    const cols = this.db.prepare('PRAGMA table_info(copy_entered)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'paper')) return;
+
+    const before = (this.db.prepare('SELECT COUNT(*) AS n FROM copy_entered').get() as { n: number }).n;
+    log.warn(`splitting ${before} entry claim(s) into paper and live books`);
+
+    this.db.transaction(() => {
+      this.db.exec(`
+        ALTER TABLE copy_entered RENAME TO copy_entered_old;
+        CREATE TABLE copy_entered (
+          bot           INTEGER NOT NULL,
+          token_id      TEXT    NOT NULL,
+          condition_id  TEXT    NOT NULL,
+          outcome       TEXT    NOT NULL,
+          paper         INTEGER NOT NULL DEFAULT 1,
+          entered_at    INTEGER NOT NULL,
+          PRIMARY KEY (bot, token_id, paper)
+        );
+
+        -- Claims we can attribute: take the book(s) the positions are actually in.
+        INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, paper, entered_at)
+        SELECT e.bot, e.token_id, e.condition_id, e.outcome, p.paper, e.entered_at
+          FROM copy_entered_old e
+          JOIN copy_positions p ON p.bot = e.bot AND p.token_id = e.token_id
+         GROUP BY e.bot, e.token_id, p.paper;
+
+        -- Claims with no position behind them (a released order, or an entry
+        -- whose rows were pruned): keep both books barred, as they are now.
+        INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, paper, entered_at)
+        SELECT e.bot, e.token_id, e.condition_id, e.outcome, 1, e.entered_at FROM copy_entered_old e
+         WHERE NOT EXISTS (SELECT 1 FROM copy_positions p WHERE p.bot = e.bot AND p.token_id = e.token_id);
+        INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, paper, entered_at)
+        SELECT e.bot, e.token_id, e.condition_id, e.outcome, 0, e.entered_at FROM copy_entered_old e
+         WHERE NOT EXISTS (SELECT 1 FROM copy_positions p WHERE p.bot = e.bot AND p.token_id = e.token_id);
+
+        DROP TABLE copy_entered_old;
+      `);
+    })();
+
+    const after = (this.db.prepare('SELECT COUNT(*) AS n FROM copy_entered').get() as { n: number }).n;
+    log.info(`entry claims migrated: ${before} row(s) -> ${after}`);
   }
 
   /**
@@ -303,8 +367,12 @@ export class Store {
   // ── copy trading ──────────────────────────────────────────────────────
 
   /** Has this outcome ever been entered? Re-entry is permanently refused. */
-  hasEnteredBefore(bot: number, tokenId: string): boolean {
-    return this.db.prepare('SELECT 1 FROM copy_entered WHERE bot = ? AND token_id = ?').get(bot, tokenId) !== undefined;
+  hasEnteredBefore(bot: number, tokenId: string, paper: boolean): boolean {
+    return (
+      this.db
+        .prepare('SELECT 1 FROM copy_entered WHERE bot = ? AND token_id = ? AND paper = ?')
+        .get(bot, tokenId, paper ? 1 : 0) !== undefined
+    );
   }
 
   /**
@@ -313,18 +381,21 @@ export class Store {
    * The insert IS the claim, so two signals arriving in the same tick cannot
    * both pass the check and open two positions in one market.
    */
-  claimEntry(bot: number, tokenId: string, conditionId: string, outcome: string): boolean {
+  claimEntry(bot: number, tokenId: string, conditionId: string, outcome: string, paper: boolean): boolean {
     const res = this.db
       .prepare(
-        'INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, entered_at) VALUES (?, ?, ?, ?, ?)',
+        'INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, paper, entered_at)' +
+          ' VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(bot, tokenId, conditionId, outcome, Date.now());
+      .run(bot, tokenId, conditionId, outcome, paper ? 1 : 0, Date.now());
     return res.changes > 0;
   }
 
   /** Undo a claim when the order never actually went through. */
-  releaseEntry(bot: number, tokenId: string): void {
-    this.db.prepare('DELETE FROM copy_entered WHERE bot = ? AND token_id = ?').run(bot, tokenId);
+  releaseEntry(bot: number, tokenId: string, paper: boolean): void {
+    this.db
+      .prepare('DELETE FROM copy_entered WHERE bot = ? AND token_id = ? AND paper = ?')
+      .run(bot, tokenId, paper ? 1 : 0);
   }
 
   recordCopy(row: {
@@ -379,15 +450,16 @@ export class Store {
    * BUY only: sell rows carry their proceeds in the same column, and counting
    * those as spending would let a round trip burn the daily budget twice.
    */
-  spentToday(bot: number): number {
-    const midnight = new Date();
-    midnight.setHours(0, 0, 0, 0);
+  spentToday(bot: number, paper: boolean): number {
     const row = this.db
       .prepare(
         "SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions" +
-          " WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND created_at >= ?",
+          " WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ? AND created_at >= ?",
       )
-      .get(bot, midnight.getTime()) as { usd: number };
+      // Scoped to the book, so simulated spending cannot eat a real daily
+      // limit on the day a bot is promoted - and midnight is the operator's,
+      // not the host's.
+      .get(bot, paper ? 1 : 0, startOfDayMs()) as { usd: number };
     return row?.usd ?? 0;
   }
 
@@ -437,15 +509,38 @@ export class Store {
     return Number(this.getMeta(`paper_start_balance_${bot}`) ?? fallback);
   }
 
-  /** Realised P&L booked so far, kept separately from the balance. */
-  getRealizedPnl(bot: number): number {
-    return Number(this.getMeta(`paper_realized_pnl_${bot}`) ?? '0');
-  }
-
-  addRealizedPnl(bot: number, delta: number): number {
-    const next = this.getRealizedPnl(bot) + delta;
-    this.setMeta(`paper_realized_pnl_${bot}`, String(next));
-    return next;
+  /**
+   * Realised P&L for one book, derived from the trade rows themselves.
+   *
+   * This used to be a running counter in `meta`, keyed by bot alone - so it
+   * summed paper and live together while `closedTrades` filtered them apart,
+   * and the two disagreed the moment a bot was promoted: a live account that
+   * had never traded opened reporting the paper profit that earned it the
+   * promotion. One number cannot describe two ledgers.
+   *
+   * Deriving it removes the disagreement rather than patching it, because the
+   * rows are the same rows `closedTrades` reads. Cost basis is attributed
+   * proportionally - `cost x sold/bought` - which is exactly what the exit path
+   * books at the time, so a position closed in several partial sales totals the
+   * same either way. Settlement rows are ordinary SELLs, so redemptions count
+   * without a special case.
+   */
+  realizedPnl(bot: number, paper: boolean): number {
+    const row = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(s.proceeds - b.cost * MIN(1.0, s.sold / b.shares)), 0) AS pnl
+           FROM (SELECT token_id, SUM(shares) AS shares, SUM(usd) AS cost
+                   FROM copy_positions
+                  WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ?
+                  GROUP BY token_id) b
+           JOIN (SELECT token_id, SUM(shares) AS sold, SUM(usd) AS proceeds
+                   FROM copy_positions
+                  WHERE status = 'filled' AND side = 'SELL' AND bot = ? AND paper = ?
+                  GROUP BY token_id) s ON s.token_id = b.token_id
+          WHERE b.shares > 0`,
+      )
+      .get(bot, paper ? 1 : 0, bot, paper ? 1 : 0) as { pnl: number } | undefined;
+    return row?.pnl ?? 0;
   }
 
   /** Our open position in one outcome, or undefined if we hold none. */
@@ -519,15 +614,10 @@ export class Store {
   resetPaperRun(bot: number): { positions: number; entries: number } {
     return this.db.transaction(() => {
       const positions = this.db.prepare('DELETE FROM copy_positions WHERE bot = ? AND paper = 1').run(bot).changes;
-      // Only this bot's claims, and only where it holds no live position on the
-      // same outcome - a paper reset must never unlock a real one.
-      const entries = this.db
-        .prepare(
-          `DELETE FROM copy_entered
-            WHERE bot = ?
-              AND token_id NOT IN (SELECT token_id FROM copy_positions WHERE bot = ? AND paper = 0)`,
-        )
-        .run(bot, bot).changes;
+      // Only this bot's PAPER claims. The live book keeps its own rows now, so
+      // a paper reset can no longer reach them at all - the `paper = 1` filter
+      // is what the old NOT IN subquery was approximating.
+      const entries = this.db.prepare('DELETE FROM copy_entered WHERE bot = ? AND paper = 1').run(bot).changes;
       return { positions, entries };
     })();
   }
