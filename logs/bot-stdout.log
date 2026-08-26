@@ -1,0 +1,111 @@
+2026-08-20 08:41:40 INFO  [main] ────────────────────────────────────────────────────────────
+2026-08-20 08:41:40 INFO  [main] Polymarket esports tracker
+2026-08-20 08:41:40 INFO  [main]   wallets:   10
+2026-08-20 08:41:40 INFO  [main]   scope:     both — esports [esports] + sports [sports]
+2026-08-20 08:41:40 INFO  [main]   min size:  $100
+2026-08-20 08:41:40 INFO  [main]   sells:     tracked
+2026-08-20 08:41:40 INFO  [main]   poll:      10000ms
+2026-08-20 08:41:40 INFO  [main]   merge win: 30000ms
+2026-08-20 08:41:40 INFO  [main]   overlap:   3600000ms
+2026-08-20 08:41:40 INFO  [main]   timezone:  America/Sao_Paulo
+2026-08-20 08:41:40 INFO  [main]   dry run:   false
+2026-08-20 08:41:40 INFO  [main] ────────────────────────────────────────────────────────────
+2026-08-20 08:41:41 INFO  [main] Telegram ok: @poly_tracker_rio_bot → RIO_Alert
+2026-08-20 08:41:41 INFO  [store] sqlite ready at D:\RJH\run\poly-tracker\data\poly-bot.db
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\solo-c65-paper.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\consensus3-paper.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\solo-b58-real.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\consensus3-fast-paper.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\solo-a9c-paper.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\third-hold-soccer-c72-paper.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\third-hold-soccer-04d-paper.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\third-hold-mlbufc-823-paper.log
+2026-08-20 08:41:41 INFO  [tradelog] trade log: D:\RJH\run\poly-tracker\logs\third-hold-tennis-e30-paper.log
+2026-08-20 08:41:41 INFO  [main]   alerts:    on
+2026-08-20 08:41:41 INFO  [main]   copy:      on · 9 bot(s), 1 live
+2026-08-20 08:41:41 INFO  [main]   copying:   10 wallet(s) · $1/entry
+2026-08-20 08:41:41 INFO  [commands] listening for commands from 1 admin(s)
+2026-08-20 08:41:41 INFO  [copy] rpc verified: Polygon (137) · websocket
+2026-08-20 08:41:41 INFO  [onchain] watching 10 wallet(s) on-chain via websocket at 0xe1111800…
+2026-08-20 08:41:41 INFO  [copy] copy module started · 9 bot(s) · 1 LIVE
+2026-08-20 08:41:41 INFO  [copy]   solo-c65 [paper]: mirror · 1 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\solo-c65-paper.log
+2026-08-20 08:41:41 INFO  [copy]   consensus3 [paper]: consensus (3+ of 4) · 4 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\consensus3-paper.log
+2026-08-20 08:41:41 INFO  [copy]   solo-b58 [LIVE]: mirror · 1 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\solo-b58-real.log
+2026-08-20 08:41:41 INFO  [copy]   consensus3-fast [paper]: consensus (3+ of 4) · 4 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\consensus3-fast-paper.log
+2026-08-20 08:41:41 INFO  [copy]   solo-a9c [paper]: mirror · 1 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\solo-a9c-paper.log
+2026-08-20 08:41:41 INFO  [copy]   third-hold-soccer-c72 [paper]: mirror · 1 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\third-hold-soccer-c72-paper.log
+2026-08-20 08:41:41 INFO  [copy]   third-hold-soccer-04d [paper]: mirror · 1 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\third-hold-soccer-04d-paper.log
+2026-08-20 08:41:41 INFO  [copy]   third-hold-mlbufc-823 [paper]: mirror · 1 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\third-hold-mlbufc-823-paper.log
+2026-08-20 08:41:41 INFO  [copy]   third-hold-tennis-e30 [paper]: mirror · 1 wallet(s) · 1/entry · bankroll 100 · on · D:\RJH\run\poly-tracker\logs\third-hold-tennis-e30-paper.log
+2026-08-20 08:41:41 INFO  [tracker] tracking trades newer than 2026-08-20 06:11 GMT-3
+2026-08-20 08:41:41 INFO  [tracker] resumed 1 in-progress alert(s) from before the restart
+2026-08-20 08:41:41 INFO  [onchain] watching 10 wallet(s) on-chain via websocket at 0xe1111800…
+2026-08-20 08:41:41 INFO  [tracker] alert chain feed live · 10 wallet(s) · websocket · REST poller retained as backfill
+2026-08-20 08:41:41 INFO  [tracker] polling 10 wallet(s) every 10000ms
+2026-08-20 08:43:02 INFO  [tracker] consensus: 3 targets on "Nongshim Red Force" in LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group (new=false)
+2026-08-20 08:43:02 INFO  [tracker] SELL Nongshim Red Force · 7341.98 sh @ 0.495 ($3634.28) · hub-e36 · LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group
+2026-08-20 08:48:53 INFO  [copy] [consensus3] skip hub-e36 BUY @ 60.0¢ — 1 of 3 wallets on Kiwoom DRX within 180m — waiting for agreement
+2026-08-20 08:48:53 INFO  [copy] [consensus3-fast] skip hub-e36 BUY @ 60.0¢ — 1 of 3 wallets on Kiwoom DRX within 15m — waiting for agreement
+2026-08-20 08:48:54 INFO  [copy] [consensus3] skip hub-e36 SELL @ 37.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:48:54 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 37.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:48:54 INFO  [copy] [consensus3] skip hub-e36 BUY @ 63.0¢ — 1 of 3 wallets on Kiwoom DRX within 180m — waiting for agreement
+2026-08-20 08:48:54 INFO  [copy] [consensus3-fast] skip hub-e36 BUY @ 63.0¢ — 1 of 3 wallets on Kiwoom DRX within 15m — waiting for agreement
+2026-08-20 08:48:54 INFO  [copy] [consensus3] skip hub-e36 SELL @ 37.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:48:54 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 37.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:02 INFO  [tracker] fast alert: BUY Kiwoom DRX · 4438.49 sh (still filling) · hub-e36
+2026-08-20 08:49:03 INFO  [tracker] fast alert: SELL Nongshim Red Force · 4326.08 sh (still filling) · hub-e36
+2026-08-20 08:49:18 INFO  [copy] [consensus3] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:18 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:18 INFO  [copy] [consensus3] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:18 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:19 INFO  [copy] [consensus3] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:19 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:21 INFO  [copy] [consensus3] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:21 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:21 INFO  [copy] [consensus3] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:21 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:22 INFO  [copy] [consensus3] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:22 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:22 INFO  [copy] [consensus3] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:22 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:22 INFO  [tracker] fast alert: SELL Kiwoom DRX · 220.43 sh (still filling) · hub-e36
+2026-08-20 08:49:32 INFO  [tracker] hub-e36 add #2 on Kiwoom DRX · 11532.07 sh across 2 orders
+2026-08-20 08:49:32 INFO  [tracker] consensus: 3 targets on "Kiwoom DRX" in LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group (new=false)
+2026-08-20 08:49:32 INFO  [tracker] BUY Kiwoom DRX · 4438.49 sh @ 0.629 ($2792.88) · hub-e36 · LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group
+2026-08-20 08:49:33 INFO  [tracker] consensus: 3 targets on "Nongshim Red Force" in LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group (new=false)
+2026-08-20 08:49:33 INFO  [tracker] SELL Nongshim Red Force · 4326.08 sh @ 0.370 ($1600.65) · hub-e36 · LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group
+2026-08-20 08:49:37 INFO  [copy] [consensus3] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:37 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:39 INFO  [copy] [consensus3] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:49:39 INFO  [copy] [consensus3-fast] skip hub-e36 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:50:12 INFO  [tracker] consensus: 3 targets on "Kiwoom DRX" in LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group (new=false)
+2026-08-20 08:50:12 INFO  [tracker] SELL Kiwoom DRX · 4438.47 sh @ 0.595 ($2640.89) · hub-e36 · LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group
+2026-08-20 08:51:13 INFO  [copy] [consensus3] skip second-hold-b58 BUY @ 40.3¢ — 2 of 3 wallets on Kiwoom DRX within 180m — waiting for agreement
+2026-08-20 08:51:14 INFO  [clob] clob v2 ready · signer 0xeF41C02b… · funder 0xb2b6d840… · sigType 3
+2026-08-20 08:51:14 INFO  [copy] [solo-b58] FILLED second-hold-b58 BUY · $1.00 · bought at 40.0¢ (slip -0.3¢) · 13ms after block
+2026-08-20 08:51:14 INFO  [ledger] live baseline for bot 3 recorded at $9.99
+2026-08-20 08:51:15 INFO  [copy] [consensus3-fast] skip second-hold-b58 BUY @ 40.3¢ — 2 of 3 wallets on Kiwoom DRX within 15m — waiting for agreement
+2026-08-20 08:51:15 INFO  [copy] [consensus3] skip second-hold-b58 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [solo-b58] skip second-hold-b58 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [consensus3-fast] skip second-hold-b58 SELL @ 60.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [consensus3] skip second-hold-b58 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [solo-b58] skip second-hold-b58 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [consensus3-fast] skip second-hold-b58 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [consensus3] skip second-hold-b58 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [solo-b58] skip second-hold-b58 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:15 INFO  [copy] [consensus3-fast] skip second-hold-b58 SELL @ 59.0¢ — sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:51:23 INFO  [tracker] fast alert: BUY Kiwoom DRX · 4878.04 sh (still filling) · second-hold-b58
+2026-08-20 08:51:23 INFO  [tracker] fast alert: SELL Nongshim Red Force · 4878.04 sh (still filling) · second-hold-b58
+2026-08-20 08:51:52 INFO  [tracker] second-hold-b58 add #2 on Kiwoom DRX · 10141.18 sh across 2 orders
+2026-08-20 08:51:52 INFO  [tracker] consensus: 5 targets on "Kiwoom DRX" in LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group (new=false)
+2026-08-20 08:51:52 INFO  [tracker] BUY Kiwoom DRX · 4878.04 sh @ 0.403 ($1964.47) · second-hold-b58 · LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group
+2026-08-20 08:51:53 INFO  [tracker] consensus: 5 targets on "Nongshim Red Force" in LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group (new=false)
+2026-08-20 08:51:53 INFO  [tracker] SELL Nongshim Red Force · 4878.04 sh @ 0.597 ($2913.57) · second-hold-b58 · LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK Round 3-4 Rise Group

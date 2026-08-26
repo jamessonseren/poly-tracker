@@ -1,0 +1,582 @@
+
+──── session start · LIVE · 2026-08-20 06:11 GMT-3 ────
+
+──── session start · LIVE · 2026-08-20 06:33 GMT-3 ────
+2026-08-20 06:33 GMT-3 MARK                                                                │ bal    $9.99 eq    $9.99 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 07:25 GMT-3 SKIP   Kiwoom DRX           │ LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK R… │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-20 07:25 GMT-3 FAIL   Nongshim Red Force                                           │ LoL: Nongshim Red Force vs Kiwoom DRX (BO3) - LCK R… │ second-hold-b58 · 201ms · invalid order version, please use the latest clob-client │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 07:33 GMT-3 MARK                                                                │ bal    $9.99 eq    $9.99 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 07:50 GMT-3 SKIP   Kiwoom DRX           │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 1 Winn… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-20 07:50 GMT-3 SKIP   Nongshim Red Force   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 1 Winn… │ book price 91.0¢ is above MAX_BUY_PRICE  ×2 over 1m
+2026-08-20 07:50 GMT-3 FAIL   Nongshim Red Force                                           │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 1 Winn… │ second-hold-b58 · 0ms · invalid order version, please use the latest clob-client │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 07:50 GMT-3 FAIL   Nongshim Red Force                                           │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 1 Winn… │ second-hold-b58 · 531ms · invalid order version, please use the latest clob-client │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+
+──── session start · LIVE · 2026-08-20 08:32 GMT-3 ────
+2026-08-20 08:32 GMT-3 MARK                                                                │ bal    $9.99 eq    $9.99 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 08:37 GMT-3 SKIP   Nongshim Red Force   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 74ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 SKIP   Nongshim Red Force   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 1117ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 SKIP   Nongshim Red Force   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 1400ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 SKIP   Nongshim Red Force   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 404ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 690ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 978ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 3849ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 4303ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 3052ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:37 GMT-3 FAIL   Kiwoom DRX                                                   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 4472ms · maker address not allowed, please use the deposit wallet flow │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+
+──── session start · LIVE · 2026-08-20 08:41 GMT-3 ────
+2026-08-20 08:41 GMT-3 MARK                                                                │ bal    $9.99 eq    $9.99 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+
+---- measure reset � LIVE � 2026-08-20 07:48 ----
+cleared failed rows + live PnL baseline (fresh window)
+
+2026-08-20 08:51 GMT-3 BUY    Kiwoom DRX            40.0¢     $1.00     2.50sh  slip -0.3¢ │ bal    $9.99 eq   $10.96 pnl  +$0.97 │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ second-hold-b58 · 13ms · bought at 40.0¢ (slip -0.3¢) │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 08:51 GMT-3 SKIP   Nongshim Red Force   │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+
+──── session start · LIVE · 2026-08-20 08:52 GMT-3 ────
+2026-08-20 08:52 GMT-3 MARK                                                                │ bal    $8.96 eq    $9.71 pnl  -$0.28 │ real +$0.00 · open -$0.25 · 1 position · mark-to-market
+
+──── session start · LIVE · 2026-08-20 08:53 GMT-3 ────
+2026-08-20 08:53 GMT-3 MARK                                                                │ bal    $8.96 eq    $9.66 pnl  -$0.33 │ real +$0.00 · open -$0.30 · 1 position · mark-to-market
+
+──── session start · LIVE · 2026-08-20 09:10 GMT-3 ────
+2026-08-20 09:10 GMT-3 MARK                                                                │ bal    $8.96 eq    $8.96 pnl  -$1.03 │ real +$0.00 · open -$1.00 · 1 position · mark-to-market
+
+──── session start · LIVE · 2026-08-20 09:14 GMT-3 ────
+2026-08-20 09:14 GMT-3 MARK                                                                │ bal    $8.96 eq    $8.96 pnl  -$1.03 │ real +$0.00 · open -$1.00 · 1 position · mark-to-market
+2026-08-20 09:39 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ they committed $3.00 in 15m, below its MIN_COPY_USD ($25)
+2026-08-20 09:39 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ they committed $3.25 in 15m, below its MIN_COPY_USD ($25)
+2026-08-20 09:39 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ they committed $10.75 in 15m, below its MIN_COPY_USD ($25)
+2026-08-20 09:39 GMT-3 BUY    Bilibili Gaming       22.0¢     $1.00     4.55sh  slip +2.0¢ │ bal    $8.96 eq    $9.87 pnl  -$0.12 │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ second-hold-b58 · 0ms · bought at 22.0¢ (slip 2.0¢) │ https://polymarket.com/event/lol-lgd-blg-2026-08-20
+2026-08-20 09:39 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×24 over 3m
+2026-08-20 09:43 GMT-3 SKIP   LGD Gaming           │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 09:43 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-20 09:43 GMT-3 SKIP   LGD Gaming           │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 09:43 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-20 09:43 GMT-3 SKIP   LGD Gaming           │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 09:43 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-20 09:43 GMT-3 SKIP   LGD Gaming           │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×6 over 1m
+2026-08-20 09:43 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-20 10:14 GMT-3 MARK                                                                │ bal    $7.92 eq    $7.92 pnl  -$2.07 │ real +$0.00 · open -$2.00 · 2 positions · mark-to-market
+
+──── session start · LIVE · 2026-08-20 10:32 GMT-3 ────
+2026-08-20 10:32 GMT-3 MARK                                                                │ bal    $7.92 eq    $7.92 pnl  -$2.07 │ real +$0.00 · open -$2.00 · 2 positions · mark-to-market
+2026-08-20 10:34 GMT-3 SKIP   Bilibili Gaming      │ LoL: LGD Gaming vs Bilibili Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×9 over 3m
+2026-08-20 11:03 GMT-3 BUY    Team Falcons          61.0¢     $1.00     1.64sh  slip +2.0¢ │ bal    $8.03 eq    $9.02 pnl  -$0.97 │ Dota 2: Nigma Galaxy vs Team Falcons - Game 1 Winner │ second-hold-b58 · 0ms · bought at 61.0¢ (slip 2.0¢) │ https://polymarket.com/event/dota2-ngx-flc-2026-08-20
+2026-08-20 11:03 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-20 11:03 GMT-3 SKIP   Nigma Galaxy         │ Dota 2: Nigma Galaxy vs Team Falcons - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-20 11:03 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×8 over 4m
+2026-08-20 11:32 GMT-3 MARK                                                                │ bal    $7.01 eq    $8.65 pnl  -$1.34 │ real +$0.00 · open -$1.36 · 3 positions · mark-to-market
+2026-08-20 12:02 GMT-3 REDEEM Kiwoom DRX             0.0¢     $0.00     2.50sh             │ bal    $7.01 eq    $8.65 pnl  -$1.34 │ LoL: Nongshim Red Force vs Kiwoom DRX - Game 2 Winn… │ LOST · -$1.00 │ https://polymarket.com/event/lol-ns-drx-2026-08-20
+2026-08-20 12:02 GMT-3 MARK                                                                │ bal    $7.01 eq    $8.65 pnl  -$1.34 │ real -$1.00 · open -$0.36 · 2 positions · 1 settled
+2026-08-20 12:32 GMT-3 MARK                                                                │ bal    $7.01 eq    $8.65 pnl  -$1.34 │ real -$1.00 · open -$0.36 · 2 positions · mark-to-market
+2026-08-20 13:21 GMT-3 BUY    Team Falcons          59.0¢     $1.00     1.69sh  slip +1.0¢ │ bal    $7.01 eq    $9.63 pnl  -$0.35 │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ second-hold-b58 · 0ms · bought at 59.0¢ (slip 1.0¢) │ https://polymarket.com/event/dota2-ngx-flc-2026-08-20
+2026-08-20 13:23 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)  ×4 over 5m
+2026-08-20 13:32 GMT-3 REDEEM Team Falcons         100.0¢     $1.64     1.64sh             │ bal    $7.63 eq    $8.65 pnl  -$1.34 │ Dota 2: Nigma Galaxy vs Team Falcons - Game 1 Winner │ WON · +$0.64 │ https://polymarket.com/event/dota2-ngx-flc-2026-08-20
+2026-08-20 13:32 GMT-3 MARK                                                                │ bal    $7.63 eq    $8.65 pnl  -$1.34 │ real -$0.36 · open -$0.98 · 2 positions · 1 settled
+2026-08-20 13:41 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)
+2026-08-20 13:41 GMT-3 SKIP   Nigma Galaxy         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 13:41 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)
+2026-08-20 13:41 GMT-3 SKIP   Nigma Galaxy         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 13:41 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)
+2026-08-20 13:41 GMT-3 SKIP   Nigma Galaxy         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-20 13:41 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)
+2026-08-20 13:41 GMT-3 SKIP   Nigma Galaxy         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 13:41 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)
+2026-08-20 13:41 GMT-3 SKIP   Nigma Galaxy         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 13:41 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)
+2026-08-20 13:41 GMT-3 SKIP   Nigma Galaxy         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-20 13:41 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ already entered this outcome once (re-entry disabled)  ×4 over 1m
+2026-08-20 13:47 GMT-3 SKIP   Team Falcons         │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ sell ignored (COPY_EXIT_MODE=manual)  ×19 over 5m
+2026-08-20 14:02 GMT-3 REDEEM Bilibili Gaming        0.0¢     $0.00     4.55sh             │ bal    $8.73 eq    $9.14 pnl  -$0.85 │ LoL: LGD Gaming vs Bilibili Gaming - Game 1 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-lgd-blg-2026-08-20
+2026-08-20 14:02 GMT-3 MARK                                                                │ bal    $8.73 eq    $9.14 pnl  -$0.85 │ real -$1.36 · open -$0.59 · 1 position · 1 settled
+2026-08-20 14:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$1.36 · open -$1.00 · 1 position · mark-to-market
+2026-08-20 15:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$1.36 · open -$1.00 · 1 position · mark-to-market
+2026-08-20 16:32 GMT-3 REDEEM Team Falcons           0.0¢     $0.00     1.69sh             │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ Dota 2: Nigma Galaxy vs Team Falcons (BO3) - The In… │ LOST · -$1.00 │ https://polymarket.com/event/dota2-ngx-flc-2026-08-20
+2026-08-20 16:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · 1 settled
+2026-08-20 17:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 18:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 19:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 20:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 21:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 22:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-20 23:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-21 00:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-21 01:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-21 02:32 GMT-3 MARK                                                                │ bal    $8.73 eq    $8.73 pnl  -$1.26 │ real -$2.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-21 03:01 GMT-3 SKIP   T1 Academy           │ LoL: Nongshim Esports Academy vs T1 Academy - Game … │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 03:01 GMT-3 BUY    Nongshim Esports Ac…  31.0¢     $1.00     3.23sh  slip +4.1¢ │ bal    $8.73 eq    $9.63 pnl  -$0.35 │ LoL: Nongshim Esports Academy vs T1 Academy - Game … │ second-hold-b58 · 33ms · bought at 31.0¢ (slip 4.1¢) │ https://polymarket.com/event/lol-nsea-t1a-2026-08-21
+2026-08-21 03:01 GMT-3 SKIP   T1 Academy           │ LoL: Nongshim Esports Academy vs T1 Academy - Game … │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-21 03:02 GMT-3 SKIP   Nongshim Esports Ac… │ LoL: Nongshim Esports Academy vs T1 Academy - Game … │ already entered this outcome once (re-entry disabled)  ×14 over 1m
+2026-08-21 03:32 GMT-3 MARK                                                                │ bal    $7.69 eq    $7.69 pnl  -$2.29 │ real -$2.36 · open -$1.00 · 1 position · mark-to-market
+2026-08-21 04:30 GMT-3 BUY    EDward Gaming         55.0¢     $1.00     1.82sh  slip +0.0¢ │ bal    $7.69 eq    $8.66 pnl  -$1.33 │ LoL: EDward Gaming vs ThunderTalk Gaming - Game 1 W… │ second-hold-b58 · 5ms · bought at 55.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-edg-tt-2026-08-21
+2026-08-21 04:30 GMT-3 SKIP   EDward Gaming        │ LoL: EDward Gaming vs ThunderTalk Gaming - Game 1 W… │ already entered this outcome once (re-entry disabled)
+2026-08-21 04:32 GMT-3 MARK                                                                │ bal    $6.67 eq    $8.16 pnl  -$1.82 │ real -$2.36 · open -$0.51 · 2 positions · mark-to-market
+2026-08-21 05:09 GMT-3 BUY    BNK FEARX             49.0¢     $1.00     2.04sh  slip +0.0¢ │ bal    $6.67 eq    $9.47 pnl  -$0.52 │ LoL: HANJIN BRION vs BNK FEARX - Game 1 Winner │ second-hold-b58 · 0ms · bought at 49.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-bro2-fox1-2026-08-21
+2026-08-21 05:09 GMT-3 SKIP   HANJIN BRION         │ LoL: HANJIN BRION vs BNK FEARX - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 3m
+2026-08-21 05:32 GMT-3 MARK                                                                │ bal    $5.65 eq    $8.46 pnl  -$1.52 │ real -$2.36 · open -$0.18 · 3 positions · mark-to-market
+2026-08-21 05:45 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×22 over 2m
+2026-08-21 06:07 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 06:07 GMT-3 BUY    HANJIN BRION          48.0¢     $1.00     2.08sh  slip +0.0¢ │ bal    $5.65 eq   $10.48 pnl  +$0.50 │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ second-hold-b58 · 32ms · bought at 48.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-bro2-fox1-2026-08-21
+2026-08-21 06:07 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-21 06:07 GMT-3 SKIP   HANJIN BRION         │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 06:07 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-21 06:28 GMT-3 SKIP   HANJIN BRION         │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ they committed $1.75 in 15m, below its MIN_COPY_USD ($25)
+2026-08-21 06:28 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-21 06:28 GMT-3 SKIP   HANJIN BRION         │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ they committed $5.25 in 15m, below its MIN_COPY_USD ($25)
+2026-08-21 06:28 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 06:28 GMT-3 SKIP   HANJIN BRION         │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 06:28 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 06:28 GMT-3 SKIP   HANJIN BRION         │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 06:28 GMT-3 SKIP   BNK FEARX            │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 5m
+2026-08-21 06:32 GMT-3 MARK                                                                │ bal    $4.62 eq    $9.06 pnl  -$0.93 │ real -$2.36 · open +$0.44 · 4 positions · mark-to-market
+2026-08-21 06:49 GMT-3 SKIP   Anyone's Legend      │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 06:49 GMT-3 BUY    Team WE               44.0¢     $1.00     2.27sh  slip +2.0¢ │ bal    $4.62 eq   $12.54 pnl  +$2.55 │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ second-hold-b58 · 0ms · bought at 44.0¢ (slip 2.0¢) │ https://polymarket.com/event/lol-al-we-2026-08-21
+2026-08-21 06:49 GMT-3 SKIP   Anyone's Legend      │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 06:49 GMT-3 SKIP   Team WE              │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×4 over 1m
+2026-08-21 06:49 GMT-3 SKIP   Anyone's Legend      │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 06:49 GMT-3 SKIP   Team WE              │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 3m
+2026-08-21 06:55 GMT-3 SKIP   Team WE              │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×7 over 3m
+2026-08-21 07:02 GMT-3 REDEEM Nongshim Esports Ac…   0.0¢     $0.00     3.23sh             │ bal    $3.59 eq    $9.53 pnl  -$0.46 │ LoL: Nongshim Esports Academy vs T1 Academy - Game … │ LOST · -$1.00 │ https://polymarket.com/event/lol-nsea-t1a-2026-08-21
+2026-08-21 07:02 GMT-3 MARK                                                                │ bal    $3.59 eq    $9.53 pnl  -$0.46 │ real -$3.36 · open +$1.94 · 4 positions · 1 settled
+2026-08-21 07:29 GMT-3 BUY    Team WE               21.0¢     $1.00     4.76sh  slip +3.0¢ │ bal    $3.59 eq   $10.48 pnl  +$0.50 │ LoL: Anyone's Legend vs Team WE - Game 2 Winner │ second-hold-b58 · 0ms · bought at 21.0¢ (slip 3.0¢) │ https://polymarket.com/event/lol-al-we-2026-08-21
+2026-08-21 07:29 GMT-3 SKIP   Team WE              │ LoL: Anyone's Legend vs Team WE - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 07:29 GMT-3 SKIP   Anyone's Legend      │ LoL: Anyone's Legend vs Team WE - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-21 07:29 GMT-3 SKIP   Team WE              │ LoL: Anyone's Legend vs Team WE - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×15 over 3m
+2026-08-21 07:32 GMT-3 MARK                                                                │ bal    $2.55 eq    $9.16 pnl  -$0.83 │ real -$3.36 · open +$1.60 · 5 positions · mark-to-market
+2026-08-21 07:45 GMT-3 SKIP   Team WE              │ LoL: Anyone's Legend vs Team WE - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×8 over 2m
+2026-08-21 08:32 GMT-3 REDEEM EDward Gaming        100.0¢     $1.82     1.82sh             │ bal    $4.31 eq   $13.19 pnl  +$3.20 │ LoL: EDward Gaming vs ThunderTalk Gaming - Game 1 W… │ WON · +$0.82 │ https://polymarket.com/event/lol-edg-tt-2026-08-21
+2026-08-21 08:32 GMT-3 MARK                                                                │ bal    $4.31 eq   $13.19 pnl  +$3.20 │ real -$2.54 · open +$4.88 · 4 positions · 1 settled
+2026-08-21 08:33 GMT-3 BUY    KT Rolster            48.0¢     $1.00     2.08sh  slip -0.2¢ │ bal    $4.31 eq   $14.16 pnl  +$4.18 │ LoL: KT Rolster vs T1 - Game 1 Winner │ second-hold-b58 · 1ms · bought at 48.0¢ (slip -0.2¢) │ https://polymarket.com/event/lol-kt-t1-2026-08-21
+2026-08-21 08:33 GMT-3 SKIP   T1                   │ LoL: KT Rolster vs T1 - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×11 over 1m
+2026-08-21 08:34 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs T1 - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×10 over 3m
+2026-08-21 08:56 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs T1 - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-21 09:25 GMT-3 BUY    T1                    62.0¢     $1.00     1.61sh  slip +1.0¢ │ bal    $3.28 eq   $15.22 pnl  +$5.24 │ LoL: KT Rolster vs T1 - Game 2 Winner │ second-hold-b58 · 0ms · bought at 62.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-kt-t1-2026-08-21
+2026-08-21 09:25 GMT-3 SKIP   T1                   │ LoL: KT Rolster vs T1 - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×5 over 2m
+2026-08-21 09:28 GMT-3 SKIP   T1                   │ LoL: KT Rolster vs T1 - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×8 over 4m
+2026-08-21 09:32 GMT-3 MARK                                                                │ bal    $2.26 eq   $14.30 pnl  +$4.32 │ real -$2.54 · open +$6.04 · 6 positions · mark-to-market
+2026-08-21 09:46 GMT-3 BUY    Top Esports           46.0¢     $1.00     2.17sh  slip +1.0¢ │ bal    $2.26 eq   $15.57 pnl  +$5.58 │ LoL: Top Esports vs Bilibili Gaming - Game 1 Winner │ second-hold-b58 · 0ms · bought at 46.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-tes-blg-2026-08-21
+2026-08-21 09:46 GMT-3 SKIP   Top Esports          │ LoL: Top Esports vs Bilibili Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×15 over 1m
+2026-08-21 09:47 GMT-3 SKIP   Top Esports          │ LoL: Top Esports vs Bilibili Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×5 over 5m
+2026-08-21 10:02 GMT-3 REDEEM BNK FEARX            100.0¢     $2.04     2.04sh             │ bal    $3.28 eq   $13.81 pnl  +$3.82 │ LoL: HANJIN BRION vs BNK FEARX - Game 1 Winner │ WON · +$1.04 │ https://polymarket.com/event/lol-bro2-fox1-2026-08-21
+2026-08-21 10:02 GMT-3 MARK                                                                │ bal    $3.28 eq   $13.81 pnl  +$3.82 │ real -$1.50 · open +$4.53 · 6 positions · 1 settled
+2026-08-21 10:32 GMT-3 REDEEM HANJIN BRION         100.0¢     $2.08     2.08sh             │ bal    $5.36 eq   $13.81 pnl  +$3.82 │ LoL: HANJIN BRION vs BNK FEARX - Game 2 Winner │ WON · +$1.08 │ https://polymarket.com/event/lol-bro2-fox1-2026-08-21
+2026-08-21 10:32 GMT-3 MARK                                                                │ bal    $5.36 eq   $13.81 pnl  +$3.82 │ real -$0.42 · open +$3.45 · 5 positions · 1 settled
+2026-08-21 10:33 GMT-3 BUY    Top Esports           42.0¢     $1.00     2.38sh  slip -1.0¢ │ bal    $5.36 eq   $14.79 pnl  +$4.80 │ LoL: Top Esports vs Bilibili Gaming - Game 2 Winner │ second-hold-b58 · 0ms · bought at 42.0¢ (slip -1.0¢) │ https://polymarket.com/event/lol-tes-blg-2026-08-21
+2026-08-21 10:33 GMT-3 SKIP   Top Esports          │ LoL: Top Esports vs Bilibili Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-21 10:33 GMT-3 SKIP   Bilibili Gaming      │ LoL: Top Esports vs Bilibili Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-21 10:33 GMT-3 SKIP   Top Esports          │ LoL: Top Esports vs Bilibili Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 10:33 GMT-3 SKIP   Bilibili Gaming      │ LoL: Top Esports vs Bilibili Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 4m
+2026-08-21 10:43 GMT-3 BUY    T1                    71.0¢     $1.00     1.41sh  slip -3.0¢ │ bal    $4.33 eq   $14.93 pnl  +$4.95 │ LoL: KT Rolster vs T1 (BO3) - LCK Round 3-4 Legend … │ second-hold-b58 · 0ms · bought at 71.0¢ (slip -3.0¢) │ https://polymarket.com/event/lol-kt-t1-2026-08-21
+2026-08-21 10:43 GMT-3 SKIP   T1                   │ LoL: KT Rolster vs T1 (BO3) - LCK Round 3-4 Legend … │ already entered this outcome once (re-entry disabled)  ×2 over 4m
+2026-08-21 11:32 GMT-3 REDEEM Team WE                0.0¢     $0.00     2.27sh             │ bal    $8.08 eq   $14.18 pnl  +$4.19 │ LoL: Anyone's Legend vs Team WE - Game 1 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-al-we-2026-08-21
+2026-08-21 11:32 GMT-3 REDEEM Team WE              100.0¢     $4.76     4.76sh             │ bal    $8.08 eq   $13.18 pnl  +$3.19 │ LoL: Anyone's Legend vs Team WE - Game 2 Winner │ WON · +$3.76 │ https://polymarket.com/event/lol-al-we-2026-08-21
+2026-08-21 11:32 GMT-3 MARK                                                                │ bal    $8.08 eq   $13.18 pnl  +$3.19 │ real +$2.34 · open +$0.10 · 5 positions · 2 settled
+2026-08-21 12:21 GMT-3 BUY    Team Heretics         17.0¢     $1.00     5.88sh  slip +0.0¢ │ bal    $8.08 eq   $14.12 pnl  +$4.13 │ LoL: Team Heretics vs SK Gaming - Game 1 Winner │ second-hold-b58 · 1ms · bought at 17.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-th-sk-2026-08-21
+2026-08-21 12:21 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs SK Gaming - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×5 over 1m
+2026-08-21 12:25 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming (BO3) - LEC Regular… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-21 12:25 GMT-3 BUY    Team Heretics         33.0¢     $1.00     3.03sh  slip +0.8¢ │ bal    $7.04 eq   $15.11 pnl  +$5.12 │ LoL: Team Heretics vs SK Gaming (BO3) - LEC Regular… │ second-hold-b58 · 50ms · bought at 33.0¢ (slip 0.8¢) │ https://polymarket.com/event/lol-th-sk-2026-08-21
+2026-08-21 12:25 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming (BO3) - LEC Regular… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-21 12:25 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs SK Gaming (BO3) - LEC Regular… │ already entered this outcome once (re-entry disabled)
+2026-08-21 12:25 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming (BO3) - LEC Regular… │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 2m
+2026-08-21 12:32 GMT-3 MARK                                                                │ bal    $6.00 eq   $17.15 pnl  +$7.16 │ real +$2.34 · open +$4.15 · 7 positions · mark-to-market
+2026-08-21 13:16 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-21 13:16 GMT-3 BUY    Team Heretics         71.0¢     $1.00     1.41sh  slip +1.0¢ │ bal    $8.09 eq   $21.39 pnl +$11.40 │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ second-hold-b58 · 41ms · bought at 71.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-th-sk-2026-08-21
+2026-08-21 13:16 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-21 13:16 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 13:18 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-21 13:18 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 13:18 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-21 13:18 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-21 13:18 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-21 13:18 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 13:18 GMT-3 SKIP   SK Gaming            │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-21 13:18 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×7 over 4m
+2026-08-21 13:32 GMT-3 REDEEM KT Rolster           100.0¢     $2.08     2.08sh             │ bal   $10.09 eq   $22.35 pnl +$12.36 │ LoL: KT Rolster vs T1 - Game 1 Winner │ WON · +$1.08 │ https://polymarket.com/event/lol-kt-t1-2026-08-21
+2026-08-21 13:32 GMT-3 REDEEM T1                   100.0¢     $1.61     1.61sh             │ bal   $10.09 eq   $21.35 pnl +$11.36 │ LoL: KT Rolster vs T1 - Game 2 Winner │ WON · +$0.61 │ https://polymarket.com/event/lol-kt-t1-2026-08-21
+2026-08-21 13:32 GMT-3 REDEEM T1                   100.0¢     $1.41     1.41sh             │ bal   $10.09 eq   $20.35 pnl +$10.36 │ LoL: KT Rolster vs T1 (BO3) - LCK Round 3-4 Legend … │ WON · +$0.41 │ https://polymarket.com/event/lol-kt-t1-2026-08-21
+2026-08-21 13:32 GMT-3 MARK                                                                │ bal   $10.09 eq   $20.35 pnl +$10.36 │ real +$4.45 · open +$5.25 · 5 positions · 3 settled
+2026-08-21 14:02 GMT-3 REDEEM Top Esports            0.0¢     $0.00     2.38sh             │ bal   $10.09 eq   $21.40 pnl +$11.42 │ LoL: Top Esports vs Bilibili Gaming - Game 2 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-tes-blg-2026-08-21
+2026-08-21 14:02 GMT-3 REDEEM Top Esports            0.0¢     $0.00     2.17sh             │ bal   $10.09 eq   $20.40 pnl +$10.42 │ LoL: Top Esports vs Bilibili Gaming - Game 1 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-tes-blg-2026-08-21
+2026-08-21 14:02 GMT-3 MARK                                                                │ bal   $10.09 eq   $20.40 pnl +$10.42 │ real +$2.45 · open +$7.31 · 3 positions · 2 settled
+2026-08-21 14:09 GMT-3 SKIP   Natus Vincere        │ LoL: Team Vitality vs Natus Vincere - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-21 14:09 GMT-3 BUY    Team Vitality         64.0¢     $1.00     1.56sh  slip +1.0¢ │ bal   $10.09 eq   $21.39 pnl +$11.40 │ LoL: Team Vitality vs Natus Vincere - Game 1 Winner │ second-hold-b58 · 66ms · bought at 64.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-vit-navi-2026-08-21
+2026-08-21 14:09 GMT-3 SKIP   Team Vitality        │ LoL: Team Vitality vs Natus Vincere - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-21 14:09 GMT-3 SKIP   Natus Vincere        │ LoL: Team Vitality vs Natus Vincere - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-21 14:09 GMT-3 SKIP   Team Vitality        │ LoL: Team Vitality vs Natus Vincere - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×17 over 4m
+2026-08-21 14:32 GMT-3 MARK                                                                │ bal    $9.08 eq   $20.95 pnl +$10.96 │ real +$2.45 · open +$7.87 · 4 positions · mark-to-market
+2026-08-21 15:32 GMT-3 MARK                                                                │ bal    $9.08 eq   $20.95 pnl +$10.96 │ real +$2.45 · open +$7.87 · 4 positions · mark-to-market
+2026-08-21 16:02 GMT-3 SKIP   Team Vitality        │ LoL: Team Vitality vs Natus Vincere (BO3) - LEC Reg… │ they committed $17.16 in 15m, below its MIN_COPY_USD ($25)
+2026-08-21 16:02 GMT-3 BUY    Team Vitality         77.0¢     $1.00     1.30sh  slip -1.0¢ │ bal    $9.08 eq   $21.92 pnl +$11.93 │ LoL: Team Vitality vs Natus Vincere (BO3) - LEC Reg… │ second-hold-b58 · 29ms · bought at 77.0¢ (slip -1.0¢) │ https://polymarket.com/event/lol-vit-navi-2026-08-21
+2026-08-21 16:02 GMT-3 SKIP   Team Vitality        │ LoL: Team Vitality vs Natus Vincere (BO3) - LEC Reg… │ already entered this outcome once (re-entry disabled)
+2026-08-21 16:32 GMT-3 REDEEM Team Heretics        100.0¢     $5.88     5.88sh             │ bal   $14.73 eq   $22.02 pnl +$12.04 │ LoL: Team Heretics vs SK Gaming - Game 1 Winner │ WON · +$4.88 │ https://polymarket.com/event/lol-th-sk-2026-08-21
+2026-08-21 16:32 GMT-3 MARK                                                                │ bal   $14.73 eq   $22.02 pnl +$12.04 │ real +$7.33 · open +$3.29 · 4 positions · 1 settled
+2026-08-21 17:15 GMT-3 BUY    DN SOOPers            55.0¢     $1.00     1.82sh  slip +1.0¢ │ bal   $14.73 eq   $23.01 pnl +$13.02 │ LoL: DN SOOPers vs Kiwoom DRX (BO3) - LCK Round 3-4… │ second-hold-b58 · 0ms · bought at 55.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-dnf-drx-2026-08-22
+2026-08-21 17:16 GMT-3 SKIP   DN SOOPers           │ LoL: DN SOOPers vs Kiwoom DRX (BO3) - LCK Round 3-4… │ already entered this outcome once (re-entry disabled)
+2026-08-21 17:32 GMT-3 REDEEM Team Heretics        100.0¢     $3.03     3.03sh             │ bal   $18.13 eq   $22.97 pnl +$12.98 │ LoL: Team Heretics vs SK Gaming (BO3) - LEC Regular… │ WON · +$2.03 │ https://polymarket.com/event/lol-th-sk-2026-08-21
+2026-08-21 17:32 GMT-3 REDEEM Team Heretics        100.0¢     $1.41     1.41sh             │ bal   $18.13 eq   $21.97 pnl +$11.98 │ LoL: Team Heretics vs SK Gaming - Game 2 Winner │ WON · +$0.41 │ https://polymarket.com/event/lol-th-sk-2026-08-21
+2026-08-21 17:32 GMT-3 MARK                                                                │ bal   $18.13 eq   $21.97 pnl +$11.98 │ real +$9.77 · open +$0.84 · 3 positions · 2 settled
+2026-08-21 18:02 GMT-3 SKIP   DN SOOPers           │ LoL: DN SOOPers vs Kiwoom DRX (BO3) - LCK Round 3-4… │ already entered this outcome once (re-entry disabled)
+2026-08-21 18:32 GMT-3 MARK                                                                │ bal   $18.13 eq   $21.97 pnl +$11.98 │ real +$9.77 · open +$0.84 · 3 positions · mark-to-market
+2026-08-21 19:02 GMT-3 REDEEM Team Vitality        100.0¢     $1.56     1.56sh             │ bal   $20.97 eq   $22.94 pnl +$12.95 │ LoL: Team Vitality vs Natus Vincere - Game 1 Winner │ WON · +$0.56 │ https://polymarket.com/event/lol-vit-navi-2026-08-21
+2026-08-21 19:02 GMT-3 REDEEM Team Vitality        100.0¢     $1.30     1.30sh             │ bal   $20.97 eq   $21.94 pnl +$11.95 │ LoL: Team Vitality vs Natus Vincere (BO3) - LEC Reg… │ WON · +$0.30 │ https://polymarket.com/event/lol-vit-navi-2026-08-21
+2026-08-21 19:02 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.94 pnl +$11.95 │ real +$10.63 · open -$0.04 · 1 position · 2 settled
+2026-08-21 19:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.94 pnl +$11.95 │ real +$10.63 · open -$0.04 · 1 position · mark-to-market
+2026-08-21 20:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.94 pnl +$11.95 │ real +$10.63 · open -$0.04 · 1 position · mark-to-market
+2026-08-21 21:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.94 pnl +$11.95 │ real +$10.63 · open -$0.04 · 1 position · mark-to-market
+2026-08-21 22:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.94 pnl +$11.95 │ real +$10.63 · open -$0.04 · 1 position · mark-to-market
+2026-08-21 23:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.94 pnl +$11.95 │ real +$10.63 · open -$0.04 · 1 position · mark-to-market
+2026-08-22 00:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.94 pnl +$11.95 │ real +$10.63 · open -$0.04 · 1 position · mark-to-market
+2026-08-22 01:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.95 pnl +$11.97 │ real +$10.63 · open -$0.02 · 1 position · mark-to-market
+2026-08-22 02:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.95 pnl +$11.97 │ real +$10.63 · open -$0.02 · 1 position · mark-to-market
+2026-08-22 03:32 GMT-3 MARK                                                                │ bal   $20.97 eq   $21.95 pnl +$11.97 │ real +$10.63 · open -$0.02 · 1 position · mark-to-market
+2026-08-22 04:10 GMT-3 SKIP   Team WE              │ LoL: Team WE vs LGD Gaming - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-22 04:10 GMT-3 BUY    LGD Gaming            47.0¢     $1.00     2.13sh  slip +0.0¢ │ bal   $20.97 eq   $22.93 pnl +$12.95 │ LoL: Team WE vs LGD Gaming - Game 1 Winner │ second-hold-b58 · 65ms · bought at 47.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 04:10 GMT-3 SKIP   Team WE              │ LoL: Team WE vs LGD Gaming - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×10 over 1m
+2026-08-22 04:12 GMT-3 BUY    LGD Gaming            40.0¢     $1.00     2.50sh  slip -2.0¢ │ bal   $19.95 eq   $22.82 pnl +$12.83 │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ second-hold-b58 · 67ms · bought at 40.0¢ (slip -2.0¢) │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 04:12 GMT-3 SKIP   Team WE              │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ sell ignored (COPY_EXIT_MODE=manual)  ×8 over 1m
+2026-08-22 04:32 GMT-3 MARK                                                                │ bal   $18.92 eq   $23.16 pnl +$13.17 │ real +$10.63 · open +$1.24 · 3 positions · mark-to-market
+2026-08-22 05:13 GMT-3 SKIP   Team WE              │ LoL: Team WE vs LGD Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-22 05:13 GMT-3 BUY    LGD Gaming            53.0¢     $1.00     1.89sh  slip -0.6¢ │ bal   $18.92 eq   $21.50 pnl +$11.52 │ LoL: Team WE vs LGD Gaming - Game 2 Winner │ second-hold-b58 · 53ms · bought at 53.0¢ (slip -0.6¢) │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 05:28 GMT-3 SKIP   LGD Gaming           │ LoL: Team WE vs LGD Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 5m
+2026-08-22 05:32 GMT-3 MARK                                                                │ bal   $17.89 eq   $21.04 pnl +$11.06 │ real +$10.63 · open -$0.85 · 4 positions · mark-to-market
+2026-08-22 05:33 GMT-3 SKIP   LGD Gaming           │ LoL: Team WE vs LGD Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×11 over 4m
+2026-08-22 06:18 GMT-3 BUY    Dplus KIA             47.0¢     $1.00     2.13sh  slip +1.2¢ │ bal   $17.89 eq   $23.64 pnl +$13.65 │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ second-hold-b58 · 1ms · bought at 47.0¢ (slip 1.2¢) │ https://polymarket.com/event/lol-dk-gen-2026-08-22
+2026-08-22 06:18 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 06:18 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 06:18 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-22 06:18 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 06:18 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-22 06:18 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 06:18 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 06:18 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 06:18 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×8 over 1m
+2026-08-22 06:18 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 06:22 GMT-3 SKIP   LGD Gaming           │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-22 06:22 GMT-3 SKIP   Team WE              │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ book moved 7.0¢ past their 11.0¢ (limit 5¢)
+2026-08-22 06:22 GMT-3 SKIP   LGD Gaming           │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 06:22 GMT-3 BUY    Team WE               18.0¢     $1.00     5.56sh  slip +3.0¢ │ bal   $16.87 eq   $24.03 pnl +$14.05 │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ second-hold-b58 · 66ms · bought at 18.0¢ (slip 3.0¢) │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 06:22 GMT-3 SKIP   LGD Gaming           │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-22 06:22 GMT-3 SKIP   Team WE              │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ already entered this outcome once (re-entry disabled)
+2026-08-22 06:22 GMT-3 SKIP   LGD Gaming           │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ sell ignored (COPY_EXIT_MODE=manual)  ×14 over 1m
+2026-08-22 06:22 GMT-3 SKIP   LGD Gaming           │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 5m
+2026-08-22 06:32 GMT-3 MARK                                                                │ bal   $15.82 eq   $22.21 pnl +$12.22 │ real +$10.63 · open +$0.39 · 6 positions · mark-to-market
+2026-08-22 07:05 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 07:05 GMT-3 BUY    Dplus KIA             61.0¢     $1.00     1.64sh  slip +1.0¢ │ bal   $15.82 eq   $24.30 pnl +$14.31 │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ second-hold-b58 · 26ms · bought at 61.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-dk-gen-2026-08-22
+2026-08-22 07:05 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-22 07:05 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ already entered this outcome once (re-entry disabled)  ×7 over 3m
+2026-08-22 07:12 GMT-3 BUY    Invictus Gaming       50.0¢     $1.00     2.00sh  slip +1.0¢ │ bal   $14.81 eq   $24.52 pnl +$14.53 │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ second-hold-b58 · 0ms · bought at 50.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-nip-ig1-2026-08-22
+2026-08-22 07:12 GMT-3 SKIP   Ninjas in Pyjamas    │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-22 07:12 GMT-3 SKIP   Invictus Gaming      │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ already entered this outcome once (re-entry disabled)  ×3 over 1m
+2026-08-22 07:14 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-22 07:14 GMT-3 BUY    Gen.G                 27.0¢     $1.00     3.70sh  slip +0.0¢ │ bal   $13.78 eq   $24.63 pnl +$14.64 │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ second-hold-b58 · 0ms · bought at 27.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-dk-gen-2026-08-22
+2026-08-22 07:14 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ already entered this outcome once (re-entry disabled)  ×4 over 3m
+2026-08-22 07:17 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-22 07:17 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ already entered this outcome once (re-entry disabled)
+2026-08-22 07:17 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 07:17 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-22 07:17 GMT-3 SKIP   Dplus KIA            │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-22 07:17 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-22 07:20 GMT-3 SKIP   Invictus Gaming      │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ sell ignored (COPY_EXIT_MODE=manual)  ×10 over 1m
+2026-08-22 07:21 GMT-3 SKIP   Gen.G                │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ already entered this outcome once (re-entry disabled)  ×22 over 1m
+2026-08-22 07:25 GMT-3 BUY    Ninjas in Pyjamas     55.0¢     $1.00     1.82sh  slip +2.0¢ │ bal   $12.74 eq   $23.81 pnl +$13.82 │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ second-hold-b58 · 1ms · bought at 55.0¢ (slip 2.0¢) │ https://polymarket.com/event/lol-nip-ig1-2026-08-22
+2026-08-22 07:25 GMT-3 SKIP   Ninjas in Pyjamas    │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ already entered this outcome once (re-entry disabled)  ×5 over 2m
+2026-08-22 07:32 GMT-3 MARK                                                                │ bal   $11.72 eq   $22.61 pnl +$12.63 │ real +$10.63 · open +$0.89 · 10 positions · mark-to-market
+2026-08-22 07:37 GMT-3 SKIP   Ninjas in Pyjamas    │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ sell ignored (COPY_EXIT_MODE=manual)  ×16 over 5m
+2026-08-22 08:17 GMT-3 SKIP   Ninjas in Pyjamas    │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 2 … │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 08:17 GMT-3 BUY    Invictus Gaming       19.0¢     $1.00     5.26sh  slip +0.1¢ │ bal   $11.72 eq   $23.60 pnl +$13.61 │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 2 … │ second-hold-b58 · 0ms · bought at 19.0¢ (slip 0.1¢) │ https://polymarket.com/event/lol-nip-ig1-2026-08-22
+2026-08-22 08:17 GMT-3 SKIP   Ninjas in Pyjamas    │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 2 … │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-22 08:17 GMT-3 SKIP   Invictus Gaming      │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 2 … │ already entered this outcome once (re-entry disabled)
+2026-08-22 08:17 GMT-3 SKIP   Ninjas in Pyjamas    │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 2 … │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 5m
+2026-08-22 08:32 GMT-3 MARK                                                                │ bal   $10.68 eq   $21.64 pnl +$11.66 │ real +$10.63 · open -$0.04 · 11 positions · mark-to-market
+2026-08-22 08:50 GMT-3 BUY    DN SOOPers            20.0¢     $1.00     5.00sh  slip +2.8¢ │ bal   $10.68 eq   $23.21 pnl +$13.22 │ LoL: DN SOOPers vs Kiwoom DRX - Game 1 Winner │ second-hold-b58 · 1ms · bought at 20.0¢ (slip 2.8¢) │ https://polymarket.com/event/lol-dnf-drx-2026-08-22
+2026-08-22 08:50 GMT-3 SKIP   DN SOOPers           │ LoL: DN SOOPers vs Kiwoom DRX - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 08:50 GMT-3 SKIP   Kiwoom DRX           │ LoL: DN SOOPers vs Kiwoom DRX - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 08:50 GMT-3 SKIP   DN SOOPers           │ LoL: DN SOOPers vs Kiwoom DRX - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×9 over 2m
+2026-08-22 08:56 GMT-3 SKIP   DN SOOPers           │ LoL: DN SOOPers vs Kiwoom DRX - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×12 over 1m
+2026-08-22 09:02 GMT-3 REDEEM LGD Gaming             0.0¢     $0.00     2.13sh             │ bal    $9.64 eq   $25.27 pnl +$15.29 │ LoL: Team WE vs LGD Gaming - Game 1 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 09:02 GMT-3 MARK                                                                │ bal    $9.64 eq   $25.27 pnl +$15.29 │ real +$9.63 · open +$4.63 · 11 positions · 1 settled
+2026-08-22 09:18 GMT-3 SKIP   Top Esports          │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 09:18 GMT-3 SKIP   JD Gaming            │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ they committed $7.41 in 15m, below its MIN_COPY_USD ($25)
+2026-08-22 09:18 GMT-3 SKIP   JD Gaming            │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ they committed $23.01 in 15m, below its MIN_COPY_USD ($25)
+2026-08-22 09:18 GMT-3 SKIP   JD Gaming            │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ they committed $24.57 in 15m, below its MIN_COPY_USD ($25)
+2026-08-22 09:18 GMT-3 BUY    JD Gaming             29.0¢     $1.00     3.45sh  slip +3.0¢ │ bal   $14.03 eq   $29.95 pnl +$19.96 │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ second-hold-b58 · 0ms · bought at 29.0¢ (slip 3.0¢) │ https://polymarket.com/event/lol-jdg-tes-2026-08-22
+2026-08-22 09:18 GMT-3 SKIP   JD Gaming            │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×3 over 2m
+2026-08-22 09:20 GMT-3 SKIP   Top Esports          │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 09:20 GMT-3 SKIP   JD Gaming            │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-22 09:20 GMT-3 SKIP   Top Esports          │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-22 09:20 GMT-3 SKIP   JD Gaming            │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 2m
+2026-08-22 09:28 GMT-3 SKIP   JD Gaming            │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×8 over 5m
+2026-08-22 09:32 GMT-3 REDEEM LGD Gaming           100.0¢     $1.89     1.89sh             │ bal   $12.99 eq   $29.76 pnl +$19.78 │ LoL: Team WE vs LGD Gaming - Game 2 Winner │ WON · +$0.89 │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 09:32 GMT-3 REDEEM LGD Gaming           100.0¢     $2.50     2.50sh             │ bal   $12.99 eq   $28.76 pnl +$18.78 │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ WON · +$1.50 │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 09:32 GMT-3 REDEEM Team WE                0.0¢     $0.00     5.56sh             │ bal   $12.99 eq   $27.76 pnl +$17.78 │ LoL: Team WE vs LGD Gaming (BO3) - LPL Group Ascend │ LOST · -$1.00 │ https://polymarket.com/event/lol-we-lgd-2026-08-22
+2026-08-22 09:32 GMT-3 MARK                                                                │ bal   $12.99 eq   $27.76 pnl +$17.78 │ real +$11.02 · open +$5.77 · 9 positions · 3 settled
+2026-08-22 09:40 GMT-3 BUY    Kiwoom DRX            19.0¢     $1.00     5.26sh  slip -2.0¢ │ bal   $12.99 eq   $28.65 pnl +$18.66 │ LoL: DN SOOPers vs Kiwoom DRX - Game 2 Winner │ second-hold-b58 · 0ms · bought at 19.0¢ (slip -2.0¢) │ https://polymarket.com/event/lol-dnf-drx-2026-08-22
+2026-08-22 09:40 GMT-3 SKIP   Kiwoom DRX           │ LoL: DN SOOPers vs Kiwoom DRX - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 2m
+2026-08-22 10:32 GMT-3 REDEEM Gen.G                  0.0¢     $0.00     3.70sh             │ bal   $15.72 eq   $29.79 pnl +$19.80 │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ LOST · -$1.00 │ https://polymarket.com/event/lol-dk-gen-2026-08-22
+2026-08-22 10:32 GMT-3 REDEEM Dplus KIA            100.0¢     $2.13     2.13sh             │ bal   $15.72 eq   $28.79 pnl +$18.80 │ LoL: Dplus KIA vs Gen.G - Game 2 Winner │ WON · +$1.13 │ https://polymarket.com/event/lol-dk-gen-2026-08-22
+2026-08-22 10:32 GMT-3 REDEEM Dplus KIA            100.0¢     $1.64     1.64sh             │ bal   $15.72 eq   $27.79 pnl +$17.80 │ LoL: Dplus KIA vs Gen.G (BO3) - LCK Round 3-4 Legen… │ WON · +$0.64 │ https://polymarket.com/event/lol-dk-gen-2026-08-22
+2026-08-22 10:32 GMT-3 MARK                                                                │ bal   $15.72 eq   $27.79 pnl +$17.80 │ real +$11.78 · open +$5.07 · 7 positions · 3 settled
+2026-08-22 11:20 GMT-3 BUY    Vivo Keyd Stars       65.0¢     $1.00     1.54sh  slip +0.0¢ │ bal   $17.54 eq   $31.78 pnl +$21.79 │ Game Handicap: VKS (-1.5) vs Leviatan Esports (+1.5) │ second-hold-b58 · 1ms · bought at 65.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-lev-vks-2026-08-22
+2026-08-22 11:20 GMT-3 SKIP   Leviatan Esports     │ Game Handicap: VKS (-1.5) vs Leviatan Esports (+1.5) │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 11:32 GMT-3 REDEEM Invictus Gaming        0.0¢     $0.00     2.00sh             │ bal   $16.52 eq   $29.76 pnl +$19.77 │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ LOST · -$1.00 │ https://polymarket.com/event/lol-nip-ig1-2026-08-22
+2026-08-22 11:32 GMT-3 REDEEM Invictus Gaming        0.0¢     $0.00     5.26sh             │ bal   $16.52 eq   $28.76 pnl +$18.77 │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 2 … │ LOST · -$1.00 │ https://polymarket.com/event/lol-nip-ig1-2026-08-22
+2026-08-22 11:32 GMT-3 REDEEM Ninjas in Pyjamas    100.0¢     $1.82     1.82sh             │ bal   $16.52 eq   $27.76 pnl +$17.77 │ LoL: Ninjas in Pyjamas vs Invictus Gaming - Game 1 … │ WON · +$0.82 │ https://polymarket.com/event/lol-nip-ig1-2026-08-22
+2026-08-22 11:32 GMT-3 MARK                                                                │ bal   $16.52 eq   $27.76 pnl +$17.77 │ real +$10.60 · open +$6.24 · 5 positions · 3 settled
+2026-08-22 12:32 GMT-3 REDEEM Kiwoom DRX             0.0¢     $0.00     5.26sh             │ bal   $23.34 eq   $29.74 pnl +$19.75 │ LoL: DN SOOPers vs Kiwoom DRX - Game 2 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-dnf-drx-2026-08-22
+2026-08-22 12:32 GMT-3 REDEEM DN SOOPers           100.0¢     $1.82     1.82sh             │ bal   $23.34 eq   $28.74 pnl +$18.75 │ LoL: DN SOOPers vs Kiwoom DRX (BO3) - LCK Round 3-4… │ WON · +$0.82 │ https://polymarket.com/event/lol-dnf-drx-2026-08-22
+2026-08-22 12:32 GMT-3 REDEEM DN SOOPers           100.0¢     $5.00     5.00sh             │ bal   $23.34 eq   $27.74 pnl +$17.75 │ LoL: DN SOOPers vs Kiwoom DRX - Game 1 Winner │ WON · +$4.00 │ https://polymarket.com/event/lol-dnf-drx-2026-08-22
+2026-08-22 12:32 GMT-3 MARK                                                                │ bal   $23.34 eq   $27.74 pnl +$17.75 │ real +$14.42 · open +$2.40 · 2 positions · 3 settled
+2026-08-22 13:07 GMT-3 SKIP   Shifters             │ LoL: Fnatic vs Shifters (BO3) - LEC Regular Season │ they committed $14.19 in 15m, below its MIN_COPY_USD ($25)
+2026-08-22 13:07 GMT-3 SKIP   Fnatic               │ LoL: Fnatic vs Shifters (BO3) - LEC Regular Season │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-22 13:07 GMT-3 SKIP   Shifters             │ LoL: Fnatic vs Shifters (BO3) - LEC Regular Season │ they committed $22.78 in 15m, below its MIN_COPY_USD ($25)
+2026-08-22 13:08 GMT-3 BUY    Shifters              32.0¢     $1.00     3.13sh  slip -1.0¢ │ bal   $23.34 eq   $28.66 pnl +$18.67 │ LoL: Fnatic vs Shifters - Game 2 Winner │ second-hold-b58 · 0ms · bought at 32.0¢ (slip -1.0¢) │ https://polymarket.com/event/lol-fnc-shft-2026-08-22
+2026-08-22 13:09 GMT-3 SKIP   Shifters             │ LoL: Fnatic vs Shifters - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 13:09 GMT-3 SKIP   Fnatic               │ LoL: Fnatic vs Shifters - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-22 13:09 GMT-3 SKIP   Shifters             │ LoL: Fnatic vs Shifters - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 13:14 GMT-3 SKIP   Shifters             │ LoL: Fnatic vs Shifters - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-22 13:32 GMT-3 REDEEM JD Gaming            100.0¢     $3.45     3.45sh             │ bal   $26.01 eq   $27.67 pnl +$17.69 │ LoL: JD Gaming vs Top Esports - Game 1 Winner │ WON · +$2.45 │ https://polymarket.com/event/lol-jdg-tes-2026-08-22
+2026-08-22 13:32 GMT-3 MARK                                                                │ bal   $26.01 eq   $27.67 pnl +$17.69 │ real +$16.87 · open -$0.33 · 2 positions · 1 settled
+2026-08-22 14:32 GMT-3 MARK                                                                │ bal   $26.01 eq   $27.28 pnl +$17.30 │ real +$16.87 · open -$0.72 · 2 positions · mark-to-market
+2026-08-22 15:32 GMT-3 MARK                                                                │ bal   $26.01 eq   $27.54 pnl +$17.56 │ real +$16.87 · open -$0.46 · 2 positions · mark-to-market
+2026-08-22 16:32 GMT-3 REDEEM Shifters               0.0¢     $0.00     3.13sh             │ bal   $26.01 eq   $27.54 pnl +$17.56 │ LoL: Fnatic vs Shifters - Game 2 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-fnc-shft-2026-08-22
+2026-08-22 16:32 GMT-3 MARK                                                                │ bal   $26.01 eq   $27.54 pnl +$17.56 │ real +$15.87 · open +$0.54 · 1 position · 1 settled
+2026-08-22 17:32 GMT-3 REDEEM Vivo Keyd Stars      100.0¢     $1.54     1.54sh             │ bal   $27.54 eq   $27.54 pnl +$17.56 │ Game Handicap: VKS (-1.5) vs Leviatan Esports (+1.5) │ WON · +$0.54 │ https://polymarket.com/event/lol-lev-vks-2026-08-22
+2026-08-22 17:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · 1 settled
+2026-08-22 18:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-22 19:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-22 20:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-22 21:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-22 22:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-22 23:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 00:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 01:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 02:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 03:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 04:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 05:32 GMT-3 MARK                                                                │ bal   $27.54 eq   $27.54 pnl +$17.56 │ real +$16.41 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 06:01 GMT-3 BUY    T1                    43.0¢     $1.00     2.33sh  slip +0.0¢ │ bal   $27.54 eq   $28.52 pnl +$18.53 │ LoL: Hanwha Life Esports vs T1 - Game 2 Winner │ second-hold-b58 · 0ms · bought at 43.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-hle1-t1-2026-08-23
+2026-08-23 06:04 GMT-3 SKIP   T1                   │ LoL: Hanwha Life Esports vs T1 - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×3 over 3m
+2026-08-23 06:32 GMT-3 MARK                                                                │ bal   $26.52 eq   $26.52 pnl +$16.53 │ real +$16.41 · open -$1.00 · 1 position · mark-to-market
+2026-08-23 07:24 GMT-3 SKIP   BNK FEARX            │ LoL: BNK FEARX vs Nongshim Red Force - Game 1 Winner │ they committed $15.42 in 15m, below its MIN_COPY_USD ($25)
+2026-08-23 07:24 GMT-3 BUY    BNK FEARX             52.0¢     $1.00     1.92sh  slip +2.0¢ │ bal   $26.52 eq   $27.48 pnl +$17.49 │ LoL: BNK FEARX vs Nongshim Red Force - Game 1 Winner │ second-hold-b58 · 0ms · bought at 52.0¢ (slip 2.0¢) │ https://polymarket.com/event/lol-fox1-ns-2026-08-23
+2026-08-23 07:25 GMT-3 SKIP   Nongshim Red Force   │ LoL: BNK FEARX vs Nongshim Red Force - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-23 07:25 GMT-3 SKIP   BNK FEARX            │ LoL: BNK FEARX vs Nongshim Red Force - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-23 07:32 GMT-3 MARK                                                                │ bal   $25.49 eq   $26.78 pnl +$16.79 │ real +$16.41 · open -$0.71 · 2 positions · mark-to-market
+2026-08-23 07:44 GMT-3 BUY    EDward Gaming         72.0¢     $1.00     1.39sh  slip +1.0¢ │ bal   $25.49 eq   $27.96 pnl +$17.98 │ LoL: EDward Gaming vs JD Gaming - Game 2 Winner │ second-hold-b58 · 1ms · bought at 72.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-edg-jdg-2026-08-23
+2026-08-23 07:44 GMT-3 SKIP   EDward Gaming        │ LoL: EDward Gaming vs JD Gaming - Game 2 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-23 07:44 GMT-3 SKIP   JD Gaming            │ LoL: EDward Gaming vs JD Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×6 over 3m
+2026-08-23 08:32 GMT-3 MARK                                                                │ bal   $24.48 eq   $27.79 pnl +$17.80 │ real +$16.41 · open +$0.31 · 3 positions · mark-to-market
+2026-08-23 09:05 GMT-3 SKIP   Nongshim Red Force   │ LoL: BNK FEARX vs Nongshim Red Force (BO3) - LCK Ro… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-23 09:05 GMT-3 BUY    BNK FEARX             37.0¢     $1.00     2.70sh  slip -0.0¢ │ bal   $24.48 eq   $29.76 pnl +$19.77 │ LoL: BNK FEARX vs Nongshim Red Force (BO3) - LCK Ro… │ second-hold-b58 · 1ms · bought at 37.0¢ (slip -0.0¢) │ https://polymarket.com/event/lol-fox1-ns-2026-08-23
+2026-08-23 09:32 GMT-3 REDEEM T1                     0.0¢     $0.00     2.33sh             │ bal   $23.45 eq   $26.76 pnl +$16.77 │ LoL: Hanwha Life Esports vs T1 - Game 2 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-hle1-t1-2026-08-23
+2026-08-23 09:32 GMT-3 MARK                                                                │ bal   $23.45 eq   $26.76 pnl +$16.77 │ real +$15.41 · open +$0.31 · 3 positions · 1 settled
+2026-08-23 10:32 GMT-3 MARK                                                                │ bal   $23.45 eq   $26.76 pnl +$16.77 │ real +$15.41 · open +$0.31 · 3 positions · mark-to-market
+2026-08-23 10:50 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ they committed $3.00 in 15m, below its MIN_COPY_USD ($25)
+2026-08-23 10:50 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ they committed $6.75 in 15m, below its MIN_COPY_USD ($25)
+2026-08-23 10:50 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ they committed $8.34 in 15m, below its MIN_COPY_USD ($25)
+2026-08-23 10:50 GMT-3 BUY    Anyone's Legend       61.0¢     $1.00     1.64sh  slip +1.0¢ │ bal   $23.45 eq   $27.74 pnl +$17.75 │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ second-hold-b58 · 0ms · bought at 61.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-blg-al-2026-08-23
+2026-08-23 10:50 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ already entered this outcome once (re-entry disabled)  ×10 over 3m
+2026-08-23 10:52 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ already entered this outcome once (re-entry disabled)  ×8 over 5m
+2026-08-23 11:11 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-23 11:11 GMT-3 SKIP   Bilibili Gaming      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ their price 95.0¢ is above MAX_BUY_PRICE 90.0¢
+2026-08-23 11:11 GMT-3 SKIP   Bilibili Gaming      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ their price 96.0¢ is above MAX_BUY_PRICE 90.0¢
+2026-08-23 11:11 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-23 11:11 GMT-3 SKIP   Bilibili Gaming      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ their price 96.0¢ is above MAX_BUY_PRICE 90.0¢  ×4 over 1m
+2026-08-23 11:11 GMT-3 SKIP   Anyone's Legend      │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ sell ignored (COPY_EXIT_MODE=manual)  ×11 over 2m
+2026-08-23 11:32 GMT-3 MARK                                                                │ bal   $22.43 eq   $25.74 pnl +$15.75 │ real +$15.41 · open -$0.69 · 4 positions · mark-to-market
+2026-08-23 12:02 GMT-3 REDEEM EDward Gaming        100.0¢     $1.39     1.39sh             │ bal   $25.74 eq   $26.74 pnl +$16.75 │ LoL: EDward Gaming vs JD Gaming - Game 2 Winner │ WON · +$0.39 │ https://polymarket.com/event/lol-edg-jdg-2026-08-23
+2026-08-23 12:02 GMT-3 REDEEM BNK FEARX            100.0¢     $1.92     1.92sh             │ bal   $25.74 eq   $25.74 pnl +$15.75 │ LoL: BNK FEARX vs Nongshim Red Force - Game 1 Winner │ WON · +$0.92 │ https://polymarket.com/event/lol-fox1-ns-2026-08-23
+2026-08-23 12:02 GMT-3 MARK                                                                │ bal   $25.74 eq   $25.74 pnl +$15.75 │ real +$16.72 · open -$2.00 · 2 positions · 2 settled
+2026-08-23 12:13 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ sell ignored (COPY_EXIT_MODE=manual)  ×6 over 1m
+2026-08-23 12:13 GMT-3 BUY    Team Heretics         33.0¢     $1.00     3.03sh  slip -0.4¢ │ bal   $25.74 eq   $27.71 pnl +$17.72 │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ second-hold-b58 · 1ms · bought at 33.0¢ (slip -0.4¢) │ https://polymarket.com/event/lol-th-gx-2026-08-23
+2026-08-23 12:13 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ sell ignored (COPY_EXIT_MODE=manual)  ×11 over 1m
+2026-08-23 12:14 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ already entered this outcome once (re-entry disabled)
+2026-08-23 12:14 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 2m
+2026-08-23 12:16 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ already entered this outcome once (re-entry disabled)
+2026-08-23 12:16 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-23 12:16 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ already entered this outcome once (re-entry disabled)
+2026-08-23 12:16 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-23 12:27 GMT-3 BUY    Team Heretics         51.0¢     $1.00     1.96sh  slip -0.6¢ │ bal   $24.71 eq   $27.87 pnl +$17.88 │ LoL: Team Heretics vs GIANTX - Game 1 Winner │ second-hold-b58 · 0ms · bought at 51.0¢ (slip -0.6¢) │ https://polymarket.com/event/lol-th-gx-2026-08-23
+2026-08-23 12:27 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×6 over 1m
+2026-08-23 12:27 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs GIANTX - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-23 12:27 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-23 12:27 GMT-3 SKIP   Team Heretics        │ LoL: Team Heretics vs GIANTX - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-23 12:27 GMT-3 SKIP   GIANTX               │ LoL: Team Heretics vs GIANTX - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-23 12:32 GMT-3 REDEEM BNK FEARX              0.0¢     $0.00     2.70sh             │ bal   $23.68 eq   $26.27 pnl +$16.28 │ LoL: BNK FEARX vs Nongshim Red Force (BO3) - LCK Ro… │ LOST · -$1.00 │ https://polymarket.com/event/lol-fox1-ns-2026-08-23
+2026-08-23 12:32 GMT-3 MARK                                                                │ bal   $23.68 eq   $26.27 pnl +$16.28 │ real +$15.72 · open -$0.41 · 3 positions · 1 settled
+2026-08-23 13:32 GMT-3 MARK                                                                │ bal   $23.68 eq   $24.50 pnl +$14.51 │ real +$15.72 · open -$2.18 · 3 positions · mark-to-market
+2026-08-23 14:32 GMT-3 MARK                                                                │ bal   $23.68 eq   $23.68 pnl +$13.69 │ real +$15.72 · open -$3.00 · 3 positions · mark-to-market
+2026-08-23 14:50 GMT-3 BUY    Shifters              44.3¢     $1.00     2.26sh  slip +0.3¢ │ bal   $23.68 eq   $24.67 pnl +$14.69 │ LoL: Shifters vs Karmine Corp - Game 1 Winner │ second-hold-b58 · 0ms · bought at 44.3¢ (slip 0.3¢) │ https://polymarket.com/event/lol-shft-kc-2026-08-23
+2026-08-23 14:50 GMT-3 SKIP   Shifters             │ LoL: Shifters vs Karmine Corp - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×13 over 3m
+2026-08-23 15:32 GMT-3 REDEEM Anyone's Legend        0.0¢     $0.00     1.64sh             │ bal   $22.65 eq   $24.91 pnl +$14.92 │ LoL: Bilibili Gaming vs Anyone's Legend - Game 2 Wi… │ LOST · -$1.00 │ https://polymarket.com/event/lol-blg-al-2026-08-23
+2026-08-23 15:32 GMT-3 MARK                                                                │ bal   $22.65 eq   $24.91 pnl +$14.92 │ real +$14.72 · open -$0.74 · 3 positions · 1 settled
+2026-08-23 15:44 GMT-3 BUY    Shifters              21.0¢     $1.00     4.76sh  slip +2.0¢ │ bal   $22.65 eq   $25.81 pnl +$15.83 │ LoL: Shifters vs Karmine Corp - Game 2 Winner │ second-hold-b58 · 0ms · bought at 21.0¢ (slip 2.0¢) │ https://polymarket.com/event/lol-shft-kc-2026-08-23
+2026-08-23 15:44 GMT-3 SKIP   Shifters             │ LoL: Shifters vs Karmine Corp - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×8 over 3m
+2026-08-23 16:32 GMT-3 REDEEM Team Heretics          0.0¢     $0.00     1.96sh             │ bal   $21.61 eq   $23.87 pnl +$13.88 │ LoL: Team Heretics vs GIANTX - Game 1 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-th-gx-2026-08-23
+2026-08-23 16:32 GMT-3 MARK                                                                │ bal   $21.61 eq   $23.87 pnl +$13.88 │ real +$13.72 · open -$0.74 · 3 positions · 1 settled
+2026-08-23 17:22 GMT-3 SKIP   Disguised            │ LoL: Disguised vs Sentinels - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-23 17:22 GMT-3 BUY    Sentinels             86.0¢     $1.00     1.16sh  slip +1.0¢ │ bal   $21.61 eq   $24.86 pnl +$14.87 │ LoL: Disguised vs Sentinels - Game 1 Winner │ second-hold-b58 · 57ms · bought at 86.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-dsg-sen-2026-08-23
+2026-08-23 17:22 GMT-3 SKIP   Disguised            │ LoL: Disguised vs Sentinels - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-23 17:22 GMT-3 SKIP   Sentinels            │ LoL: Disguised vs Sentinels - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×6 over 1m
+2026-08-23 17:22 GMT-3 SKIP   Sentinels            │ LoL: Disguised vs Sentinels - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×6 over 5m
+2026-08-23 17:32 GMT-3 MARK                                                                │ bal   $20.61 eq   $23.94 pnl +$13.96 │ real +$13.72 · open -$0.66 · 4 positions · mark-to-market
+2026-08-23 18:02 GMT-3 REDEEM Team Heretics          0.0¢     $0.00     3.03sh             │ bal   $20.61 eq   $24.02 pnl +$14.04 │ LoL: Team Heretics vs GIANTX (BO3) - LEC Regular Se… │ LOST · -$1.00 │ https://polymarket.com/event/lol-th-gx-2026-08-23
+2026-08-23 18:02 GMT-3 MARK                                                                │ bal   $20.61 eq   $24.02 pnl +$14.04 │ real +$12.72 · open +$0.42 · 3 positions · 1 settled
+2026-08-23 18:32 GMT-3 MARK                                                                │ bal   $20.61 eq   $24.02 pnl +$14.04 │ real +$12.72 · open +$0.42 · 3 positions · mark-to-market
+2026-08-23 19:32 GMT-3 REDEEM Shifters               0.0¢     $0.00     4.76sh             │ bal   $22.86 eq   $25.03 pnl +$15.04 │ LoL: Shifters vs Karmine Corp - Game 2 Winner │ LOST · -$1.00 │ https://polymarket.com/event/lol-shft-kc-2026-08-23
+2026-08-23 19:32 GMT-3 REDEEM Shifters             100.0¢     $2.26     2.26sh             │ bal   $22.86 eq   $24.03 pnl +$14.04 │ LoL: Shifters vs Karmine Corp - Game 1 Winner │ WON · +$1.26 │ https://polymarket.com/event/lol-shft-kc-2026-08-23
+2026-08-23 19:32 GMT-3 MARK                                                                │ bal   $22.86 eq   $24.03 pnl +$14.04 │ real +$12.98 · open +$0.16 · 1 position · 2 settled
+2026-08-23 20:32 GMT-3 MARK                                                                │ bal   $22.86 eq   $24.03 pnl +$14.04 │ real +$12.98 · open +$0.16 · 1 position · mark-to-market
+2026-08-23 21:32 GMT-3 REDEEM Sentinels            100.0¢     $1.16     1.16sh             │ bal   $24.03 eq   $24.03 pnl +$14.04 │ LoL: Disguised vs Sentinels - Game 1 Winner │ WON · +$0.16 │ https://polymarket.com/event/lol-dsg-sen-2026-08-23
+2026-08-23 21:32 GMT-3 MARK                                                                │ bal   $24.03 eq   $24.03 pnl +$14.04 │ real +$13.14 · open +$0.00 · 0 positions · 1 settled
+2026-08-23 22:32 GMT-3 MARK                                                                │ bal   $24.03 eq   $24.03 pnl +$14.04 │ real +$13.14 · open +$0.00 · 0 positions · mark-to-market
+2026-08-23 23:32 GMT-3 MARK                                                                │ bal   $24.03 eq   $24.03 pnl +$14.04 │ real +$13.14 · open +$0.00 · 0 positions · mark-to-market
+2026-08-24 00:32 GMT-3 MARK                                                                │ bal   $24.03 eq   $24.03 pnl +$14.04 │ real +$13.14 · open +$0.00 · 0 positions · mark-to-market
+2026-08-24 01:32 GMT-3 MARK                                                                │ bal   $24.03 eq   $24.03 pnl +$14.04 │ real +$13.14 · open +$0.00 · 0 positions · mark-to-market
+2026-08-24 02:32 GMT-3 MARK                                                                │ bal   $24.03 eq   $24.03 pnl +$14.04 │ real +$13.14 · open +$0.00 · 0 positions · mark-to-market
+2026-08-24 03:28 GMT-3 BUY    Kiwoom DRX Challeng…  65.0¢     $1.00     1.54sh  slip +3.0¢ │ bal   $24.03 eq   $25.01 pnl +$15.02 │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ second-hold-b58 · 1ms · bought at 65.0¢ (slip 3.0¢) │ https://polymarket.com/event/lol-dnsc-drxc-2026-08-24
+2026-08-24 03:28 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ already entered this outcome once (re-entry disabled)  ×2 over 4m
+2026-08-24 03:32 GMT-3 MARK                                                                │ bal   $23.01 eq   $23.61 pnl +$13.62 │ real +$13.14 · open -$0.40 · 1 position · mark-to-market
+2026-08-24 03:50 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ sell ignored (COPY_EXIT_MODE=manual)  ×16 over 2m
+2026-08-24 04:32 GMT-3 MARK                                                                │ bal   $23.01 eq   $23.01 pnl +$13.02 │ real +$13.14 · open -$1.00 · 1 position · mark-to-market
+2026-08-24 04:37 GMT-3 BUY    DN SOOPers Challeng…  55.0¢     $1.00     1.82sh  slip +0.0¢ │ bal   $23.01 eq   $23.97 pnl +$13.99 │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ second-hold-b58 · 0ms · bought at 55.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-dnsc-drxc-2026-08-24
+2026-08-24 04:37 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 04:38 GMT-3 SKIP   DN SOOPers Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ already entered this outcome once (re-entry disabled)
+2026-08-24 05:21 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ sell ignored (COPY_EXIT_MODE=manual)  ×9 over 1m
+2026-08-24 05:21 GMT-3 SKIP   DN SOOPers Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ already entered this outcome once (re-entry disabled)
+2026-08-24 05:21 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-24 05:21 GMT-3 SKIP   DN SOOPers Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ already entered this outcome once (re-entry disabled)
+2026-08-24 05:21 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 05:21 GMT-3 SKIP   DN SOOPers Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-24 05:21 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ sell ignored (COPY_EXIT_MODE=manual)  ×6 over 1m
+2026-08-24 05:32 GMT-3 MARK                                                                │ bal   $21.99 eq   $23.57 pnl +$13.58 │ real +$13.14 · open -$0.42 · 2 positions · mark-to-market
+2026-08-24 06:32 GMT-3 MARK                                                                │ bal   $21.99 eq   $23.80 pnl +$13.82 │ real +$13.14 · open -$0.18 · 2 positions · mark-to-market
+2026-08-24 06:39 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ they committed $22.00 in 15m, below its MIN_COPY_USD ($25)
+2026-08-24 06:39 GMT-3 BUY    BNK FearX Youth       56.0¢     $1.00     1.79sh  slip +1.0¢ │ bal   $21.99 eq   $24.78 pnl +$14.80 │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ second-hold-b58 · 144ms · bought at 56.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-foxy-hle-2026-08-24
+2026-08-24 06:39 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)
+2026-08-24 06:43 GMT-3 SKIP   Hanwha Life Esports… │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-24 06:43 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)
+2026-08-24 06:43 GMT-3 SKIP   Hanwha Life Esports… │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)  ×8 over 1m
+2026-08-24 06:43 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)  ×3 over 1m
+2026-08-24 06:43 GMT-3 SKIP   Hanwha Life Esports… │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 06:43 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-24 06:44 GMT-3 SKIP   Hanwha Life Esports… │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 06:44 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)  ×3 over 3m
+2026-08-24 07:02 GMT-3 REDEEM Kiwoom DRX Challeng…   0.0¢     $0.00     1.54sh             │ bal   $20.96 eq   $24.37 pnl +$14.38 │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ LOST · -$1.00 │ https://polymarket.com/event/lol-dnsc-drxc-2026-08-24
+2026-08-24 07:02 GMT-3 MARK                                                                │ bal   $20.96 eq   $24.37 pnl +$14.38 │ real +$12.14 · open +$1.41 · 2 positions · 1 settled
+2026-08-24 07:32 GMT-3 MARK                                                                │ bal   $20.96 eq   $24.56 pnl +$14.58 │ real +$12.14 · open +$1.60 · 2 positions · mark-to-market
+2026-08-24 07:33 GMT-3 SKIP   Hanwha Life Esports… │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 07:33 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ they committed $2.75 in 15m, below its MIN_COPY_USD ($25)
+2026-08-24 07:33 GMT-3 BUY    BNK FearX Youth       56.0¢     $1.00     1.79sh  slip +1.0¢ │ bal   $20.96 eq   $25.55 pnl +$15.56 │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ second-hold-b58 · 45ms · bought at 56.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-foxy-hle-2026-08-24
+2026-08-24 07:33 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)  ×4 over 4m
+2026-08-24 07:49 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)  ×2 over 2m
+2026-08-24 07:51 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)  ×36 over 1m
+2026-08-24 08:30 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 08:30 GMT-3 BUY    Hanwha Life Esports…  52.0¢     $1.00     1.92sh  slip +1.0¢ │ bal   $19.94 eq   $26.31 pnl +$16.32 │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ second-hold-b58 · 38ms · bought at 52.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-foxy-hle-2026-08-24
+2026-08-24 08:30 GMT-3 SKIP   BNK FearX Youth      │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 08:32 GMT-3 MARK                                                                │ bal   $18.92 eq   $25.40 pnl +$15.41 │ real +$12.14 · open +$2.48 · 4 positions · mark-to-market
+2026-08-24 08:32 GMT-3 SKIP   Hanwha Life Esports… │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ already entered this outcome once (re-entry disabled)  ×40 over 5m
+2026-08-24 09:02 GMT-3 REDEEM DN SOOPers Challeng… 100.0¢     $1.82     1.82sh             │ bal   $20.74 eq   $24.30 pnl +$14.32 │ LoL: DN SOOPers Challengers vs Kiwoom DRX Challenge… │ WON · +$0.82 │ https://polymarket.com/event/lol-dnsc-drxc-2026-08-24
+2026-08-24 09:02 GMT-3 MARK                                                                │ bal   $20.74 eq   $24.30 pnl +$14.32 │ real +$12.96 · open +$0.57 · 3 positions · 1 settled
+2026-08-24 09:32 GMT-3 MARK                                                                │ bal   $20.74 eq   $24.30 pnl +$14.32 │ real +$12.96 · open +$0.57 · 3 positions · mark-to-market
+2026-08-24 10:32 GMT-3 REDEEM BNK FearX Youth      100.0¢     $1.79     1.79sh             │ bal   $22.52 eq   $24.31 pnl +$14.32 │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ WON · +$0.79 │ https://polymarket.com/event/lol-foxy-hle-2026-08-24
+2026-08-24 10:32 GMT-3 MARK                                                                │ bal   $22.52 eq   $24.31 pnl +$14.32 │ real +$13.74 · open -$0.22 · 2 positions · 1 settled
+2026-08-24 11:32 GMT-3 REDEEM BNK FearX Youth      100.0¢     $1.79     1.79sh             │ bal   $24.31 eq   $24.31 pnl +$14.32 │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ WON · +$0.79 │ https://polymarket.com/event/lol-foxy-hle-2026-08-24
+2026-08-24 11:32 GMT-3 MARK                                                                │ bal   $24.31 eq   $24.31 pnl +$14.32 │ real +$14.53 · open -$1.00 · 1 position · 1 settled
+2026-08-24 12:02 GMT-3 REDEEM Hanwha Life Esports…   0.0¢     $0.00     1.92sh             │ bal   $24.31 eq   $24.31 pnl +$14.32 │ LoL: BNK FearX Youth vs Hanwha Life Esports Challen… │ LOST · -$1.00 │ https://polymarket.com/event/lol-foxy-hle-2026-08-24
+2026-08-24 12:02 GMT-3 MARK                                                                │ bal   $24.31 eq   $24.31 pnl +$14.32 │ real +$13.53 · open +$0.00 · 0 positions · 1 settled
+2026-08-24 12:32 GMT-3 MARK                                                                │ bal   $24.31 eq   $24.31 pnl +$14.32 │ real +$13.53 · open +$0.00 · 0 positions · mark-to-market
+2026-08-24 13:24 GMT-3 SKIP   Fnatic               │ LoL: Natus Vincere vs Fnatic - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 13:24 GMT-3 BUY    Natus Vincere         39.0¢     $1.00     2.56sh  slip +2.0¢ │ bal   $24.31 eq   $25.26 pnl +$15.27 │ LoL: Natus Vincere vs Fnatic - Game 2 Winner │ second-hold-b58 · 47ms · bought at 39.0¢ (slip 2.0¢) │ https://polymarket.com/event/lol-navi-fnc-2026-08-24
+2026-08-24 13:25 GMT-3 SKIP   Natus Vincere        │ LoL: Natus Vincere vs Fnatic - Game 2 Winner │ already entered this outcome once (re-entry disabled)  ×34 over 3m
+2026-08-24 13:32 GMT-3 MARK                                                                │ bal   $23.28 eq   $25.56 pnl +$15.57 │ real +$13.53 · open +$1.28 · 1 position · mark-to-market
+2026-08-24 14:32 GMT-3 MARK                                                                │ bal   $23.28 eq   $25.84 pnl +$15.85 │ real +$13.53 · open +$1.56 · 1 position · mark-to-market
+2026-08-24 14:50 GMT-3 SKIP   DIA Ozarox Esports   │ LoL: DIA Ozarox Esports vs Dark Passage (BO5) - TCL… │ they committed $5.30 in 15m, below its MIN_COPY_USD ($25)
+2026-08-24 14:50 GMT-3 SKIP   Dark Passage         │ LoL: DIA Ozarox Esports vs Dark Passage (BO5) - TCL… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 15:15 GMT-3 SKIP   G2 Esports           │ LoL: GIANTX vs G2 Esports - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 15:15 GMT-3 BUY    GIANTX                32.0¢     $1.00     3.13sh  slip +1.1¢ │ bal   $23.28 eq   $26.81 pnl +$16.82 │ LoL: GIANTX vs G2 Esports - Game 2 Winner │ second-hold-b58 · 68ms · bought at 32.0¢ (slip 1.1¢) │ https://polymarket.com/event/lol-gx-g2-2026-08-24
+2026-08-24 15:15 GMT-3 SKIP   G2 Esports           │ LoL: GIANTX vs G2 Esports - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 3m
+2026-08-24 15:32 GMT-3 MARK                                                                │ bal   $22.24 eq   $26.21 pnl +$16.22 │ real +$13.53 · open +$1.97 · 2 positions · mark-to-market
+2026-08-24 16:06 GMT-3 SKIP   GIANTX               │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-24 16:06 GMT-3 BUY    G2 Esports            88.0¢     $1.00     1.14sh  slip +1.0¢ │ bal   $22.24 eq   $28.92 pnl +$18.93 │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ second-hold-b58 · 28ms · bought at 88.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-gx-g2-2026-08-24
+2026-08-24 16:06 GMT-3 SKIP   G2 Esports           │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ already entered this outcome once (re-entry disabled)  ×4 over 1m
+2026-08-24 16:06 GMT-3 SKIP   GIANTX               │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ sell ignored (COPY_EXIT_MODE=manual)  ×13 over 1m
+2026-08-24 16:06 GMT-3 SKIP   G2 Esports           │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ already entered this outcome once (re-entry disabled)
+2026-08-24 16:06 GMT-3 SKIP   GIANTX               │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ sell ignored (COPY_EXIT_MODE=manual)  ×11 over 1m
+2026-08-24 16:06 GMT-3 SKIP   G2 Esports           │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ already entered this outcome once (re-entry disabled)
+2026-08-24 16:06 GMT-3 SKIP   GIANTX               │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 16:06 GMT-3 SKIP   G2 Esports           │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ already entered this outcome once (re-entry disabled)
+2026-08-24 16:32 GMT-3 REDEEM Natus Vincere        100.0¢     $2.56     2.56sh             │ bal   $23.80 eq   $26.92 pnl +$16.94 │ LoL: Natus Vincere vs Fnatic - Game 2 Winner │ WON · +$1.56 │ https://polymarket.com/event/lol-navi-fnc-2026-08-24
+2026-08-24 16:32 GMT-3 MARK                                                                │ bal   $23.80 eq   $26.92 pnl +$16.94 │ real +$15.09 · open +$1.12 · 2 positions · 1 settled
+2026-08-24 17:08 GMT-3 BUY    BNK FearX Youth       65.0¢     $1.00     1.54sh  slip +0.0¢ │ bal   $23.80 eq   $27.91 pnl +$17.92 │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ second-hold-b58 · 1ms · bought at 65.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-drxc-foxy-2026-08-25
+2026-08-24 17:08 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-24 17:08 GMT-3 SKIP   BNK FearX Youth      │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ already entered this outcome once (re-entry disabled)
+2026-08-24 17:09 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 17:09 GMT-3 SKIP   BNK FearX Youth      │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ already entered this outcome once (re-entry disabled)
+2026-08-24 17:09 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-24 17:32 GMT-3 MARK                                                                │ bal   $22.78 eq   $26.91 pnl +$16.92 │ real +$15.09 · open +$1.12 · 3 positions · mark-to-market
+2026-08-24 18:32 GMT-3 MARK                                                                │ bal   $22.78 eq   $26.92 pnl +$16.93 │ real +$15.09 · open +$1.14 · 3 positions · mark-to-market
+2026-08-24 19:32 GMT-3 REDEEM GIANTX               100.0¢     $3.13     3.13sh             │ bal   $25.91 eq   $27.94 pnl +$17.95 │ LoL: GIANTX vs G2 Esports - Game 2 Winner │ WON · +$2.13 │ https://polymarket.com/event/lol-gx-g2-2026-08-24
+2026-08-24 19:32 GMT-3 REDEEM G2 Esports             0.0¢     $0.00     1.14sh             │ bal   $25.91 eq   $26.94 pnl +$16.95 │ LoL: GIANTX vs G2 Esports (BO3) - LEC Regular Season │ LOST · -$1.00 │ https://polymarket.com/event/lol-gx-g2-2026-08-24
+2026-08-24 19:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.94 pnl +$16.95 │ real +$16.22 · open +$0.03 · 1 position · 2 settled
+2026-08-24 20:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.92 pnl +$16.94 │ real +$16.22 · open +$0.02 · 1 position · mark-to-market
+2026-08-24 21:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.92 pnl +$16.94 │ real +$16.22 · open +$0.02 · 1 position · mark-to-market
+2026-08-24 22:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.91 pnl +$16.92 │ real +$16.22 · open +$0.00 · 1 position · mark-to-market
+2026-08-24 23:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.91 pnl +$16.92 │ real +$16.22 · open +$0.00 · 1 position · mark-to-market
+2026-08-24 23:58 GMT-3 SKIP   BNK FearX Youth      │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ already entered this outcome once (re-entry disabled)
+2026-08-24 23:58 GMT-3 SKIP   Kiwoom DRX Challeng… │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-25 00:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.91 pnl +$16.92 │ real +$16.22 · open +$0.00 · 1 position · mark-to-market
+2026-08-25 01:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.91 pnl +$16.92 │ real +$16.22 · open +$0.00 · 1 position · mark-to-market
+2026-08-25 02:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.92 pnl +$16.94 │ real +$16.22 · open +$0.02 · 1 position · mark-to-market
+2026-08-25 03:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.91 pnl +$16.92 │ real +$16.22 · open +$0.00 · 1 position · mark-to-market
+2026-08-25 04:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.91 pnl +$16.92 │ real +$16.22 · open +$0.00 · 1 position · mark-to-market
+2026-08-25 05:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $27.05 pnl +$17.06 │ real +$16.22 · open +$0.14 · 1 position · mark-to-market
+2026-08-25 06:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.68 pnl +$16.69 │ real +$16.22 · open -$0.23 · 1 position · mark-to-market
+2026-08-25 07:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $26.51 pnl +$16.52 │ real +$16.22 · open -$0.40 · 1 position · mark-to-market
+2026-08-25 08:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.92 pnl +$15.94 │ real +$16.22 · open -$0.98 · 1 position · mark-to-market
+2026-08-25 09:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$16.22 · open -$1.00 · 1 position · mark-to-market
+2026-08-25 10:32 GMT-3 REDEEM BNK FearX Youth        0.0¢     $0.00     1.54sh             │ bal   $25.91 eq   $25.91 pnl +$15.92 │ LoL: Kiwoom DRX Challengers vs BNK FearX Youth (BO5… │ LOST · -$1.00 │ https://polymarket.com/event/lol-drxc-foxy-2026-08-25
+2026-08-25 10:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · 1 settled
+2026-08-25 11:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 12:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 13:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 14:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 15:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 16:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 17:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 18:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 19:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 20:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 21:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 22:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-25 23:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 00:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 01:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 02:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 03:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 04:32 GMT-3 MARK                                                                │ bal   $25.91 eq   $25.91 pnl +$15.92 │ real +$15.22 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 05:24 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 05:24 GMT-3 BUY    KT Rolster            43.0¢     $1.00     2.33sh  slip -0.3¢ │ bal   $25.91 eq   $26.89 pnl +$16.90 │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ second-hold-b58 · 59ms · bought at 43.0¢ (slip -0.3¢) │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 05:24 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×8 over 1m
+2026-08-26 05:24 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-26 05:24 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 05:24 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-26 05:24 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 05:24 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×3 over 1m
+2026-08-26 05:24 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 05:24 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)  ×5 over 1m
+2026-08-26 05:25 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×7 over 1m
+2026-08-26 05:25 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-26 05:25 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 05:25 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-26 05:28 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 05:28 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-26 05:28 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 05:28 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-26 05:32 GMT-3 MARK                                                                │ bal   $24.88 eq   $25.76 pnl +$15.78 │ real +$15.22 · open -$0.12 · 1 position · mark-to-market
+2026-08-26 05:36 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×53 over 1m
