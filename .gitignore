@@ -1,5 +1,6 @@
 node_modules/
 dist/
+# Live SQLite state — never commit or push (positions, watermarks, PnL).
 data/
 *.db
 *.db-journal

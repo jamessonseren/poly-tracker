@@ -968,3 +968,88 @@
 2026-08-26 05:28 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement
 2026-08-26 05:32 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
 2026-08-26 05:36 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×53 over 1m
+
+──── session start · PAPER · 2026-08-26 07:33 GMT-3 ────
+2026-08-26 07:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement  ×2 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement  ×4 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement  ×7 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×8 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement  ×3 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement  ×2 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement  ×6 over 3m
+2026-08-26 08:24 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement  ×2 over 5m
+2026-08-26 08:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 09:14 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:14 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 09:14 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×6 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×3 over 1m
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×9 over 1m
+2026-08-26 09:17 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:17 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×10 over 1m
+2026-08-26 09:17 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×2 over 2m
+2026-08-26 09:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:38 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:38 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:38 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on KT Rolster within 15m — waiting for agreement
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×9 over 1m
+2026-08-26 09:43 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement
+2026-08-26 09:43 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×10 over 1m
+2026-08-26 09:44 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:44 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ 1 of 3 wallets on HANJIN BRION within 15m — waiting for agreement  ×2 over 1m
+2026-08-26 09:44 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 5m
+2026-08-26 10:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 11:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 12:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 13:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 14:33 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-26 15:16 GMT-3 ────
+bot #2 · consensus3-fast · PAPER · consensus · size $1 · exit manual · start $100.00 · wallets 0x292f…7fc2, 0x258c…7c23, 0xb589…91e3
+2026-08-26 15:16 GMT-3 REDEEM JD Gaming            100.0¢     $1.54     1.54sh             │ bal   $99.54 eq  $100.54 pnl  +$0.54 real  +$0.54 open  +$0.00 │ LoL: JD Gaming vs ThunderTalk Gaming (BO3) - LPL Gr… │ WON · +$0.54 │ token=85709159339406242929586181240357049263592801236869553990275650434161069184369 cond=0xb28af09b2390aa693ad7ff6bbfdecda5c14c3778bc61c2f8c61124386af854a7 cost=$1.00 tradePnl=+$0.54 │ https://polymarket.com/event/lol-jdg-tt-2026-08-20
+2026-08-26 15:16 GMT-3 REDEEM Bilibili Gaming      100.0¢     $1.28     1.28sh             │ bal  $100.82 eq  $100.82 pnl  +$0.82 real  +$0.82 open  +$0.00 │ LoL: LGD Gaming vs Bilibili Gaming - Game 2 Winner │ WON · +$0.28 │ token=99421708459044507411214037906408117203618666455953357404360233107704092677252 cond=0x5e0c75a3ea7704e98852d482d6037ea7cc7cbde565f2121609936c0b32eaa13d cost=$1.00 tradePnl=+$0.28 │ https://polymarket.com/event/lol-lgd-blg-2026-08-20
+2026-08-26 15:16 GMT-3 MARK                                                                │ bal  $100.82 eq  $100.82 pnl  +$0.82 │ real +$0.82 · open +$0.00 · 0 positions · 2 settled

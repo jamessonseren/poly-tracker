@@ -580,3 +580,91 @@ cleared failed rows + live PnL baseline (fresh window)
 2026-08-26 05:28 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ already entered this outcome once (re-entry disabled)
 2026-08-26 05:32 GMT-3 MARK                                                                │ bal   $24.88 eq   $25.76 pnl +$15.78 │ real +$15.22 · open -$0.12 · 1 position · mark-to-market
 2026-08-26 05:36 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×53 over 1m
+
+──── session start · LIVE · 2026-08-26 07:33 GMT-3 ────
+2026-08-26 07:33 GMT-3 MARK                                                                │ bal   $24.88 eq   $27.20 pnl +$17.22 │ real +$15.22 · open +$1.32 · 1 position · mark-to-market
+2026-08-26 08:21 GMT-3 BUY    KT Rolster            51.0¢     $1.00     1.96sh  slip +0.0¢ │ bal   $27.21 eq   $29.15 pnl +$19.16 │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ second-hold-b58 · 1ms · bought at 51.0¢ (slip 0.0¢) │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)  ×4 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)  ×7 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×8 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)  ×3 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-26 08:21 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 08:21 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)  ×6 over 3m
+2026-08-26 08:24 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ already entered this outcome once (re-entry disabled)  ×2 over 5m
+2026-08-26 08:33 GMT-3 REDEEM KT Rolster           100.0¢     $2.33     2.33sh             │ bal   $26.18 eq   $27.83 pnl +$17.84 │ LoL: KT Rolster vs HANJIN BRION - Game 1 Winner │ WON · +$1.33 │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 08:33 GMT-3 MARK                                                                │ bal   $26.18 eq   $27.83 pnl +$17.84 │ real +$16.54 · open +$0.65 · 1 position · 1 settled
+2026-08-26 09:14 GMT-3 BUY    HANJIN BRION          37.0¢     $1.00     2.70sh  slip +1.0¢ │ bal   $26.18 eq   $29.11 pnl +$19.13 │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ second-hold-b58 · 0ms · bought at 37.0¢ (slip 1.0¢) │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 09:14 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 09:14 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×6 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:15 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:15 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×3 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×4 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×3 over 1m
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×2 over 1m
+2026-08-26 09:16 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:16 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×9 over 1m
+2026-08-26 09:17 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:17 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×10 over 1m
+2026-08-26 09:17 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×2 over 2m
+2026-08-26 09:33 GMT-3 MARK                                                                │ bal   $25.15 eq   $27.84 pnl +$17.85 │ real +$16.54 · open +$0.69 · 2 positions · mark-to-market
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:38 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ they committed $0.67 in 15m, below its MIN_COPY_USD ($25)
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:38 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ they committed $23.87 in 15m, below its MIN_COPY_USD ($25)
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 1m
+2026-08-26 09:38 GMT-3 BUY    KT Rolster            22.0¢     $1.00     4.55sh  slip +2.0¢ │ bal   $25.15 eq   $30.17 pnl +$20.19 │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ second-hold-b58 · 1ms · bought at 22.0¢ (slip 2.0¢) │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 09:38 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×9 over 1m
+2026-08-26 09:43 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)
+2026-08-26 09:43 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×10 over 1m
+2026-08-26 09:44 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)
+2026-08-26 09:44 GMT-3 SKIP   HANJIN BRION         │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ already entered this outcome once (re-entry disabled)  ×2 over 1m
+2026-08-26 09:44 GMT-3 SKIP   KT Rolster           │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ sell ignored (COPY_EXIT_MODE=manual)  ×5 over 5m
+2026-08-26 10:33 GMT-3 MARK                                                                │ bal   $24.11 eq   $30.61 pnl +$20.62 │ real +$16.54 · open +$3.50 · 3 positions · mark-to-market
+2026-08-26 11:03 GMT-3 REDEEM HANJIN BRION           0.0¢     $0.00     2.70sh             │ bal   $30.83 eq   $32.83 pnl +$22.85 │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ LOST · -$1.00 │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 11:03 GMT-3 REDEEM KT Rolster           100.0¢     $1.96     1.96sh             │ bal   $30.83 eq   $31.83 pnl +$21.85 │ LoL: KT Rolster vs HANJIN BRION - Game 4 Winner │ WON · +$0.96 │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 11:03 GMT-3 REDEEM KT Rolster           100.0¢     $4.55     4.55sh             │ bal   $30.83 eq   $30.83 pnl +$20.85 │ LoL: KT Rolster vs HANJIN BRION (BO5) - LCK Play-In │ WON · +$3.55 │ https://polymarket.com/event/lol-kt-bro2-2026-08-26
+2026-08-26 11:03 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · 3 settled
+2026-08-26 11:33 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 12:33 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 13:33 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 14:33 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · LIVE · 2026-08-26 15:16 GMT-3 ────
+bot #3 · solo-b58 · LIVE · mirror · size $1 · exit manual · start $100.00 · wallets 0xb589…91e3
+2026-08-26 15:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market

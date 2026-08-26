@@ -266,3 +266,18 @@
 2026-08-26 03:32 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
 2026-08-26 04:32 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
 2026-08-26 05:32 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-26 07:33 GMT-3 ────
+2026-08-26 07:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 08:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 09:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 10:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 11:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 12:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 13:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 14:33 GMT-3 MARK                                                                │ bal  $100.65 eq  $100.65 pnl  +$0.65 │ real +$0.65 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-26 15:16 GMT-3 ────
+bot #6 · third-hold-mlbufc-823 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0x8239…d9a3
+2026-08-26 15:16 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.95 pnl  -$0.05 │ real +$0.00 · open -$0.05 · 1 position · mark-to-market
+  OPEN   Real Sociedad de Fú…     2.63sh cost $   1.00 entry  38.0¢ mark  36.0¢ unreal  -$0.05 │ token=41448571615555754297023896856452326968726582441740481415147754275912568600155 │ https://polymarket.com/event/lal-rea-rso-2026-08-26-more-markets

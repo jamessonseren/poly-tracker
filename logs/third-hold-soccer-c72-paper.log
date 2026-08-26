@@ -165,3 +165,24 @@
 2026-08-26 03:32 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
 2026-08-26 04:32 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
 2026-08-26 05:32 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-26 07:33 GMT-3 ────
+2026-08-26 07:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 08:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 09:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 10:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 11:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 12:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 13:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 14:33 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 15:00 GMT-3 BUY    Real Sociedad de Fú…  38.0¢     $1.00     2.63sh  slip +1.0¢ │ bal   $99.00 eq   $99.97 pnl  -$0.03 │ Spread: Real Madrid CF (-1.5) │ third-hold-soccer-c72 · 1ms · PAPER · would buy at 38.0¢ (slip 1.0¢) │ https://polymarket.com/event/lal-rea-rso-2026-08-26-more-markets
+2026-08-26 15:01 GMT-3 SKIP   Real Sociedad de Fú… │ Spread: Real Madrid CF (-1.5) │ already entered this outcome once (re-entry disabled)
+
+──── session start · PAPER · 2026-08-26 15:16 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-26 15:16 GMT-3 MARK                                                                │ bal   $99.00 eq   $99.00 pnl  -$1.00 │ real -$1.00 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 15:16 GMT-3 BUY    Yes                   77.0¢     $1.00     1.30sh  slip +1.0¢ │ bal   $98.00 eq   $98.99 pnl  -$1.01 real  -$1.00 open  -$0.01 │ Will Newcastle United FC win on 2026-08-26? │ third-hold-soccer-c72 · 1ms · PAPER · would buy at 77.0¢ (slip 1.0¢) │ token=84659543395703744091966474602948093213606667891920370004304510561103864390968 cond=0xfff5208f80d9ddefb92f8259be16cd44a6f5ac483bb683ae2859771ee8398430 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21 their 51.75sh/$39.33 lat=1ms │ https://polymarket.com/event/efl-new-wba-2026-08-26
+2026-08-26 15:16 GMT-3 SKIP   Yes                  │ Will Newcastle United FC win on 2026-08-26? │ already entered this outcome once (re-entry disabled) │ token=84659543395703744091966474602948093213606667891920370004304510561103864390968 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21
+2026-08-26 15:17 GMT-3 BUY    No                    73.0¢     $1.00     1.37sh  slip +1.0¢ │ bal   $97.00 eq   $98.97 pnl  -$1.03 real  -$1.00 open  -$0.03 │ Will Bradford City AFC win on 2026-08-26? │ third-hold-soccer-c72 · 1ms · PAPER · would buy at 73.0¢ (slip 1.0¢) │ token=96281116337697671998369675590404254223552959888698612697151869785268549503099 cond=0x92303087bff4f337400f023e0f8349cafdbaf3520b21f5c875f20d62db798a56 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21 their 42.84sh/$30.84 lat=1ms │ https://polymarket.com/event/efl-bra-bur-2026-08-26
+2026-08-26 15:17 GMT-3 SKIP   No                   │ Will Bradford City AFC win on 2026-08-26? │ already entered this outcome once (re-entry disabled) │ token=96281116337697671998369675590404254223552959888698612697151869785268549503099 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21
+2026-08-26 15:17 GMT-3 SKIP   Yes                  │ Will Newcastle United FC win on 2026-08-26? │ already entered this outcome once (re-entry disabled) │ token=84659543395703744091966474602948093213606667891920370004304510561103864390968 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21  ×3 over 4m
