@@ -12,9 +12,11 @@ data/**
 .env.*
 !.env.example
 npm-debug.log*
+# Track bot trade logs under logs/ for multi-VPS analysis; ignore other *.log.
 *.log
+!logs/
+!logs/**
 .DS_Store
-logs/
 .analyze-cache/
 TARGET-ANALYSIS.md
 ta-test.json
