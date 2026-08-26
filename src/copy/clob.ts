@@ -381,7 +381,7 @@ export class OrderPlacer {
   async init(): Promise<void> {
     if (this.ready) return;
 
-    const { ClobClient, Chain } = await import('@polymarket/clob-client');
+    const { ClobClient, Chain } = await import('@polymarket/clob-client-v2');
     const { privateKeyToAccount } = await import('viem/accounts');
     const { createWalletClient, http } = await import('viem');
     const { polygon } = await import('viem/chains');
@@ -408,13 +408,42 @@ export class OrderPlacer {
     const wallet = createWalletClient({ account, chain: polygon, transport: http() });
 
     // L1 signature derives the L2 API credentials; nothing is stored server
-    // side that we do not re-derive on each boot.
-    const bootstrap = new ClobClient(CLOB, Chain.POLYGON, wallet, undefined, this.signatureType, this.funder);
+    // side that we do not re-derive on each boot. V2 takes an options object
+    // (not positional args) and signs EIP-712 domain version "2".
+    const bootstrap = new ClobClient({
+      host: CLOB,
+      chain: Chain.POLYGON,
+      signer: wallet,
+      signatureType: this.signatureType,
+      funderAddress: this.funder,
+    });
     const creds = await bootstrap.createOrDeriveApiKey();
 
-    this.client = new ClobClient(CLOB, Chain.POLYGON, wallet, creds, this.signatureType, this.funder);
+    this.client = new ClobClient({
+      host: CLOB,
+      chain: Chain.POLYGON,
+      signer: wallet,
+      creds,
+      signatureType: this.signatureType,
+      funderAddress: this.funder,
+    });
+    // Deposit-wallet accounts (sigType 3) keep CLOB-side balance caches keyed by
+    // signature type. Without a sync, the matcher can still see zero collateral
+    // even when the proxy holds pUSD on-chain.
+    if (this.signatureType === 3) {
+      try {
+        const { AssetType } = await import('@polymarket/clob-client-v2');
+        await (this.client as { updateBalanceAllowance: (p: unknown) => Promise<unknown> }).updateBalanceAllowance({
+          asset_type: AssetType.COLLATERAL,
+        });
+      } catch (err) {
+        log.warn(
+          `updateBalanceAllowance failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     this.ready = true;
-    log.info(`clob ready · signer ${account.address.slice(0, 10)}… · funder ${this.funder.slice(0, 10)}… · sigType ${this.signatureType}`);
+    log.info(`clob v2 ready · signer ${account.address.slice(0, 10)}… · funder ${this.funder.slice(0, 10)}… · sigType ${this.signatureType}`);
   }
 
   /**
@@ -431,7 +460,7 @@ export class OrderPlacer {
   ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
     try {
       await this.init();
-      const { OrderType, Side } = await import('@polymarket/clob-client');
+      const { OrderType, Side } = await import('@polymarket/clob-client-v2');
       const client = this.client as {
         createAndPostMarketOrder: (o: unknown, opts: unknown, t: unknown) => Promise<Record<string, unknown>>;
       };
@@ -495,7 +524,7 @@ export class OrderPlacer {
   ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
     try {
       await this.init();
-      const { OrderType, Side } = await import('@polymarket/clob-client');
+      const { OrderType, Side } = await import('@polymarket/clob-client-v2');
       const client = this.client as {
         createAndPostOrder: (o: unknown, opts: unknown, t: unknown) => Promise<Record<string, unknown>>;
       };
@@ -609,7 +638,7 @@ export class OrderPlacer {
   ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
     try {
       await this.init();
-      const { OrderType, Side } = await import('@polymarket/clob-client');
+      const { OrderType, Side } = await import('@polymarket/clob-client-v2');
       const client = this.client as {
         createAndPostMarketOrder: (o: unknown, opts: unknown, t: unknown) => Promise<Record<string, unknown>>;
       };

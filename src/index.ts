@@ -105,6 +105,16 @@ async function main(): Promise<void> {
     isEnabled: (id) => copyRunner.isEnabled(bot(id)),
     setEnabled: (id, on) => copyRunner.setEnabled(bot(id), on),
     balance: (id) => copyRunner.renderBalance(bot(id)),
+    snapshot: async (id) => {
+      const snap = await bot(id).ledger.snapshot();
+      return {
+        balance: snap.balance,
+        startBalance: snap.startBalance,
+        realized: snap.realized,
+        unrealized: snap.unrealized,
+        totalPnl: snap.totalPnl,
+      };
+    },
     resetPreview: (id) => copyRunner.resetPreview(bot(id)),
     resetPaper: (id, to) => copyRunner.resetPaper(bot(id), to),
   });

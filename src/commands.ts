@@ -58,6 +58,14 @@ export interface CopyControls {
   isEnabled: (id: number) => boolean;
   setEnabled: (id: number, on: boolean) => void;
   balance: (id: number) => Promise<string>;
+  /** Cash / equity snapshot for /status money lines (paper and live). */
+  snapshot: (id: number) => Promise<{
+    balance: number;
+    startBalance: number;
+    realized: number;
+    unrealized: number;
+    totalPnl: number;
+  }>;
   resetPreview: (id: number) => { positions: number; closed: number; startBalance: number; realized: number };
   resetPaper: (id: number, to: number) => Promise<string>;
 }
@@ -202,7 +210,7 @@ export class CommandListener {
         await this.mute(arg, false);
         break;
       case '/status':
-        await this.notifier.send(this.renderStatus());
+        await this.notifier.send(await this.renderStatus());
         break;
       case '/balance':
       case '/paper':
@@ -483,7 +491,7 @@ export class CommandListener {
     }
   }
 
-  private renderStatus(): string {
+  private async renderStatus(): Promise<string> {
     const lines = [
       '<b>poly-bot status</b>',
       '',
@@ -508,6 +516,13 @@ export class CommandListener {
       const stats = this.store.copyStats(b.id);
       const spent = this.store.spentToday(b.id);
       const open = this.store.openCopyPositions(b.id, b.paper);
+      const closed = this.store.closedTrades(b.id, b.paper);
+      const wins = closed.filter((t) => t.pnl > 0).length;
+      const losses = closed.filter((t) => t.pnl < 0).length;
+      const winRate =
+        closed.length === 0
+          ? 'win rate —'
+          : `${wins}W/${losses}L · ${((wins / closed.length) * 100).toFixed(0)}% win`;
       const shape =
         b.mode === 'consensus'
           ? `consensus ${b.consensusCount}+ of ${b.wallets.length} · ${Math.round(b.consensusWindowMs / 60_000)}m`
@@ -519,17 +534,30 @@ export class CommandListener {
         `<code>${escapeHtml(shape)}</code>`,
         `Size $${b.sizeUsd} (${b.sizeMode}) · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,
         `Spent today $${spent.toFixed(2)} of $${b.dailySpendLimitUsd} · open ${open} of ${b.maxOpenPositions}`,
-        `${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed`,
+        `${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed · ${winRate}`,
       );
 
-      if (b.paper) {
-        const balance = this.store.getPaperBalance(b.id, b.paperStartBalance);
-        const start = this.store.getPaperStart(b.id, b.paperStartBalance);
-        const realized = this.store.getRealizedPnl(b.id);
-        lines.push(
-          `Bankroll $${balance.toFixed(2)} <i>(from $${start.toFixed(2)})</i> · ` +
-            `realised ${realized >= 0 ? '+' : '-'}$${Math.abs(realized).toFixed(2)}`,
-        );
+      // Live bots have no virtual bankroll line historically — cash and total
+      // P&L still matter, and omitting them made /status look unfinished next
+      // to paper. Snapshot marks open positions so unrealised is included.
+      try {
+        const snap = await this.copy.snapshot(b.id);
+        const pnl = snap.totalPnl;
+        const pnlText = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;
+        if (b.paper) {
+          lines.push(
+            `Bankroll $${snap.balance.toFixed(2)} <i>(from $${snap.startBalance.toFixed(2)})</i> · ` +
+              `pnl ${pnlText} · realised ${snap.realized >= 0 ? '+' : '-'}$${Math.abs(snap.realized).toFixed(2)}`,
+          );
+        } else {
+          lines.push(
+            `Cash $${snap.balance.toFixed(2)} <i>(from $${snap.startBalance.toFixed(2)})</i> · ` +
+              `pnl ${pnlText} · realised ${snap.realized >= 0 ? '+' : '-'}$${Math.abs(snap.realized).toFixed(2)}`,
+          );
+        }
+      } catch (err) {
+        log.warn(`status money line failed for ${b.label}`, err);
+        lines.push('<i>cash/pnl unavailable</i>');
       }
     }
 

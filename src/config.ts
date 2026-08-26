@@ -576,7 +576,9 @@ export function loadConfig(): Config {
     copyExitMode: choice('COPY_EXIT_MODE', 'manual', ['manual', 'auto']),
     copyPrivateKey: raw('COPY_PRIVATE_KEY'),
     copyFunder: raw('COPY_FUNDER')?.toLowerCase(),
-    copySignatureType: num('COPY_SIGNATURE_TYPE', 1, 0, 2),
+    // 0=EOA, 1=legacy Magic/email proxy, 2=Gnosis Safe, 3=Deposit Wallet (POLY_1271).
+    // V2 rejects type 1 for post-May-2026 accounts with "use the deposit wallet flow".
+    copySignatureType: num('COPY_SIGNATURE_TYPE', 3, 0, 3),
     limitFillWaitMs: num('COPY_LIMIT_FILL_WAIT_MS', 5_000, 500, 60_000),
     polygonRpcUrl: str('POLYGON_RPC_URL', 'https://polygon-bor-rpc.publicnode.com'),
     telegramAdminIds: parseAdminIds(),

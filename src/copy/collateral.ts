@@ -7,10 +7,9 @@ const log = logger('collateral');
 /**
  * The token Polymarket actually settles in: "Polymarket USD" (pUSD), 6dp.
  *
- * NOT USDC.e, and not the `collateral` address `@polymarket/clob-client`'s
- * `getContractConfig(137)` returns - both are stale. The venue migrated, and
- * reading the wrong one reports $0.00 for a funded account, which is the single
- * most dangerous wrong answer here: it looks exactly like an unfunded wallet.
+ * NOT USDC.e. The venue migrated to pUSD; reading the wrong token reports
+ * $0.00 for a funded account, which is the single most dangerous wrong answer
+ * here: it looks exactly like an unfunded wallet.
  *
  * Taken from a decoded fill - the proxy paid and was paid in this token - and
  * confirmed against the account's own balance.

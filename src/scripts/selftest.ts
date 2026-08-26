@@ -678,6 +678,13 @@ console.log('\nCommand authorisation');
         isEnabled: () => true,
         setEnabled: () => undefined,
         balance: async () => 'balance',
+        snapshot: async () => ({
+          balance: 100,
+          startBalance: 100,
+          realized: 0,
+          unrealized: 0,
+          totalPnl: 0,
+        }),
         resetPreview: () => ({ positions: 0, closed: 0, startBalance: 100, realized: 0 }),
         resetPaper: async (_id: number, to: number) => `reset to ${to}`,
       });

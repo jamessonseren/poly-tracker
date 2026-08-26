@@ -7,11 +7,9 @@ const log = logger('onchain');
 /**
  * The exchange Polymarket actually settles through.
  *
- * NOT the address `@polymarket/clob-client`'s `getContractConfig(137)` returns
- * (`0x4bFb41d5…`) - that config is stale and live trades never touch it. This
- * address was taken from a real fill: the `tx.to` of a tracked wallet's trade,
- * cross-checked by decoding the event back to the exact size and price the REST
- * API reported for it.
+ * CLOB V2 CTF Exchange. Address taken from a real fill (`tx.to` of a tracked
+ * wallet's trade), cross-checked by decoding the event back to the exact size
+ * and price the REST API reported for it.
  */
 export const EXCHANGE_ADDRESS = '0xe111180000d2663c0091e4f400237545b87b996b' as const;
 

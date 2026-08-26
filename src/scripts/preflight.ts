@@ -27,9 +27,6 @@ import { EXCHANGE_ADDRESS } from '../copy/onchain.js';
  * draw the day before going live. Confirmed by decoding a real fill: the
  * proxy paid and was paid in this token.
  *
- * The client's own `getContractConfig(137).collateral` still says USDC.e. That
- * is stale too, but harmless - it is never read on the order path, which uses
- * only the exchange addresses.
  */
 const PUSD = COLLATERAL_TOKEN;
 /** Legacy collateral, still reported for context so a migration is visible. */
@@ -128,7 +125,7 @@ async function main(): Promise<void> {
     if (cfg.copySignatureType !== 0) {
       fail(
         `signer and funder are the same address but COPY_SIGNATURE_TYPE=${cfg.copySignatureType}`,
-        'Same address means a plain EOA — that is type 0. Types 1 and 2 expect a proxy funder\n' +
+        'Same address means a plain EOA — that is type 0. Types 1–3 expect a proxy funder\n' +
           '      distinct from the signer, and orders will be rejected as unauthorised.',
       );
     } else ok('signer is the funder', 'plain EOA, consistent with sigType 0');
@@ -136,15 +133,18 @@ async function main(): Promise<void> {
     if (cfg.copySignatureType === 0) {
       fail(
         `signer and funder differ but COPY_SIGNATURE_TYPE=0`,
-        'Type 0 signs for the signer itself. With a separate funder use 1 (email/magic login)\n' +
-          '      or 2 (browser wallet).',
+        'Type 0 signs for the signer itself. With a separate funder use 1 (legacy email proxy),\n' +
+          '      2 (browser Safe), or 3 (Deposit Wallet — required for CLOB V2 on new accounts).',
       );
     } else {
-      ok(
-        `signer signs for the funder proxy`,
-        `sigType ${cfg.copySignatureType} (${cfg.copySignatureType === 1 ? 'email login' : 'browser wallet'})`,
-      );
-      // Whether the signer really controls this funder is settled under FUNDS,
+      const kind =
+        cfg.copySignatureType === 1
+          ? 'legacy email/Magic proxy'
+          : cfg.copySignatureType === 2
+            ? 'Gnosis Safe'
+            : 'Deposit Wallet (POLY_1271)';
+      ok(`signer signs for the funder proxy`, `sigType ${cfg.copySignatureType} (${kind})`);
+      // Whether the signer really controls this funder is settled under AUTH,
       // where deriving the API key either succeeds or does not.
       console.log('     (the signer→funder link is proved under AUTH below)');
     }
@@ -180,21 +180,20 @@ async function main(): Promise<void> {
   console.log('\nAUTH');
   if (cfg.copyPrivateKey && cfg.copyFunder) {
     try {
-      const { ClobClient, Chain } = await import('@polymarket/clob-client');
+      const { ClobClient, Chain } = await import('@polymarket/clob-client-v2');
       const { createWalletClient } = await import('viem');
       const key = cfg.copyPrivateKey.startsWith('0x') ? cfg.copyPrivateKey : `0x${cfg.copyPrivateKey}`;
       const account = privateKeyToAccount(key as `0x${string}`);
       // Must be a WalletClient, not a bare Account — see the note in clob.ts.
       const wallet = createWalletClient({ account, chain: polygon, transport: http() });
 
-      const bootstrap = new ClobClient(
-        'https://clob.polymarket.com',
-        Chain.POLYGON,
-        wallet,
-        undefined,
-        cfg.copySignatureType,
-        cfg.copyFunder,
-      );
+      const bootstrap = new ClobClient({
+        host: 'https://clob.polymarket.com',
+        chain: Chain.POLYGON,
+        signer: wallet,
+        signatureType: cfg.copySignatureType,
+        funderAddress: cfg.copyFunder,
+      });
       await bootstrap.createOrDeriveApiKey();
       ok('API credentials derived', 'the signer controls this funder');
     } catch (err) {
