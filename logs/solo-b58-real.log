@@ -668,3 +668,15 @@ cleared failed rows + live PnL baseline (fresh window)
 ──── session start · LIVE · 2026-08-26 15:16 GMT-3 ────
 bot #3 · solo-b58 · LIVE · mirror · size $1 · exit manual · start $100.00 · wallets 0xb589…91e3
 2026-08-26 15:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 16:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 17:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 18:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 19:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 20:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 21:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 22:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-26 23:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 00:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 01:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 02:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 03:16 GMT-3 MARK                                                                │ bal   $30.83 eq   $30.83 pnl +$20.85 │ real +$20.05 · open +$0.00 · 0 positions · mark-to-market
