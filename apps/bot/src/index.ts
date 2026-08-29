@@ -1,6 +1,7 @@
 import { CommandListener, type ModuleState } from './commands.js';
 import { type Config, ConfigError, loadConfig } from './config.js';
 import { CopyRunner } from './copy/runner.js';
+import { DashboardReporter } from './dashboard.js';
 import { logger } from './logger.js';
 import { Store } from './store.js';
 import { TelegramNotifier } from './telegram.js';
@@ -119,6 +120,13 @@ async function main(): Promise<void> {
     resetPaper: (id, to) => copyRunner.resetPaper(bot(id), to),
   });
 
+  // Telemetry only. Every failure inside it is swallowed, so a dashboard that
+  // is down can never delay a copy decision.
+  const dashboard = new DashboardReporter(cfg, store, copyRunner);
+  if (dashboard.configured) {
+    log.info(`  dashboard: reporting to ${cfg.dashboardUrl} every ${Math.round(cfg.dashboardIntervalMs / 1000)}s`);
+  }
+
   log.info(`  alerts:    ${modules.alerts ? 'on' : 'off'}`);
   log.info(`  copy:      ${modules.copy ? 'on' : 'off'} · ${cfg.copyBots.length} bot(s), ${cfg.copyBots.filter((b) => !b.paper).length} live`);
   if (cfg.copyWallets.length > 0) {
@@ -145,7 +153,15 @@ async function main(): Promise<void> {
   );
   markTimer.unref();
 
+  // Its own timer rather than riding the mark tick: the dashboard is worth
+  // refreshing more often than settlement is worth sweeping, and pacing it
+  // separately keeps one from dictating the other.
+  const dashboardTimer = setInterval(() => void dashboard.push(), Math.max(15_000, cfg.dashboardIntervalMs));
+  dashboardTimer.unref();
+  void dashboard.push(true);
+
   shutdownHooks.push(() => {
+    clearInterval(dashboardTimer);
     clearInterval(markTimer);
     commands.stop();
     copyRunner.stop();

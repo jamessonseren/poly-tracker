@@ -1,0 +1,196 @@
+/**
+ * Postgres access for the dashboard.
+ *
+ * Uses Neon's HTTP driver rather than a pooled TCP client: this runs on Vercel,
+ * where every request is its own short-lived function, and a connection pool
+ * there exhausts the database's connection limit rather than saving anything.
+ *
+ * The schema is created on demand (`ensureSchema`) so a fresh Vercel project
+ * plus an empty Neon database is enough to start - there is no migration step
+ * to forget before the first snapshot arrives.
+ */
+import { neon } from '@neondatabase/serverless';
+
+export type Sql = ReturnType<typeof neon>;
+
+let cached: Sql | null = null;
+let schemaReady: Promise<void> | null = null;
+
+export function sql(): Sql {
+  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+  if (!url) throw new Error('DATABASE_URL is not set — add a Postgres store to the project');
+  cached ??= neon(url);
+  return cached;
+}
+
+/** Idempotent, and memoised per warm function instance so it costs one round trip. */
+export function ensureSchema(): Promise<void> {
+  schemaReady ??= (async () => {
+    const db = sql();
+    await db`
+      CREATE TABLE IF NOT EXISTS bot_state (
+        bot                INTEGER PRIMARY KEY,
+        label              TEXT NOT NULL,
+        paper              BOOLEAN NOT NULL,
+        enabled            BOOLEAN NOT NULL,
+        mode               TEXT NOT NULL,
+        wallets            JSONB NOT NULL DEFAULT '[]',
+        size_usd           DOUBLE PRECISION NOT NULL DEFAULT 0,
+        min_copy_usd       DOUBLE PRECISION NOT NULL DEFAULT 0,
+        max_slippage_cents DOUBLE PRECISION NOT NULL DEFAULT 0,
+        max_open_positions INTEGER NOT NULL DEFAULT 0,
+        balance            DOUBLE PRECISION NOT NULL DEFAULT 0,
+        equity             DOUBLE PRECISION NOT NULL DEFAULT 0,
+        start_balance      DOUBLE PRECISION NOT NULL DEFAULT 0,
+        realized           DOUBLE PRECISION NOT NULL DEFAULT 0,
+        unrealized         DOUBLE PRECISION NOT NULL DEFAULT 0,
+        total_pnl          DOUBLE PRECISION NOT NULL DEFAULT 0,
+        open_positions     INTEGER NOT NULL DEFAULT 0,
+        live_cash          DOUBLE PRECISION,
+        positions          JSONB NOT NULL DEFAULT '[]',
+        updated_at         TIMESTAMPTZ NOT NULL
+      )`;
+    await db`
+      CREATE TABLE IF NOT EXISTS bot_daily (
+        bot      INTEGER NOT NULL,
+        day      DATE NOT NULL,
+        realized DOUBLE PRECISION NOT NULL DEFAULT 0,
+        entries  INTEGER NOT NULL DEFAULT 0,
+        spent    DOUBLE PRECISION NOT NULL DEFAULT 0,
+        PRIMARY KEY (bot, day)
+      )`;
+    await db`
+      CREATE TABLE IF NOT EXISTS trades (
+        key           TEXT PRIMARY KEY,
+        at            TIMESTAMPTZ NOT NULL,
+        bot           INTEGER NOT NULL,
+        label         TEXT NOT NULL,
+        paper         BOOLEAN NOT NULL,
+        side          TEXT NOT NULL,
+        status        TEXT NOT NULL,
+        outcome       TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        event_slug    TEXT NOT NULL DEFAULT '',
+        price         DOUBLE PRECISION NOT NULL DEFAULT 0,
+        usd           DOUBLE PRECISION NOT NULL DEFAULT 0,
+        shares        DOUBLE PRECISION NOT NULL DEFAULT 0,
+        source_wallet TEXT NOT NULL DEFAULT '',
+        detail        TEXT NOT NULL DEFAULT ''
+      )`;
+    await db`CREATE INDEX IF NOT EXISTS trades_at_idx ON trades (at DESC)`;
+    await db`CREATE INDEX IF NOT EXISTS trades_bot_at_idx ON trades (bot, at DESC)`;
+    await db`
+      CREATE TABLE IF NOT EXISTS meta (
+        k TEXT PRIMARY KEY,
+        v JSONB NOT NULL
+      )`;
+    await db`
+      CREATE TABLE IF NOT EXISTS push_subscriptions (
+        endpoint   TEXT PRIMARY KEY,
+        p256dh     TEXT NOT NULL,
+        auth       TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )`;
+  })();
+  return schemaReady;
+}
+
+// ── read models ────────────────────────────────────────────────────────────
+
+export interface BotRow {
+  bot: number;
+  label: string;
+  paper: boolean;
+  enabled: boolean;
+  mode: string;
+  wallets: string[];
+  size_usd: number;
+  min_copy_usd: number;
+  max_slippage_cents: number;
+  max_open_positions: number;
+  balance: number;
+  equity: number;
+  start_balance: number;
+  realized: number;
+  unrealized: number;
+  total_pnl: number;
+  open_positions: number;
+  live_cash: number | null;
+  positions: PositionRow[];
+  updated_at: string;
+}
+
+export interface PositionRow {
+  tokenId: string;
+  outcome: string;
+  title: string;
+  eventSlug: string;
+  shares: number;
+  cost: number;
+  entryPrice: number;
+  mark: number | null;
+  unrealized: number;
+}
+
+export interface DailyRow {
+  bot: number;
+  day: string;
+  realized: number;
+  entries: number;
+  spent: number;
+}
+
+export interface TradeRow {
+  key: string;
+  at: string;
+  bot: number;
+  label: string;
+  paper: boolean;
+  side: string;
+  status: string;
+  outcome: string;
+  title: string;
+  event_slug: string;
+  price: number;
+  usd: number;
+  shares: number;
+  source_wallet: string;
+  detail: string;
+}
+
+export async function getBots(): Promise<BotRow[]> {
+  await ensureSchema();
+  return (await sql()`SELECT * FROM bot_state ORDER BY bot`) as unknown as BotRow[];
+}
+
+export async function getBot(id: number): Promise<BotRow | null> {
+  await ensureSchema();
+  const rows = (await sql()`SELECT * FROM bot_state WHERE bot = ${id}`) as unknown as BotRow[];
+  return rows[0] ?? null;
+}
+
+export async function getDaily(days = 30, bot?: number): Promise<DailyRow[]> {
+  await ensureSchema();
+  const rows =
+    bot === undefined
+      ? await sql()`SELECT bot, to_char(day,'YYYY-MM-DD') AS day, realized, entries, spent
+                      FROM bot_daily WHERE day >= current_date - ${days}::int ORDER BY day`
+      : await sql()`SELECT bot, to_char(day,'YYYY-MM-DD') AS day, realized, entries, spent
+                      FROM bot_daily WHERE bot = ${bot} AND day >= current_date - ${days}::int ORDER BY day`;
+  return rows as unknown as DailyRow[];
+}
+
+export async function getTrades(limit = 100, bot?: number): Promise<TradeRow[]> {
+  await ensureSchema();
+  const rows =
+    bot === undefined
+      ? await sql()`SELECT * FROM trades ORDER BY at DESC LIMIT ${limit}`
+      : await sql()`SELECT * FROM trades WHERE bot = ${bot} ORDER BY at DESC LIMIT ${limit}`;
+  return rows as unknown as TradeRow[];
+}
+
+export async function getMeta<T>(key: string): Promise<T | null> {
+  await ensureSchema();
+  const rows = (await sql()`SELECT v FROM meta WHERE k = ${key}`) as unknown as Array<{ v: T }>;
+  return rows[0]?.v ?? null;
+}

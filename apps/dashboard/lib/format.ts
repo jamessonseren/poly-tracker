@@ -1,0 +1,38 @@
+/** Shared formatting. Money and percentages appear on every page, so they get one definition. */
+
+export const money = (v: number): string =>
+  `${v < 0 ? '−' : ''}$${Math.abs(v).toFixed(2)}`;
+
+/** Always carries its sign — a P&L of "0.42" reads very differently from "+0.42". */
+export const signed = (v: number): string =>
+  `${v >= 0 ? '+' : '−'}$${Math.abs(v).toFixed(2)}`;
+
+export const pct = (v: number, digits = 1): string =>
+  `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(digits)}%`;
+
+export const cents = (v: number): string => `${(v * 100).toFixed(1)}¢`;
+
+/** Positive / negative / flat, for colouring. Zero is not "good". */
+export const tone = (v: number): 'up' | 'down' | 'flat' =>
+  v > 0.0001 ? 'up' : v < -0.0001 ? 'down' : 'flat';
+
+export function ago(iso: string | number): string {
+  const ms = Date.now() - new Date(iso).getTime();
+  if (!Number.isFinite(ms)) return '—';
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.floor(h / 24)}d ago`;
+}
+
+export function shortAddress(a: string): string {
+  return a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
+}
+
+export const dayLabel = (day: string): string => day.slice(5).replace('-', '/');
+
+/** polymarket.com link for an event, or null when the slug is missing. */
+export const eventUrl = (slug: string): string | null =>
+  slug ? `https://polymarket.com/event/${slug}` : null;

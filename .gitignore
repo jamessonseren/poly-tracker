@@ -19,3 +19,12 @@ npm-debug.log*
 docs/TARGET-ANALYSIS.md
 ta-test.json
 target-analysis*.json
+
+# dashboard
+.next/
+.vercel/
+apps/dashboard/.next/
+apps/dashboard/node_modules/
+
+# build info
+*.tsbuildinfo

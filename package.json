@@ -1,38 +1,24 @@
 {
-  "name": "poly-bot",
+  "name": "poly-bot-workspace",
   "version": "1.0.0",
   "private": true,
-  "description": "Polymarket esports wallet tracker with Telegram alerts and multi-target consensus detection",
-  "type": "module",
+  "description": "Polymarket copy-trading bot and its dashboard",
+  "workspaces": [
+    "apps/bot",
+    "apps/dashboard"
+  ],
   "engines": {
     "node": ">=20.11"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "start": "node dist/index.js",
-    "dev": "tsx watch src/index.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "selftest": "tsx src/scripts/selftest.ts",
-    "check:wallets": "tsx src/scripts/check-wallets.ts",
-    "check:consensus": "tsx src/scripts/check-consensus.ts",
-    "check:telegram": "tsx src/scripts/check-telegram.ts",
-    "preflight": "tsx src/scripts/preflight.ts",
-    "check:targets": "tsx src/scripts/analyze-targets.ts",
-    "rank:bots": "tsx src/scripts/rank-bots.ts",
-    "trace:deposit": "tsx src/scripts/trace-deposit.ts",
-    "check:activity": "tsx src/scripts/activity.ts"
-  },
-  "dependencies": {
-    "@polymarket/clob-client-v2": "^1.1.0",
-    "better-sqlite3": "^11.7.0",
-    "dotenv": "^16.4.7",
-    "viem": "^2.55.19"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^7.6.12",
-    "@types/node": "^22.10.2",
-    "pm2": "^7.0.3",
-    "tsx": "^4.19.2",
-    "typescript": "^5.7.2"
+    "build": "npm run build --workspace apps/bot",
+    "start": "npm run start --workspace apps/bot",
+    "typecheck": "npm run typecheck --workspace apps/bot",
+    "selftest": "npm run selftest --workspace apps/bot",
+    "preflight": "npm run preflight --workspace apps/bot",
+    "check:targets": "npm run check:targets --workspace apps/bot",
+    "dash:dev": "npm run dev --workspace apps/dashboard",
+    "dash:build": "npm run build --workspace apps/dashboard",
+    "dash:start": "npm run start --workspace apps/dashboard"
   }
 }

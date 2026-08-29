@@ -522,6 +522,76 @@ export class Store {
     return Number(this.getMeta(`paper_start_balance_${bot}`) ?? fallback);
   }
 
+  /** The latest copy rows across every bot, newest first. For the dashboard. */
+  recentCopies(limit: number): Array<{
+    id: number;
+    bot: number;
+    tokenId: string;
+    outcome: string;
+    title: string;
+    eventSlug: string;
+    sourceWallet: string;
+    side: string;
+    fillPrice: number;
+    usd: number;
+    shares: number;
+    paper: number;
+    status: string;
+    detail: string | null;
+    createdAt: number;
+  }> {
+    return this.db
+      .prepare(
+        `SELECT id, bot, token_id AS tokenId, outcome, title, event_slug AS eventSlug,
+                source_wallet AS sourceWallet, side, fill_price AS fillPrice, usd, shares,
+                paper, status, detail, created_at AS createdAt
+           FROM copy_positions ORDER BY created_at DESC LIMIT ?`,
+      )
+      .all(limit) as ReturnType<Store['recentCopies']>;
+  }
+
+  /**
+   * Every entry and every close since `sinceMs`, with the P&L each close booked.
+   *
+   * Returned as rows rather than pre-grouped by day because a "day" is the
+   * OPERATOR's day, not UTC: bucketing here would split an evening of fixtures
+   * across two dates for anyone east or west of Greenwich. The caller groups
+   * using the configured zone.
+   *
+   * Cost basis is attributed proportionally - the same rule `realizedPnl` and
+   * the exit path use - so the daily figures sum to the lifetime figure.
+   */
+  activitySince(
+    bot: number,
+    paper: boolean,
+    sinceMs: number,
+  ): Array<{ at: number; side: 'BUY' | 'SELL'; usd: number; realized: number }> {
+    const p = paper ? 1 : 0;
+    return this.db
+      .prepare(
+        `SELECT s.created_at AS at, 'SELL' AS side, s.usd AS usd,
+                s.usd - (b.cost / b.shares) * s.shares AS realized
+           FROM copy_positions s
+           JOIN (SELECT token_id, SUM(usd) AS cost, SUM(shares) AS shares
+                   FROM copy_positions
+                  WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ?
+                  GROUP BY token_id) b ON b.token_id = s.token_id
+          WHERE s.status = 'filled' AND s.side = 'SELL' AND s.bot = ? AND s.paper = ?
+            AND s.created_at >= ? AND b.shares > 0
+          UNION ALL
+         SELECT created_at AS at, 'BUY' AS side, usd, 0 AS realized
+           FROM copy_positions
+          WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ? AND created_at >= ?
+          ORDER BY at`,
+      )
+      .all(bot, p, bot, p, sinceMs, bot, p, sinceMs) as Array<{
+      at: number;
+      side: 'BUY' | 'SELL';
+      usd: number;
+      realized: number;
+    }>;
+  }
+
   /**
    * Realised P&L for one book, derived from the trade rows themselves.
    *

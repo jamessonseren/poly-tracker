@@ -98,6 +98,7 @@ const cfg: Config = {
   overlapWindowMs: 3_600_000,
   backfillOnStart: false,
   maxTradeAgeMs: 21_600_000,
+  dashboardIntervalMs: 120_000,
   dbPath: '',
   logLevel: 'error',
   timezone: 'America/Sao_Paulo',

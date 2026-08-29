@@ -1,0 +1,172 @@
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { getBot, getDaily, getTrades } from '@/lib/db';
+import { ago, cents, eventUrl, money, pct, shortAddress, signed, tone } from '@/lib/format';
+import { DailyBars } from '../../daily-bars';
+import { TradeTable } from '../../trade-table';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
+export default async function BotPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const botId = Number(id);
+  if (!Number.isInteger(botId)) notFound();
+
+  const bot = await getBot(botId);
+  if (!bot) notFound();
+
+  const [daily, trades] = await Promise.all([getDaily(30, botId), getTrades(60, botId)]);
+  const days = daily.map((d) => [d.day, Number(d.realized)] as [string, number]);
+
+  const ret = Number(bot.start_balance) > 0 ? Number(bot.total_pnl) / Number(bot.start_balance) : 0;
+  const entries = daily.reduce((s, d) => s + Number(d.entries), 0);
+  const staked = daily.reduce((s, d) => s + Number(d.spent), 0);
+  const realised30 = daily.reduce((s, d) => s + Number(d.realized), 0);
+  // Return on turnover, not on bankroll: the figure that transfers to a
+  // different account size.
+  const edge = staked > 0 ? realised30 / staked : 0;
+
+  return (
+    <>
+      <p className="sub" style={{ marginBottom: 6 }}>
+        <Link href="/" style={{ color: 'var(--muted)', textDecoration: 'none' }}>
+          ← Overview
+        </Link>
+      </p>
+      <h1>
+        {bot.label}{' '}
+        <span className={`pill ${bot.paper ? 'paper' : 'live'}`}>{bot.paper ? 'paper' : 'live'}</span>{' '}
+        <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>
+      </h1>
+      <p className="sub">
+        slot {bot.bot} · {bot.mode} · updated {ago(bot.updated_at)}
+      </p>
+
+      <div className="tiles">
+        <Tile k="Equity" v={money(Number(bot.equity))} t="flat" s={`from ${money(Number(bot.start_balance))}`} />
+        <Tile k="Total P&L" v={signed(Number(bot.total_pnl))} t={tone(Number(bot.total_pnl))} s={pct(ret)} />
+        <Tile k="Realised" v={signed(Number(bot.realized))} t={tone(Number(bot.realized))} s="booked on closes" />
+        <Tile
+          k="Edge (30d)"
+          v={pct(edge)}
+          t={tone(edge)}
+          s={`${money(staked)} staked · ${entries} entries`}
+        />
+      </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Daily realised P&L</h2>
+          <span className="spacer" />
+          <span className="stamp">last {days.length} days</span>
+        </div>
+        <div style={{ padding: '14px 17px 17px' }}>
+          {days.length === 0 ? (
+            <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
+          ) : (
+            <DailyBars days={days} />
+          )}
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Open positions ({bot.positions.length})</h2>
+          <span className="spacer" />
+          <span className="stamp">{signed(Number(bot.unrealized))} unrealised</span>
+        </div>
+        {bot.positions.length === 0 ? (
+          <div className="empty">No open positions.</div>
+        ) : (
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Outcome</th>
+                  <th>Market</th>
+                  <th className="r">Shares</th>
+                  <th className="r">Entry</th>
+                  <th className="r">Mark</th>
+                  <th className="r">Cost</th>
+                  <th className="r">Unrealised</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...bot.positions]
+                  .sort((a, b) => b.unrealized - a.unrealized)
+                  .map((p) => {
+                    const url = eventUrl(p.eventSlug);
+                    return (
+                      <tr key={p.tokenId}>
+                        <td>{p.outcome}</td>
+                        <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {url ? (
+                            <a href={url} target="_blank" rel="noreferrer">
+                              {p.title}
+                            </a>
+                          ) : (
+                            p.title
+                          )}
+                        </td>
+                        <td className="n">{p.shares.toFixed(2)}</td>
+                        <td className="n">{cents(p.entryPrice)}</td>
+                        <td className="n">{p.mark === null ? '—' : cents(p.mark)}</td>
+                        <td className="n">{money(p.cost)}</td>
+                        <td className={`n ${tone(p.unrealized)}`}>{signed(p.unrealized)}</td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Configuration</h2>
+        </div>
+        <div style={{ padding: '15px 17px' }}>
+          <dl className="kv">
+            <dt>Size per entry</dt>
+            <dd>{money(Number(bot.size_usd))}</dd>
+            <dt>Min copy size</dt>
+            <dd>{Number(bot.min_copy_usd) === 0 ? 'no floor' : money(Number(bot.min_copy_usd))}</dd>
+            <dt>Max slippage</dt>
+            <dd>{Number(bot.max_slippage_cents)}¢</dd>
+            <dt>Max open positions</dt>
+            <dd>{bot.max_open_positions}</dd>
+            <dt>Cash</dt>
+            <dd>{money(Number(bot.balance))}</dd>
+            {bot.live_cash !== null && (
+              <>
+                <dt>On-chain cash</dt>
+                <dd>{money(Number(bot.live_cash))}</dd>
+              </>
+            )}
+            <dt>Following</dt>
+            <dd>{bot.wallets.map((w) => shortAddress(w)).join(', ') || '—'}</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Recent trades</h2>
+        </div>
+        <TradeTable trades={trades} showBot={false} />
+      </section>
+    </>
+  );
+}
+
+function Tile({ k, v, s, t }: { k: string; v: string; s: string; t: 'up' | 'down' | 'flat' }) {
+  return (
+    <div className="tile">
+      <div className="k">{k}</div>
+      <div className={`v ${t}`}>{v}</div>
+      <div className="s">{s}</div>
+    </div>
+  );
+}

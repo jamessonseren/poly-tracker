@@ -239,6 +239,17 @@ export interface Config {
    */
   telegramAllowChannelCommands: boolean;
 
+  /**
+   * Where to POST bot snapshots. Empty disables reporting entirely.
+   *
+   * Outbound only - the dashboard never reaches back into this host.
+   */
+  dashboardUrl?: string;
+  /** Shared secret sent as a bearer token. Reporting is off without it. */
+  dashboardSecret?: string;
+  /** How often a snapshot is pushed. Telemetry, so it is paced, not immediate. */
+  dashboardIntervalMs: number;
+
   dbPath: string;
   logLevel: string;
   timezone: string;
@@ -654,6 +665,10 @@ export function loadConfig(): Config {
     polygonRpcUrl: str('POLYGON_RPC_URL', 'https://polygon-bor-rpc.publicnode.com'),
     telegramAdminIds: parseAdminIds(),
     telegramAllowChannelCommands: bool('TELEGRAM_ALLOW_CHANNEL_COMMANDS', true),
+
+    dashboardUrl: raw('DASHBOARD_URL'),
+    dashboardSecret: raw('DASHBOARD_SECRET'),
+    dashboardIntervalMs: num('DASHBOARD_INTERVAL_MS', 120_000, 15_000, 3_600_000),
 
     dbPath: str('DB_PATH', './data/poly-bot.db'),
     logLevel,
