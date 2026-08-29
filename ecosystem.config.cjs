@@ -1,18 +1,20 @@
 /**
- * PM2 process file — start with: npx pm2 start ecosystem.config.cjs
+ * PM2 process file — start from the repo root:
+ *   npx pm2 start ecosystem.config.cjs
  *
- * `cwd` stays the REPO ROOT even though the code now lives in apps/bot. That is
- * deliberate: the bot resolves .env, ./data/poly-bot.db and ./logs relative to
- * the working directory, so pointing pm2 at apps/bot would silently create a
- * second, empty database beside the real one and start the whole history over.
- * Only the script path moved.
+ * cwd is apps/bot so .env, ./data/poly-bot.db and ./logs resolve next to the
+ * bot package, not the monorepo root.
  */
+const path = require('path');
+
+const botDir = path.join(__dirname, 'apps/bot');
+
 module.exports = {
   apps: [
     {
       name: 'poly-bot',
-      script: 'apps/bot/dist/index.js',
-      cwd: __dirname,
+      script: 'dist/index.js',
+      cwd: botDir,
       instances: 1,
       exec_mode: 'fork',
       autorestart: true,
@@ -24,9 +26,8 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
       },
-      // App already writes trade logs under ./logs; keep PM2 stdout/err there too.
-      error_file: './logs/pm2-error.log',
-      out_file: './logs/pm2-out.log',
+      error_file: path.join(botDir, 'logs/pm2-error.log'),
+      out_file: path.join(botDir, 'logs/pm2-out.log'),
       merge_logs: true,
     },
   ],

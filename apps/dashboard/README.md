@@ -34,7 +34,7 @@ settlement repairs the day it belongs to.
    DASHBOARD_SECRET=<a long random string>
    ```
 
-4. **Point the bot at it** — in the bot's `.env` on the VPS:
+4. **Point the bot at it** — in `apps/bot/.env` on the VPS:
 
    ```
    DASHBOARD_URL=https://your-app.vercel.app
@@ -79,13 +79,13 @@ collapses into a single notification rather than one per trade.
 
 ```bash
 cp .env.example .env.local     # paste a Neon connection string
-npm run dash:dev               # from the repo root
+npm run dash:dev               # from the repo root → http://localhost:3500
 ```
 
 To exercise ingest without the bot running:
 
 ```bash
-curl -X POST http://localhost:3000/api/ingest \
+curl -X POST http://localhost:3500/api/ingest \
   -H 'authorization: Bearer <DASHBOARD_SECRET>' \
   -H 'content-type: application/json' \
   -d '{"at":1756400000000,"timezone":"UTC","bots":[],"trades":[]}'

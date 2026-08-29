@@ -1,5 +1,13 @@
 # poly-bot
 
+Monorepo layout:
+
+```
+apps/bot/        trading bot — source, .env, data/, logs/
+apps/dashboard/  read-only web dashboard (Vercel)
+docs/            analysis notes and JSON exports
+```
+
 Tracks a set of Polymarket wallets, filters their activity down to **esports**, and posts each
 position change to a Telegram channel — flagging when **two or more tracked wallets take the same
 side of the same outcome** inside a configurable window.
@@ -50,7 +58,7 @@ no API key, no signing, and the bot never needs a private key because it only re
 
 ```bash
 npm install
-cp .env.example .env      # then edit .env
+cp apps/bot/.env.example apps/bot/.env   # then edit apps/bot/.env
 npm run check:wallets     # confirms each address has trade history + esports activity
 npm run check:telegram    # confirms the bot can post, and sends a sample alert
 npm run build
@@ -214,7 +222,7 @@ same-side overlap block.
 
 ## Configuration
 
-Every value lives in `.env`; [.env.example](.env.example) documents each one. The ones you are most
+Every value lives in `apps/bot/.env`; [apps/bot/.env.example](apps/bot/.env.example) documents each one. The ones you are most
 likely to tune:
 
 | Variable | Default | Notes |
@@ -284,7 +292,7 @@ rather than replaying everything since.
 
 ## Deployment
 
-The bot is a **long-running process** and it is **stateful**. `data/poly-bot.db` holds the
+The bot is a **long-running process** and it is **stateful**. `apps/bot/data/poly-bot.db` holds the
 deduplication table, the tracking watermark, and the trade history that consensus compares
 against.
 
@@ -300,12 +308,12 @@ against.
 npm install
 npm run build
 
-pm2 start dist/index.js --name poly-bot --time
+pm2 start ecosystem.config.cjs
 pm2 save
 pm2 startup          # print the command that survives reboot, then run it
 
 pm2 logs poly-bot    # follow
-pm2 restart poly-bot # after changing .env or rebuilding
+pm2 restart poly-bot # after changing apps/bot/.env or rebuilding
 ```
 
 ### VPS with systemd
@@ -319,12 +327,12 @@ After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/opt/poly-bot
+WorkingDirectory=/opt/poly-bot/apps/bot
 ExecStart=/usr/bin/node dist/index.js
 Restart=always
 RestartSec=10
 User=poly
-EnvironmentFile=/opt/poly-bot/.env
+EnvironmentFile=/opt/poly-bot/apps/bot/.env
 
 [Install]
 WantedBy=multi-user.target
@@ -338,7 +346,7 @@ journalctl -u poly-bot -f
 Either way the process handles `SIGTERM` gracefully — it flushes buffered fills and drains the
 Telegram queue before exiting, so a restart does not swallow an in-progress order.
 
-Back up `data/poly-bot.db` if you care about consensus history across reinstalls. Deleting it is
+Back up `apps/bot/data/poly-bot.db` if you care about consensus history across reinstalls. Deleting it is
 safe but resets the watermark to now and erases the trade history consensus needs.
 
 ### Run exactly one instance
@@ -351,7 +359,7 @@ with a clear message if another process is still refreshing it. That catches a d
 or a manual run alongside the service. It **cannot** catch a second deployment on another machine
 with its own database, so that remains yours to avoid.
 
-> **`.env` is gitignored, so `git pull` never updates it.** A server deployed a while ago keeps
+> **`apps/bot/.env` is gitignored, so `git pull` never updates it.** A server deployed a while ago keeps
 > whatever `.env` it was given — old wallets, old aliases, old thresholds — while its code updates
 > normally. The startup banner lists the wallets and settings actually loaded, which is the quickest
 > way to tell which config a running instance is on.
@@ -622,7 +630,7 @@ bot #1 · solo-c65 · PAPER · mirror · size $1 · exit manual · start $100.00
   OPEN   Team Liquid             1.50sh cost $   1.00 entry  55.0¢ mark  61.0¢ unreal  +$0.09 │ token=…
 ```
 
-Do **not** commit `data/poly-bot.db` across VPS hosts — concurrent writers corrupt state.
+Do **not** commit `apps/bot/data/poly-bot.db` across VPS hosts — concurrent writers corrupt state.
 Share `logs/<bot>-paper.log` / `logs/<bot>-real.log` for analysis instead.
 
 Every acted-on line carries a **market link**, so a trade in the log is one click from the book it

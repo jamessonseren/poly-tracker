@@ -195,7 +195,7 @@ async function main(): Promise<void> {
 main().catch((err) => {
   if (err instanceof ConfigError) {
     log.error(`configuration error: ${err.message}`);
-    log.error('copy .env.example to .env and fill it in');
+    log.error('copy apps/bot/.env.example to apps/bot/.env and fill it in');
   } else {
     log.error('fatal', err);
   }

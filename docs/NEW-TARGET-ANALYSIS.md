@@ -5,7 +5,7 @@ this bot actually trades: **flat $1 stake, slipped, held to resolution**, with t
 copier's real gates applied in order (`MAX_BUY_PRICE` → `MIN_COPY_USD` summed over
 a 15-minute window → one entry per token, ever).
 
-Full machine-readable output: `new-targets.json`.
+Full machine-readable output: `docs/new-targets.json`.
 
 ---
 

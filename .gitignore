@@ -1,30 +1,33 @@
 node_modules/
-dist/
-# Live SQLite state — never commit or push (positions, watermarks, PnL).
-data/
+# Bot build output and runtime state
+apps/bot/dist/
+apps/bot/data/
+apps/bot/.analyze-cache/
+apps/bot/.env
+apps/bot/.env.*
+!apps/bot/.env.example
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
-.env
-.env.*
-!.env.example
 npm-debug.log*
-# Track bot trade logs under logs/ for multi-VPS analysis; ignore other *.log.
+# Bot trade logs — tracked for multi-VPS analysis; ignore other *.log files.
+apps/bot/logs/*.log
+!apps/bot/logs/.gitkeep
 *.log
-!logs/
-!logs/**
 .DS_Store
-.analyze-cache/
 docs/TARGET-ANALYSIS.md
-ta-test.json
-target-analysis*.json
+docs/ta-test.json
+docs/target-analysis*.json
 
-# dashboard
+# Dashboard
 .next/
 .vercel/
 apps/dashboard/.next/
 apps/dashboard/node_modules/
+apps/dashboard/.env
+apps/dashboard/.env.*
+!apps/dashboard/.env.example
 
 # build info
 *.tsbuildinfo
