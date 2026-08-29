@@ -237,3 +237,90 @@ bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · 
   OPEN   Under                    2.17sh cost $   1.00 entry  46.0¢ mark  99.9¢ unreal  +$1.17 │ token=38017941238021028989654941580978888401472805855543657474997007334672761435503 │ https://polymarket.com/event/lec-ame-clb-2026-08-26-more-markets
 2026-08-27 03:16 GMT-3 MARK                                                                │ bal   $97.67 eq   $99.84 pnl  -$0.16 │ real -$1.33 · open +$1.17 · 1 position · mark-to-market
   OPEN   Under                    2.17sh cost $   1.00 entry  46.0¢ mark  99.9¢ unreal  +$1.17 │ token=38017941238021028989654941580978888401472805855543657474997007334672761435503 │ https://polymarket.com/event/lec-ame-clb-2026-08-26-more-markets
+2026-08-27 04:16 GMT-3 REDEEM Under                100.0¢     $2.17     2.17sh             │ bal   $99.84 eq   $99.84 pnl  -$0.16 real  -$0.16 open  +$0.00 │ CF América vs. Columbus Crew: O/U 2.5 │ WON · +$1.17 │ token=38017941238021028989654941580978888401472805855543657474997007334672761435503 cond=0x94e801a5845c2b3bd0ac1916dfc59840d3181c9a5af9b9a680dca069c2a4234c cost=$1.00 tradePnl=+$1.17 │ https://polymarket.com/event/lec-ame-clb-2026-08-26-more-markets
+2026-08-27 04:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · 1 settled
+2026-08-27 05:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 06:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 07:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 08:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 09:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 10:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 11:16 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-27 11:19 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-27 11:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 12:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 13:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 14:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 15:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 16:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 17:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 18:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 19:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 20:19 GMT-3 MARK                                                                │ bal   $99.84 eq   $99.84 pnl  -$0.16 │ real -$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 20:41 GMT-3 BUY    Over                  35.0¢     $1.00     2.86sh  slip +1.0¢ │ bal   $98.84 eq   $99.81 pnl  -$0.19 real  -$0.16 open  -$0.03 │ CA Platense vs. Instituto AC Cordoba: O/U 2.5 │ third-hold-soccer-c72 · 0ms · PAPER · would buy at 35.0¢ (slip 1.0¢) │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 cond=0x9a624d39244b89e5f7d0744535e2b13e51eea02f907c33d7a5cfc31a0a9407fe src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21 their 2097.68sh/$713.21 lat=0ms │ https://polymarket.com/event/argcopa-pla-iacc-2026-08-27-more-markets
+2026-08-27 20:41 GMT-3 SKIP   Under                │ CA Platense vs. Instituto AC Cordoba: O/U 2.5 │ sell ignored (COPY_EXIT_MODE=manual) │ token=69468480000875776662846576933897911564845573058878249182563968960027384178430 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21  ×4 over 2m
+2026-08-27 20:42 GMT-3 SKIP   Over                 │ CA Platense vs. Instituto AC Cordoba: O/U 2.5 │ already entered this outcome once (re-entry disabled) │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21
+2026-08-27 20:59 GMT-3 SKIP   Over                 │ CA Platense vs. Instituto AC Cordoba: O/U 2.5 │ already entered this outcome once (re-entry disabled) │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 src=0xc72d7dcdb23597d143a83536fb97b1d7db7efc21
+2026-08-27 21:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $99.73 pnl  -$0.27 │ real -$0.16 · open -$0.11 · 1 position · mark-to-market
+  OPEN   Over                     2.86sh cost $   1.00 entry  35.0¢ mark  31.0¢ unreal  -$0.11 │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 │ https://polymarket.com/event/argcopa-pla-iacc-2026-08-27-more-markets
+2026-08-27 22:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $99.81 pnl  -$0.19 │ real -$0.16 · open -$0.03 · 1 position · mark-to-market
+  OPEN   Over                     2.86sh cost $   1.00 entry  35.0¢ mark  34.0¢ unreal  -$0.03 │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 │ https://polymarket.com/event/argcopa-pla-iacc-2026-08-27-more-markets
+2026-08-27 23:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$0.16 · open -$1.00 · 1 position · mark-to-market
+  OPEN   Over                     2.86sh cost $   1.00 entry  35.0¢ mark   0.0¢ unreal  -$1.00 │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 │ https://polymarket.com/event/argcopa-pla-iacc-2026-08-27-more-markets
+2026-08-28 00:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$0.16 · open -$1.00 · 1 position · mark-to-market
+  OPEN   Over                     2.86sh cost $   1.00 entry  35.0¢ mark   0.0¢ unreal  -$1.00 │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 │ https://polymarket.com/event/argcopa-pla-iacc-2026-08-27-more-markets
+2026-08-28 01:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$0.16 · open -$1.00 · 1 position · mark-to-market
+  OPEN   Over                     2.86sh cost $   1.00 entry  35.0¢ mark   0.0¢ unreal  -$1.00 │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 │ https://polymarket.com/event/argcopa-pla-iacc-2026-08-27-more-markets
+2026-08-28 01:49 GMT-3 REDEEM Over                   0.0¢     $0.00     2.86sh             │ bal   $98.84 eq   $98.84 pnl  -$1.16 real  -$1.16 open  +$0.00 │ CA Platense vs. Instituto AC Cordoba: O/U 2.5 │ LOST · -$1.00 │ token=11784910472983278014240838461656257782180018903949766965098326962481941545138 cond=0x9a624d39244b89e5f7d0744535e2b13e51eea02f907c33d7a5cfc31a0a9407fe cost=$1.00 tradePnl=-$1.00 │ https://polymarket.com/event/argcopa-pla-iacc-2026-08-27-more-markets
+2026-08-28 01:49 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · 1 settled
+2026-08-28 02:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 03:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 04:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 05:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 06:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 07:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 08:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 09:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 10:20 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 11:19 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-28 12:01 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-28 12:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 13:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 14:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 15:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 16:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 17:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 18:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 19:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 20:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 21:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 22:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 23:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 00:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 01:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 02:01 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:05 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-29 07:05 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:05 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-29 07:05 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:07 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-29 07:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:07 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-29 07:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 08:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 09:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 10:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 11:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 12:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market

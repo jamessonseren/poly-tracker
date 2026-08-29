@@ -263,3 +263,78 @@ bot #7 · third-hold-tennis-e30 · PAPER · mirror · size $1 · exit manual · 
 2026-08-27 01:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
 2026-08-27 02:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
 2026-08-27 03:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 04:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 05:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 06:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 07:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 08:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 09:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 10:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 11:16 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-27 11:19 GMT-3 ────
+bot #7 · third-hold-tennis-e30 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xe30e…6b87
+2026-08-27 11:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 12:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 13:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 14:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 15:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 16:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 17:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 18:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 19:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 20:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 21:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 22:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-27 23:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 00:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 01:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 02:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 03:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 04:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 05:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 06:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 07:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 08:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 09:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 10:20 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 11:19 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-28 12:01 GMT-3 ────
+bot #7 · third-hold-tennis-e30 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xe30e…6b87
+2026-08-28 12:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 13:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 14:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 15:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 16:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 17:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 18:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 19:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 20:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 21:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 22:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-28 23:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 00:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 01:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 02:01 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:05 GMT-3 ────
+bot #7 · third-hold-tennis-e30 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xe30e…6b87
+2026-08-29 07:05 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:05 GMT-3 ────
+bot #7 · third-hold-tennis-e30 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xe30e…6b87
+2026-08-29 07:05 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:07 GMT-3 ────
+bot #7 · third-hold-tennis-e30 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xe30e…6b87
+2026-08-29 07:07 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 07:07 GMT-3 ────
+bot #7 · third-hold-tennis-e30 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xe30e…6b87
+2026-08-29 07:07 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 08:07 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 09:07 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 10:07 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 11:07 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 12:07 GMT-3 MARK                                                                │ bal  $100.16 eq  $100.16 pnl  +$0.16 │ real +$0.16 · open +$0.00 · 0 positions · mark-to-market

@@ -593,9 +593,11 @@ export class CopyRunner {
     if (closed.length > 0) {
       const best = closed.reduce((a, b) => (b.pnl > a.pnl ? b : a));
       const worst = closed.reduce((a, b) => (b.pnl < a.pnl ? b : a));
-      const rate = (wins.length / closed.length) * 100;
+      const decided = wins.length + losses.length;
+      const rate = decided > 0 ? (wins.length / decided) * 100 : 0;
+      const rateText = decided > 0 ? `${rate.toFixed(0)}% win rate` : 'win rate —';
       lines.push(
-        `<b>Record</b> — ${closed.length} closed · ${wins.length}W ${losses.length}L · ${rate.toFixed(0)}% win rate`,
+        `<b>Record</b> — ${closed.length} closed · ${wins.length}W ${losses.length}L · ${rateText}`,
         `Staked ${money(staked)} → returned ${signedMoney(closed.reduce((s, t) => s + t.pnl, 0))} · <b>edge ${signedPctText(edge)}</b> of turnover`,
         `🏆 ${signedMoney(best.pnl)} ${escapeHtml(best.outcome)}`,
         `💀 ${signedMoney(worst.pnl)} ${escapeHtml(worst.outcome)}`,
@@ -790,14 +792,17 @@ export class CopyRunner {
    * Closed-trade record for Telegram footers.
    *
    * Same definition as /status: a fully closed outcome is a win if P&L > 0.
-   * Scratch trades (exactly $0) count in the denominator, not as W or L.
+   * Scratch trades (exactly $0, e.g. 50¢ SPLIT settlements) are ignored for
+   * the win-rate %, so the rate is wins / (wins + losses).
    */
   private recordSummary(bot: BotRuntime): string {
     const closed = this.store.closedTrades(bot.cfg.id, bot.cfg.paper);
     if (closed.length === 0) return 'nothing closed yet';
     const wins = closed.filter((t) => t.pnl > 0).length;
     const losses = closed.filter((t) => t.pnl < 0).length;
-    const rate = (wins / closed.length) * 100;
+    const decided = wins + losses;
+    if (decided === 0) return `${wins}W ${losses}L · — (${closed.length} closed)`;
+    const rate = (wins / decided) * 100;
     return `${wins}W ${losses}L · ${rate.toFixed(0)}% (${closed.length} closed)`;
   }
 

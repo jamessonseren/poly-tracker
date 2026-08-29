@@ -157,3 +157,65 @@
 2026-08-26T23:56:56:     at async Tracker.tick (D:\RJH\run\poly-tracker\src\tracker.ts:761:5) {
 2026-08-26T23:56:56:   status: 502
 2026-08-26T23:56:56: }
+2026-08-27T05:02:47: 2026-08-27 06:02:47 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-27T05:18:57: 2026-08-27 06:18:57 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-27T05:53:02: 2026-08-27 06:53:02 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-27T06:59:50: 2026-08-27 07:59:50 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-27T10:19:54: 2026-08-27 11:19:54 WARN  [tracker] reclaiming the lock from dead pid 34604 (heartbeat 12s old)
+2026-08-27T10:19:54: 2026-08-27 11:19:54 WARN  [commands] commands accepted from the channel @rio_alert — channel posts carry no user id, so anyone able to post there can control the bot (TELEGRAM_ALLOW_CHANNEL_COMMANDS=false to require DMs)
+2026-08-27T14:25:40: 2026-08-27 15:25:40 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-27T18:21:15: 2026-08-27 19:21:15 ERROR [tracker] poll failed for third-hold-mlbufc-823 (0x82398835fe16616214d928ba87127e28fc1cd9a3) PolymarketApiError: GET https://data-api.polymarket.com/trades?user=0x82398835fe16616214d928ba87127e28fc1cd9a3&limit=100&offset=0&takerOnly=false&_=357573854 -> 429 Too Many Requests {"error":"Too Many Requests"}
+2026-08-27T18:21:15:     at getJson (D:\RJH\run\poly-tracker\src\polymarket.ts:47:19)
+2026-08-27T18:21:15:     at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+2026-08-27T18:21:15:     at async fetchTrades (D:\RJH\run\poly-tracker\src\polymarket.ts:107:16)
+2026-08-27T18:21:15:     at async Tracker.collectWallet (D:\RJH\run\poly-tracker\src\tracker.ts:358:20)
+2026-08-27T18:21:15:     at async <anonymous> (D:\RJH\run\poly-tracker\src\tracker.ts:540:24)
+2026-08-27T18:21:15:     at async <anonymous> (D:\RJH\run\poly-tracker\src\tracker.ts:98:24)
+2026-08-27T18:21:15:     at async Promise.all (index 1)
+2026-08-27T18:21:15:     at async mapLimit (D:\RJH\run\poly-tracker\src\tracker.ts:102:3)
+2026-08-27T18:21:15:     at async Tracker.pollWallets (D:\RJH\run\poly-tracker\src\tracker.ts:538:5)
+2026-08-27T18:21:15:     at async Tracker.tick (D:\RJH\run\poly-tracker\src\tracker.ts:761:5) {
+2026-08-27T18:21:15:   status: 429
+2026-08-27T18:21:15: }
+2026-08-27T19:36:39: 2026-08-27 20:36:39 ERROR [tracker] poll failed for dota-f3ce (0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a) PolymarketApiError: GET https://data-api.polymarket.com/trades?user=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a&limit=100&offset=0&takerOnly=false&_=357574758 -> 429 Too Many Requests {"error":"Too Many Requests"}
+2026-08-27T19:36:39:     at getJson (D:\RJH\run\poly-tracker\src\polymarket.ts:47:19)
+2026-08-27T19:36:39:     at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+2026-08-27T19:36:39:     at async fetchTrades (D:\RJH\run\poly-tracker\src\polymarket.ts:107:16)
+2026-08-27T19:36:39:     at async Tracker.collectWallet (D:\RJH\run\poly-tracker\src\tracker.ts:358:20)
+2026-08-27T19:36:39:     at async <anonymous> (D:\RJH\run\poly-tracker\src\tracker.ts:540:24)
+2026-08-27T19:36:39:     at async <anonymous> (D:\RJH\run\poly-tracker\src\tracker.ts:98:24)
+2026-08-27T19:36:39:     at async Promise.all (index 3)
+2026-08-27T19:36:39:     at async mapLimit (D:\RJH\run\poly-tracker\src\tracker.ts:102:3)
+2026-08-27T19:36:39:     at async Tracker.pollWallets (D:\RJH\run\poly-tracker\src\tracker.ts:538:5)
+2026-08-27T19:36:39:     at async Tracker.tick (D:\RJH\run\poly-tracker\src\tracker.ts:761:5) {
+2026-08-27T19:36:39:   status: 429
+2026-08-27T19:36:39: }
+2026-08-28T02:20:41: 2026-08-28 03:20:41 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T03:20:20: 2026-08-28 04:20:20 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T05:59:21: 2026-08-28 06:59:21 ERROR [telegram] Telegram rejected request (400): Bad Request: can't parse entities: Can't find end tag corresponding to start tag "i"
+2026-08-28T05:59:24: 2026-08-28 06:59:24 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T06:01:33: 2026-08-28 07:01:33 ERROR [telegram] Telegram rejected request (400): Bad Request: can't parse entities: Can't find end tag corresponding to start tag "i"
+2026-08-28T06:56:29: 2026-08-28 07:56:29 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T07:53:06: 2026-08-28 08:53:06 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T10:05:58: 2026-08-28 11:05:58 ERROR [telegram] Telegram rejected request (400): Bad Request: can't parse entities: Can't find end tag corresponding to start tag "i"
+2026-08-28T10:07:21: 2026-08-28 11:07:21 ERROR [telegram] Telegram rejected request (400): Bad Request: can't parse entities: Can't find end tag corresponding to start tag "i"
+2026-08-28T10:16:19: 2026-08-28 11:16:19 ERROR [telegram] Telegram rejected request (400): Bad Request: can't parse entities: Can't find end tag corresponding to start tag "i"
+2026-08-28T11:01:32: 2026-08-28 12:01:32 WARN  [tracker] reclaiming the lock from dead pid 39956 (heartbeat 12s old)
+2026-08-28T11:01:32: 2026-08-28 12:01:32 WARN  [commands] commands accepted from the channel @rio_alert — channel posts carry no user id, so anyone able to post there can control the bot (TELEGRAM_ALLOW_CHANNEL_COMMANDS=false to require DMs)
+2026-08-28T11:38:30: 2026-08-28 12:38:30 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T13:11:42: 2026-08-28 14:11:42 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T13:29:57: 2026-08-28 14:29:57 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it
+2026-08-28T13:58:30: 2026-08-28 14:58:30 ERROR [tracker] poll failed for third-hold-soccer-04d (0x04d5524a0a5af2eca6e39e03defc261d42fe66d8) PolymarketApiError: GET https://data-api.polymarket.com/trades?user=0x04d5524a0a5af2eca6e39e03defc261d42fe66d8&limit=100&offset=0&takerOnly=false&_=357587981 -> 429 Too Many Requests {"error":"Too Many Requests"}
+2026-08-28T13:58:30:     at getJson (D:\RJH\run\poly-tracker\src\polymarket.ts:47:19)
+2026-08-28T13:58:30:     at process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+2026-08-28T13:58:30:     at async fetchTrades (D:\RJH\run\poly-tracker\src\polymarket.ts:107:16)
+2026-08-28T13:58:30:     at async Tracker.collectWallet (D:\RJH\run\poly-tracker\src\tracker.ts:358:20)
+2026-08-28T13:58:30:     at async <anonymous> (D:\RJH\run\poly-tracker\src\tracker.ts:540:24)
+2026-08-28T13:58:30:     at async <anonymous> (D:\RJH\run\poly-tracker\src\tracker.ts:98:24)
+2026-08-28T13:58:30:     at async Promise.all (index 1)
+2026-08-28T13:58:30:     at async mapLimit (D:\RJH\run\poly-tracker\src\tracker.ts:102:3)
+2026-08-28T13:58:30:     at async Tracker.pollWallets (D:\RJH\run\poly-tracker\src\tracker.ts:538:5)
+2026-08-28T13:58:30:     at async Tracker.tick (D:\RJH\run\poly-tracker\src\tracker.ts:761:5) {
+2026-08-28T13:58:30:   status: 429
+2026-08-28T13:58:30: }
+2026-08-28T14:39:31: 2026-08-28 15:39:31 WARN  [clob] buy accepted as "delayed" - confirming against the exchange before booking it

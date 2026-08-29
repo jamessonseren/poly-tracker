@@ -3,7 +3,63 @@ import { logger } from './logger.js';
 const log = logger('telegram');
 
 /** Telegram hard-rejects anything longer than this. */
-const MAX_MESSAGE_LEN = 4096;
+export const MAX_MESSAGE_LEN = 4096;
+/** Stay under the hard limit so HTML closers and a footer still fit. */
+const SAFE_MESSAGE_LEN = 4000;
+
+const HTML_TAGS = ['b', 'i', 'code', 'pre'] as const;
+
+/** Close any tags left open after a safe cut so parse_mode=HTML still validates. */
+function closeOpenHtmlTags(text: string): string {
+  const open: string[] = [];
+  const re = /<(\/?)([a-z]+)(?:\s[^>]*)?>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const name = m[2]!.toLowerCase();
+    if (!HTML_TAGS.includes(name as (typeof HTML_TAGS)[number])) continue;
+    if (m[1] === '/') {
+      const idx = open.lastIndexOf(name);
+      if (idx >= 0) open.splice(idx, 1);
+    } else {
+      open.push(name);
+    }
+  }
+  return text + [...open].reverse().map((t) => `</${t}>`).join('');
+}
+
+/** Shrink one message without splitting it across Telegram posts. */
+function fitTelegramHtml(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const suffix = '\n…(truncated)';
+  let cut = maxLen - suffix.length;
+  const nl = text.lastIndexOf('\n', cut);
+  if (nl > cut * 0.5) cut = nl;
+  return closeOpenHtmlTags(text.slice(0, cut).replace(/<[^>]*$/, '')) + suffix;
+}
+
+/**
+ * Split long HTML into several Telegram posts, preferring blank-line breaks so
+ * /status bot blocks stay intact.
+ */
+export function splitTelegramMessage(text: string, maxLen = SAFE_MESSAGE_LEN): string[] {
+  if (text.length <= maxLen) return [text];
+
+  const parts: string[] = [];
+  let rest = text;
+
+  while (rest.length > maxLen) {
+    let cut = rest.lastIndexOf('\n\n', maxLen);
+    if (cut < maxLen * 0.3) cut = rest.lastIndexOf('\n', maxLen);
+    if (cut <= 0) {
+      parts.push(fitTelegramHtml(rest, maxLen));
+      return parts;
+    }
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).replace(/^\n+/, '');
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
 /** Telegram throttles a single channel at ~20 NEW messages / minute. */
 const WINDOW_MS = 60_000;
 const MAX_SENDS_PER_WINDOW = 20;
@@ -75,6 +131,16 @@ export class TelegramNotifier {
       this.queue.push({ kind: 'send', text, resolve });
       void this.drain();
     });
+  }
+
+  /** Post long HTML as several messages, each within Telegram's length limit. */
+  async sendLong(text: string): Promise<number | null> {
+    const parts = splitTelegramMessage(text);
+    let lastId: number | null = null;
+    for (const part of parts) {
+      lastId = await this.send(part);
+    }
+    return lastId;
   }
 
   /**
@@ -157,7 +223,7 @@ export class TelegramNotifier {
   }
 
   private async deliver(text: string): Promise<number | null> {
-    const body = text.length > MAX_MESSAGE_LEN ? `${text.slice(0, MAX_MESSAGE_LEN - 20)}\n…(truncated)` : text;
+    const body = fitTelegramHtml(text, MAX_MESSAGE_LEN);
 
     if (this.dryRun) {
       log.info(`DRY_RUN message [id ${++this.dryRunSeq}]:\n${body}\n`);
@@ -176,7 +242,7 @@ export class TelegramNotifier {
   }
 
   private async deliverEdit(messageId: number, text: string): Promise<boolean> {
-    const body = text.length > MAX_MESSAGE_LEN ? `${text.slice(0, MAX_MESSAGE_LEN - 20)}\n…(truncated)` : text;
+    const body = fitTelegramHtml(text, MAX_MESSAGE_LEN);
 
     if (this.dryRun) {
       log.info(`DRY_RUN edit [id ${messageId}]:\n${body}\n`);

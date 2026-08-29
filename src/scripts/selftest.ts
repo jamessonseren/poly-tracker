@@ -20,6 +20,7 @@ import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
+import { splitTelegramMessage } from '../telegram.js';
 import { alertCutoffMs } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
 
@@ -2070,6 +2071,22 @@ try {
     check('truncation keeps absolute numbering', long.includes('#17') && !long.includes('#5 '));
     check('truncated total still covers every order', long.includes('1,700sh') && long.includes('$850'));
     check('long alert stays within Telegram limits', long.length <= 4096, `${long.length} chars`);
+
+    // /status with many bots can exceed one post; splits must keep HTML valid.
+    const statusLike = Array.from({ length: 20 }, (_, i) =>
+      `<b>bot-${i}</b> <i>paper</i>\n<code>mirror</code>\nBankroll $100.00 <i>(from $100.00)</i>`,
+    ).join('\n\n');
+    const chunks = splitTelegramMessage(`<b>poly-bot status</b>\n\n${statusLike}`, 800);
+    check('long status splits into several posts', chunks.length > 1);
+    check(
+      'every status chunk fits',
+      chunks.every((c) => c.length <= 4000),
+      chunks.map((c) => c.length).join(', '),
+    );
+    check(
+      'status chunks keep balanced italics',
+      chunks.every((c) => (c.match(/<i>/g) ?? []).length === (c.match(/<\/i>/g) ?? []).length),
+    );
 
     check('ordinal helper handles teens', ordinal(11) === '11th' && ordinal(12) === '12th' && ordinal(13) === '13th');
     check('ordinal helper handles 1/2/3/21', ordinal(1) === '1st' && ordinal(2) === '2nd' && ordinal(3) === '3rd' && ordinal(21) === '21st');

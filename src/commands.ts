@@ -210,7 +210,7 @@ export class CommandListener {
         await this.mute(arg, false);
         break;
       case '/status':
-        await this.notifier.send(await this.renderStatus());
+        await this.notifier.sendLong(await this.renderStatus());
         break;
       case '/balance':
       case '/paper':
@@ -519,10 +519,11 @@ export class CommandListener {
       const closed = this.store.closedTrades(b.id, b.paper);
       const wins = closed.filter((t) => t.pnl > 0).length;
       const losses = closed.filter((t) => t.pnl < 0).length;
+      const decided = wins + losses;
       const winRate =
-        closed.length === 0
+        decided === 0
           ? 'win rate —'
-          : `${wins}W/${losses}L · ${((wins / closed.length) * 100).toFixed(0)}% win`;
+          : `${wins}W/${losses}L · ${((wins / decided) * 100).toFixed(0)}% win`;
       const shape =
         b.mode === 'consensus'
           ? `consensus ${b.consensusCount}+ of ${b.wallets.length} · ${Math.round(b.consensusWindowMs / 60_000)}m`
