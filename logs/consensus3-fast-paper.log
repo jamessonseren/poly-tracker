@@ -1416,3 +1416,19 @@ bot #2 · consensus3-fast · PAPER · consensus · size $1 · exit manual · sta
 2026-08-29 12:52 GMT-3 SKIP   Karmine Corp         │ LoL: Karmine Corp vs SK Gaming - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual) │ token=88028335742014010685790180972610814071230077675353769875705171249649724081951 src=0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23  ×9 over 1m
 2026-08-29 12:52 GMT-3 SKIP   SK Gaming            │ LoL: Karmine Corp vs SK Gaming - Game 2 Winner │ 1 of 3 wallets on SK Gaming within 15m — waiting for agreement │ token=56377758486496066000221604469591216444072038434085420532968589273664005041666 src=0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23  ×8 over 5m
 2026-08-29 13:02 GMT-3 SKIP   SK Gaming            │ LoL: Karmine Corp vs SK Gaming - Game 2 Winner │ 1 of 3 wallets on SK Gaming within 15m — waiting for agreement │ token=56377758486496066000221604469591216444072038434085420532968589273664005041666 src=0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23  ×5 over 1m
+2026-08-29 13:02 GMT-3 SKIP   SK Gaming            │ LoL: Karmine Corp vs SK Gaming - Game 2 Winner │ 1 of 3 wallets on SK Gaming within 15m — waiting for agreement │ token=56377758486496066000221604469591216444072038434085420532968589273664005041666 src=0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23  ×2 over 5m
+2026-08-29 13:07 GMT-3 MARK                                                                │ bal  $100.82 eq  $100.82 pnl  +$0.82 │ real +$0.82 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 13:40 GMT-3 ────
+bot #2 · consensus3-fast · PAPER · consensus · size $1 · exit manual · start $100.00 · wallets 0x292f…7fc2, 0x258c…7c23, 0xb589…91e3
+2026-08-29 13:40 GMT-3 MARK                                                                │ bal  $100.82 eq  $100.82 pnl  +$0.82 │ real +$0.82 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 14:10 GMT-3 ────
+bot #2 · consensus3-fast · PAPER · consensus · size $1 · exit manual · start $100.00 · wallets 0x292f…7fc2, 0x258c…7c23, 0xb589…91e3
+2026-08-29 14:10 GMT-3 MARK                                                                │ bal  $100.82 eq  $100.82 pnl  +$0.82 │ real +$0.82 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 14:20 GMT-3 SKIP   Natus Vincere        │ LoL: Natus Vincere vs GIANTX - Game 1 Winner │ 1 of 3 wallets on Natus Vincere within 15m — waiting for agreement │ token=95043415200027279478532101633024972865255872150024504059895533596740836622750 src=0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23  ×10 over 5m
+2026-08-29 15:10 GMT-3 MARK                                                                │ bal  $100.82 eq  $100.82 pnl  +$0.82 │ real +$0.82 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 15:27 GMT-3 ────
+bot #2 · consensus3-fast · PAPER · consensus · size $1 · exit manual · start $100.00 · wallets 0x292f…7fc2, 0x258c…7c23, 0xb589…91e3
+2026-08-29 15:27 GMT-3 MARK                                                                │ bal  $100.82 eq  $100.82 pnl  +$0.82 │ real +$0.82 · open +$0.00 · 0 positions · mark-to-market

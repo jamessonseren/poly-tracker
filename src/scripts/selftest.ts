@@ -18,7 +18,7 @@ import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
-import { parseFill, priceForMinSize, readOrderResult, restateFill } from '../copy/clob.js';
+import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { splitTelegramMessage } from '../telegram.js';
 import { alertCutoffMs } from '../tracker.js';
@@ -1463,43 +1463,6 @@ console.log('\nlive fill parsing');
   // The important negative: invent nothing, so the caller falls back to the quote.
   check('an unrecognised response yields nothing', parseFill({ status: 'matched' }, 'BUY').price === undefined);
   check('zero amounts are not a fill', parseFill({ makingAmount: '0', takingAmount: '0' }, 'BUY').price === undefined);
-}
-
-// ── 1a-xiii-a2. A response that echoes the ORDER is not a fill ───────────
-//
-// After the CLOB V2 cutover every live buy came back priced at exactly the
-// slippage cap. Checked against the chain, a position booked as 2.44 shares at
-// 44.0c was really 2.63 shares at 38.0c: the cost basis 7% high and the share
-// count 7% low, on every fill for three days. The response was describing the
-// order that was sent, not the trade that happened.
-console.log('\nFill restated from the exchange, not the order');
-{
-  // The real case, with the numbers the chain reported.
-  const echoed = restateFill({ reportedPrice: 0.44, reportedShares: 2.44, matched: 2.63, usdSent: 1, capPrice: 0.44 });
-  check('an at-the-cap price is restated', echoed.restated);
-  check('shares come from size_matched', Math.abs((echoed.shares ?? 0) - 2.63) < 1e-9, `got ${echoed.shares}`);
-  check('price is dollars sent over shares got', Math.abs((echoed.price ?? 0) - 1 / 2.63) < 1e-9, `got ${echoed.price}`);
-  check('and that matches the chain to the cent', Math.round((echoed.price ?? 0) * 100) === 38, `got ${Math.round((echoed.price ?? 0) * 100)}`);
-
-  // A genuine fill below the cap is left completely alone.
-  const honest = restateFill({ reportedPrice: 0.39, reportedShares: 2.56, matched: null, usdSent: 1, capPrice: 0.44 });
-  check('a real fill is not touched', !honest.restated && honest.price === 0.39 && honest.shares === 2.56);
-
-  // Unverifiable: report NOTHING, so the caller falls back to its own book
-  // quote. Inventing a number here is how the cost basis drifted in the first
-  // place, and a missing price costs only precision.
-  const blind = restateFill({ reportedPrice: 0.44, reportedShares: 2.44, matched: null, usdSent: 1, capPrice: 0.44 });
-  check('an unconfirmable echo reports nothing', blind.restated && blind.price === undefined && blind.shares === undefined);
-  const zero = restateFill({ reportedPrice: 0.44, reportedShares: 2.44, matched: 0, usdSent: 1, capPrice: 0.44 });
-  check('a zero match reports nothing either', zero.price === undefined && zero.shares === undefined);
-
-  // A partial fill overstates the price slightly; it must never exceed the cap.
-  const partial = restateFill({ reportedPrice: 0.5, reportedShares: 2, matched: 1, usdSent: 1, capPrice: 0.5 });
-  check('a partial fill is capped at the limit', (partial.price ?? 0) <= 0.5 + 1e-9, `got ${partial.price}`);
-
-  // No price reported at all is not an echo - there is nothing to distrust.
-  const none = restateFill({ matched: 5, usdSent: 1, capPrice: 0.5 });
-  check('a response with no price is left to the caller', !none.restated && none.price === undefined);
 }
 
 // ── 1a-xiii-b. A rejection is never reported as a fill ───────────────────

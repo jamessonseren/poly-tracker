@@ -467,3 +467,20 @@ bot #6 · third-hold-mlbufc-823 · PAPER · mirror · size $1 · exit manual · 
 2026-08-29 10:07 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
 2026-08-29 11:07 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
 2026-08-29 12:07 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 13:07 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 13:40 GMT-3 ────
+bot #6 · third-hold-mlbufc-823 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0x8239…d9a3
+2026-08-29 13:40 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 14:10 GMT-3 ────
+bot #6 · third-hold-mlbufc-823 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0x8239…d9a3
+2026-08-29 14:10 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 15:10 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 15:27 GMT-3 ────
+bot #6 · third-hold-mlbufc-823 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0x8239…d9a3
+2026-08-29 15:27 GMT-3 MARK                                                                │ bal   $99.64 eq   $99.64 pnl  -$0.36 │ real -$0.36 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 15:30 GMT-3 SKIP   USC                  │ 1H Spread: USC (-23.5) │ sell ignored (COPY_EXIT_MODE=manual) │ token=68396390169451177778486964923421131756485787046083812091317368123186441225324 src=0x82398835fe16616214d928ba87127e28fc1cd9a3
+2026-08-29 15:30 GMT-3 SKIP   San Jose State       │ 1H Spread: USC (-23.5) │ they committed $100.00 in 15m, below its MIN_COPY_USD ($5000) │ token=107478903572414707592925564103769394351115656922457321453511246595017883697192 src=0x82398835fe16616214d928ba87127e28fc1cd9a3
+2026-08-29 15:30 GMT-3 SKIP   USC                  │ 1H Spread: USC (-23.5) │ sell ignored (COPY_EXIT_MODE=manual) │ token=68396390169451177778486964923421131756485787046083812091317368123186441225324 src=0x82398835fe16616214d928ba87127e28fc1cd9a3  ×2 over 2m

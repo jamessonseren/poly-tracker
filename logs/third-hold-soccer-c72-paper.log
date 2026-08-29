@@ -324,3 +324,17 @@ bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · 
 2026-08-29 10:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
 2026-08-29 11:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
 2026-08-29 12:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 13:07 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 13:40 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-29 13:40 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 14:10 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-29 14:10 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 15:10 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 15:27 GMT-3 ────
+bot #4 · third-hold-soccer-c72 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc72d…fc21
+2026-08-29 15:27 GMT-3 MARK                                                                │ bal   $98.84 eq   $98.84 pnl  -$1.16 │ real -$1.16 · open +$0.00 · 0 positions · mark-to-market

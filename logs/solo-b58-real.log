@@ -1014,3 +1014,22 @@ bot #3 · solo-b58 · LIVE · mirror · size $1 · exit manual · start $100.00 
 2026-08-29 12:37 GMT-3 REDEEM Top Esports          100.0¢     $1.32     1.32sh             │ bal   $28.10 eq   $30.54 pnl +$20.55 real +$16.86 open  +$1.36 │ LoL: Top Esports vs LGD Gaming - Game 4 Winner │ WON · +$0.26 │ token=68899275642598081504856729312973357309585401172477161929908975179256376339398 cond=0xa149cacf719e2614dc825a062a2eb2a5ef8bb4215b8c09fbf0350957621afc8e cost=$1.05 tradePnl=+$0.26 │ https://polymarket.com/event/lol-tes-lgd-2026-08-29
 2026-08-29 12:37 GMT-3 MARK                                                                │ bal   $28.10 eq   $30.54 pnl +$20.55 │ real +$16.86 · open +$1.36 · 1 position · 2 settled
   OPEN   LGD Gaming               2.44sh cost $   1.07 entry  44.0¢ mark  99.9¢ unreal  +$1.36 │ token=74686986245374141247552998723675023565970181212132643001130235566876581420189 │ https://polymarket.com/event/lol-tes-lgd-2026-08-29
+2026-08-29 13:07 GMT-3 MARK                                                                │ bal   $28.10 eq   $30.54 pnl +$20.55 │ real +$16.86 · open +$1.36 · 1 position · mark-to-market
+  OPEN   LGD Gaming               2.44sh cost $   1.07 entry  44.0¢ mark  99.9¢ unreal  +$1.36 │ token=74686986245374141247552998723675023565970181212132643001130235566876581420189 │ https://polymarket.com/event/lol-tes-lgd-2026-08-29
+
+──── session start · LIVE · 2026-08-29 13:40 GMT-3 ────
+bot #3 · solo-b58 · LIVE · mirror · size $1 · exit manual · start $100.00 · wallets 0xb589…91e3
+2026-08-29 13:40 GMT-3 MARK                                                                │ bal   $28.10 eq   $30.54 pnl +$20.55 │ real +$16.86 · open +$1.36 · 1 position · mark-to-market
+  OPEN   LGD Gaming               2.44sh cost $   1.07 entry  44.0¢ mark  99.9¢ unreal  +$1.36 │ token=74686986245374141247552998723675023565970181212132643001130235566876581420189 │ https://polymarket.com/event/lol-tes-lgd-2026-08-29
+
+──── session start · LIVE · 2026-08-29 14:10 GMT-3 ────
+bot #3 · solo-b58 · LIVE · mirror · size $1 · exit manual · start $100.00 · wallets 0xb589…91e3
+2026-08-29 14:10 GMT-3 MARK                                                                │ bal   $28.10 eq   $30.54 pnl +$20.55 │ real +$16.86 · open +$1.36 · 1 position · mark-to-market
+  OPEN   LGD Gaming               2.44sh cost $   1.07 entry  44.0¢ mark  99.9¢ unreal  +$1.36 │ token=74686986245374141247552998723675023565970181212132643001130235566876581420189 │ https://polymarket.com/event/lol-tes-lgd-2026-08-29
+2026-08-29 14:40 GMT-3 REDEEM LGD Gaming           100.0¢     $2.44     2.44sh             │ bal   $30.54 eq   $30.54 pnl +$20.56 real +$18.23 open  +$0.00 │ LoL: Top Esports vs LGD Gaming (BO5) - LPL Playoffs │ WON · +$1.37 │ token=74686986245374141247552998723675023565970181212132643001130235566876581420189 cond=0x7df1d4ec251ba238a5578afbaf4a83e5650c69d2b92d59a0629fc3d67cbcb05f cost=$1.07 tradePnl=+$1.37 │ https://polymarket.com/event/lol-tes-lgd-2026-08-29
+2026-08-29 14:40 GMT-3 MARK                                                                │ bal   $30.54 eq   $30.54 pnl +$20.56 │ real +$18.23 · open +$0.00 · 0 positions · 1 settled
+2026-08-29 15:10 GMT-3 MARK                                                                │ bal   $30.54 eq   $30.54 pnl +$20.56 │ real +$18.23 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · LIVE · 2026-08-29 15:27 GMT-3 ────
+bot #3 · solo-b58 · LIVE · mirror · size $1.5 · exit manual · start $100.00 · wallets 0xb589…91e3
+2026-08-29 15:27 GMT-3 MARK                                                                │ bal   $30.54 eq   $30.54 pnl +$20.56 │ real +$18.23 · open +$0.00 · 0 positions · mark-to-market

@@ -135,3 +135,29 @@ bot #11 · dota-f3ce · PAPER · mirror · size $1 · exit manual · start $100.
 2026-08-29 10:07 GMT-3 MARK                                                                │ bal  $100.08 eq  $100.08 pnl  +$0.08 │ real +$0.08 · open +$0.00 · 0 positions · mark-to-market
 2026-08-29 11:07 GMT-3 MARK                                                                │ bal  $100.08 eq  $100.08 pnl  +$0.08 │ real +$0.08 · open +$0.00 · 0 positions · mark-to-market
 2026-08-29 12:07 GMT-3 MARK                                                                │ bal  $100.08 eq  $100.08 pnl  +$0.08 │ real +$0.08 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 13:07 GMT-3 MARK                                                                │ bal  $100.08 eq  $100.08 pnl  +$0.08 │ real +$0.08 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-08-29 13:40 GMT-3 ────
+bot #11 · dota-f3ce · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xf3ce…a57a
+2026-08-29 13:40 GMT-3 MARK                                                                │ bal  $100.08 eq  $100.08 pnl  +$0.08 │ real +$0.08 · open +$0.00 · 0 positions · mark-to-market
+2026-08-29 13:47 GMT-3 SKIP   Team Lynx            │ Dota 2: HULIGANI vs Team Lynx (BO3) - BLAST Slam Eu… │ they committed $842.16 in 15m, below its MIN_COPY_USD ($1000) │ token=10016480242791100682467863919923946527057778913979246471982673336021806409751 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a
+2026-08-29 13:47 GMT-3 SKIP   HULIGANI             │ Dota 2: HULIGANI vs Team Lynx (BO3) - BLAST Slam Eu… │ sell ignored (COPY_EXIT_MODE=manual) │ token=74760451231867953078376320535798900488412708332247322277987890376339196973613 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a  ×6 over 1m
+2026-08-29 13:47 GMT-3 BUY    Team Lynx             44.0¢     $1.00     2.27sh  slip +2.0¢ │ bal   $99.08 eq  $100.03 pnl  +$0.03 real  +$0.08 open  -$0.05 │ Dota 2: HULIGANI vs Team Lynx (BO3) - BLAST Slam Eu… │ dota-f3ce · 0ms · PAPER · would buy at 44.0¢ (slip 2.0¢) │ token=10016480242791100682467863919923946527057778913979246471982673336021806409751 cond=0x5f6921f1ec27a25695d4d0d28fab03ec982b99c41d5d89e0fddc08c5fc3f65e6 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a their 2651.20sh/$1113.62 lat=0ms │ https://polymarket.com/event/dota2-huliga-lynx-2026-08-29
+2026-08-29 13:47 GMT-3 SKIP   HULIGANI             │ Dota 2: HULIGANI vs Team Lynx (BO3) - BLAST Slam Eu… │ sell ignored (COPY_EXIT_MODE=manual) │ token=74760451231867953078376320535798900488412708332247322277987890376339196973613 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a  ×3 over 3m
+
+──── session start · PAPER · 2026-08-29 14:10 GMT-3 ────
+bot #11 · dota-f3ce · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xf3ce…a57a
+2026-08-29 14:10 GMT-3 MARK                                                                │ bal   $99.08 eq  $100.55 pnl  +$0.55 │ real +$0.08 · open +$0.48 · 1 position · mark-to-market
+  OPEN   Team Lynx                2.27sh cost $   1.00 entry  44.0¢ mark  65.0¢ unreal  +$0.48 │ token=10016480242791100682467863919923946527057778913979246471982673336021806409751 │ https://polymarket.com/event/dota2-huliga-lynx-2026-08-29
+2026-08-29 15:10 GMT-3 MARK                                                                │ bal   $99.08 eq  $101.35 pnl  +$1.35 │ real +$0.08 · open +$1.27 · 1 position · mark-to-market
+  OPEN   Team Lynx                2.27sh cost $   1.00 entry  44.0¢ mark  99.9¢ unreal  +$1.27 │ token=10016480242791100682467863919923946527057778913979246471982673336021806409751 │ https://polymarket.com/event/dota2-huliga-lynx-2026-08-29
+2026-08-29 15:16 GMT-3 SKIP   Level UP             │ Dota 2:  Pipsqueak+4 vs Level UP - Game 1 Winner │ book moved 10.0¢ past their 50.0¢ (limit 3¢) │ token=15027959523477959203433705122587126125127655004793202625742083269079150259674 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a
+2026-08-29 15:16 GMT-3 SKIP    Pipsqueak+4         │ Dota 2:  Pipsqueak+4 vs Level UP - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual) │ token=37867740663897954518122576270874254430830557377951093472974471800046981663177 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a  ×13 over 1m
+2026-08-29 15:17 GMT-3 BUY    Level UP              53.0¢     $1.00     1.89sh  slip +1.0¢ │ bal   $98.08 eq  $101.33 pnl  +$1.33 real  +$0.08 open  +$1.25 │ Dota 2:  Pipsqueak+4 vs Level UP - Game 1 Winner │ dota-f3ce · 1ms · PAPER · would buy at 53.0¢ (slip 1.0¢) │ token=15027959523477959203433705122587126125127655004793202625742083269079150259674 cond=0xbd18431f8c91627daf62d887f9407ae4fbad9f4fc6c666263f8a99b845aebaf9 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a their 1077.05sh/$560.00 lat=1ms │ https://polymarket.com/event/dota2-pi-lvlup1-2026-08-29
+2026-08-29 15:17 GMT-3 SKIP    Pipsqueak+4         │ Dota 2:  Pipsqueak+4 vs Level UP - Game 1 Winner │ sell ignored (COPY_EXIT_MODE=manual) │ token=37867740663897954518122576270874254430830557377951093472974471800046981663177 src=0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a  ×3 over 3m
+
+──── session start · PAPER · 2026-08-29 15:27 GMT-3 ────
+bot #11 · dota-f3ce · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xf3ce…a57a
+2026-08-29 15:27 GMT-3 MARK                                                                │ bal   $98.08 eq  $100.95 pnl  +$0.95 │ real +$0.08 · open +$0.87 · 2 positions · mark-to-market
+  OPEN   Team Lynx                2.27sh cost $   1.00 entry  44.0¢ mark  99.9¢ unreal  +$1.27 │ token=10016480242791100682467863919923946527057778913979246471982673336021806409751 │ https://polymarket.com/event/dota2-huliga-lynx-2026-08-29
+  OPEN   Level UP                 1.89sh cost $   1.00 entry  53.0¢ mark  32.0¢ unreal  -$0.40 │ token=15027959523477959203433705122587126125127655004793202625742083269079150259674 │ https://polymarket.com/event/dota2-pi-lvlup1-2026-08-29

@@ -442,3 +442,23 @@ bot #15 · lol-01e6 · PAPER · mirror · size $1 · exit manual · start $100.0
   OPEN   Yes                      2.27sh cost $   1.00 entry  44.0¢ mark  36.0¢ unreal  -$0.18 │ token=40309341479492567618297787924564909228289383345479187119126962556516094111481 │ https://polymarket.com/event/ncaa-football-georgia-tech-2026-win-total
 2026-08-29 12:07 GMT-3 MARK                                                                │ bal  $100.81 eq  $101.62 pnl  +$1.62 │ real +$1.81 · open -$0.18 · 1 position · mark-to-market
   OPEN   Yes                      2.27sh cost $   1.00 entry  44.0¢ mark  36.0¢ unreal  -$0.18 │ token=40309341479492567618297787924564909228289383345479187119126962556516094111481 │ https://polymarket.com/event/ncaa-football-georgia-tech-2026-win-total
+2026-08-29 13:07 GMT-3 MARK                                                                │ bal  $100.81 eq  $101.62 pnl  +$1.62 │ real +$1.81 · open -$0.18 · 1 position · mark-to-market
+  OPEN   Yes                      2.27sh cost $   1.00 entry  44.0¢ mark  36.0¢ unreal  -$0.18 │ token=40309341479492567618297787924564909228289383345479187119126962556516094111481 │ https://polymarket.com/event/ncaa-football-georgia-tech-2026-win-total
+
+──── session start · PAPER · 2026-08-29 13:40 GMT-3 ────
+bot #15 · lol-01e6 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0x01e6…e7e0
+2026-08-29 13:40 GMT-3 MARK                                                                │ bal  $100.81 eq  $101.62 pnl  +$1.62 │ real +$1.81 · open -$0.18 · 1 position · mark-to-market
+  OPEN   Yes                      2.27sh cost $   1.00 entry  44.0¢ mark  36.0¢ unreal  -$0.18 │ token=40309341479492567618297787924564909228289383345479187119126962556516094111481 │ https://polymarket.com/event/ncaa-football-georgia-tech-2026-win-total
+2026-08-29 14:02 GMT-3 SKIP   Yes                  │ Will Florida have more than 9.5 wins during the 202… │ they committed $3.60 in 15m, below its MIN_COPY_USD ($500) │ token=106185771638000019477116010094636999771687769190308986002408685763736133013825 src=0x01e6e3c5cfe50943e7721398054cb1e22032e7e0
+
+──── session start · PAPER · 2026-08-29 14:10 GMT-3 ────
+bot #15 · lol-01e6 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0x01e6…e7e0
+2026-08-29 14:10 GMT-3 MARK                                                                │ bal  $100.81 eq  $101.62 pnl  +$1.62 │ real +$1.81 · open -$0.18 · 1 position · mark-to-market
+  OPEN   Yes                      2.27sh cost $   1.00 entry  44.0¢ mark  36.0¢ unreal  -$0.18 │ token=40309341479492567618297787924564909228289383345479187119126962556516094111481 │ https://polymarket.com/event/ncaa-football-georgia-tech-2026-win-total
+2026-08-29 15:10 GMT-3 MARK                                                                │ bal  $100.81 eq  $101.62 pnl  +$1.62 │ real +$1.81 · open -$0.18 · 1 position · mark-to-market
+  OPEN   Yes                      2.27sh cost $   1.00 entry  44.0¢ mark  36.0¢ unreal  -$0.18 │ token=40309341479492567618297787924564909228289383345479187119126962556516094111481 │ https://polymarket.com/event/ncaa-football-georgia-tech-2026-win-total
+
+──── session start · PAPER · 2026-08-29 15:27 GMT-3 ────
+bot #15 · lol-01e6 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0x01e6…e7e0
+2026-08-29 15:27 GMT-3 MARK                                                                │ bal  $100.81 eq  $101.62 pnl  +$1.62 │ real +$1.81 · open -$0.18 · 1 position · mark-to-market
+  OPEN   Yes                      2.27sh cost $   1.00 entry  44.0¢ mark  36.0¢ unreal  -$0.18 │ token=40309341479492567618297787924564909228289383345479187119126962556516094111481 │ https://polymarket.com/event/ncaa-football-georgia-tech-2026-win-total
