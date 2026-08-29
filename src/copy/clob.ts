@@ -397,6 +397,52 @@ export function parseFill(res: Record<string, unknown>, side: 'BUY' | 'SELL'): {
 }
 
 /**
+ * Reconcile what the order response CLAIMED with what the exchange confirms.
+ *
+ * A reported price at or above our own limit is the response describing the
+ * ORDER we sent, not the fill we got. Measured against the chain: a buy booked
+ * as 2.44 shares at 44.0c was really 2.63 shares at 38.0c - the cost basis 7%
+ * high and the share count 7% low, on every live fill after the CLOB V2
+ * cutover. Every fill landing exactly on the slippage cap is the tell.
+ *
+ * `size_matched` is the only quantity the exchange states about what actually
+ * happened, and a market BUY is denominated in DOLLARS, so the honest average
+ * price is what we sent over what it bought.
+ *
+ * When nothing can be confirmed this reports NOTHING rather than guessing: the
+ * caller then falls back to its own book quote, which is what the pre-V2 build
+ * effectively did and what produced sane numbers for six days.
+ *
+ * Pure, because it is the piece that decides a position's cost basis and must
+ * be checkable without an exchange.
+ */
+export function restateFill(opts: {
+  /** Price the POST response claimed, if any. */
+  reportedPrice?: number;
+  reportedShares?: number;
+  /** `size_matched` read back from the exchange. Null when unreadable. */
+  matched: number | null;
+  /** Dollars sent on a market BUY. */
+  usdSent: number;
+  /** Our own limit - the value an echoed response reports back. */
+  capPrice: number;
+}): { price?: number; shares?: number; restated: boolean } {
+  const { reportedPrice, reportedShares, matched, usdSent, capPrice } = opts;
+
+  const echoed = reportedPrice !== undefined && reportedPrice >= capPrice - 1e-9;
+  if (!echoed) return { price: reportedPrice, shares: reportedShares, restated: false };
+
+  if (matched !== null && matched > 0 && usdSent > 0) {
+    // Slightly overstates the price on a PARTIAL fill, where less than `usdSent`
+    // actually left the account. Bounded by the limit either way, and the
+    // copier already caps the spend at what the book can absorb, so a full
+    // match is the normal case.
+    return { price: Math.min(usdSent / matched, capPrice), shares: matched, restated: true };
+  }
+  return { restated: true };
+}
+
+/**
  * Places market orders on Polymarket.
  *
  * Constructed lazily and only when live trading is on, so the bot runs in
@@ -518,7 +564,7 @@ export class OrderPlacer {
       // only honest size comes from reading the order back.
       if (verdict.pending && verdict.orderId) {
         log.warn(`buy accepted as "${verdict.status}" - confirming against the exchange before booking it`);
-        return await this.confirmPending(verdict.orderId, maxPrice);
+        return await this.confirmPending(verdict.orderId, maxPrice, usd);
       }
       const fill = parseFill(res, 'BUY');
       if (fill.price === undefined) {
@@ -526,11 +572,39 @@ export class OrderPlacer {
           `buy accepted but the response carried no size/price · ${JSON.stringify(res).slice(0, 400)}`,
         );
       }
+
+      // Only pays for a read-back when the response looks like an echo of our
+      // own order, so a healthy fill still costs one round trip, not two.
+      const suspect = fill.price !== undefined && fill.price >= maxPrice - 1e-9;
+      const matched = suspect && verdict.orderId ? (await this.readOrder(verdict.orderId))?.matched ?? null : null;
+      const real = restateFill({
+        reportedPrice: fill.price,
+        reportedShares: fill.shares,
+        matched,
+        usdSent: usd,
+        capPrice: maxPrice,
+      });
+
+      if (real.restated) {
+        if (real.shares !== undefined) {
+          log.info(
+            `buy restated from the exchange: reported ${fill.shares?.toFixed(2) ?? '?'}sh @ ` +
+              `${((fill.price ?? 0) * 100).toFixed(1)}¢ -> matched ${real.shares.toFixed(2)}sh @ ` +
+              `${((real.price ?? 0) * 100).toFixed(1)}¢`,
+          );
+        } else {
+          log.warn(
+            'buy reported at exactly the slippage cap and could not be read back - ' +
+              'booking the book quote instead of the limit price',
+          );
+        }
+      }
+
       return {
         ok: true,
         orderId: verdict.orderId,
-        price: fill.price,
-        shares: fill.shares,
+        price: real.price,
+        shares: real.shares,
         detail: verdict.detail,
       };
     } catch (err) {
@@ -630,6 +704,13 @@ export class OrderPlacer {
   private async confirmPending(
     orderId: string,
     fallbackPrice: number,
+    /**
+     * Dollars sent, for a market BUY. Given, the average price is derived from
+     * it; omitted (a SELL, which is denominated in shares) no price is reported
+     * at all, because `getOrder` states the order's LIMIT and booking that as
+     * the fill is the very bug this path exists to avoid.
+     */
+    usdSent?: number,
     waitMs = PENDING_CONFIRM_MS,
   ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
     const deadline = Date.now() + waitMs;
@@ -660,7 +741,7 @@ export class OrderPlacer {
     return {
       ok: true,
       orderId,
-      price: last.price > 0 ? last.price : undefined,
+      price: usdSent !== undefined && usdSent > 0 ? Math.min(usdSent / last.matched, fallbackPrice) : undefined,
       shares: last.matched,
       detail: `filled ${last.matched.toFixed(2)} shares after a delayed accept`,
     };
