@@ -1,5 +1,6 @@
 node_modules/
 # Bot build output and runtime state
+dist/
 apps/bot/dist/
 apps/bot/data/
 apps/bot/.analyze-cache/
