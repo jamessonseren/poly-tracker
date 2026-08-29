@@ -4,8 +4,9 @@ import { getBots, getDaily, type DailyRow } from '@/lib/db';
 import { ago, money, pct, signed, tone } from '@/lib/format';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
 import { BotPnlGrid } from './bot-pnl-grid';
-import { DailyBars } from './daily-bars';
+import { ModeBadge } from './live-badge';
 import { ModeFilter } from './mode-filter';
+import { PnlChartSection } from './pnl-chart-section';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -108,22 +109,7 @@ export default async function Overview({
         </div>
       </section>
 
-      <section className="card">
-        <div className="card-head">
-          <h2>Daily realised P&L</h2>
-          <span className="spacer" />
-          <span className="stamp">
-            {modeLabel(mode)} · last {days.length} days
-          </span>
-        </div>
-        <div style={{ padding: '14px 17px 17px' }}>
-          {days.length === 0 ? (
-            <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
-          ) : (
-            <DailyBars days={days} />
-          )}
-        </div>
-      </section>
+      <PnlChartSection days={days} stamp={`${modeLabel(mode)} · last ${days.length} days`} />
 
       <section className="card">
         <div className="card-head">
@@ -164,7 +150,7 @@ export default async function Overview({
                         <span className={`pill ${b.enabled ? 'on' : 'off'}`}>{b.enabled ? 'on' : 'off'}</span>
                       </td>
                       <td>
-                        <span className={`pill ${b.paper ? 'paper' : 'live'}`}>{b.paper ? 'paper' : 'live'}</span>{' '}
+                        <ModeBadge paper={b.paper} />{' '}
                         <span style={{ color: 'var(--muted)' }}>{b.mode}</span>
                       </td>
                       <td className="n">{money(Number(b.equity))}</td>
