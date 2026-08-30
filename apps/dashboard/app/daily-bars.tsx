@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { dayLabel, signed, tone } from '@/lib/format';
 
 type DayPoint = { day: string; daily: number; cumulative: number };
@@ -30,8 +30,9 @@ export function DailyBars({
     variant === 'cumulative' ? 'Cumulative realised P&L' : 'Daily realised P&L';
 
   const w = 640;
-  const h = 168;
-  const pad = { t: 18, r: 20, b: 28, l: 20 };
+  const h = 188;
+  // Wide side padding keeps first/last labels and edge tooltips inside the card.
+  const pad = { t: 18, r: 52, b: 36, l: 52 };
   const innerW = w - pad.l - pad.r;
   const innerH = h - pad.t - pad.b;
 
@@ -73,13 +74,10 @@ export function DailyBars({
   const activeVal = valueAt(points[hi]!);
   const tipX = xAt(hi);
   const tipY = yAt(activeVal);
+  const tipAlign = tooltipAlign(tipX, w);
 
   return (
-    <div
-      className="pnl-chart-wrap"
-      ref={wrapRef}
-      style={{ '--chart-x-inset': `${(pad.l / w) * 100}%` } as CSSProperties}
-    >
+    <div className="pnl-chart-wrap" ref={wrapRef}>
       <div className="pnl-chart-head">
         <span className="pnl-chart-label">{label}</span>
         {active && (
@@ -93,6 +91,7 @@ export function DailyBars({
         className="pnl-chart"
         viewBox={`0 0 ${w} ${h}`}
         preserveAspectRatio="none"
+        overflow="visible"
         role="img"
         aria-label={`${label} over ${points.length} days`}
         onMouseLeave={() => setHover(null)}
@@ -135,11 +134,19 @@ export function DailyBars({
             <circle cx={tipX} cy={tipY} r="5" className="pnl-chart-dot" stroke={stroke} />
           </>
         )}
+
+        <text x={pad.l} y={h - 12} className="pnl-chart-axis-label" textAnchor="start">
+          {dayLabel(points[0]!.day)}
+        </text>
+        <text x={w - pad.r} y={h - 12} className="pnl-chart-axis-label" textAnchor="end">
+          {dayLabel(points.at(-1)!.day)}
+        </text>
       </svg>
 
       {active && hover !== null && (
         <div
           className="pnl-chart-tooltip"
+          data-align={tipAlign}
           style={{
             left: `${(tipX / w) * 100}%`,
             top: `${(tipY / h) * 100}%`,
@@ -158,13 +165,15 @@ export function DailyBars({
           )}
         </div>
       )}
-
-      <div className="bar-axis">
-        <span className="bar-axis-label bar-axis-start">{dayLabel(points[0]!.day)}</span>
-        <span className="bar-axis-label bar-axis-end">{dayLabel(points.at(-1)!.day)}</span>
-      </div>
     </div>
   );
+}
+
+function tooltipAlign(tipX: number, width: number): 'start' | 'center' | 'end' {
+  const pct = tipX / width;
+  if (pct < 0.22) return 'start';
+  if (pct > 0.78) return 'end';
+  return 'center';
 }
 
 function buildPoints(days: Array<[string, number]>): DayPoint[] {

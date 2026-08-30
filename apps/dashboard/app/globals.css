@@ -378,6 +378,14 @@ section {
   overflow: hidden;
 }
 
+.card-pnl {
+  overflow: visible;
+}
+
+.card-pnl .card-head {
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
 .card-head {
   padding: 14px 18px;
   border-bottom: 1px solid var(--rule-soft);
@@ -551,16 +559,17 @@ td a:hover {
   display: flex;
   flex-direction: column;
   gap: 28px;
-  padding: 14px 24px 20px;
+  padding: 14px clamp(20px, 4vw, 32px) 22px;
 }
 
 .pnl-chart-panel {
-  padding: 14px 24px 20px;
+  padding: 14px clamp(20px, 4vw, 32px) 22px;
 }
 
 .pnl-chart-wrap {
   position: relative;
   width: 100%;
+  overflow: visible;
 }
 
 .pnl-chart-head {
@@ -590,9 +599,17 @@ td a:hover {
 .pnl-chart {
   display: block;
   width: 100%;
-  height: 168px;
+  height: 188px;
   cursor: crosshair;
   touch-action: none;
+  overflow: visible;
+}
+
+.pnl-chart-axis-label {
+  fill: var(--faint);
+  font-size: 11px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-weight: 500;
 }
 
 .pnl-chart-grid {
@@ -624,7 +641,6 @@ td a:hover {
 
 .pnl-chart-tooltip {
   position: absolute;
-  transform: translate(-50%, calc(-100% - 14px));
   pointer-events: none;
   z-index: 2;
   min-width: 148px;
@@ -634,6 +650,18 @@ td a:hover {
   background: rgba(17, 19, 24, 0.94);
   backdrop-filter: blur(8px);
   box-shadow: var(--shadow);
+}
+
+.pnl-chart-tooltip[data-align='center'] {
+  transform: translate(-50%, calc(-100% - 14px));
+}
+
+.pnl-chart-tooltip[data-align='start'] {
+  transform: translate(0, calc(-100% - 14px));
+}
+
+.pnl-chart-tooltip[data-align='end'] {
+  transform: translate(-100%, calc(-100% - 14px));
 }
 
 .pnl-chart-tooltip-date {
@@ -657,31 +685,6 @@ td a:hover {
 
 .pnl-chart-tooltip-row span:first-child {
   color: var(--faint);
-}
-
-.bar-axis {
-  position: relative;
-  height: 16px;
-  margin-top: 6px;
-  color: var(--faint);
-  font-size: 11px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-}
-
-.bar-axis-label {
-  position: absolute;
-  top: 0;
-  white-space: nowrap;
-}
-
-.bar-axis-start {
-  left: var(--chart-x-inset, 3.125%);
-  text-align: left;
-}
-
-.bar-axis-end {
-  right: var(--chart-x-inset, 3.125%);
-  text-align: right;
 }
 
 /* ── misc ───────────────────────────────────────────────── */

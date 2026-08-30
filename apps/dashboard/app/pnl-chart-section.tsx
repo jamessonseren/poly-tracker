@@ -18,7 +18,7 @@ export function PnlChartSection({
   const [view, setView] = useState<PnlChartVariant>('cumulative');
 
   return (
-    <section className="card">
+    <section className="card card-pnl">
       <div className="card-head">
         <h2>P&amp;L chart</h2>
         <span className="spacer" />

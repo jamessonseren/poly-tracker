@@ -56,7 +56,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
         />
       </div>
 
-      <section className="card">
+      <section className="card card-pnl">
         <div className="card-head">
           <h2>P&amp;L history</h2>
           <span className="spacer" />
