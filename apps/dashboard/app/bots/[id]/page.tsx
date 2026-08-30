@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getBot, getDaily, getTradesForBot } from '@/lib/db';
 import { ago, cents, eventUrl, money, pct, shortAddress, signed, tone } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
+import { ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
       </p>
       <h1>
         {bot.label}{' '}
-        <span className={`pill ${bot.paper ? 'paper' : 'live'}`}>{bot.paper ? 'paper' : 'live'}</span>{' '}
+        <ModeBadge paper={bot.paper} />{' '}
         <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>
       </h1>
       <p className="sub">
@@ -57,15 +58,18 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
 
       <section className="card">
         <div className="card-head">
-          <h2>Daily realised P&L</h2>
+          <h2>P&amp;L history</h2>
           <span className="spacer" />
           <span className="stamp">last {days.length} days</span>
         </div>
-        <div className="bar-chart-wrap">
+        <div className="pnl-chart-stack" style={{ padding: '14px 20px 17px' }}>
           {days.length === 0 ? (
             <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
           ) : (
-            <DailyBars days={days} />
+            <>
+              <DailyBars days={days} variant="cumulative" />
+              <DailyBars days={days} variant="daily" />
+            </>
           )}
         </div>
       </section>

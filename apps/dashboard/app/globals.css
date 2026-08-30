@@ -158,6 +158,138 @@ a:hover {
   font-size: 12.5px;
 }
 
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.page-head h1 {
+  margin-bottom: 4px;
+}
+
+.page-head .sub {
+  margin-bottom: 0;
+}
+
+.mode-filter {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule);
+  background: var(--raised);
+}
+
+.mode-filter-btn {
+  text-decoration: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 550;
+  padding: 6px 14px;
+  border-radius: 6px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mode-filter-btn:hover {
+  color: var(--ink);
+  background: var(--raised-hover);
+}
+
+.mode-filter-btn[data-active='true'] {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+button.mode-filter-btn {
+  border: none;
+  cursor: pointer;
+  font: inherit;
+  background: transparent;
+}
+
+button.mode-filter-btn[data-active='true'] {
+  background: var(--accent-dim);
+}
+
+.bot-pnl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.bot-pnl-card {
+  display: block;
+  text-decoration: none;
+  color: inherit;
+  background: linear-gradient(180deg, var(--raised) 0%, var(--surface) 100%);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  padding: 14px 15px;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.bot-pnl-card:hover {
+  border-color: rgba(52, 211, 153, 0.35);
+  transform: translateY(-1px);
+}
+
+.bot-pnl-card.is-live {
+  border-color: rgba(251, 191, 36, 0.32);
+  box-shadow:
+    0 0 0 1px rgba(251, 191, 36, 0.06),
+    0 0 28px rgba(251, 191, 36, 0.08);
+}
+
+.bot-pnl-card.is-live:hover {
+  border-color: rgba(251, 191, 36, 0.48);
+  box-shadow:
+    0 0 0 1px rgba(251, 191, 36, 0.1),
+    0 0 32px rgba(251, 191, 36, 0.12);
+}
+
+.bot-pnl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.bot-pnl-name {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bot-pnl-value {
+  font-size: 22px;
+  font-weight: 640;
+  letter-spacing: -0.03em;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 6px;
+}
+
+.bot-pnl-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.empty-inline {
+  text-align: center;
+  color: var(--muted);
+  padding: 20px 16px;
+}
+
 main {
   max-width: 1180px;
   margin: 0 auto;
@@ -342,9 +474,16 @@ td a:hover {
 }
 
 .pill.live {
-  background: var(--down-soft);
-  color: var(--down);
-  border-color: rgba(248, 113, 113, 0.2);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.28);
+}
+
+.pill.live svg {
+  flex-shrink: 0;
 }
 
 .pill.paper {
@@ -383,67 +522,119 @@ td a:hover {
   border-color: var(--rule);
 }
 
-/* ── daily bars ─────────────────────────────────────────── */
-.bar-chart-wrap {
-  padding: 14px 20px 17px;
-}
-
-.bar-chart {
-  /* Inset from .card's overflow:hidden so axis labels are not clipped. */
-  padding: 0 4px;
-}
-
-.bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 78px;
-  padding: 4px 0;
-}
-
-.bar-col {
-  flex: 1;
-  min-width: 5px;
+/* ── daily line chart (Polymarket-style) ─────────────────── */
+.pnl-chart-stack {
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  height: 100%;
+  gap: 28px;
+}
+
+.pnl-chart-wrap {
   position: relative;
+  width: 100%;
 }
 
-.bar-col .mid {
+.pnl-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.pnl-chart-label {
+  font-size: 12px;
+  color: var(--faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.pnl-chart-current {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+}
+
+.pnl-chart {
+  display: block;
+  width: 100%;
+  height: 168px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pnl-chart-grid {
+  stroke: var(--rule-soft);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.pnl-chart-zero {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  vector-effect: non-scaling-stroke;
+}
+
+.pnl-chart-cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0.7;
+  vector-effect: non-scaling-stroke;
+}
+
+.pnl-chart-dot {
+  fill: var(--surface);
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.pnl-chart-tooltip {
   position: absolute;
-  left: 0;
-  right: 0;
-  border-top: 1px dashed var(--rule);
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: none;
+  z-index: 2;
+  min-width: 148px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule);
+  background: rgba(17, 19, 24, 0.94);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--shadow);
 }
 
-.bar {
-  border-radius: 3px 3px 1px 1px;
-  min-height: 2px;
-  transition: opacity 0.15s ease;
+.pnl-chart-tooltip-date {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
 }
 
-.bar-col:hover .bar {
-  opacity: 0.85;
+.pnl-chart-tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
-.bar.up {
-  background: linear-gradient(180deg, #6ee7b7 0%, var(--up) 100%);
+.pnl-chart-tooltip-row + .pnl-chart-tooltip-row {
+  margin-top: 4px;
 }
 
-.bar.down {
-  background: linear-gradient(180deg, #fca5a5 0%, var(--down) 100%);
-}
-
-.bar.flat {
-  background: var(--rule);
+.pnl-chart-tooltip-row span:first-child {
+  color: var(--faint);
 }
 
 .bar-axis {
   display: flex;
   justify-content: space-between;
   gap: 12px;
+  padding: 0 4px;
   color: var(--faint);
   font-size: 11px;
   margin-top: 6px;

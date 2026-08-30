@@ -1,12 +1,23 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import { getBots, getDaily, type DailyRow } from '@/lib/db';
 import { ago, money, pct, signed, tone } from '@/lib/format';
-import { DailyBars } from './daily-bars';
+import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
+import { BotPnlGrid } from './bot-pnl-grid';
+import { ModeBadge } from './live-badge';
+import { ModeFilter } from './mode-filter';
+import { PnlChartSection } from './pnl-chart-section';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export default async function Overview() {
+export default async function Overview({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string }>;
+}) {
+  const mode = parseMode((await searchParams).mode);
+
   let bots: Awaited<ReturnType<typeof getBots>> = [];
   let daily: DailyRow[] = [];
   let error: string | null = null;
@@ -51,10 +62,11 @@ export default async function Overview() {
     );
   }
 
-  // A "day" here is already the bot's local day - it buckets before sending, so
-  // an evening of fixtures stays on one date.
-  const byDay = new Map<string, number>();
-  for (const d of daily) byDay.set(d.day, (byDay.get(d.day) ?? 0) + Number(d.realized));
+  const filtered = filterBots(bots, mode);
+  const filteredIds = new Set(filtered.map((b) => b.bot));
+  const filteredDaily = daily.filter((d) => filteredIds.has(d.bot));
+
+  const byDay = aggregateDaily(filteredDaily);
   const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
   const today = days.at(-1);
 
@@ -65,62 +77,45 @@ export default async function Overview() {
 
   const todayByBot = new Map<number, number>();
   const todayKey = today?.[0];
-  for (const d of daily) if (d.day === todayKey) todayByBot.set(d.bot, Number(d.realized));
+  for (const d of filteredDaily) if (d.day === todayKey) todayByBot.set(d.bot, Number(d.realized));
 
   const updated = bots.reduce((a, b) => (a > b.updated_at ? a : b.updated_at), bots[0]!.updated_at);
 
   return (
     <>
-      <h1>Overview</h1>
-      <p className="sub">
-        {bots.length} bots · {live.length} live, {paper.length} paper · updated {ago(updated)}
-      </p>
-
-      <div className="tiles">
-        <Tile
-          k="Live P&L"
-          v={signed(sum(live, 'total_pnl'))}
-          t={tone(sum(live, 'total_pnl'))}
-          s={`${money(sum(live, 'equity'))} equity`}
-        />
-        <Tile
-          k="Paper P&L"
-          v={signed(sum(paper, 'total_pnl'))}
-          t={tone(sum(paper, 'total_pnl'))}
-          s={`${money(sum(paper, 'equity'))} equity`}
-        />
-        <Tile
-          k="Today"
-          v={today ? signed(today[1]) : '—'}
-          t={tone(today?.[1] ?? 0)}
-          s={today ? `realised · ${today[0]}` : 'no closes today'}
-        />
-        <Tile
-          k="Open positions"
-          v={String(bots.reduce((s, b) => s + Number(b.open_positions), 0))}
-          t="flat"
-          s={`${signed(sum(bots, 'unrealized'))} unrealised`}
-        />
+      <div className="page-head">
+        <div>
+          <h1>Overview</h1>
+          <p className="sub">
+            {filtered.length} of {bots.length} bots · {live.length} live, {paper.length} paper · updated{' '}
+            {ago(updated)}
+          </p>
+        </div>
+        <Suspense fallback={null}>
+          <ModeFilter mode={mode} />
+        </Suspense>
       </div>
+
+      <SummaryTiles mode={mode} filtered={filtered} live={live} paper={paper} today={today} sum={sum} />
 
       <section className="card">
         <div className="card-head">
-          <h2>Daily realised P&L</h2>
+          <h2>Bot P&amp;L</h2>
           <span className="spacer" />
-          <span className="stamp">all bots · last {days.length} days</span>
+          <span className="stamp">{modeLabel(mode)}</span>
         </div>
-        <div className="bar-chart-wrap">
-          {days.length === 0 ? (
-            <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
-          ) : (
-            <DailyBars days={days} />
-          )}
+        <div style={{ padding: '14px 17px 17px' }}>
+          <BotPnlGrid bots={filtered} />
         </div>
       </section>
+
+      <PnlChartSection days={days} stamp={`${modeLabel(mode)} · last ${days.length} days`} />
 
       <section className="card">
         <div className="card-head">
           <h2>Bots</h2>
+          <span className="spacer" />
+          <span className="stamp">{modeLabel(mode)}</span>
         </div>
         <div className="scroll">
           <table>
@@ -138,34 +133,85 @@ export default async function Overview() {
               </tr>
             </thead>
             <tbody>
-              {bots.map((b) => {
-                const ret = Number(b.start_balance) > 0 ? Number(b.total_pnl) / Number(b.start_balance) : 0;
-                const t = todayByBot.get(b.bot) ?? 0;
-                return (
-                  <tr key={b.bot}>
-                    <td>
-                      <Link href={`/bots/${b.bot}`}>{b.label}</Link>{' '}
-                      <span className={`pill ${b.enabled ? 'on' : 'off'}`}>{b.enabled ? 'on' : 'off'}</span>
-                    </td>
-                    <td>
-                      <span className={`pill ${b.paper ? 'paper' : 'live'}`}>{b.paper ? 'paper' : 'live'}</span>{' '}
-                      <span style={{ color: 'var(--muted)' }}>{b.mode}</span>
-                    </td>
-                    <td className="n">{money(Number(b.equity))}</td>
-                    <td className={`n ${tone(Number(b.total_pnl))}`}>{signed(Number(b.total_pnl))}</td>
-                    <td className={`n ${tone(ret)}`}>{pct(ret)}</td>
-                    <td className={`n ${tone(t)}`}>{t === 0 ? '—' : signed(t)}</td>
-                    <td className={`n ${tone(Number(b.realized))}`}>{signed(Number(b.realized))}</td>
-                    <td className="n">{b.open_positions}</td>
-                    <td className={`n ${tone(Number(b.unrealized))}`}>{signed(Number(b.unrealized))}</td>
-                  </tr>
-                );
-              })}
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="empty-inline">
+                    No bots match this filter.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((b) => {
+                  const ret = Number(b.start_balance) > 0 ? Number(b.total_pnl) / Number(b.start_balance) : 0;
+                  const t = todayByBot.get(b.bot) ?? 0;
+                  return (
+                    <tr key={b.bot}>
+                      <td>
+                        <Link href={`/bots/${b.bot}`}>{b.label}</Link>{' '}
+                        <span className={`pill ${b.enabled ? 'on' : 'off'}`}>{b.enabled ? 'on' : 'off'}</span>
+                      </td>
+                      <td>
+                        <ModeBadge paper={b.paper} />{' '}
+                        <span style={{ color: 'var(--muted)' }}>{b.mode}</span>
+                      </td>
+                      <td className="n">{money(Number(b.equity))}</td>
+                      <td className={`n ${tone(Number(b.total_pnl))}`}>{signed(Number(b.total_pnl))}</td>
+                      <td className={`n ${tone(ret)}`}>{pct(ret)}</td>
+                      <td className={`n ${tone(t)}`}>{t === 0 ? '—' : signed(t)}</td>
+                      <td className={`n ${tone(Number(b.realized))}`}>{signed(Number(b.realized))}</td>
+                      <td className="n">{b.open_positions}</td>
+                      <td className={`n ${tone(Number(b.unrealized))}`}>{signed(Number(b.unrealized))}</td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </section>
     </>
+  );
+}
+
+function aggregateDaily(rows: DailyRow[]): Map<string, number> {
+  const byDay = new Map<string, number>();
+  for (const d of rows) byDay.set(d.day, (byDay.get(d.day) ?? 0) + Number(d.realized));
+  return byDay;
+}
+
+function SummaryTiles({
+  mode,
+  filtered,
+  live,
+  paper,
+  today,
+  sum,
+}: {
+  mode: BotMode;
+  filtered: Awaited<ReturnType<typeof getBots>>;
+  live: Awaited<ReturnType<typeof getBots>>;
+  paper: Awaited<ReturnType<typeof getBots>>;
+  today: [string, number] | undefined;
+  sum: (rows: Awaited<ReturnType<typeof getBots>>, k: 'equity' | 'total_pnl' | 'realized' | 'unrealized') => number;
+}) {
+  if (mode === 'all') {
+    return (
+      <div className="tiles">
+        <Tile k="Live P&L" v={signed(sum(live, 'total_pnl'))} t={tone(sum(live, 'total_pnl'))} s={`${money(sum(live, 'equity'))} equity`} />
+        <Tile k="Paper P&L" v={signed(sum(paper, 'total_pnl'))} t={tone(sum(paper, 'total_pnl'))} s={`${money(sum(paper, 'equity'))} equity`} />
+        <Tile k="Today" v={today ? signed(today[1]) : '—'} t={tone(today?.[1] ?? 0)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
+        <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />
+      </div>
+    );
+  }
+
+  const todayFiltered = today?.[1] ?? 0;
+  return (
+    <div className="tiles">
+      <Tile k="Total P&L" v={signed(sum(filtered, 'total_pnl'))} t={tone(sum(filtered, 'total_pnl'))} s={modeLabel(mode)} />
+      <Tile k="Equity" v={money(sum(filtered, 'equity'))} t="flat" s={`${filtered.length} bot(s)`} />
+      <Tile k="Today" v={today ? signed(todayFiltered) : '—'} t={tone(todayFiltered)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
+      <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />
+    </div>
   );
 }
 
@@ -178,4 +224,3 @@ function Tile({ k, v, s, t }: { k: string; v: string; s: string; t: 'up' | 'down
     </div>
   );
 }
-
