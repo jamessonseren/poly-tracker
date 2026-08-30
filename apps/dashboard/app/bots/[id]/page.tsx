@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getBot, getDaily, getTrades } from '@/lib/db';
+import { getBot, getDaily, getTradesForBot } from '@/lib/db';
 import { ago, cents, eventUrl, money, pct, shortAddress, signed, tone } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { TradeTable } from '../../trade-table';
@@ -16,7 +16,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
   const bot = await getBot(botId);
   if (!bot) notFound();
 
-  const [daily, trades] = await Promise.all([getDaily(30, botId), getTrades(60, botId)]);
+  const [daily, trades] = await Promise.all([getDaily(30, bot.bot), getTradesForBot(bot.bot, 60)]);
   const days = daily.map((d) => [d.day, Number(d.realized)] as [string, number]);
 
   const ret = Number(bot.start_balance) > 0 ? Number(bot.total_pnl) / Number(bot.start_balance) : 0;
@@ -61,7 +61,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           <span className="spacer" />
           <span className="stamp">last {days.length} days</span>
         </div>
-        <div style={{ padding: '14px 17px 17px' }}>
+        <div className="bar-chart-wrap">
           {days.length === 0 ? (
             <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
           ) : (
@@ -155,7 +155,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
         <div className="card-head">
           <h2>Recent trades</h2>
         </div>
-        <TradeTable trades={trades} showBot={false} />
+        <TradeTable trades={trades} showBot={false} botId={bot.bot} />
       </section>
     </>
   );

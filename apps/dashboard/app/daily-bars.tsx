@@ -10,9 +10,12 @@ import { dayLabel, signed } from '@/lib/format';
 export function DailyBars({ days }: { days: Array<[string, number]> }) {
   const max = Math.max(...days.map(([, v]) => Math.abs(v)), 0.01);
 
+  const first = dayLabel(days[0]![0]);
+  const last = dayLabel(days.at(-1)![0]);
+
   return (
-    <>
-      <div className="bars" role="img" aria-label={`Daily realised profit and loss for the last ${days.length} days`}>
+    <div className="bar-chart" role="img" aria-label={`Daily realised profit and loss for the last ${days.length} days`}>
+      <div className="bars">
         {days.map(([day, v]) => {
           const h = (Math.abs(v) / max) * 50;
           const t = v > 0.0001 ? 'up' : v < -0.0001 ? 'down' : 'flat';
@@ -31,9 +34,9 @@ export function DailyBars({ days }: { days: Array<[string, number]> }) {
         })}
       </div>
       <div className="bar-axis">
-        <span>{dayLabel(days[0]![0])}</span>
-        <span>{dayLabel(days.at(-1)![0])}</span>
+        <span className="bar-axis-label bar-axis-start">{first}</span>
+        <span className="bar-axis-label bar-axis-end">{last}</span>
       </div>
-    </>
+    </div>
   );
 }

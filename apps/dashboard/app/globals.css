@@ -384,6 +384,15 @@ td a:hover {
 }
 
 /* ── daily bars ─────────────────────────────────────────── */
+.bar-chart-wrap {
+  padding: 14px 20px 17px;
+}
+
+.bar-chart {
+  /* Inset from .card's overflow:hidden so axis labels are not clipped. */
+  padding: 0 4px;
+}
+
 .bars {
   display: flex;
   align-items: flex-end;
@@ -434,10 +443,24 @@ td a:hover {
 .bar-axis {
   display: flex;
   justify-content: space-between;
+  gap: 12px;
   color: var(--faint);
   font-size: 11px;
   margin-top: 6px;
   font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+
+.bar-axis-label {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.bar-axis-start {
+  text-align: left;
+}
+
+.bar-axis-end {
+  text-align: right;
 }
 
 /* ── misc ───────────────────────────────────────────────── */

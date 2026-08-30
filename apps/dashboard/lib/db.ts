@@ -182,10 +182,16 @@ export async function getDaily(days = 30, bot?: number): Promise<DailyRow[]> {
 
 export async function getTrades(limit = 100, bot?: number): Promise<TradeRow[]> {
   await ensureSchema();
+  if (bot !== undefined) return getTradesForBot(bot, limit);
+  const rows = await sql()`SELECT * FROM trades ORDER BY at DESC LIMIT ${limit}`;
+  return rows as unknown as TradeRow[];
+}
+
+/** Recent trades for one bot slot, newest first. */
+export async function getTradesForBot(bot: number, limit = 100): Promise<TradeRow[]> {
+  await ensureSchema();
   const rows =
-    bot === undefined
-      ? await sql()`SELECT * FROM trades ORDER BY at DESC LIMIT ${limit}`
-      : await sql()`SELECT * FROM trades WHERE bot = ${bot} ORDER BY at DESC LIMIT ${limit}`;
+    await sql()`SELECT * FROM trades WHERE bot = ${bot} ORDER BY at DESC LIMIT ${limit}`;
   return rows as unknown as TradeRow[];
 }
 

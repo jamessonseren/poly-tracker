@@ -6,11 +6,15 @@ import { ago, cents, eventUrl, money } from '@/lib/format';
 export function TradeTable({
   trades,
   showBot,
+  botId,
 }: {
   trades: Awaited<ReturnType<typeof getTrades>>;
   showBot: boolean;
+  /** When set, only rows for this bot slot are shown (defence in depth). */
+  botId?: number;
 }) {
-  if (trades.length === 0) return <div className="empty">No trades recorded yet.</div>;
+  const rows = botId === undefined ? trades : trades.filter((t) => t.bot === botId);
+  if (rows.length === 0) return <div className="empty">No trades recorded yet.</div>;
   return (
     <div className="scroll">
       <table>
@@ -27,7 +31,7 @@ export function TradeTable({
           </tr>
         </thead>
         <tbody>
-          {trades.map((t) => {
+          {rows.map((t) => {
             const url = eventUrl(t.event_slug);
             return (
               <tr key={t.key}>

@@ -109,7 +109,7 @@ export default async function Overview() {
           <span className="spacer" />
           <span className="stamp">all bots · last {days.length} days</span>
         </div>
-        <div style={{ padding: '14px 17px 17px' }}>
+        <div className="bar-chart-wrap">
           {days.length === 0 ? (
             <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
           ) : (
