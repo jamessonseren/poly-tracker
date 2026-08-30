@@ -62,7 +62,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           <span className="spacer" />
           <span className="stamp">last {days.length} days</span>
         </div>
-        <div className="pnl-chart-stack" style={{ padding: '14px 20px 17px' }}>
+        <div className="pnl-chart-stack">
           {days.length === 0 ? (
             <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
           ) : (

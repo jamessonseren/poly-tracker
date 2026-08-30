@@ -551,6 +551,11 @@ td a:hover {
   display: flex;
   flex-direction: column;
   gap: 28px;
+  padding: 14px 24px 20px;
+}
+
+.pnl-chart-panel {
+  padding: 14px 24px 20px;
 }
 
 .pnl-chart-wrap {
@@ -655,26 +660,27 @@ td a:hover {
 }
 
 .bar-axis {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 4px;
+  position: relative;
+  height: 16px;
+  margin-top: 6px;
   color: var(--faint);
   font-size: 11px;
-  margin-top: 6px;
   font-family: ui-monospace, Menlo, Consolas, monospace;
 }
 
 .bar-axis-label {
-  flex: 0 1 auto;
-  min-width: 0;
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
 }
 
 .bar-axis-start {
+  left: var(--chart-x-inset, 3.125%);
   text-align: left;
 }
 
 .bar-axis-end {
+  right: var(--chart-x-inset, 3.125%);
   text-align: right;
 }
 

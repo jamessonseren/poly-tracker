@@ -39,7 +39,7 @@ export function PnlChartSection({
         </div>
         <span className="stamp">{stamp}</span>
       </div>
-      <div style={{ padding: '14px 20px 17px' }}>
+      <div className="pnl-chart-panel">
         {days.length === 0 ? (
           <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
         ) : (

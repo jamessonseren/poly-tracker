@@ -4,8 +4,10 @@ export const money = (v: number): string =>
   `${v < 0 ? '−' : ''}$${Math.abs(v).toFixed(2)}`;
 
 /** Always carries its sign — a P&L of "0.42" reads very differently from "+0.42". */
-export const signed = (v: number): string =>
-  `${v >= 0 ? '+' : '−'}$${Math.abs(v).toFixed(2)}`;
+export const signed = (v: number): string => {
+  const n = Math.abs(v) < 0.005 ? 0 : v;
+  return `${n >= 0 ? '+' : '−'}$${Math.abs(n).toFixed(2)}`;
+};
 
 export const pct = (v: number, digits = 1): string =>
   `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(digits)}%`;

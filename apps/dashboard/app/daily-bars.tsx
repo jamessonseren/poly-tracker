@@ -1,7 +1,7 @@
 'use client';
 
-import { useId, useMemo, useRef, useState } from 'react';
-import { dayLabel, signed } from '@/lib/format';
+import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { dayLabel, signed, tone } from '@/lib/format';
 
 type DayPoint = { day: string; daily: number; cumulative: number };
 export type PnlChartVariant = 'cumulative' | 'daily';
@@ -75,11 +75,15 @@ export function DailyBars({
   const tipY = yAt(activeVal);
 
   return (
-    <div className="pnl-chart-wrap" ref={wrapRef}>
+    <div
+      className="pnl-chart-wrap"
+      ref={wrapRef}
+      style={{ '--chart-x-inset': `${(pad.l / w) * 100}%` } as CSSProperties}
+    >
       <div className="pnl-chart-head">
         <span className="pnl-chart-label">{label}</span>
         {active && (
-          <span className={`pnl-chart-current ${valueAt(active) >= 0 ? 'up' : 'down'}`}>
+          <span className={`pnl-chart-current ${tone(valueAt(active))}`}>
             {signed(valueAt(active))}
           </span>
         )}
@@ -144,12 +148,12 @@ export function DailyBars({
           <div className="pnl-chart-tooltip-date">{formatDay(active.day)}</div>
           <div className="pnl-chart-tooltip-row">
             <span>Daily</span>
-            <span className={active.daily >= 0 ? 'up' : 'down'}>{signed(active.daily)}</span>
+            <span className={tone(active.daily)}>{signed(active.daily)}</span>
           </div>
           {variant === 'cumulative' && (
             <div className="pnl-chart-tooltip-row">
               <span>Total</span>
-              <span className={active.cumulative >= 0 ? 'up' : 'down'}>{signed(active.cumulative)}</span>
+              <span className={tone(active.cumulative)}>{signed(active.cumulative)}</span>
             </div>
           )}
         </div>
