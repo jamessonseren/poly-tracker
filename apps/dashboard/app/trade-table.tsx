@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { getTrades } from '@/lib/db';
-import { ago, cents, eventUrl, money } from '@/lib/format';
+import { ago, cents, eventUrl, money, signed, tone } from '@/lib/format';
 
 /** The trade list, shared by the per-bot page and the all-bots page. */
 export function TradeTable({
@@ -33,6 +33,8 @@ export function TradeTable({
         <tbody>
           {rows.map((t) => {
             const url = eventUrl(t.event_slug);
+            const size = tradeSize(t);
+            const status = tradeStatus(t);
             return (
               <tr key={t.key}>
                 <td style={{ color: 'var(--muted)' }}>{ago(t.at)}</td>
@@ -41,7 +43,9 @@ export function TradeTable({
                     <Link href={`/bots/${t.bot}`}>{t.label}</Link>
                   </td>
                 )}
-                <td>{t.side}</td>
+                <td>
+                  <span className={`pill ${t.side === 'BUY' ? 'buy' : 'sell'}`}>{t.side}</span>
+                </td>
                 <td>{t.outcome}</td>
                 <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {url ? (
@@ -53,9 +57,9 @@ export function TradeTable({
                   )}
                 </td>
                 <td className="n">{Number(t.price) > 0 ? cents(Number(t.price)) : '—'}</td>
-                <td className="n">{money(Number(t.usd))}</td>
+                <td className={`n ${size.tone}`}>{size.text}</td>
                 <td>
-                  <span className={`pill ${t.status}`}>{t.status}</span>
+                  <span className={`pill ${status.className}`}>{status.label}</span>
                 </td>
               </tr>
             );
@@ -64,4 +68,36 @@ export function TradeTable({
       </table>
     </div>
   );
+}
+
+type Trade = Awaited<ReturnType<typeof getTrades>>[number];
+
+/** Cash out on entry, cash in on exit. Settlements colour by realised P&L when known. */
+function tradeSize(t: Trade): { text: string; tone: 'up' | 'down' | 'flat' } {
+  const usd = Number(t.usd);
+  if (t.side === 'BUY') {
+    return { text: money(-Math.abs(usd)), tone: 'down' };
+  }
+  const text = signed(Math.abs(usd));
+  const pnl = parsePnlFromDetail(t.detail);
+  if (pnl !== null) return { text, tone: tone(pnl) };
+  const upper = t.detail.toUpperCase();
+  if (upper.includes('LOST')) return { text, tone: 'down' };
+  if (upper.includes('WON')) return { text, tone: 'up' };
+  return { text, tone: tone(usd) };
+}
+
+function tradeStatus(t: Trade): { label: string; className: string } {
+  const upper = t.detail.toUpperCase();
+  if (upper.includes('LOST')) return { label: 'lost', className: 'lost' };
+  if (upper.includes('WON')) return { label: 'won', className: 'won' };
+  return { label: t.status, className: t.status };
+}
+
+function parsePnlFromDetail(detail: string): number | null {
+  const m = detail.match(/[·]\s*([+−-])\$?([\d.]+)/);
+  if (!m) return null;
+  const v = Number(m[2]);
+  if (!Number.isFinite(v)) return null;
+  return m[1] === '+' ? v : -v;
 }

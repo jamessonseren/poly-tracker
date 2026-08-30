@@ -522,6 +522,30 @@ td a:hover {
   border-color: var(--rule);
 }
 
+.pill.buy {
+  background: rgba(96, 165, 250, 0.12);
+  color: #60a5fa;
+  border-color: rgba(96, 165, 250, 0.24);
+}
+
+.pill.sell {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.28);
+}
+
+.pill.won {
+  background: var(--up-soft);
+  color: var(--up);
+  border-color: rgba(52, 211, 153, 0.22);
+}
+
+.pill.lost {
+  background: var(--down-soft);
+  color: var(--down);
+  border-color: rgba(248, 113, 113, 0.2);
+}
+
 /* ── daily line chart (Polymarket-style) ─────────────────── */
 .pnl-chart-stack {
   display: flex;

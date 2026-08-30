@@ -17,7 +17,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
   const bot = await getBot(botId);
   if (!bot) notFound();
 
-  const [daily, trades] = await Promise.all([getDaily(30, bot.bot), getTradesForBot(bot.bot, 60)]);
+  const [daily, trades] = await Promise.all([getDaily(30, bot.bot), getTradesForBot(bot.bot, 120)]);
   const days = daily.map((d) => [d.day, Number(d.realized)] as [string, number]);
 
   const ret = Number(bot.start_balance) > 0 ? Number(bot.total_pnl) / Number(bot.start_balance) : 0;

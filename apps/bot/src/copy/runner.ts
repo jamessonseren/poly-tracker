@@ -684,7 +684,7 @@ export class CopyRunner {
         shares: pos.shares,
         paper: bot.cfg.paper,
         status: 'filled',
-        detail: `settled ${verdict}`,
+        detail: `settled ${verdict} · ${pnl >= 0 ? '+' : '−'}$${Math.abs(pnl).toFixed(2)}`,
       });
       settled++;
 
