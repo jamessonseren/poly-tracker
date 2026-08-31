@@ -160,7 +160,9 @@ await drive(runner, signal({ tokenId: 'token-b', txHash: '0xbb'.padEnd(66, '0') 
 check('a book past the slippage cap is skipped', store.openPositions(1, true).length === 1);
 bookAsks = [{ price: '0.42', size: '500' }, { price: '0.45', size: '500' }];
 
-// Both sides of the cap: the gate is , so exactly at it must still trade.
+// Both sides of the cap. The gate is a strict ">", so a buy exactly AT
+// MAX_BUY_PRICE must still trade - asserting only the skip would pass against
+// an off-by-one that silently stopped trading the whole top of the range.
 await drive(runner, signal({ price: 0.95, usd: 950, tokenId: 'token-c', txHash: '0xcc'.padEnd(66, '0') }));
 await bot.reportQueue;
 check('a buy ABOVE MAX_BUY_PRICE is skipped', store.openPositions(1, true).length === 1);
@@ -233,6 +235,25 @@ check(
   t0 ? tradeFields.filter((k) => !(k in t0)).join(', ') : 'no trades',
 );
 check('the payload is JSON-serialisable', (() => { try { JSON.stringify(payload); return true; } catch { return false; } })());
+
+// ── 6. shutdown ──────────────────────────────────────────────────────────
+//
+// Reporting runs off the signal queue, so a fill can still be pending when the
+// process is asked to stop. pm2 restarts on every deploy, so "the last trade
+// before a restart" is a routine case, not an edge one.
+console.log('\nShutdown');
+{
+  const lineCount = () => readFileSync(join(dir, 'logs', logFile!), 'utf8').split('\n').length;
+  const beforeLines = lineCount();
+  bookAsks = [{ price: '0.42', size: '500' }, { price: '0.45', size: '500' }];
+  resolved = false;
+  await drive(runner, signal({ tokenId: 'token-e', txHash: '0xee'.padEnd(66, '0') }));
+  // Deliberately NOT awaiting bot.reportQueue - draining it is shutdown's job.
+  await runner.drainReports();
+  runner.flushLog();
+  check('a fill still being reported survives shutdown', lineCount() > beforeLines, `${beforeLines} -> ${lineCount()}`);
+  check('draining twice is harmless', await runner.drainReports().then(() => true));
+}
 
 console.log('\nOutside calls made:');
 for (const [k, n] of Object.entries(calls).sort((a, b) => b[1] - a[1])) console.log(`  ${String(n).padStart(3)}x ${k}`);

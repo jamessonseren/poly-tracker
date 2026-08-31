@@ -518,6 +518,30 @@ export class CopyRunner {
     for (const b of this.bots) b.tradeLog.flush();
   }
 
+  /**
+   * Wait for in-flight trade reporting to finish.
+   *
+   * Reporting is deliberately off the signal queue, which means a fill's log
+   * line and alert can still be pending when a shutdown starts. The order
+   * itself is already placed and already in the database - what would be lost
+   * is the record of it, which is the thing a paper run exists to produce.
+   * Bounded, because a hung book request must not stop the process exiting.
+   */
+  async drainReports(timeoutMs = 5_000): Promise<void> {
+    const pending = Promise.all(this.bots.map((b) => b.reportQueue.catch(() => undefined)));
+    let timer: NodeJS.Timeout | undefined;
+    const expiry = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    });
+    try {
+      if ((await Promise.race([pending.then(() => 'done' as const), expiry])) === 'timeout') {
+        log.warn('gave up waiting for trade reporting to finish');
+      }
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   /** Emit any collapsed skip lines. Called on shutdown so none are lost. */
   flushLog(): void {
     for (const b of this.bots) b.tradeLog.flush();

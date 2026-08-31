@@ -52,6 +52,8 @@ async function main(): Promise<void> {
   const tracker = new Tracker(cfg, store, notifier);
 
   const shutdownHooks: Array<() => void> = [];
+  /** Awaited on shutdown, after the synchronous hooks have stopped the timers. */
+  const drainHooks: Array<() => Promise<void>> = [];
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
@@ -59,6 +61,10 @@ async function main(): Promise<void> {
     log.info(`${signal} received, shutting down`);
     try {
       for (const hook of shutdownHooks) hook();
+      // Reporting runs off the signal queue, so a just-filled trade may still
+      // be waiting to be written. Drained before the log is flushed, or the
+      // last fill before a restart loses its record.
+      for (const hook of drainHooks) await hook();
       await tracker.shutdown();
       await notifier.flush();
     } finally {
@@ -171,7 +177,11 @@ async function main(): Promise<void> {
     clearInterval(markTimer);
     commands.stop();
     copyRunner.stop();
-    // A trailing burst of collapsed skips is still buffered at this point.
+  });
+  drainHooks.push(async () => {
+    await copyRunner.drainReports();
+    // A trailing burst of collapsed skips is still buffered at this point, and
+    // draining above may have added more.
     copyRunner.flushLog();
   });
 
