@@ -1,4 +1,5 @@
 import type { ModuleState } from '../commands.js';
+import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
 import type { Config, CopyBotConfig } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
@@ -176,6 +177,14 @@ export class CopyRunner {
 
   setEnabled(bot: BotRuntime, on: boolean): void {
     this.store.setModuleEnabled(`copy${bot.cfg.id}`, on);
+  }
+
+  isNotifyEnabled(bot: BotRuntime): boolean {
+    return shouldCopyNotify(this.modules, this.store, bot.cfg.id, bot.cfg.paper);
+  }
+
+  setNotifyEnabled(bot: BotRuntime, on: boolean): void {
+    this.store.setModuleEnabled(copyNotifyBotKey(bot.cfg.id), on);
   }
 
   /**
@@ -384,9 +393,11 @@ export class CopyRunner {
     // by which time the slippage gate rejects it and the trade is simply
     // missed. Paper bots cost nothing in money and exactly as much as a live
     // one in alert budget, which is what made this bite at scale.
-    void this.notifier
-      .send(this.render(bot, decision, snapshot, market))
-      .catch((err) => log.warn('copy alert failed to send', err));
+    if (this.isNotifyEnabled(bot)) {
+      void this.notifier
+        .send(this.render(bot, decision, snapshot, market))
+        .catch((err) => log.warn('copy alert failed to send', err));
+    }
   }
 
   /**
@@ -713,9 +724,11 @@ export class CopyRunner {
       // resolve in clusters, so one sweep across a dozen bots can produce
       // thirty settlements at once. The book and the ledger are already
       // updated above; only the telling of it is queued.
-      void this.notifier
-        .send(this.renderSettlement(bot, pos, resolution.price, pnl, verdict, snap, slug))
-        .catch((err) => log.warn('settlement alert failed to send', err));
+      if (this.isNotifyEnabled(bot)) {
+        void this.notifier
+          .send(this.renderSettlement(bot, pos, resolution.price, pnl, verdict, snap, slug))
+          .catch((err) => log.warn('settlement alert failed to send', err));
+      }
     }
 
     return settled;

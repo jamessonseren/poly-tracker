@@ -89,6 +89,9 @@ async function main(): Promise<void> {
   const modules: ModuleState = {
     alerts: store.isModuleEnabled('alerts', true),
     copy: store.isModuleEnabled('copy', false),
+    copyNotify: store.isModuleEnabled('copyNotify', true),
+    copyNotifyLive: store.isModuleEnabled('copyNotifyLive', true),
+    copyNotifyPaper: store.isModuleEnabled('copyNotifyPaper', true),
   };
   tracker.setModules(modules);
 
@@ -105,6 +108,8 @@ async function main(): Promise<void> {
     bots: () => copyRunner.roster,
     isEnabled: (id) => copyRunner.isEnabled(bot(id)),
     setEnabled: (id, on) => copyRunner.setEnabled(bot(id), on),
+    isNotifyEnabled: (id) => copyRunner.isNotifyEnabled(bot(id)),
+    setNotifyEnabled: (id, on) => copyRunner.setNotifyEnabled(bot(id), on),
     balance: (id) => copyRunner.renderBalance(bot(id)),
     snapshot: async (id) => {
       const snap = await bot(id).ledger.snapshot();
@@ -127,8 +132,9 @@ async function main(): Promise<void> {
     log.info(`  dashboard: reporting to ${cfg.dashboardUrl} every ${Math.round(cfg.dashboardIntervalMs / 1000)}s`);
   }
 
-  log.info(`  alerts:    ${modules.alerts ? 'on' : 'off'}`);
-  log.info(`  copy:      ${modules.copy ? 'on' : 'off'} · ${cfg.copyBots.length} bot(s), ${cfg.copyBots.filter((b) => !b.paper).length} live`);
+  log.info(`  alerts:      ${modules.alerts ? 'on' : 'off'}`);
+  log.info(`  copy:        ${modules.copy ? 'on' : 'off'} · ${cfg.copyBots.length} bot(s), ${cfg.copyBots.filter((b) => !b.paper).length} live`);
+  log.info(`  copy notify: ${modules.copyNotify ? 'on' : 'off'} (live ${modules.copyNotifyLive ? 'on' : 'off'} · paper ${modules.copyNotifyPaper ? 'on' : 'off'})`);
   if (cfg.copyWallets.length > 0) {
     log.info(`  copying:   ${cfg.copyWallets.length} wallet(s) · $${cfg.copySizeUsd}/entry`);
   }
@@ -179,6 +185,9 @@ async function main(): Promise<void> {
     alertChain,
     alerts: modules.alerts,
     copy: modules.copy,
+    copyNotify: modules.copyNotify,
+    copyNotifyLive: modules.copyNotifyLive,
+    copyNotifyPaper: modules.copyNotifyPaper,
     // The real account is read once here so a LIVE bot announces its actual
     // money rather than the virtual bankroll it never uses.
     bots: await Promise.all(

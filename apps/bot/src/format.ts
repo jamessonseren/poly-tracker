@@ -401,6 +401,9 @@ export function renderAlert(
 export interface StartupState {
   alerts: boolean;
   copy: boolean;
+  copyNotify?: boolean;
+  copyNotifyLive?: boolean;
+  copyNotifyPaper?: boolean;
   /**
    * Did the alert chain feed actually come up?
    *
@@ -464,10 +467,21 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
     lines.push('🤖 <b>COPY</b> — not configured');
   } else {
     const live = bots.filter((b) => !b.cfg.paper).length;
+    const notifyOff =
+      state?.copyNotify === false
+        ? ' · notify ⏸ off'
+        : state?.copyNotifyLive === false && state?.copyNotifyPaper === false
+          ? ' · notify ⏸ off'
+          : state?.copyNotifyLive === false
+            ? ' · live notify ⏸'
+            : state?.copyNotifyPaper === false
+              ? ' · paper notify ⏸'
+              : '';
     lines.push(
       `🤖 <b>COPY</b> — ${state ? onOff(state.copy) : 'off'} · ${bots.length} bot${bots.length === 1 ? '' : 's'}` +
         // Real money is worth saying twice, in the one message that is always read.
-        `${live > 0 ? ` · <b>⚠️ ${live} LIVE</b>` : ' · all paper'}`,
+        `${live > 0 ? ` · <b>⚠️ ${live} LIVE</b>` : ' · all paper'}` +
+        notifyOff,
     );
     // Named because the alerts section above says "Poll: every 10s" and the two
     // are unrelated: that is REST polling for alerts, this is how fills reach

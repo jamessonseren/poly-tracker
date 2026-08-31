@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
 import { CommandListener, type ModuleState } from '../commands.js';
+import { shouldCopyNotify } from '../copy-notify.js';
 import type { Config } from '../config.js';
 import { NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress } from '../format.js';
 import { findConsensus } from '../overlap.js';
@@ -476,6 +477,35 @@ console.log('\nCopy entry gates');
     check('copy flag persists', s.isModuleEnabled('copy', false));
     s.setModuleEnabled('alerts', false);
     check('alerts flag persists independently', !s.isModuleEnabled('alerts', true));
+    s.setModuleEnabled('copyNotify', false);
+    check('copy notify flag persists independently', !s.isModuleEnabled('copyNotify', true));
+    s.setModuleEnabled('copyNotifyLive', false);
+    check('copy notify live flag persists', !s.isModuleEnabled('copyNotifyLive', true));
+    s.setModuleEnabled('copyNotifyPaper', false);
+    check('copy notify paper flag persists', !s.isModuleEnabled('copyNotifyPaper', true));
+
+    const mods: ModuleState = {
+      alerts: true,
+      copy: true,
+      copyNotify: true,
+      copyNotifyLive: true,
+      copyNotifyPaper: true,
+    };
+    s.setModuleEnabled('copyNotify3', true);
+    check('notify on when all switches on', shouldCopyNotify(mods, s, 3, false));
+    mods.copyNotify = false;
+    check('master off silences notify', !shouldCopyNotify(mods, s, 3, false));
+    mods.copyNotify = true;
+    mods.copyNotifyPaper = false;
+    check('paper off silences paper bot', !shouldCopyNotify(mods, s, 3, true));
+    check('paper off leaves live on', shouldCopyNotify(mods, s, 3, false));
+    mods.copyNotifyPaper = true;
+    mods.copyNotifyLive = false;
+    check('live off silences live bot', !shouldCopyNotify(mods, s, 3, false));
+    mods.copyNotifyLive = true;
+    s.setModuleEnabled('copyNotify3', false);
+    check('per-bot off silences that bot', !shouldCopyNotify(mods, s, 3, false));
+    check('per-bot copy notify flag persists', !s.isModuleEnabled('copyNotify3', true));
 
     // Per-wallet alert mutes. The fallback argument is what lets
     // ALERT_MUTED_WALLETS set a starting value WITHOUT overriding /unmute: once
@@ -711,13 +741,21 @@ console.log('\nCommand authorisation');
     const CHANNEL = { id: -1003911638331, type: 'channel', username: 'rio_alert', title: 'RIO_Alert' };
 
     const make = (c: Partial<Config>) => {
-      const state: ModuleState = { alerts: true, copy: false };
+      const state: ModuleState = {
+        alerts: true,
+        copy: false,
+        copyNotify: true,
+        copyNotifyLive: true,
+        copyNotifyPaper: true,
+      };
       const cl = new CommandListener({ ...cfg, telegramChatId: '@rio_alert', telegramAdminIds: new Set([8249192497]), ...c }, s, notifier, state, {
         kill: () => undefined,
         start: async () => undefined,
         bots: () => [{ cfg: testBot() }],
         isEnabled: () => true,
         setEnabled: () => undefined,
+        isNotifyEnabled: () => true,
+        setNotifyEnabled: () => undefined,
         balance: async () => 'balance',
         snapshot: async () => ({
           balance: 100,
@@ -743,6 +781,17 @@ console.log('\nCommand authorisation');
 
     await t.fire(channelPost('/alerts off'));
     check('channel /alerts works', !t.state.alerts);
+
+    await t.fire(channelPost('/copynotify off'));
+    check('channel /copynotify works', !t.state.copyNotify);
+    check('/copynotify off does not stop copy module', t.state.copy);
+
+    await t.fire(channelPost('/copynotify paper off'));
+    check('channel /copynotify paper works', !t.state.copyNotifyPaper);
+    check('/copynotify paper off does not stop copy module', t.state.copy);
+
+    await t.fire(channelPost('/copynotify live off'));
+    check('channel /copynotify live works', !t.state.copyNotifyLive);
 
     // A post from some other channel the bot happens to be in must not count.
     t = make({ telegramAllowChannelCommands: true });

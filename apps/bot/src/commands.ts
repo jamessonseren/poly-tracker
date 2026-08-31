@@ -12,7 +12,10 @@ const HELP = [
   '<b>Commands</b>',
   '/copy on|off — the whole copy module',
   '/copy&lt;N&gt; on|off — one bot, independently',
-  '/alerts on|off — notifications',
+  '/copynotify on|off — all copy fill/settlement messages',
+  '/copynotify live|paper on|off — live or paper copy messages only',
+  '/copynotify&lt;N&gt; on|off — one bot&apos;s copy messages only',
+  '/alerts on|off — watch-wallet trade alerts',
   '/mute &lt;target&gt; — silence alerts from one wallet',
   '/unmute &lt;target&gt;|all — let them through again',
   '/status — current state',
@@ -37,6 +40,10 @@ interface TelegramUpdate {
 export interface ModuleState {
   alerts: boolean;
   copy: boolean;
+  /** Master switch for copy fill / exit / failure / settlement messages. */
+  copyNotify: boolean;
+  copyNotifyLive: boolean;
+  copyNotifyPaper: boolean;
 }
 
 /**
@@ -57,6 +64,8 @@ export interface CopyControls {
   bots: () => Array<{ cfg: CopyBotConfig }>;
   isEnabled: (id: number) => boolean;
   setEnabled: (id: number, on: boolean) => void;
+  isNotifyEnabled: (id: number) => boolean;
+  setNotifyEnabled: (id: number, on: boolean) => void;
   balance: (id: number) => Promise<string>;
   /** Cash / equity snapshot for /status money lines (paper and live). */
   snapshot: (id: number) => Promise<{
@@ -196,12 +205,21 @@ export class CommandListener {
       return;
     }
 
+    const perBotNotify = /^\/copynotify(\d+)$/.exec(cmd ?? '');
+    if (perBotNotify) {
+      await this.toggleBotNotify(Number(perBotNotify[1]), arg);
+      return;
+    }
+
     switch (cmd) {
       case '/copy':
         await this.toggle('copy', arg);
         break;
       case '/alerts':
         await this.toggle('alerts', arg);
+        break;
+      case '/copynotify':
+        await this.toggleCopyNotify(arg, rest);
         break;
       case '/mute':
         await this.mute(arg, true);
@@ -333,10 +351,41 @@ export class CommandListener {
     ].join('\n');
   }
 
-  private async toggle(name: 'copy' | 'alerts', arg?: string): Promise<void> {
+  private async toggleCopyNotify(arg?: string, rest: string[] = []): Promise<void> {
+    const head = arg?.toLowerCase();
+    if (head === 'live' || head === 'paper') {
+      const wanted = rest[0]?.toLowerCase();
+      if (wanted !== 'on' && wanted !== 'off') {
+        await this.notifier.send(
+          `Usage: <code>/copynotify ${head} on</code> or <code>/copynotify ${head} off</code>`,
+        );
+        return;
+      }
+      const key = head === 'live' ? 'copyNotifyLive' : 'copyNotifyPaper';
+      const on = wanted === 'on';
+      this.state[key] = on;
+      this.store.setModuleEnabled(key, on);
+      log.info(`copy notify ${head} ${on ? 'enabled' : 'disabled'} via Telegram`);
+      const note =
+        !on
+          ? '\n<i>Copy bots keep trading — only ' +
+            (head === 'live' ? 'live' : 'paper') +
+            ' fill and settlement messages are silenced.</i>'
+          : '';
+      await this.notifier.send(
+        `${on ? '✅' : '⏸'} <b>copy notify ${head}</b> ${on ? 'ON' : 'OFF'}${note}`,
+      );
+      return;
+    }
+    await this.toggle('copyNotify', arg);
+  }
+
+  private async toggle(name: 'copy' | 'alerts' | 'copyNotify', arg?: string): Promise<void> {
     const wanted = arg?.toLowerCase();
+    const label = name === 'copyNotify' ? 'copy notify' : name;
     if (wanted !== 'on' && wanted !== 'off') {
-      await this.notifier.send(`Usage: <code>/${name} on</code> or <code>/${name} off</code>`);
+      const cmd = name === 'copyNotify' ? 'copynotify' : name;
+      await this.notifier.send(`Usage: <code>/${cmd} on</code> or <code>/${cmd} off</code>`);
       return;
     }
 
@@ -355,7 +404,7 @@ export class CommandListener {
       if (on) await this.copy.start();
       else this.copy.kill();
     }
-    log.info(`${name} module ${on ? 'enabled' : 'disabled'} via Telegram`);
+    log.info(`${label} ${on ? 'enabled' : 'disabled'} via Telegram`);
 
     // Only claim 'no real orders' when that is true of every bot.
     const allPaper = this.copy.bots().every((b) => b.cfg.paper);
@@ -366,7 +415,11 @@ export class CommandListener {
         : allPaper
           ? ' <i>(paper mode — no real orders)</i>'
           : ` <i>(⚠️ LIVE: ${escapeHtml(live.join(', '))})</i>`;
-    await this.notifier.send(`${on ? '✅' : '⏸'} <b>${name}</b> ${on ? 'ON' : 'OFF'}${mode}`);
+    const note =
+      name === 'copyNotify' && !on
+        ? '\n<i>Copy bots keep trading — only fill and settlement messages are silenced.</i>'
+        : '';
+    await this.notifier.send(`${on ? '✅' : '⏸'} <b>${label}</b> ${on ? 'ON' : 'OFF'}${mode}${note}`);
   }
 
   /**
@@ -400,6 +453,40 @@ export class CommandListener {
     const note = on && !this.state.copy ? '\n\n⚠️ <i>The copy module itself is off — run /copy on.</i>' : '';
     await this.notifier.send(
       `${on ? '✅' : '⏸'} <b>${escapeHtml(bot.cfg.label)}</b> ${on ? 'ON' : 'OFF'}` +
+        `${bot.cfg.paper ? ' <i>(paper)</i>' : ' <b>⚠️ LIVE</b>'}${note}`,
+    );
+  }
+
+  /**
+   * `/copynotify<N> on|off` — one bot's copy messages, independent of trading.
+   */
+  private async toggleBotNotify(id: number, wanted?: string): Promise<void> {
+    const bot = this.copy.bots().find((b) => b.cfg.id === id);
+    if (!bot) {
+      const known = this.copy.bots().map((b) => `/copynotify${b.cfg.id}`).join(', ');
+      await this.notifier.send(
+        `❓ There is no copy bot ${id}.` + (known ? `\n\nConfigured: ${escapeHtml(known)}` : ''),
+      );
+      return;
+    }
+    if (wanted !== 'on' && wanted !== 'off') {
+      const state = this.copy.isNotifyEnabled(id) ? 'on' : 'off';
+      await this.notifier.send(
+        `<b>${escapeHtml(bot.cfg.label)}</b> copy notify is <b>${state}</b>.\n` +
+          `Usage: <code>/copynotify${id} on</code> or <code>/copynotify${id} off</code>`,
+      );
+      return;
+    }
+
+    const on = wanted === 'on';
+    this.copy.setNotifyEnabled(id, on);
+    log.info(`copy notify for ${bot.cfg.label} ${on ? 'enabled' : 'disabled'} via Telegram`);
+
+    const note = on
+      ? ''
+      : '\n<i>This bot keeps trading — only its fill and settlement messages are silenced.</i>';
+    await this.notifier.send(
+      `${on ? '✅' : '⏸'} <b>${escapeHtml(bot.cfg.label)}</b> copy notify ${on ? 'ON' : 'OFF'}` +
         `${bot.cfg.paper ? ' <i>(paper)</i>' : ' <b>⚠️ LIVE</b>'}${note}`,
     );
   }
@@ -497,6 +584,8 @@ export class CommandListener {
       '',
       `<b>Alerts:</b> ${this.state.alerts ? '✅ on' : '⏸ off'}`,
       `<b>Copy:</b>   ${this.state.copy ? '✅ on' : '⏸ off'}`,
+      `<b>Copy notify:</b> ${this.state.copyNotify ? '✅ on' : '⏸ off'} ` +
+        `(live ${this.state.copyNotifyLive ? '✅' : '⏸'} · paper ${this.state.copyNotifyPaper ? '✅' : '⏸'})`,
     ];
 
     // Muted targets are reported here because a silenced wallet is otherwise
@@ -531,7 +620,8 @@ export class CommandListener {
 
       lines.push(
         '',
-        `<b>${escapeHtml(b.label)}</b> ${b.paper ? '<i>paper</i>' : '<b>⚠️ LIVE</b>'} — ${this.copy.isEnabled(b.id) ? '✅ on' : '⏸ off'}`,
+        `<b>${escapeHtml(b.label)}</b> ${b.paper ? '<i>paper</i>' : '<b>⚠️ LIVE</b>'} — ` +
+          `${this.copy.isEnabled(b.id) ? '✅ on' : '⏸ off'} · notify ${this.copy.isNotifyEnabled(b.id) ? '✅' : '⏸'}`,
         `<code>${escapeHtml(shape)}</code>`,
         `Size $${b.sizeUsd} (${b.sizeMode}) · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,
         `Spent today $${spent.toFixed(2)} of $${b.dailySpendLimitUsd} · open ${open} of ${b.maxOpenPositions}`,
