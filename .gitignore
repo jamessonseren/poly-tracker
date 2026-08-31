@@ -3,7 +3,11 @@ node_modules/
 dist/
 apps/bot/dist/
 apps/bot/data/
-apps/bot/.analyze-cache/
+# Analysis script cache (local market JSON — never commit)
+.analyze-cache/
+.analyze-cache/**
+**/.analyze-cache/
+**/.analyze-cache/**
 apps/bot/.env
 apps/bot/.env.*
 !apps/bot/.env.example
