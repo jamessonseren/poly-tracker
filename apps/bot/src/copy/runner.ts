@@ -1,4 +1,5 @@
 import type { ModuleState } from '../commands.js';
+import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
 import type { Config, CopyBotConfig } from '../config.js';
 import { MarketClassifier } from '../markets.js';
@@ -19,6 +20,19 @@ const log = logger('copy');
 
 /** How often an idle run records a mark-to-market line. */
 const MARK_INTERVAL_MS = 60 * 60_000;
+/**
+ * Positions whose resolution is checked at once during a settlement sweep.
+ *
+ * The sweep runs off the signal queue, so this is throughput rather than copy
+ * latency - wide enough that a few hundred open positions is seconds instead of
+ * minutes, narrow enough not to read as a burst to gamma.
+ */
+const RESOLUTION_CONCURRENCY = 8;
+/**
+ * Markets remembered by token id. Well past a busy day's distinct outcomes, so
+ * eviction is a safety net against a long run rather than a working limit.
+ */
+const MARKET_CACHE_MAX = 20_000;
 
 const money = (v: number): string => `$${v.toFixed(2)}`;
 const signedMoney = (v: number): string => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
@@ -46,6 +60,13 @@ export interface BotRuntime {
   readonly tradeLog: TradeLog;
   /** Wallets it watches, lowercased, for routing signals. */
   readonly wallets: Set<string>;
+  /**
+   * Serialises this bot's trade-log lines and alerts, off the signal queue.
+   *
+   * Per bot rather than global: reporting must keep each bot's own log in
+   * order, and must not be a place where one bot's slow book delays another's.
+   */
+  reportQueue: Promise<void>;
 }
 
 export class CopyRunner {
@@ -132,6 +153,7 @@ export class CopyRunner {
         ledger,
         tradeLog,
         wallets: new Set(bot.wallets.map((w) => w.toLowerCase())),
+        reportQueue: Promise.resolve(),
         copier: new Copier(
           cfg,
           bot,
@@ -360,6 +382,41 @@ export class CopyRunner {
         `${decision.reason} · ${decision.latencyMs}ms after block`,
     );
 
+    // Reporting only, and deliberately off the critical section.
+    //
+    // The order is already placed by this point; what remains is a balance line
+    // in the trade log and a message. Taking a snapshot to draw them means
+    // pricing every open position - up to seventy of them, at 6 concurrent -
+    // and this runs INSIDE the serialised queue, so it was costing the next
+    // signal ~1.8s of a live bot's latency to render a paper bot's log line.
+    void this.report(bot, decision, signal, market).catch((err) =>
+      log.warn(`[${bot.cfg.label}] could not record the trade`, err),
+    );
+  }
+
+  /**
+   * Draw the trade log line and the alert for a decision already acted on.
+   *
+   * Serialised per bot rather than globally, so one bot's slow book cannot
+   * reorder another's log, and a burst of fills on the same bot still lands in
+   * the order it happened.
+   */
+  private report(
+    bot: BotRuntime,
+    decision: CopyDecision,
+    signal: CopySignal,
+    market: MarketMeta | null,
+  ): Promise<void> {
+    bot.reportQueue = bot.reportQueue.then(() => this.writeReport(bot, decision, signal, market));
+    return bot.reportQueue;
+  }
+
+  private async writeReport(
+    bot: BotRuntime,
+    decision: CopyDecision,
+    signal: CopySignal,
+    market: MarketMeta | null,
+  ): Promise<void> {
     const snapshot = await bot.ledger.snapshot();
     bot.tradeLog.write(
       {
@@ -450,12 +507,11 @@ export class CopyRunner {
     for (const bot of this.bots) {
       const settled = due ? await this.settleResolved(bot) : 0;
       if (settled > 0 || dueForMark) {
-        const snap = await bot.ledger.snapshot();
-        const open = await bot.ledger.positions();
+        const { snapshot, positions } = await bot.ledger.valuation();
         bot.tradeLog.writeSnapshot(
-          snap,
+          snapshot,
           settled > 0 ? `${settled} settled` : 'mark-to-market',
-          open,
+          positions,
         );
       }
     }
@@ -665,13 +721,27 @@ export class CopyRunner {
     const open = this.store.openPositions(bot.cfg.id, bot.cfg.paper);
     let settled = 0;
 
-    for (const pos of open) {
-      let resolution = null;
+    // Asked all at once rather than one position after another. Every open
+    // position costs a gamma request whether or not it has resolved, and the
+    // answer for one says nothing about the next, so walking them in series
+    // made a sweep take (positions x round-trip) - at the configured caps,
+    // minutes of wall clock for a handful of settlements.
+    const resolutions = await mapLimit(open, RESOLUTION_CONCURRENCY, async (pos) => {
       try {
-        resolution = await fetchResolution(pos.tokenId);
+        return await fetchResolution(pos.tokenId);
       } catch (err) {
         log.debug(`resolution check failed for ${pos.outcome}`, err);
+        return null;
       }
+    });
+
+    if (!resolutions.some(Boolean)) return 0;
+
+    // One valuation for the sweep; each settlement drops its own row from it.
+    const marked = new Map((await bot.ledger.positions()).map((p) => [p.tokenId, p]));
+
+    for (const [index, pos] of open.entries()) {
+      const resolution = resolutions[index];
       if (!resolution) continue;
 
       const proceeds = pos.shares * resolution.price;
@@ -699,7 +769,14 @@ export class CopyRunner {
       });
       settled++;
 
-      const snap = await bot.ledger.snapshot();
+      // Priced once for the whole sweep, not once per settlement. Matches
+      // resolve in clusters, so a sweep that books twenty positions was
+      // pricing the remaining book twenty times over. Cash and realised P&L
+      // are still re-read inside, so the running balance stays honest - it is
+      // only the marks that are reused, and a mark does not move because a
+      // different market settled.
+      marked.delete(pos.tokenId);
+      const snap = await bot.ledger.snapshotFrom([...marked.values()]);
       const slug = pos.eventSlug || (await this.resolveMarket(pos.tokenId))?.eventSlug || '';
       bot.tradeLog.write(
         {
@@ -774,7 +851,8 @@ export class CopyRunner {
 
     let meta: MarketMeta | null = null;
     try {
-      const market = await fetchMarketByTokenId(tokenId);
+      // Fast budget: this sits on the copy decision path.
+      const market = await fetchMarketByTokenId(tokenId, true);
       if (market) {
         // Reuse the alert module's tag cache so the esports verdict is
         // identical across both modules.
@@ -795,10 +873,27 @@ export class CopyRunner {
       }
     } catch (err) {
       log.warn(`market lookup failed for token ${tokenId.slice(0, 14)}…`, err);
+      // NOT cached. A timeout is a statement about the network, not about the
+      // market: caching it meant one bad request permanently blacklisted that
+      // outcome, and every later fill on it was skipped for the life of the
+      // process with "could not resolve the market".
+      return null;
     }
 
     this.marketCache.set(tokenId, meta);
+    this.trimMarketCache();
     return meta;
+  }
+
+  /**
+   * Keep the market cache bounded.
+   *
+   * It is keyed by token id and a busy month is tens of thousands of them, so
+   * "cache forever" is a slow leak. Oldest-first eviction is right here because
+   * a market that has not been traded in a long time has resolved.
+   */
+  private trimMarketCache(): void {
+    trimOldest(this.marketCache, MARKET_CACHE_MAX);
   }
 
   /**

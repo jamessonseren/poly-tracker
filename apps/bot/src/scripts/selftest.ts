@@ -10,6 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
+import { mapLimit } from '../concurrency.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
 import type { Config } from '../config.js';
@@ -21,8 +22,8 @@ import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
-import { splitTelegramMessage } from '../telegram.js';
-import { alertCutoffMs } from '../tracker.js';
+import { fitTelegramHtml, splitTelegramMessage } from '../telegram.js';
+import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
 
 const WALLET_A = '0xaaaa000000000000000000000000000000000001';
@@ -1792,6 +1793,174 @@ console.log('\nStaleness cutoff');
   );
 }
 
+// ── 1b-i-b. what a flushed event costs ──────────────────────────────────
+//
+// 'suppress' is the assertion that matters: it is the only outcome that skips
+// the positions lookup, and the muted set is deliberately the busiest wallets
+// being watched. A regression here is invisible - alerts still look correct -
+// and shows up only as API load.
+
+console.log('\nAlert planning');
+{
+  const plan = (alertsOn: boolean, muted: boolean, hasProvisional: boolean) =>
+    planAlert({ alertsOn, muted, hasProvisional });
+
+  check('a normal event is announced', plan(true, false, false) === 'announce');
+  check('a normal event with a provisional is still announced', plan(true, false, true) === 'announce');
+
+  check('a muted wallet costs nothing', plan(true, true, false) === 'suppress');
+  check('alerts off costs nothing', plan(false, false, false) === 'suppress');
+  check('both off costs nothing', plan(false, true, false) === 'suppress');
+
+  // Muting mid-order must not strand "still filling" in the channel forever.
+  // The edit is silent, so finishing it costs no notification.
+  check('a muted wallet still finishes its provisional', plan(true, true, true) === 'complete');
+  check('alerts off still finishes a provisional', plan(false, false, true) === 'complete');
+  check('both off still finishes a provisional', plan(false, true, true) === 'complete');
+}
+
+// ── 1b-i-c. the shared worker pool ──────────────────────────────────────
+//
+// Three call sites now depend on it: polling wallets, marking a book, and
+// pricing every bot for /status. The ceiling is the point - it is what keeps
+// eighteen bots asking for prices at once from reading as a burst - so it is
+// asserted rather than assumed.
+
+console.log('\nBounded concurrency');
+{
+  const order = await mapLimit([5, 1, 4, 2, 3], 2, async (ms) => {
+    await new Promise((r) => setTimeout(r, ms));
+    return ms;
+  });
+  check('results keep input order, not completion order', order.join(',') === '5,1,4,2,3');
+
+  let inFlight = 0;
+  let peak = 0;
+  await mapLimit(Array.from({ length: 20 }, (_, i) => i), 4, async () => {
+    inFlight++;
+    peak = Math.max(peak, inFlight);
+    await new Promise((r) => setTimeout(r, 5));
+    inFlight--;
+  });
+  check('never exceeds the limit in flight', peak === 4, `peak was ${peak}`);
+
+  const few = await mapLimit([1, 2], 10, async (n) => n * 2);
+  check('a limit wider than the list is fine', few.join(',') === '2,4');
+  check('an empty list does nothing', (await mapLimit([], 4, async () => 1)).length === 0);
+}
+
+// ── 1b-i-d. the position roll-up ────────────────────────────────────────
+//
+// copy_book is a cache of copy_positions, and the whole point of a cache is
+// that nobody checks it. So this checks it: every shape the copier can produce
+// is played through recordCopy, and the incremental answer must equal the
+// answer derived from the rows - which is still in the code as
+// openPositionsFromRows / realizedPnlFromRows precisely so it can be compared.
+
+console.log('\nPosition roll-up');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-book-'));
+  const s = new Store(join(dir, 'book.db'));
+
+  const fill = (
+    bot: number,
+    token: string,
+    side: 'BUY' | 'SELL',
+    shares: number,
+    usd: number,
+    over: { paper?: boolean; status?: string; outcome?: string } = {},
+  ) =>
+    s.recordCopy({
+      bot,
+      tokenId: token,
+      conditionId: `cond-${token}`,
+      outcome: over.outcome ?? `Team ${token}`,
+      title: `Match ${token}`,
+      eventSlug: `slug-${token}`,
+      sourceWallet: WALLET_A,
+      side,
+      sourcePrice: usd / shares,
+      fillPrice: usd / shares,
+      usd,
+      shares,
+      paper: over.paper ?? true,
+      status: over.status ?? 'filled',
+    });
+
+  // Every shape that matters, in one book.
+  fill(1, 'open', 'BUY', 10, 4); //                     held in full
+  fill(1, 'partial', 'BUY', 10, 4);
+  fill(1, 'partial', 'SELL', 4, 2); //                  partially exited
+  fill(1, 'closed', 'BUY', 10, 4);
+  fill(1, 'closed', 'SELL', 10, 6); //                  round trip, +$2
+  fill(1, 'loser', 'BUY', 10, 5);
+  fill(1, 'loser', 'SELL', 10, 0); //                   settled worthless
+  fill(1, 'scaled', 'BUY', 5, 2); //                    two entries, one outcome
+  fill(1, 'scaled', 'BUY', 5, 3);
+  fill(1, 'dust', 'BUY', 10, 4);
+  fill(1, 'dust', 'SELL', 9.9999, 4); //                remainder below the dust floor
+  fill(1, 'skipped', 'BUY', 10, 4, { status: 'skipped' }); // must not count
+  fill(1, 'failed', 'BUY', 10, 4, { status: 'failed' }); //  must not count
+  fill(1, 'liveonly', 'BUY', 10, 4, { paper: false }); //    the other book
+  fill(2, 'open', 'BUY', 10, 4); //                     a different bot
+
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const shape = (rows: Array<{ tokenId: string; shares: number; cost: number }>) =>
+    rows
+      .map((r) => `${r.tokenId}:${r.shares.toFixed(4)}:${r.cost.toFixed(4)}`)
+      .sort()
+      .join('|');
+
+  for (const [bot, paper] of [[1, true], [1, false], [2, true], [3, true]] as const) {
+    const label = `bot ${bot} ${paper ? 'paper' : 'live'}`;
+    check(
+      `${label}: open positions match the rows`,
+      shape(s.openPositions(bot, paper)) === shape(s.openPositionsFromRows(bot, paper)),
+      `${shape(s.openPositions(bot, paper))} vs ${shape(s.openPositionsFromRows(bot, paper))}`,
+    );
+    check(
+      `${label}: realised P&L matches the rows`,
+      near(s.realizedPnl(bot, paper), s.realizedPnlFromRows(bot, paper)),
+      `${s.realizedPnl(bot, paper)} vs ${s.realizedPnlFromRows(bot, paper)}`,
+    );
+  }
+
+  // The figures themselves, not just that two queries agree.
+  check('open count skips closed and dust', s.openCopyPositions(1, true) === 3, `got ${s.openCopyPositions(1, true)}`);
+  // Every partial exit books its share too, not just the round trips:
+  //   closed  +2.00   ($6 out, $4 in)
+  //   loser   -5.00   (settled worthless)
+  //   partial +0.40   ($2 out against 4/10 of a $4 cost)
+  //   dust    +0.00004 (the 9.9999-share sale)
+  check('realised P&L books partial exits too', near(s.realizedPnl(1, true), -2.59996), `got ${s.realizedPnl(1, true)}`);
+  check('the live book is separate', s.openCopyPositions(1, false) === 1);
+  check('a partial exit keeps the remainder', near(s.findOpenPosition(1, 'partial', true)?.shares ?? 0, 6));
+  check(
+    'cost basis is scaled to what is left',
+    near(s.findOpenPosition(1, 'partial', true)?.cost ?? 0, 2.4),
+    `got ${s.findOpenPosition(1, 'partial', true)?.cost}`,
+  );
+  check('scaling in merges into one position', near(s.findOpenPosition(1, 'scaled', true)?.shares ?? 0, 10));
+
+  // Incremental and rebuilt must be indistinguishable - that is what makes
+  // "delete the table and restart" a safe repair.
+  const beforeOpen = shape(s.openPositions(1, true));
+  const beforePnl = s.realizedPnl(1, true);
+  s.rebuildBook();
+  check('a rebuild reproduces the incremental book', shape(s.openPositions(1, true)) === beforeOpen);
+  check('a rebuild reproduces realised P&L', near(s.realizedPnl(1, true), beforePnl));
+
+  // A paper reset must not leave the roll-up describing deleted rows.
+  s.resetPaperRun(1);
+  check('resetting the paper run empties its book', s.openCopyPositions(1, true) === 0);
+  check('resetting the paper run zeroes realised P&L', near(s.realizedPnl(1, true), 0));
+  check('resetting the paper run leaves the live book alone', s.openCopyPositions(1, false) === 1);
+  check('resetting one bot leaves the others alone', s.openCopyPositions(2, true) === 1);
+
+  s.close();
+  rmSync(dir, { recursive: true, force: true });
+}
+
 // ── 1b-ii. per-wallet watermark persistence ─────────────────────────────
 
 console.log('\nPer-wallet watermarks');
@@ -2137,6 +2306,27 @@ try {
       'status chunks keep balanced italics',
       chunks.every((c) => (c.match(/<i>/g) ?? []).length === (c.match(/<\/i>/g) ?? []).length),
     );
+
+    // deliver() fits every outgoing message to the 4096 hard limit. The closing
+    // tags and the "(truncated)" marker are appended AFTER the cut, so they
+    // have to be charged to the same budget - a message that comes back over
+    // the limit is a 400 no retry can fix, and the message is simply lost.
+    const overlong: Array<[string, string]> = [
+      ['plain', 'x'.repeat(6000)],
+      ['one open tag', `<b>${'x'.repeat(6000)}`],
+      ['nested open tags', `<b><i><code>${'x'.repeat(6000)}`],
+      ['tags landing on the cut', `${'y'.repeat(4080)}<b><i><code><pre>${'z'.repeat(2000)}`],
+      ['tag soup', '<b>ab</b><i>cd'.repeat(600)],
+    ];
+    for (const [name, text] of overlong) {
+      const fitted = fitTelegramHtml(text, 4096);
+      check(`truncated ${name} fits the hard limit`, fitted.length <= 4096, `${fitted.length} chars`);
+      check(
+        `truncated ${name} keeps balanced bold`,
+        (fitted.match(/<b>/g) ?? []).length === (fitted.match(/<\/b>/g) ?? []).length,
+      );
+    }
+    check('a message at the limit is left alone', fitTelegramHtml('x'.repeat(4096), 4096).length === 4096);
 
     check('ordinal helper handles teens', ordinal(11) === '11th' && ordinal(12) === '12th' && ordinal(13) === '13th');
     check('ordinal helper handles 1/2/3/21', ordinal(1) === '1st' && ordinal(2) === '2nd' && ordinal(3) === '3rd' && ordinal(21) === '21st');

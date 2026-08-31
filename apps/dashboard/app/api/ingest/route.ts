@@ -68,8 +68,27 @@ export async function POST(req: Request): Promise<NextResponse> {
   const db = sql();
   const at = new Date(body.at || Date.now()).toISOString();
 
+  // Every write below is queued and sent as ONE batched request per group.
+  //
+  // Neon's HTTP driver makes each `await db\`...\`` its own round trip, and this
+  // route writes a row per bot, a row per bot per day of the 45-day window, and
+  // a row per recent trade: at eighteen bots that is ~950 sequential round
+  // trips for one snapshot, against the bot's 15s timeout and the platform's
+  // function limit. `db.transaction([...])` submits a whole array over a single
+  // connection, which is the difference between "scales with bots" and "does
+  // not". Grouped rather than one giant batch so a large snapshot cannot build
+  // a request bigger than the driver will send.
+  const BATCH = 250;
+  type Queued = Extract<Parameters<typeof db.transaction>[0], readonly unknown[]>[number];
+  const run = async (queries: Queued[]): Promise<void> => {
+    for (let i = 0; i < queries.length; i += BATCH) {
+      await db.transaction(queries.slice(i, i + BATCH));
+    }
+  };
+
+  const botWrites: Queued[] = [];
   for (const b of body.bots) {
-    await db`
+    botWrites.push(db`
       INSERT INTO bot_state (bot, label, paper, enabled, mode, wallets, size_usd, min_copy_usd,
         max_slippage_cents, max_open_positions, balance, equity, start_balance, realized,
         unrealized, total_pnl, open_positions, live_cash, positions, updated_at)
@@ -87,18 +106,19 @@ export async function POST(req: Request): Promise<NextResponse> {
         realized = EXCLUDED.realized, unrealized = EXCLUDED.unrealized,
         total_pnl = EXCLUDED.total_pnl, open_positions = EXCLUDED.open_positions,
         live_cash = EXCLUDED.live_cash, positions = EXCLUDED.positions,
-        updated_at = EXCLUDED.updated_at`;
+        updated_at = EXCLUDED.updated_at`);
 
     // The bot rebuilds the whole window each time, so an upsert also repairs
     // any day whose figures changed after a late settlement.
     for (const d of b.daily ?? []) {
-      await db`
+      botWrites.push(db`
         INSERT INTO bot_daily (bot, day, realized, entries, spent)
         VALUES (${b.id}, ${d.day}, ${d.realized}, ${d.entries}, ${d.spent})
         ON CONFLICT (bot, day) DO UPDATE SET
-          realized = EXCLUDED.realized, entries = EXCLUDED.entries, spent = EXCLUDED.spent`;
+          realized = EXCLUDED.realized, entries = EXCLUDED.entries, spent = EXCLUDED.spent`);
     }
   }
+  await run(botWrites);
 
   // Which of these trades we had not already seen. Computed BEFORE the insert,
   // because that set is exactly what is worth a notification.
@@ -110,8 +130,9 @@ export async function POST(req: Request): Promise<NextResponse> {
     fresh = body.trades.filter((t) => !seen.has(t.key));
   }
 
-  for (const t of body.trades ?? []) {
-    await db`
+  await run(
+    (body.trades ?? []).map(
+      (t) => db`
       INSERT INTO trades (key, at, bot, label, paper, side, status, outcome, title,
         event_slug, price, usd, shares, source_wallet, detail)
       VALUES (${t.key}, ${new Date(t.at).toISOString()}, ${t.bot}, ${t.label}, ${t.paper},
@@ -119,8 +140,9 @@ export async function POST(req: Request): Promise<NextResponse> {
         ${t.usd}, ${t.shares}, ${t.sourceWallet ?? ''}, ${t.detail ?? ''})
       ON CONFLICT (key) DO UPDATE SET
         status = EXCLUDED.status, price = EXCLUDED.price, usd = EXCLUDED.usd,
-        shares = EXCLUDED.shares, detail = EXCLUDED.detail`;
-  }
+        shares = EXCLUDED.shares, detail = EXCLUDED.detail`,
+    ),
+  );
 
   await db`
     INSERT INTO meta (k, v) VALUES ('last_snapshot', ${JSON.stringify({ at: body.at, timezone: body.timezone, bots: body.bots.length })})

@@ -27,14 +27,36 @@ function closeOpenHtmlTags(text: string): string {
   return text + [...open].reverse().map((t) => `</${t}>`).join('');
 }
 
-/** Shrink one message without splitting it across Telegram posts. */
-function fitTelegramHtml(text: string, maxLen: number): string {
+/**
+ * Shrink one message without splitting it across Telegram posts.
+ *
+ * Exported for the length tests: the 4096 ceiling is a hard rejection, so the
+ * boundary is worth asserting on directly rather than through a live send.
+ */
+export function fitTelegramHtml(text: string, maxLen: number): string {
   if (text.length <= maxLen) return text;
   const suffix = '\n…(truncated)';
   let cut = maxLen - suffix.length;
   const nl = text.lastIndexOf('\n', cut);
   if (nl > cut * 0.5) cut = nl;
-  return closeOpenHtmlTags(text.slice(0, cut).replace(/<[^>]*$/, '')) + suffix;
+
+  // The closers and the suffix are appended AFTER the cut, so they have to be
+  // paid for out of the same budget. Charging only for the suffix let a message
+  // with tags left open come back longer than the hard limit - which Telegram
+  // answers with a 400 that no retry can fix, so the message is simply lost.
+  //
+  // Trimming can open a tag as easily as close one (cutting away a </b> leaves
+  // its <b> unclosed), so this measures rather than predicts. Two passes are
+  // enough in practice; the cap is there so a pathological string cannot spin.
+  for (let attempt = 0; attempt < 8 && cut > 0; attempt++) {
+    const body = closeOpenHtmlTags(text.slice(0, cut).replace(/<[^>]*$/, '')) + suffix;
+    if (body.length <= maxLen) return body;
+    cut -= body.length - maxLen;
+  }
+
+  // Nothing fits with its markup intact. Drop the markup rather than the
+  // message: plain text always validates and always fits.
+  return text.slice(0, Math.max(0, maxLen - suffix.length)).replace(/<[^>]*>?/g, '') + suffix;
 }
 
 /**
@@ -319,6 +341,18 @@ export class TelegramNotifier {
 
     log.error('giving up on a Telegram request after all retries');
     return null;
+  }
+
+  /**
+   * Backlog health, for `/status`.
+   *
+   * A drop is a real loss of visibility, and until this existed the only trace
+   * of one was a line in the pm2 log on whichever machine the bot happens to
+   * run on - which is exactly the "inferred from silence" that makeRoom warns
+   * about. A missing alert now has somewhere to be seen from the channel.
+   */
+  stats(): { queued: number; dropped: number; capacity: number } {
+    return { queued: this.queue.length, dropped: this.dropped, capacity: MAX_QUEUE };
   }
 
   /** Let queued alerts finish before the process exits. */

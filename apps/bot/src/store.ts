@@ -38,6 +38,31 @@ export interface OpenPosition {
  * own slice of P&L and the open remainder keeps the rest of the basis.
  * Placeholders are (paper, paper).
  */
+/**
+ * The same net-position question, answered from the incremental roll-up.
+ *
+ * Identical in meaning to NET_POSITION_SQL below, which stays as the reference
+ * definition the selftest checks this against.
+ */
+const BOOK_POSITION_SQL = `
+  SELECT token_id AS tokenId, condition_id AS conditionId, outcome, title, event_slug AS eventSlug,
+         buy_shares - sell_shares AS shares,
+         buy_usd * (buy_shares - sell_shares) / buy_shares AS cost,
+         buy_usd / buy_shares AS entryPrice
+    FROM copy_book
+   WHERE bot = ? AND paper = ?
+     AND buy_shares > 0 AND buy_shares - sell_shares > ${OPEN_DUST_SHARES}`;
+
+/**
+ * Reference definition of a net position, derived from the trade rows.
+ *
+ * Superseded on the hot path by `copy_book` (see BOOK_POSITION_SQL) because it
+ * groups over a bot's ENTIRE history rather than over what it holds: measured
+ * on a synthetic book it went 3.7ms at 17k rows to 35ms at 215k, and
+ * copy_positions is the P&L ledger, so it only ever grows. Kept because it is
+ * the definition the roll-up has to agree with, and the selftest asserts they
+ * do on every shape that matters - partial exits, dust, settlement.
+ */
 const NET_POSITION_SQL = `
   SELECT b.token_id AS tokenId, b.conditionId, b.outcome, b.title, b.eventSlug,
          b.shares - COALESCE(s.sold, 0) AS shares,
@@ -215,6 +240,32 @@ export class Store {
       CREATE INDEX IF NOT EXISTS idx_copy_positions_book
         ON copy_positions (bot, paper, status, side, token_id, shares, usd, created_at);
 
+      -- Per-outcome roll-up of the filled rows above, maintained as they are
+      -- written. One row per outcome a bot has ever traded, instead of one per
+      -- fill, so "what do I hold" and "what have I realised" stop costing more
+      -- every month the bot runs. The index carries every column those two
+      -- answers need, so both are served without touching this table either.
+      --
+      -- It is a cache of copy_positions, never a second source of truth:
+      -- rebuildBook() derives it from the rows, the migration runs that once,
+      -- and the selftest asserts the two agree.
+      CREATE TABLE IF NOT EXISTS copy_book (
+        bot          INTEGER NOT NULL,
+        paper        INTEGER NOT NULL,
+        token_id     TEXT    NOT NULL,
+        condition_id TEXT    NOT NULL DEFAULT '',
+        outcome      TEXT    NOT NULL DEFAULT '',
+        title        TEXT    NOT NULL DEFAULT '',
+        event_slug   TEXT    NOT NULL DEFAULT '',
+        buy_shares   REAL    NOT NULL DEFAULT 0,
+        buy_usd      REAL    NOT NULL DEFAULT 0,
+        sell_shares  REAL    NOT NULL DEFAULT 0,
+        sell_usd     REAL    NOT NULL DEFAULT 0,
+        PRIMARY KEY (bot, paper, token_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_copy_book_bot
+        ON copy_book (bot, paper, buy_shares, sell_shares, buy_usd, sell_usd, token_id);
+
       -- Per-wallet tracking watermark. A wallet added to TARGET_WALLETS after
       -- the bot has already run is new to THIS database even though the global
       -- watermark is old, and without its own row its whole recent history
@@ -228,6 +279,28 @@ export class Store {
     this.migrateCopyToBots();
     this.migrateEventScope();
     this.migrateEnteredPaper();
+    this.migrateBook();
+  }
+
+  /**
+   * Fill the roll-up in from the existing rows, once.
+   *
+   * Runs when copy_book is empty but copy_positions is not, which is exactly
+   * the first start after this table was added. It is also the repair: the
+   * table is derived, so deleting it and restarting rebuilds it.
+   */
+  private migrateBook(): void {
+    const book = (this.db.prepare('SELECT COUNT(*) AS n FROM copy_book').get() as { n: number }).n;
+    if (book > 0) return;
+    const rows = (
+      this.db.prepare("SELECT COUNT(*) AS n FROM copy_positions WHERE status = 'filled'").get() as { n: number }
+    ).n;
+    if (rows === 0) return;
+
+    const started = Date.now();
+    this.rebuildBook();
+    const built = (this.db.prepare('SELECT COUNT(*) AS n FROM copy_book').get() as { n: number }).n;
+    log.info(`built the position roll-up: ${built} outcome(s) from ${rows} filled row(s) in ${Date.now() - started}ms`);
   }
 
   /**
@@ -429,6 +502,32 @@ export class Store {
     orderId?: string;
     detail?: string;
   }): void {
+    // The row and its roll-up go in together or not at all - a book that has
+    // counted a fill the ledger has not is worse than no book.
+    this.db.transaction(() => {
+      this.insertCopyRow(row);
+      if (row.status === 'filled') this.applyToBook(row);
+    })();
+  }
+
+  private insertCopyRow(row: {
+    bot: number;
+    tokenId: string;
+    conditionId: string;
+    outcome: string;
+    title: string;
+    eventSlug: string;
+    sourceWallet: string;
+    side: string;
+    sourcePrice: number;
+    fillPrice: number;
+    usd: number;
+    shares: number;
+    paper: boolean;
+    status: string;
+    orderId?: string;
+    detail?: string;
+  }): void {
     this.db
       .prepare(
         `INSERT INTO copy_positions
@@ -478,11 +577,109 @@ export class Store {
 
   /** Positions currently held - closed ones free a slot again. */
   openCopyPositions(bot: number, paper: boolean): number {
-    const p = paper ? 1 : 0;
-    const row = this.db.prepare(`SELECT COUNT(*) AS n FROM (${NET_POSITION_SQL})`).get(bot, p, bot, p) as {
-      n: number;
-    };
+    const row = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM (${BOOK_POSITION_SQL})`)
+      .get(bot, paper ? 1 : 0) as { n: number };
     return row?.n ?? 0;
+  }
+
+  /**
+   * Fold one filled row into the roll-up.
+   *
+   * Called from `recordCopy` inside its transaction, so the roll-up and the row
+   * it summarises can never be written apart. Only `filled` rows count - a skip
+   * or a failure moved no shares.
+   *
+   * Metadata uses min() to match the reference query's `MIN(outcome)` exactly,
+   * and only BUY rows carry it, because that is the side the reference
+   * aggregates. Without that the two definitions could disagree on a title and
+   * the selftest would be asserting something weaker than it looks.
+   */
+  private applyToBook(row: {
+    bot: number;
+    paper: boolean;
+    tokenId: string;
+    conditionId: string;
+    outcome: string;
+    title: string;
+    eventSlug: string;
+    side: string;
+    usd: number;
+    shares: number;
+  }): void {
+    const buy = row.side !== 'SELL';
+    this.db
+      .prepare(
+        `INSERT INTO copy_book (bot, paper, token_id, condition_id, outcome, title, event_slug,
+                                buy_shares, buy_usd, sell_shares, sell_usd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (bot, paper, token_id) DO UPDATE SET
+           buy_shares  = copy_book.buy_shares  + excluded.buy_shares,
+           buy_usd     = copy_book.buy_usd     + excluded.buy_usd,
+           sell_shares = copy_book.sell_shares + excluded.sell_shares,
+           sell_usd    = copy_book.sell_usd    + excluded.sell_usd,
+           condition_id = CASE WHEN excluded.buy_shares > 0 OR excluded.buy_usd > 0
+                               THEN min(copy_book.condition_id, excluded.condition_id)
+                               ELSE copy_book.condition_id END,
+           outcome      = CASE WHEN excluded.buy_shares > 0 OR excluded.buy_usd > 0
+                               THEN min(copy_book.outcome, excluded.outcome)
+                               ELSE copy_book.outcome END,
+           title        = CASE WHEN excluded.buy_shares > 0 OR excluded.buy_usd > 0
+                               THEN min(copy_book.title, excluded.title)
+                               ELSE copy_book.title END,
+           event_slug   = CASE WHEN excluded.buy_shares > 0 OR excluded.buy_usd > 0
+                               THEN min(copy_book.event_slug, excluded.event_slug)
+                               ELSE copy_book.event_slug END`,
+      )
+      .run(
+        row.bot,
+        row.paper ? 1 : 0,
+        row.tokenId,
+        row.conditionId,
+        row.outcome,
+        row.title,
+        row.eventSlug,
+        buy ? row.shares : 0,
+        buy ? row.usd : 0,
+        buy ? 0 : row.shares,
+        buy ? 0 : row.usd,
+      );
+  }
+
+  /**
+   * Rebuild the roll-up for one book, or every book, from the rows.
+   *
+   * The recovery path for any doubt about the cache: it is derived, so throwing
+   * it away and recomputing is always safe. Used by the migration and by
+   * `resetPaperRun`, and available to the selftest to prove the incremental
+   * path lands in the same place as a rebuild.
+   */
+  rebuildBook(bot?: number, paper?: boolean): void {
+    const scoped = bot !== undefined && paper !== undefined;
+    const args = scoped ? [bot, paper ? 1 : 0] : [];
+    const where = scoped ? 'WHERE bot = ? AND paper = ?' : '';
+
+    this.db.transaction(() => {
+      this.db.prepare(`DELETE FROM copy_book ${where}`).run(...args);
+      this.db
+        .prepare(
+          `INSERT INTO copy_book (bot, paper, token_id, condition_id, outcome, title, event_slug,
+                                  buy_shares, buy_usd, sell_shares, sell_usd)
+           SELECT bot, paper, token_id,
+                  COALESCE(MIN(CASE WHEN side <> 'SELL' THEN condition_id END), ''),
+                  COALESCE(MIN(CASE WHEN side <> 'SELL' THEN outcome      END), ''),
+                  COALESCE(MIN(CASE WHEN side <> 'SELL' THEN title        END), ''),
+                  COALESCE(MIN(CASE WHEN side <> 'SELL' THEN event_slug   END), ''),
+                  COALESCE(SUM(CASE WHEN side <> 'SELL' THEN shares END), 0),
+                  COALESCE(SUM(CASE WHEN side <> 'SELL' THEN usd    END), 0),
+                  COALESCE(SUM(CASE WHEN side  = 'SELL' THEN shares END), 0),
+                  COALESCE(SUM(CASE WHEN side  = 'SELL' THEN usd    END), 0)
+             FROM copy_positions
+            WHERE status = 'filled' ${scoped ? 'AND bot = ? AND paper = ?' : ''}
+            GROUP BY bot, paper, token_id`,
+        )
+        .run(...args);
+    })();
   }
 
   copyStats(bot: number): { filled: number; skipped: number; failed: number; usd: number } {
@@ -611,6 +808,23 @@ export class Store {
   realizedPnl(bot: number, paper: boolean): number {
     const row = this.db
       .prepare(
+        `SELECT COALESCE(SUM(sell_usd - buy_usd * MIN(1.0, sell_shares / buy_shares)), 0) AS pnl
+           FROM copy_book
+          WHERE bot = ? AND paper = ? AND buy_shares > 0 AND sell_shares > 0`,
+      )
+      .get(bot, paper ? 1 : 0) as { pnl: number } | undefined;
+    return row?.pnl ?? 0;
+  }
+
+  /**
+   * The same figure derived straight from the trade rows.
+   *
+   * Not used in anger - it is the definition `realizedPnl` is a cache of, kept
+   * so the selftest can assert the two agree rather than trusting that they do.
+   */
+  realizedPnlFromRows(bot: number, paper: boolean): number {
+    const row = this.db
+      .prepare(
         `SELECT COALESCE(SUM(s.proceeds - b.cost * MIN(1.0, s.sold / b.shares)), 0) AS pnl
            FROM (SELECT token_id, SUM(shares) AS shares, SUM(usd) AS cost
                    FROM copy_positions
@@ -628,14 +842,18 @@ export class Store {
 
   /** Our open position in one outcome, or undefined if we hold none. */
   findOpenPosition(bot: number, tokenId: string, paper: boolean): OpenPosition | undefined {
-    const p = paper ? 1 : 0;
     return this.db
-      .prepare(`${NET_POSITION_SQL} AND b.token_id = ? LIMIT 1`)
-      .get(bot, p, bot, p, tokenId) as OpenPosition | undefined;
+      .prepare(`${BOOK_POSITION_SQL} AND token_id = ? LIMIT 1`)
+      .get(bot, paper ? 1 : 0, tokenId) as OpenPosition | undefined;
   }
 
   /** What we still hold, net of any partial exits. */
   openPositions(bot: number, paper: boolean): OpenPosition[] {
+    return this.db.prepare(BOOK_POSITION_SQL).all(bot, paper ? 1 : 0) as OpenPosition[];
+  }
+
+  /** The same list derived straight from the trade rows. See `realizedPnlFromRows`. */
+  openPositionsFromRows(bot: number, paper: boolean): OpenPosition[] {
     const p = paper ? 1 : 0;
     return this.db.prepare(NET_POSITION_SQL).all(bot, p, bot, p) as OpenPosition[];
   }
@@ -701,6 +919,8 @@ export class Store {
       // a paper reset can no longer reach them at all - the `paper = 1` filter
       // is what the old NOT IN subquery was approximating.
       const entries = this.db.prepare('DELETE FROM copy_entered WHERE bot = ? AND paper = 1').run(bot).changes;
+      // The roll-up summarises rows that no longer exist, so it goes too.
+      this.db.prepare('DELETE FROM copy_book WHERE bot = ? AND paper = 1').run(bot);
       return { positions, entries };
     })();
   }

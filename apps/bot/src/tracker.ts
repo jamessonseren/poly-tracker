@@ -1,4 +1,5 @@
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from './aggregator.js';
+import { mapLimit, trimOldest } from './concurrency.js';
 import { type Config, inScope } from './config.js';
 import { MarketClassifier } from './markets.js';
 import { type PositionContext, type StartupState, renderAlert, renderProvisionalAlert, renderStartup, walletLabel } from './format.js';
@@ -34,6 +35,8 @@ const MAX_FAST_ALERTS_PER_TICK = 5;
  * long past the trade-age cutoff - so it is forgotten rather than carried.
  */
 const LIVE_ALERT_TTL_MS = 60 * 60_000;
+/** Markets remembered by token id, before the oldest are evicted. */
+const TOKEN_CACHE_MAX = 20_000;
 
 const BOOTSTRAP_KEY = 'bootstrapped_at';
 const TRACKING_SINCE_KEY = 'tracking_since_ms';
@@ -48,6 +51,41 @@ const RESTART_QUIET_MS = 10 * 60_000;
  * every tick and cleared on a clean exit, so this only matters after a crash.
  */
 const HEARTBEAT_STALE_MS = 45_000;
+
+/** What a flushed event should cost. See `planAlert`. */
+export type AlertPlan =
+  /** Say nothing, and do no work to decide what would have been said. */
+  | 'suppress'
+  /** Silently finish a provisional message already in the channel. */
+  | 'complete'
+  /** A new alert, or an edit completing one. */
+  | 'announce';
+
+/**
+ * Decide an event's fate BEFORE anything expensive happens to it.
+ *
+ * The order matters more than the logic. Rendering an alert means asking the
+ * positions API what the wallet still holds, uncached by design, and that used
+ * to happen before the mute check - so a muted wallet cost a full network
+ * round-trip per event to produce text that was then thrown away. With the
+ * busiest wallets on the board muted precisely because they are busy, that was
+ * most of the alert pipeline's work.
+ *
+ * `complete` exists because muting mid-order must not strand a "still filling"
+ * message forever. A Telegram edit is silent, so finishing it costs no
+ * notification - and that is the only case where a silenced event still earns
+ * the lookup.
+ *
+ * Pure so the selftest can pin the behaviour down without a network or clock.
+ */
+export function planAlert(opts: {
+  alertsOn: boolean;
+  muted: boolean;
+  hasProvisional: boolean;
+}): AlertPlan {
+  if (opts.alertsOn && !opts.muted) return 'announce';
+  return opts.hasProvisional ? 'complete' : 'suppress';
+}
 
 /**
  * Oldest trade timestamp that may still produce an alert.
@@ -85,22 +123,6 @@ function isProcessAlive(pid: number): boolean {
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === 'EPERM';
   }
-}
-
-async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let cursor = 0;
-
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    for (;;) {
-      const index = cursor++;
-      if (index >= items.length) return;
-      results[index] = await fn(items[index]!);
-    }
-  });
-
-  await Promise.all(workers);
-  return results;
 }
 
 export class Tracker {
@@ -527,6 +549,7 @@ export class Tracker {
       return null;
     }
     this.tokenCache.set(tokenId, meta);
+    trimOldest(this.tokenCache, TOKEN_CACHE_MAX);
     return meta;
   }
 
@@ -580,7 +603,6 @@ export class Tracker {
 
     for (const event of notifiable) {
       const consensus = findConsensus(event, this.store, this.cfg);
-      const ctx = await this.positionContext(event);
       if (consensus.peers.length > 0) {
         log.info(
           `consensus: ${consensus.peers.length + 1} targets on "${event.outcome}" ` +
@@ -592,34 +614,63 @@ export class Tracker {
           `($${event.usd.toFixed(2)}) · ${walletLabel(event.wallet, this.cfg)} · ${event.eventTitle}`,
       );
 
-      // Activity is still recorded above when alerts are off, so consensus
-      // history stays intact and turning them back on is seamless.
-      if (!this.modules.alerts) continue;
-
-      const text = renderAlert(event, consensus, this.cfg, ctx);
       const posted = this.live.get(event.key);
       this.dropLive(event.key);
 
-      // Muted: no NEW message. A provisional one already in the channel is
-      // still completed, because a Telegram edit is silent - leaving it would
-      // strand a "still filling" alert that never resolves, which is worse
-      // than the one notification the user already received before the mute.
-      if (this.isMuted(event.wallet)) {
-        if (posted) await this.notifier.edit(posted.messageId, text);
-        log.debug(`muted ${walletLabel(event.wallet, this.cfg)} - alert suppressed`);
+      // Activity is recorded above whatever happens here, so consensus history
+      // stays intact and unmuting is seamless.
+      const plan = planAlert({
+        alertsOn: this.modules.alerts,
+        muted: this.isMuted(event.wallet),
+        hasProvisional: posted !== undefined,
+      });
+      if (plan === 'suppress') {
+        log.debug(`${walletLabel(event.wallet, this.cfg)} silenced - alert suppressed`);
         continue;
       }
 
-      // Completing the message already in the channel keeps this to one
-      // notification. Only if that edit fails does a fresh message go out,
-      // so a failed edit costs a duplicate rather than a lost alert.
-      if (posted) {
-        const edited = await this.notifier.edit(posted.messageId, text);
-        if (edited) continue;
-        log.warn('final edit failed, sending the completed alert as a new message');
+      // Everything past this line costs a positions lookup.
+      const ctx = await this.positionContext(event);
+      const text = renderAlert(event, consensus, this.cfg, ctx);
+
+      if (plan === 'complete') {
+        void this.notifier
+          .edit(posted!.messageId, text)
+          .catch((err) => log.warn('could not complete a silenced alert', err));
+        continue;
       }
-      await this.notifier.send(text);
+
+      void this.deliverAlert(text, posted).catch((err) => log.warn('alert failed to send', err));
     }
+  }
+
+  /**
+   * Put a completed alert in the channel, finishing the provisional one if
+   * there is one.
+   *
+   * NOT awaited by the caller. `send` resolves only once Telegram has actually
+   * taken the message, and the channel accepts 20 a minute - so awaiting it
+   * inside the dispatch loop parked the whole tick, `pollWallets` included,
+   * behind the alert budget. A minute spent waiting on the rate limiter is a
+   * minute of fills not being read, which is a far worse trade than an alert
+   * landing a few seconds late. The copy path was fixed this way already; this
+   * is the same bug on the alert side.
+   *
+   * Enqueue order still matches dispatch order: the first call into the
+   * notifier happens synchronously, before this function's first await.
+   */
+  private async deliverAlert(
+    text: string,
+    posted: { messageId: number; size: number } | undefined,
+  ): Promise<void> {
+    // Completing the message already in the channel keeps this to one
+    // notification. Only if that edit fails does a fresh message go out, so a
+    // failed edit costs a duplicate rather than a lost alert.
+    if (posted) {
+      if (await this.notifier.edit(posted.messageId, text)) return;
+      log.warn('final edit failed, sending the completed alert as a new message');
+    }
+    await this.notifier.send(text);
   }
 
   /**
@@ -746,7 +797,12 @@ export class Tracker {
       // Already announced: refresh only when the numbers actually moved, so a
       // quiet group costs no API calls.
       if (Math.abs(event.size - existing.size) < 1e-9) continue;
-      await this.notifier.edit(existing.messageId, renderProvisionalAlert(event, this.cfg));
+      // Not awaited - the result is not used, and a growing order can refresh
+      // several times a tick. Awaiting each one put the poll behind the edit
+      // budget for no gain. The send below still is: it needs the message id.
+      void this.notifier
+        .edit(existing.messageId, renderProvisionalAlert(event, this.cfg))
+        .catch((err) => log.warn('could not refresh a provisional alert', err));
       existing.size = event.size;
       this.store.updateLiveAlertSize(event.key, event.size);
     }

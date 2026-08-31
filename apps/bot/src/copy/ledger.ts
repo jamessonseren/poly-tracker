@@ -1,3 +1,4 @@
+import { mapLimit } from '../concurrency.js';
 import { logger } from '../logger.js';
 import type { Store } from '../store.js';
 import { fetchMarkPrice } from './clob.js';
@@ -178,7 +179,36 @@ export class PaperLedger {
    * request shows as flat rather than as a fabricated loss.
    */
   async snapshot(): Promise<LedgerSnapshot> {
+    return (await this.valuation()).snapshot;
+  }
+
+  /**
+   * The snapshot AND the marked positions behind it, from one pass.
+   *
+   * Three callers wanted both and asked for them separately - `snapshot()` then
+   * `positions()` - which priced the whole book twice. The 2.5s book cache hid
+   * most of it, but a seventy-position book takes longer than that to walk, so
+   * the second pass re-fetched whatever had already expired. One pass, one
+   * answer.
+   */
+  async valuation(): Promise<{ snapshot: LedgerSnapshot; positions: MarkedPosition[] }> {
     const open = await this.positions();
+    return { snapshot: await this.snapshotOf(open), positions: open };
+  }
+
+  /**
+   * A snapshot built from positions that are already marked.
+   *
+   * Cash and realised P&L are re-read, so they reflect anything booked since
+   * the marks were taken; only the marks themselves are reused. This is what
+   * lets the settlement sweep report a running balance per settled position
+   * without pricing the whole book once per settlement.
+   */
+  async snapshotFrom(open: MarkedPosition[]): Promise<LedgerSnapshot> {
+    return this.snapshotOf(open);
+  }
+
+  private async snapshotOf(open: MarkedPosition[]): Promise<LedgerSnapshot> {
     const marketValue = open.reduce((sum, p) => sum + p.value, 0);
     const unrealized = open.reduce((sum, p) => sum + p.unrealized, 0);
     const openCost = open.reduce((sum, p) => sum + p.cost, 0);
@@ -230,26 +260,14 @@ export class PaperLedger {
    */
   async positions(): Promise<MarkedPosition[]> {
     const open = this.store.openPositions(this.bot, this.paper);
-    const out: MarkedPosition[] = new Array(open.length);
-    let cursor = 0;
 
-    const worker = async (): Promise<void> => {
-      for (;;) {
-        const index = cursor++;
-        if (index >= open.length) return;
-        const pos = open[index]!;
-        const mark = await fetchMarkPrice(pos.tokenId);
-        // A failed lookup falls back to cost, so a flaky request shows as flat
-        // rather than as a fabricated loss.
-        const value = mark === null ? pos.cost : pos.shares * mark;
-        out[index] = { ...pos, mark, value, unrealized: value - pos.cost };
-      }
-    };
-
-    await Promise.all(
-      Array.from({ length: Math.min(MARK_CONCURRENCY, open.length) }, () => worker()),
-    );
-    return out;
+    return mapLimit(open, MARK_CONCURRENCY, async (pos) => {
+      const mark = await fetchMarkPrice(pos.tokenId);
+      // A failed lookup falls back to cost, so a flaky request shows as flat
+      // rather than as a fabricated loss.
+      const value = mark === null ? pos.cost : pos.shares * mark;
+      return { ...pos, mark, value, unrealized: value - pos.cost };
+    });
   }
 
   /**

@@ -1,3 +1,4 @@
+import { mapLimit } from './concurrency.js';
 import type { Config, CopyBotConfig } from './config.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
@@ -7,6 +8,16 @@ import type { TelegramNotifier } from './telegram.js';
 const log = logger('commands');
 
 const POLL_TIMEOUT_S = 25;
+
+/**
+ * Bots priced at once in `/status`.
+ *
+ * This multiplies: each bot's snapshot already marks its own positions six at a
+ * time, so four bots is roughly two dozen price requests in flight. Enough to
+ * turn a serial walk over eighteen books into something that answers promptly,
+ * without turning a status command into a burst the exchange would throttle.
+ */
+const STATUS_PRICING_CONCURRENCY = 4;
 
 const HELP = [
   '<b>Commands</b>',
@@ -588,6 +599,17 @@ export class CommandListener {
         `(live ${this.state.copyNotifyLive ? '✅' : '⏸'} · paper ${this.state.copyNotifyPaper ? '✅' : '⏸'})`,
     ];
 
+    // A dropped alert looks exactly like a quiet market from the channel, so
+    // the backlog reports itself. Silent while healthy: a queue that is draining
+    // normally is not news, and a line that is always there stops being read.
+    const q = this.notifier.stats();
+    if (q.dropped > 0 || q.queued > q.capacity / 2) {
+      lines.push(
+        `<b>Alert queue:</b> ${q.queued}/${q.capacity} waiting` +
+          (q.dropped > 0 ? ` · ⚠️ <b>${q.dropped} dropped</b> since start` : ''),
+      );
+    }
+
     // Muted targets are reported here because a silenced wallet is otherwise
     // indistinguishable from one that has stopped trading.
     const muted = this.mutedNow();
@@ -598,9 +620,26 @@ export class CommandListener {
       );
     }
 
+    const bots = this.copy.bots();
+
+    // Priced first, and all at once. A snapshot marks the bot's whole open book
+    // against the live feed - a request per position - so walking the bots one
+    // at a time made /status by far the slowest thing here, and the update loop
+    // handles commands in series, so everything else queued behind it.
+    const snapshots = await mapLimit(bots, STATUS_PRICING_CONCURRENCY, async (bot) => {
+      try {
+        return await this.copy.snapshot(bot.cfg.id);
+      } catch (err) {
+        // One bot that cannot be priced says so on its own line; the rest of
+        // the report is unaffected.
+        log.warn(`status money line failed for ${bot.cfg.label}`, err);
+        return null;
+      }
+    });
+
     // One block per bot. They have separate bankrolls and separate books, so a
     // single combined figure would describe nothing that actually exists.
-    for (const bot of this.copy.bots()) {
+    for (const [index, bot] of bots.entries()) {
       const b = bot.cfg;
       const stats = this.store.copyStats(b.id);
       const spent = this.store.spentToday(b.id, b.paper);
@@ -631,28 +670,21 @@ export class CommandListener {
       // Live bots have no virtual bankroll line historically — cash and total
       // P&L still matter, and omitting them made /status look unfinished next
       // to paper. Snapshot marks open positions so unrealised is included.
-      try {
-        const snap = await this.copy.snapshot(b.id);
+      const snap = snapshots[index];
+      if (snap) {
         const pnl = snap.totalPnl;
-        const pnlText = `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`;
-        if (b.paper) {
-          lines.push(
-            `Bankroll $${snap.balance.toFixed(2)} <i>(from $${snap.startBalance.toFixed(2)})</i> · ` +
-              `pnl ${pnlText} · realised ${snap.realized >= 0 ? '+' : '-'}$${Math.abs(snap.realized).toFixed(2)}`,
-          );
-        } else {
-          lines.push(
-            `Cash $${snap.balance.toFixed(2)} <i>(from $${snap.startBalance.toFixed(2)})</i> · ` +
-              `pnl ${pnlText} · realised ${snap.realized >= 0 ? '+' : '-'}$${Math.abs(snap.realized).toFixed(2)}`,
-          );
-        }
-      } catch (err) {
-        log.warn(`status money line failed for ${b.label}`, err);
+        const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
+        lines.push(
+          `${b.paper ? 'Bankroll' : 'Cash'} $${snap.balance.toFixed(2)} ` +
+            `<i>(from $${snap.startBalance.toFixed(2)})</i> · ` +
+            `pnl ${money(pnl)} · realised ${money(snap.realized)}`,
+        );
+      } else {
         lines.push('<i>cash/pnl unavailable</i>');
       }
     }
 
-    if (this.copy.bots().length === 0) lines.push('', '<i>No copy bots configured.</i>');
+    if (bots.length === 0) lines.push('', '<i>No copy bots configured.</i>');
     return lines.join('\n');
   }
 }

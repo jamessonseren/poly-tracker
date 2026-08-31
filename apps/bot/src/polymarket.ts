@@ -10,6 +10,24 @@ const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_ATTEMPTS = 4;
 const USER_AGENT = 'poly-bot/1.0 (esports position tracker)';
 
+/**
+ * Budget for a request the copy decision is waiting on.
+ *
+ * The patient defaults above are right for the alert poller, which runs in the
+ * background and wants completeness: four attempts at a 20s timeout, so a bad
+ * request can take 83 seconds. On the copy path that same call sits inside the
+ * serialised signal queue, where it does not delay one decision but every
+ * decision behind it - the chain feed's entire advantage is ~2s detection, and
+ * a minute of waiting spends it many times over.
+ *
+ * So the copy path gets its own budget: fail fast, skip the signal, stay
+ * responsive for the next one. A missed copy costs one trade. A stalled queue
+ * costs every trade until it drains. Matches the 8s clob.ts already uses for
+ * exactly this reason.
+ */
+const FAST_TIMEOUT_MS = 6_000;
+const FAST_ATTEMPTS = 2;
+
 export class PolymarketApiError extends Error {
   constructor(
     message: string,
@@ -30,14 +48,16 @@ function sleep(ms: number): Promise<void> {
  * Retries on network errors, timeouts, 429 and 5xx. A 4xx other than 429 is a
  * request bug, not a blip, so it fails immediately rather than burning retries.
  */
-async function getJson<T>(url: string): Promise<T> {
+async function getJson<T>(url: string, opts: { timeoutMs?: number; attempts?: number } = {}): Promise<T> {
+  const timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const maxAttempts = opts.attempts ?? MAX_ATTEMPTS;
   let lastError: unknown;
 
-  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
       const res = await fetch(url, {
         headers: { accept: 'application/json', 'user-agent': USER_AGENT },
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (res.ok) return (await res.json()) as T;
@@ -57,18 +77,18 @@ async function getJson<T>(url: string): Promise<T> {
       lastError = err;
     }
 
-    if (attempt < MAX_ATTEMPTS) {
+    if (attempt < maxAttempts) {
       // 500ms, 1s, 2s with jitter so parallel wallet polls do not resonate.
       const backoff = 500 * 2 ** (attempt - 1);
       const jitter = Math.floor(Math.random() * 250);
-      log.debug(`retry ${attempt}/${MAX_ATTEMPTS - 1} in ${backoff + jitter}ms: ${url}`);
+      log.debug(`retry ${attempt}/${maxAttempts - 1} in ${backoff + jitter}ms: ${url}`);
       await sleep(backoff + jitter);
     }
   }
 
   throw lastError instanceof Error
     ? lastError
-    : new PolymarketApiError(`GET ${url} failed after ${MAX_ATTEMPTS} attempts`);
+    : new PolymarketApiError(`GET ${url} failed after ${maxAttempts} attempts`);
 }
 
 /**
@@ -142,6 +162,8 @@ export async function fetchPositions(wallet: string, conditionId?: string): Prom
  */
 export async function fetchMarketByTokenId(
   tokenId: string,
+  /** True on the copy path, where a slow answer delays every queued signal. */
+  fast = false,
 ): Promise<{
   conditionId: string;
   question: string;
@@ -153,7 +175,10 @@ export async function fetchMarketByTokenId(
   gameStartMs: number;
 } | null> {
   const params = new URLSearchParams({ clob_token_ids: tokenId });
-  const rows = await getJson<GammaMarket[]>(`${GAMMA_API}/markets?${params.toString()}`);
+  const rows = await getJson<GammaMarket[]>(
+    `${GAMMA_API}/markets?${params.toString()}`,
+    fast ? { timeoutMs: FAST_TIMEOUT_MS, attempts: FAST_ATTEMPTS } : {},
+  );
   const market = Array.isArray(rows) ? rows[0] : undefined;
   if (!market?.conditionId) return null;
 

@@ -20,7 +20,8 @@
     "check:targets": "tsx src/scripts/analyze-targets.ts",
     "rank:bots": "tsx src/scripts/rank-bots.ts",
     "trace:deposit": "tsx src/scripts/trace-deposit.ts",
-    "check:activity": "tsx src/scripts/activity.ts"
+    "check:activity": "tsx src/scripts/activity.ts",
+    "e2e": "tsx src/scripts/e2e.ts"
   },
   "dependencies": {
     "@polymarket/clob-client-v2": "^1.1.0",

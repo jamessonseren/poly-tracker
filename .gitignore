@@ -8,6 +8,11 @@ apps/bot/data/
 .analyze-cache/**
 **/.analyze-cache/
 **/.analyze-cache/**
+# Secrets. The root .env was tracked until 2026-08-31 and still carries a live
+# COPY3_PRIVATE_KEY in git history - that key needs rotating, see the audit.
+.env
+.env.*
+!.env.example
 apps/bot/.env
 apps/bot/.env.*
 !apps/bot/.env.example
