@@ -43,6 +43,8 @@ export interface DashboardBot {
   unrealized: number;
   totalPnl: number;
   openPositions: number;
+  /** When the current paper or live run started (unix ms). */
+  runStartedAt: number | null;
   /** On-chain cash behind a LIVE bot. Null for paper, or when unreadable. */
   liveCash: number | null;
   positions: Array<{
@@ -141,6 +143,7 @@ export class DashboardReporter {
         unrealized: snap.unrealized,
         totalPnl: snap.totalPnl,
         openPositions: snap.openPositions,
+        runStartedAt: this.store.getRunStartedAt(bot.cfg.id, bot.cfg.paper) ?? null,
         liveCash: await this.runner.liveCash(bot),
         positions: positions.map((p) => ({
           tokenId: p.tokenId,

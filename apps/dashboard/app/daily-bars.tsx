@@ -7,7 +7,7 @@ type DayPoint = { day: string; daily: number; cumulative: number };
 export type PnlChartVariant = 'cumulative' | 'daily';
 
 /**
- * Polymarket-style line chart for cumulative or daily realised P&L.
+ * Total P&L as a line chart; daily P&L as bars from the zero line.
  */
 export function DailyBars({
   days,
@@ -25,13 +25,13 @@ export function DailyBars({
 
   if (points.length === 0) return null;
 
+  const isBar = variant === 'daily';
   const valueAt = (p: DayPoint) => (variant === 'cumulative' ? p.cumulative : p.daily);
   const label =
     variant === 'cumulative' ? 'Cumulative realised P&L' : 'Daily realised P&L';
 
   const w = 640;
   const h = 188;
-  // Wide side padding keeps first/last labels and edge tooltips inside the card.
   const pad = { t: 18, r: 52, b: 36, l: 52 };
   const innerW = w - pad.l - pad.r;
   const innerH = h - pad.t - pad.b;
@@ -49,6 +49,8 @@ export function DailyBars({
     pad.l + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
   const yAt = (v: number) => pad.t + innerH - ((v - yMin) / ySpan) * innerH;
   const zeroY = yAt(0);
+  const barW =
+    points.length === 1 ? innerW * 0.36 : Math.max(4, (innerW / Math.max(points.length, 1)) * 0.72);
 
   const line = points
     .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(2)} ${yAt(valueAt(p)).toFixed(2)}`)
@@ -99,16 +101,18 @@ export function DailyBars({
         onTouchStart={(e) => onMove(e.touches[0]?.clientX ?? 0)}
         onTouchMove={(e) => onMove(e.touches[0]?.clientX ?? 0)}
       >
-        <defs>
-          <linearGradient id={fillUpId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--up)" stopOpacity="0.35" />
-            <stop offset="100%" stopColor="var(--up)" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id={fillDownId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--down)" stopOpacity="0" />
-            <stop offset="100%" stopColor="var(--down)" stopOpacity="0.35" />
-          </linearGradient>
-        </defs>
+        {!isBar && (
+          <defs>
+            <linearGradient id={fillUpId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--up)" stopOpacity="0.35" />
+              <stop offset="100%" stopColor="var(--up)" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id={fillDownId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--down)" stopOpacity="0" />
+              <stop offset="100%" stopColor="var(--down)" stopOpacity="0.35" />
+            </linearGradient>
+          </defs>
+        )}
 
         {[0.25, 0.5, 0.75].map((f) => (
           <line
@@ -125,13 +129,45 @@ export function DailyBars({
           <line x1={pad.l} x2={w - pad.r} y1={zeroY} y2={zeroY} className="pnl-chart-zero" />
         )}
 
-        <path d={area} fill={`url(#${fillId})`} />
-        <path d={line} fill="none" stroke={stroke} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
+        {isBar ? (
+          points.map((p, i) => {
+            const v = p.daily;
+            const x = xAt(i);
+            const y = yAt(v);
+            const top = Math.min(y, zeroY);
+            const height = Math.max(Math.abs(y - zeroY), v === 0 ? 1.5 : 0);
+            const up = v >= 0;
+            return (
+              <rect
+                key={p.day}
+                x={x - barW / 2}
+                y={top}
+                width={barW}
+                height={height}
+                rx={2}
+                className={`pnl-bar ${up ? 'up' : 'down'}${hover === i ? ' is-hover' : ''}`}
+              />
+            );
+          })
+        ) : (
+          <>
+            <path d={area} fill={`url(#${fillId})`} />
+            <path
+              d={line}
+              fill="none"
+              stroke={stroke}
+              strokeWidth="2.5"
+              vectorEffect="non-scaling-stroke"
+            />
+          </>
+        )}
 
         {hover !== null && (
           <>
             <line x1={tipX} x2={tipX} y1={pad.t} y2={h - pad.b} className="pnl-chart-cross" />
-            <circle cx={tipX} cy={tipY} r="5" className="pnl-chart-dot" stroke={stroke} />
+            {!isBar && (
+              <circle cx={tipX} cy={tipY} r="5" className="pnl-chart-dot" stroke={stroke} />
+            )}
           </>
         )}
 

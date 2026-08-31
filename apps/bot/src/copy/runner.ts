@@ -579,7 +579,7 @@ export class CopyRunner {
         `${before.positions} open position${before.positions === 1 ? '' : 's'} discarded`,
       '',
       '<b>New run</b>',
-      `Bankroll: $${to.toFixed(2)} · realised $0.00 · no positions`,
+      `Bankroll: $${to.toFixed(2)} · realised $0.00 · no positions · running age reset`,
       `${cleared.entries} outcome${cleared.entries === 1 ? '' : 's'} released for re-entry`,
       '',
       '<i>The trade log is append-only and keeps the old run for reference.</i>',

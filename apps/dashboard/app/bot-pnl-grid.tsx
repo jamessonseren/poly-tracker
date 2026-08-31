@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { BotRow } from '@/lib/db';
-import { money, pct, signed, tone } from '@/lib/format';
+import { money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
 import { ModeBadge } from './live-badge';
 
 /** One card per bot — total P&L at a glance without scrolling the full table. */
@@ -30,6 +30,7 @@ export function BotPnlGrid({ bots }: { bots: BotRow[] }) {
             <div className="bot-pnl-meta">
               <span className={tone(ret)}>{pct(ret)}</span>
               <span>{money(Number(b.equity))} equity</span>
+              <span>{runningDaysLabel(b.run_started_at)} run</span>
             </div>
           </Link>
         );

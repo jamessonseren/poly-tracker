@@ -22,6 +22,7 @@ interface IncomingBot {
   wallets: string[]; sizeUsd: number; minCopyUsd: number; maxSlippageCents: number;
   maxOpenPositions: number; balance: number; equity: number; startBalance: number;
   realized: number; unrealized: number; totalPnl: number; openPositions: number;
+  runStartedAt: number | null;
   liveCash: number | null; positions: IncomingPosition[];
   daily: Array<{ day: string; realized: number; entries: number; spent: number }>;
 }
@@ -91,11 +92,13 @@ export async function POST(req: Request): Promise<NextResponse> {
     botWrites.push(db`
       INSERT INTO bot_state (bot, label, paper, enabled, mode, wallets, size_usd, min_copy_usd,
         max_slippage_cents, max_open_positions, balance, equity, start_balance, realized,
-        unrealized, total_pnl, open_positions, live_cash, positions, updated_at)
+        unrealized, total_pnl, open_positions, run_started_at, live_cash, positions, updated_at)
       VALUES (${b.id}, ${b.label}, ${b.paper}, ${b.enabled}, ${b.mode},
         ${JSON.stringify(b.wallets ?? [])}, ${b.sizeUsd}, ${b.minCopyUsd}, ${b.maxSlippageCents},
         ${b.maxOpenPositions}, ${b.balance}, ${b.equity}, ${b.startBalance}, ${b.realized},
-        ${b.unrealized}, ${b.totalPnl}, ${b.openPositions}, ${b.liveCash},
+        ${b.unrealized}, ${b.totalPnl}, ${b.openPositions},
+        ${b.runStartedAt ? new Date(b.runStartedAt).toISOString() : null},
+        ${b.liveCash},
         ${JSON.stringify(b.positions ?? [])}, ${at})
       ON CONFLICT (bot) DO UPDATE SET
         label = EXCLUDED.label, paper = EXCLUDED.paper, enabled = EXCLUDED.enabled,
@@ -105,6 +108,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         equity = EXCLUDED.equity, start_balance = EXCLUDED.start_balance,
         realized = EXCLUDED.realized, unrealized = EXCLUDED.unrealized,
         total_pnl = EXCLUDED.total_pnl, open_positions = EXCLUDED.open_positions,
+        run_started_at = COALESCE(EXCLUDED.run_started_at, bot_state.run_started_at),
         live_cash = EXCLUDED.live_cash, positions = EXCLUDED.positions,
         updated_at = EXCLUDED.updated_at`);
 

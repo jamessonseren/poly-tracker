@@ -113,6 +113,7 @@ export class PaperLedger {
     if (v !== undefined) return Number(v);
     if (cash <= 0) return 0;
     this.store.setMeta(key, String(cash));
+    this.store.ensureRunStartedAt(this.bot, false);
     log.info(`live baseline for bot ${this.bot} recorded at $${cash.toFixed(2)}`);
     return cash;
   }

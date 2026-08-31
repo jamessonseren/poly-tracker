@@ -128,7 +128,11 @@ async function main(): Promise<void> {
       };
     },
     resetPreview: (id) => copyRunner.resetPreview(bot(id)),
-    resetPaper: (id, to) => copyRunner.resetPaper(bot(id), to),
+    resetPaper: async (id, to) => {
+      const msg = await copyRunner.resetPaper(bot(id), to);
+      void dashboard.push(true);
+      return msg;
+    },
   });
 
   // Telemetry only. Every failure inside it is swallowed, so a dashboard that

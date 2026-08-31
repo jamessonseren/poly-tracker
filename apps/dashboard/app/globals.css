@@ -446,6 +446,18 @@ tbody tr:hover {
   background: var(--raised-hover);
 }
 
+tbody tr.trade-row-live {
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.1) 0%, rgba(251, 191, 36, 0.03) 48%, transparent 100%);
+}
+
+tbody tr.trade-row-live td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+tbody tr.trade-row-live:hover {
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.14) 0%, rgba(251, 191, 36, 0.05) 52%, transparent 100%);
+}
+
 td.r,
 th.r {
   text-align: right;
@@ -685,6 +697,24 @@ td a:hover {
 
 .pnl-chart-tooltip-row span:first-child {
   color: var(--faint);
+}
+
+.pnl-bar {
+  opacity: 0.88;
+  transition: opacity 0.12s ease;
+}
+
+.pnl-bar.up {
+  fill: var(--up);
+}
+
+.pnl-bar.down {
+  fill: var(--down);
+}
+
+.pnl-bar.is-hover {
+  opacity: 1;
+  filter: brightness(1.12);
 }
 
 /* ── misc ───────────────────────────────────────────────── */

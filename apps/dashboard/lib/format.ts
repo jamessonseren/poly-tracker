@@ -35,6 +35,20 @@ export function shortAddress(a: string): string {
 
 export const dayLabel = (day: string): string => day.slice(5).replace('-', '/');
 
+/** Whole days since a run started. Returns null when unknown. */
+export function runningDays(startedAt: string | null | undefined, now = Date.now()): number | null {
+  if (!startedAt) return null;
+  const ms = now - new Date(startedAt).getTime();
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  return Math.floor(ms / 86_400_000);
+}
+
+export function runningDaysLabel(startedAt: string | null | undefined): string {
+  const d = runningDays(startedAt);
+  if (d === null) return '—';
+  return `${d}d`;
+}
+
 /** polymarket.com link for an event, or null when the slug is missing. */
 export const eventUrl = (slug: string): string | null =>
   slug ? `https://polymarket.com/event/${slug}` : null;

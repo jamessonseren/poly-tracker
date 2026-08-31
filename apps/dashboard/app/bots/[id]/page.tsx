@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getBot, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, money, pct, shortAddress, signed, tone } from '@/lib/format';
+import { ago, cents, eventUrl, money, pct, runningDaysLabel, shortAddress, signed, tone } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
@@ -41,13 +41,20 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
         <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>
       </h1>
       <p className="sub">
-        slot {bot.bot} · {bot.mode} · updated {ago(bot.updated_at)}
+        slot {bot.bot} · {bot.mode} · {runningDaysLabel(bot.run_started_at)} running · updated{' '}
+        {ago(bot.updated_at)}
       </p>
 
       <div className="tiles">
         <Tile k="Equity" v={money(Number(bot.equity))} t="flat" s={`from ${money(Number(bot.start_balance))}`} />
         <Tile k="Total P&L" v={signed(Number(bot.total_pnl))} t={tone(Number(bot.total_pnl))} s={pct(ret)} />
         <Tile k="Realised" v={signed(Number(bot.realized))} t={tone(Number(bot.realized))} s="booked on closes" />
+        <Tile
+          k="Running"
+          v={runningDaysLabel(bot.run_started_at)}
+          t="flat"
+          s={bot.run_started_at ? `since ${bot.run_started_at.slice(0, 10)}` : 'unknown start'}
+        />
         <Tile
           k="Edge (30d)"
           v={pct(edge)}

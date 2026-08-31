@@ -46,6 +46,7 @@ export function ensureSchema(): Promise<void> {
         unrealized         DOUBLE PRECISION NOT NULL DEFAULT 0,
         total_pnl          DOUBLE PRECISION NOT NULL DEFAULT 0,
         open_positions     INTEGER NOT NULL DEFAULT 0,
+        run_started_at     TIMESTAMPTZ,
         live_cash          DOUBLE PRECISION,
         positions          JSONB NOT NULL DEFAULT '[]',
         updated_at         TIMESTAMPTZ NOT NULL
@@ -91,6 +92,7 @@ export function ensureSchema(): Promise<void> {
         auth       TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
+    await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS run_started_at TIMESTAMPTZ`;
   })();
   return schemaReady;
 }
@@ -115,6 +117,7 @@ export interface BotRow {
   unrealized: number;
   total_pnl: number;
   open_positions: number;
+  run_started_at: string | null;
   live_cash: number | null;
   positions: PositionRow[];
   updated_at: string;
@@ -160,12 +163,43 @@ export interface TradeRow {
 
 export async function getBots(): Promise<BotRow[]> {
   await ensureSchema();
-  return (await sql()`SELECT * FROM bot_state ORDER BY bot`) as unknown as BotRow[];
+  const db = sql();
+  const rows = (await db`
+    SELECT b.bot, b.label, b.paper, b.enabled, b.mode, b.wallets,
+           b.size_usd, b.min_copy_usd, b.max_slippage_cents, b.max_open_positions,
+           b.balance, b.equity, b.start_balance, b.realized, b.unrealized,
+           b.total_pnl, b.open_positions,
+           COALESCE(b.run_started_at, t.started) AS run_started_at,
+           b.live_cash, b.positions, b.updated_at
+      FROM bot_state b
+      LEFT JOIN (
+        SELECT bot, MIN(at) AS started
+          FROM trades
+         GROUP BY bot
+      ) t ON t.bot = b.bot
+     ORDER BY b.bot
+  `) as unknown as BotRow[];
+  return rows;
 }
 
 export async function getBot(id: number): Promise<BotRow | null> {
   await ensureSchema();
-  const rows = (await sql()`SELECT * FROM bot_state WHERE bot = ${id}`) as unknown as BotRow[];
+  const db = sql();
+  const rows = (await db`
+    SELECT b.bot, b.label, b.paper, b.enabled, b.mode, b.wallets,
+           b.size_usd, b.min_copy_usd, b.max_slippage_cents, b.max_open_positions,
+           b.balance, b.equity, b.start_balance, b.realized, b.unrealized,
+           b.total_pnl, b.open_positions,
+           COALESCE(b.run_started_at, t.started) AS run_started_at,
+           b.live_cash, b.positions, b.updated_at
+      FROM bot_state b
+      LEFT JOIN (
+        SELECT bot, MIN(at) AS started
+          FROM trades
+         GROUP BY bot
+      ) t ON t.bot = b.bot
+     WHERE b.bot = ${id}
+  `) as unknown as BotRow[];
   return rows[0] ?? null;
 }
 

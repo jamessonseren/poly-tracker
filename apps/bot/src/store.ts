@@ -506,7 +506,10 @@ export class Store {
     // counted a fill the ledger has not is worse than no book.
     this.db.transaction(() => {
       this.insertCopyRow(row);
-      if (row.status === 'filled') this.applyToBook(row);
+      if (row.status === 'filled') {
+        this.ensureRunStartedAt(row.bot, row.paper);
+        this.applyToBook(row);
+      }
     })();
   }
 
@@ -705,6 +708,7 @@ export class Store {
     if (v === undefined) {
       this.setMeta(`paper_balance_${bot}`, String(initial));
       this.setMeta(`paper_start_balance_${bot}`, String(initial));
+      this.ensureRunStartedAt(bot, true);
       return initial;
     }
     return Number(v);
@@ -717,6 +721,30 @@ export class Store {
   /** What the bankroll started at, for reporting total return. */
   getPaperStart(bot: number, fallback: number): number {
     return Number(this.getMeta(`paper_start_balance_${bot}`) ?? fallback);
+  }
+
+  /** When this bot's current paper or live run began (unix ms). */
+  getRunStartedAt(bot: number, paper: boolean): number | undefined {
+    const v = this.getMeta(this.runStartedKey(bot, paper));
+    return v === undefined ? undefined : Number(v);
+  }
+
+  /** Record a run start once — first trade, first bankroll seed, etc. */
+  ensureRunStartedAt(bot: number, paper: boolean, now = Date.now()): number {
+    const key = this.runStartedKey(bot, paper);
+    const v = this.getMeta(key);
+    if (v !== undefined) return Number(v);
+    this.setMeta(key, String(now));
+    return now;
+  }
+
+  /** Reset the run clock — used after /paper reset. */
+  setRunStartedAt(bot: number, paper: boolean, now = Date.now()): void {
+    this.setMeta(this.runStartedKey(bot, paper), String(now));
+  }
+
+  private runStartedKey(bot: number, paper: boolean): string {
+    return `run_started_${bot}_${paper ? 'paper' : 'live'}`;
   }
 
   /** The latest copy rows across every bot, newest first. For the dashboard. */
@@ -914,6 +942,7 @@ export class Store {
    */
   resetPaperRun(bot: number): { positions: number; entries: number } {
     return this.db.transaction(() => {
+      this.setRunStartedAt(bot, true);
       const positions = this.db.prepare('DELETE FROM copy_positions WHERE bot = ? AND paper = 1').run(bot).changes;
       // Only this bot's PAPER claims. The live book keeps its own rows now, so
       // a paper reset can no longer reach them at all - the `paper = 1` filter
