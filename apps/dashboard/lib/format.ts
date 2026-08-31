@@ -36,17 +36,28 @@ export function shortAddress(a: string): string {
 export const dayLabel = (day: string): string => day.slice(5).replace('-', '/');
 
 /** Whole days since a run started. Returns null when unknown. */
-export function runningDays(startedAt: string | null | undefined, now = Date.now()): number | null {
+export function runningDays(
+  startedAt: string | Date | null | undefined,
+  now = Date.now(),
+): number | null {
   if (!startedAt) return null;
   const ms = now - new Date(startedAt).getTime();
   if (!Number.isFinite(ms) || ms < 0) return null;
   return Math.floor(ms / 86_400_000);
 }
 
-export function runningDaysLabel(startedAt: string | null | undefined): string {
+export function runningDaysLabel(startedAt: string | Date | null | undefined): string {
   const d = runningDays(startedAt);
   if (d === null) return '—';
   return `${d}d`;
+}
+
+/** YYYY-MM-DD from a Postgres timestamp — Neon may return Date objects. */
+export function isoDay(iso: string | Date | null | undefined): string | null {
+  if (!iso) return null;
+  const d = iso instanceof Date ? iso : new Date(iso);
+  if (!Number.isFinite(d.getTime())) return null;
+  return d.toISOString().slice(0, 10);
 }
 
 /** polymarket.com link for an event, or null when the slug is missing. */

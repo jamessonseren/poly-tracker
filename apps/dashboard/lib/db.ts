@@ -179,7 +179,7 @@ export async function getBots(): Promise<BotRow[]> {
       ) t ON t.bot = b.bot
      ORDER BY b.bot
   `) as unknown as BotRow[];
-  return rows;
+  return rows.map(normalizeBot);
 }
 
 export async function getBot(id: number): Promise<BotRow | null> {
@@ -200,7 +200,8 @@ export async function getBot(id: number): Promise<BotRow | null> {
       ) t ON t.bot = b.bot
      WHERE b.bot = ${id}
   `) as unknown as BotRow[];
-  return rows[0] ?? null;
+  const row = rows[0];
+  return row ? normalizeBot(row) : null;
 }
 
 export async function getDaily(days = 30, bot?: number): Promise<DailyRow[]> {
@@ -233,4 +234,20 @@ export async function getMeta<T>(key: string): Promise<T | null> {
   await ensureSchema();
   const rows = (await sql()`SELECT v FROM meta WHERE k = ${key}`) as unknown as Array<{ v: T }>;
   return rows[0]?.v ?? null;
+}
+
+function normalizeBot(row: BotRow): BotRow {
+  return {
+    ...row,
+    run_started_at: toIso(row.run_started_at),
+    updated_at: toIso(row.updated_at) ?? row.updated_at,
+    wallets: Array.isArray(row.wallets) ? row.wallets : [],
+    positions: Array.isArray(row.positions) ? row.positions : [],
+  };
+}
+
+function toIso(v: string | Date | null | undefined): string | null {
+  if (v == null) return null;
+  if (v instanceof Date) return v.toISOString();
+  return v;
 }

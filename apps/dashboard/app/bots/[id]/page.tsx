@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getBot, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, money, pct, runningDaysLabel, shortAddress, signed, tone } from '@/lib/format';
+import { ago, cents, eventUrl, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
@@ -53,7 +53,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           k="Running"
           v={runningDaysLabel(bot.run_started_at)}
           t="flat"
-          s={bot.run_started_at ? `since ${bot.run_started_at.slice(0, 10)}` : 'unknown start'}
+          s={isoDay(bot.run_started_at) ? `since ${isoDay(bot.run_started_at)}` : 'unknown start'}
         />
         <Tile
           k="Edge (30d)"
