@@ -47,10 +47,13 @@ export function DailyBars({
 
   const xAt = (i: number) =>
     pad.l + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
+  // Bar centres sit in equal slots so width and position stay consistent.
+  const barSlot = innerW / points.length;
+  const xBarAt = (i: number) => pad.l + barSlot * (i + 0.5);
+  const barW = Math.max(4, barSlot * 0.72);
   const yAt = (v: number) => pad.t + innerH - ((v - yMin) / ySpan) * innerH;
   const zeroY = yAt(0);
-  const barW =
-    points.length === 1 ? innerW * 0.36 : Math.max(4, (innerW / Math.max(points.length, 1)) * 0.72);
+  const xFor = (i: number) => (isBar ? xBarAt(i) : xAt(i));
 
   const line = points
     .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(2)} ${yAt(valueAt(p)).toFixed(2)}`)
@@ -74,7 +77,7 @@ export function DailyBars({
 
   const hi = hover ?? points.length - 1;
   const activeVal = valueAt(points[hi]!);
-  const tipX = xAt(hi);
+  const tipX = xFor(hi);
   const tipY = yAt(activeVal);
   const tipAlign = tooltipAlign(tipX, w);
 
@@ -93,7 +96,7 @@ export function DailyBars({
         className="pnl-chart"
         viewBox={`0 0 ${w} ${h}`}
         preserveAspectRatio="none"
-        overflow="visible"
+        overflow="hidden"
         role="img"
         aria-label={`${label} over ${points.length} days`}
         onMouseLeave={() => setHover(null)}
@@ -132,7 +135,7 @@ export function DailyBars({
         {isBar ? (
           points.map((p, i) => {
             const v = p.daily;
-            const x = xAt(i);
+            const x = xBarAt(i);
             const y = yAt(v);
             const top = Math.min(y, zeroY);
             const height = Math.max(Math.abs(y - zeroY), v === 0 ? 1.5 : 0);

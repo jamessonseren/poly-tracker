@@ -581,7 +581,7 @@ td a:hover {
 .pnl-chart-wrap {
   position: relative;
   width: 100%;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .pnl-chart-head {
@@ -614,7 +614,7 @@ td a:hover {
   height: 188px;
   cursor: crosshair;
   touch-action: none;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .pnl-chart-axis-label {
