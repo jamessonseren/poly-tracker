@@ -9,6 +9,7 @@ import {
   fetchExitQuote,
   fetchMarketLimits,
   type MarketLimits,
+  type OrderOutcome,
 } from './clob.js';
 import type { PaperLedger } from './ledger.js';
 
@@ -228,10 +229,17 @@ export class Copier {
     private readonly store: Store,
     private readonly ledger: PaperLedger,
     private readonly resolveMarket: (tokenId: string, conditionId?: string) => Promise<MarketMeta | null>,
-    private readonly placeOrder: (tokenId: string, usd: number, maxPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }>,
-    private readonly sellOrder: (tokenId: string, shares: number, minPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> = async () => ({ ok: false, detail: 'live selling not configured' }),
+    private readonly placeOrder: (tokenId: string, usd: number, maxPrice: number) => Promise<OrderOutcome>,
+    private readonly sellOrder: (tokenId: string, shares: number, minPrice: number) => Promise<OrderOutcome> = async () => ({
+      ok: false,
+      detail: 'live selling not configured',
+    }),
     /** GTC limit buy, for COPY_SIZE_MODE=share. Shares, not dollars. */
-    private readonly placeLimitOrder: (tokenId: string, shares: number, limitPrice: number) => Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> = async () => ({ ok: false, detail: 'limit orders not configured' }),
+    private readonly placeLimitOrder: (
+      tokenId: string,
+      shares: number,
+      limitPrice: number,
+    ) => Promise<OrderOutcome> = async () => ({ ok: false, detail: 'limit orders not configured' }),
   ) {
     this.recentSize = new RecentSize(bot.minCopyWindowMs);
     this.consensus = new ConsensusTracker(bot.consensusWindowMs);
@@ -710,9 +718,12 @@ export class Copier {
           )
         : await this.placeOrder(signal.tokenId, spend, maxPrice);
     if (!result.ok) {
-      // Free the outcome so a genuine later signal is not permanently blocked
-      // by an order that never existed.
-      this.store.releaseEntry(this.bot.id, signal.tokenId, this.bot.paper);
+      const pending = result.unconfirmed === true;
+      // A delayed accept may still fill on the exchange; keep the entry claim
+      // until reconciliation confirms a miss.
+      if (!pending) {
+        this.store.releaseEntry(this.bot.id, signal.tokenId, this.bot.paper);
+      }
       this.store.recordCopy({
         bot: this.bot.id,
         tokenId: signal.tokenId,
@@ -723,11 +734,12 @@ export class Copier {
         sourceWallet: signal.wallet,
         side: 'BUY',
         sourcePrice: signal.price,
-        fillPrice: 0,
-        usd: 0,
+        fillPrice: result.capPrice ?? maxPrice,
+        usd: pending ? spend : 0,
         shares: 0,
         paper: false,
-        status: 'failed',
+        status: pending ? 'unconfirmed' : 'failed',
+        orderId: result.orderId,
         detail: result.detail,
       });
       return { action: 'failed', reason: result.detail, signal, latencyMs };

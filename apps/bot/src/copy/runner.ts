@@ -9,7 +9,7 @@ import { fetchMarketByTokenId, fetchResolution } from '../polymarket.js';
 import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
-import { checkTradingAllowed, OrderPlacer } from './clob.js';
+import { checkTradingAllowed, OrderPlacer, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
 import { Copier, type CopyDecision, type MarketMeta } from './copier.js';
 import { CollateralReader } from './collateral.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
@@ -18,6 +18,8 @@ import { type CopySignal, OnChainWatcher } from './onchain.js';
 
 const log = logger('copy');
 
+/** How often unconfirmed live orders are read back from the exchange. */
+const RECONCILE_INTERVAL_MS = 60_000;
 /** How often an idle run records a mark-to-market line. */
 const MARK_INTERVAL_MS = 60 * 60_000;
 /**
@@ -82,6 +84,7 @@ export class CopyRunner {
   private queue: Promise<void> = Promise.resolve();
   private lastMarkAt = 0;
   private lastSettleAt = 0;
+  private lastReconcileAt = 0;
   /** Last health state reported, so a persistent outage warns once. */
   private lastHealthy = true;
 
@@ -497,6 +500,12 @@ export class CopyRunner {
 
     await this.reportHealth();
 
+    const dueReconcile = force || Date.now() - this.lastReconcileAt >= RECONCILE_INTERVAL_MS;
+    if (dueReconcile) {
+      this.lastReconcileAt = Date.now();
+      await this.reconcileUnconfirmed();
+    }
+
     const due = force || Date.now() - this.lastSettleAt >= this.cfg.copySettleIntervalMs;
     if (due) this.lastSettleAt = Date.now();
     const dueForMark = Date.now() - this.lastMarkAt >= MARK_INTERVAL_MS;
@@ -516,6 +525,54 @@ export class CopyRunner {
       }
     }
     for (const b of this.bots) b.tradeLog.flush();
+  }
+
+  /**
+   * Read back live orders that were accepted as "delayed" but not confirmed in
+   * time. Confirmed fills are booked; terminal misses release the entry claim.
+   */
+  private async reconcileUnconfirmed(): Promise<void> {
+    const rows = this.store.listUnconfirmed(UNCONFIRMED_MAX_AGE_MS);
+    if (rows.length === 0) return;
+
+    for (const row of rows) {
+      const placer = this.placers.get(row.bot);
+      if (!placer) continue;
+
+      let result: OrderOutcome;
+      try {
+        result = await placer.reconcileOrder(row.orderId, row.fillPrice, row.usd);
+      } catch (err) {
+        log.warn(`reconcile read failed for order ${row.orderId.slice(0, 12)}…`, err);
+        continue;
+      }
+
+      if (result.ok && result.shares !== undefined && result.shares > 0) {
+        const gotPrice = result.price ?? row.fillPrice;
+        const gotUsd = result.usdSent ?? gotPrice * result.shares;
+        if (
+          this.store.confirmUnconfirmed(row.id, {
+            fillPrice: gotPrice,
+            usd: gotUsd,
+            shares: result.shares,
+            detail: result.detail,
+          })
+        ) {
+          log.info(
+            `[bot ${row.bot}] reconciled ${row.outcome} · ${result.shares.toFixed(2)} sh @ ${(gotPrice * 100).toFixed(1)}¢`,
+          );
+        }
+        continue;
+      }
+
+      if (result.unconfirmed) continue;
+
+      const released = this.store.failUnconfirmed(row.id, result.detail);
+      if (released) {
+        this.store.releaseEntry(released.bot, released.tokenId, released.paper);
+        log.info(`[bot ${row.bot}] unconfirmed order ${row.orderId.slice(0, 12)}… -> failed: ${result.detail}`);
+      }
+    }
   }
 
   /**

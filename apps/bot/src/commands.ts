@@ -664,7 +664,8 @@ export class CommandListener {
         `<code>${escapeHtml(shape)}</code>`,
         `Size $${b.sizeUsd} (${b.sizeMode}) · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,
         `Spent today $${spent.toFixed(2)} of $${b.dailySpendLimitUsd} · open ${open} of ${b.maxOpenPositions}`,
-        `${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed · ${winRate}`,
+        `${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed` +
+          `${stats.unconfirmed > 0 ? ` · ${stats.unconfirmed} unconfirmed` : ''} · ${winRate}`,
       );
 
       // Live bots have no virtual bankroll line historically — cash and total

@@ -62,6 +62,11 @@ export function TradeTable({
                 <td className={`n ${size.tone}`}>{size.text}</td>
                 <td>
                   <span className={`pill ${status.className}`}>{status.label}</span>
+                  {(t.status === 'failed' || t.status === 'unconfirmed') && t.detail && (
+                    <div className="trade-detail" title={t.detail}>
+                      {truncateDetail(t.detail)}
+                    </div>
+                  )}
                 </td>
               </tr>
             );
@@ -93,7 +98,13 @@ function tradeStatus(t: Trade): { label: string; className: string } {
   const upper = t.detail.toUpperCase();
   if (upper.includes('LOST')) return { label: 'lost', className: 'lost' };
   if (upper.includes('WON')) return { label: 'won', className: 'won' };
+  if (t.status === 'unconfirmed') return { label: 'unconfirmed', className: 'unconfirmed' };
   return { label: t.status, className: t.status };
+}
+
+function truncateDetail(detail: string, max = 72): string {
+  const oneLine = detail.replace(/\s+/g, ' ').trim();
+  return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
 }
 
 function parsePnlFromDetail(detail: string): number | null {

@@ -32,11 +32,29 @@ const TERMINAL_STATUSES = ['MATCHED', 'CANCELED', 'CANCELLED', 'EXPIRED'];
 /**
  * How long a `delayed` accept is given to resolve before we book what it has.
  *
- * The copy queue is serialised, so this blocks other signals - kept short for
- * that reason. A market order that has not matched within this has almost
- * certainly matched nothing.
+ * The copy queue is serialised, so this blocks other signals. Six seconds was
+ * too short in production: Polymarket often accepts the order but `getOrder`
+ * does not return a match in time, which left real fills marked failed. Anything
+ * still unreadable after this window is queued for the reconciliation sweep.
  */
-const PENDING_CONFIRM_MS = 6_000;
+const PENDING_CONFIRM_MS = 30_000;
+
+/** How long unconfirmed rows are retried by the reconciliation sweep. */
+export const UNCONFIRMED_MAX_AGE_MS = 24 * 60 * 60_000;
+
+export interface OrderOutcome {
+  ok: boolean;
+  detail: string;
+  orderId?: string;
+  price?: number;
+  shares?: number;
+  /** Accepted on the exchange but not confirmed within {@link PENDING_CONFIRM_MS}. */
+  unconfirmed?: boolean;
+  /** Dollars sent on a market BUY — carried for later reconciliation. */
+  usdSent?: number;
+  /** Slippage cap used when the order was placed. */
+  capPrice?: number;
+}
 
 export interface BookQuote {
   /** Size-weighted price of the portion the book can actually fill. */
@@ -539,7 +557,7 @@ export class OrderPlacer {
     tokenId: string,
     usd: number,
     maxPrice: number,
-  ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
+  ): Promise<OrderOutcome> {
     try {
       await this.init();
       const { OrderType, Side } = await import('@polymarket/clob-client-v2');
@@ -558,7 +576,7 @@ export class OrderPlacer {
         // The whole response, not just its keys: the next rejection has to be
         // diagnosable from the log without reproducing it against real money.
         log.error(`buy rejected: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 400)}`);
-        return { ok: false, detail: verdict.detail };
+        return { ok: false, detail: verdict.detail, capPrice: maxPrice, usdSent: usd };
       }
       // Accepted with no outcome yet: the response carries no amounts, so the
       // only honest size comes from reading the order back.
@@ -608,8 +626,44 @@ export class OrderPlacer {
         detail: verdict.detail,
       };
     } catch (err) {
-      return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+      return { ok: false, detail: err instanceof Error ? err.message : String(err), capPrice: maxPrice, usdSent: usd };
     }
+  }
+
+  /**
+   * Read back an order placed earlier. Used by the reconciliation sweep for
+   * rows that timed out during {@link confirmPending}.
+   */
+  async reconcileOrder(orderId: string, capPrice: number, usdSent: number): Promise<OrderOutcome> {
+    await this.init();
+    const last = await this.readOrder(orderId, capPrice);
+    if (last === null) {
+      return {
+        ok: false,
+        unconfirmed: true,
+        orderId,
+        capPrice,
+        usdSent,
+        detail: 'order still unreadable on the exchange',
+      };
+    }
+    if (last.matched <= 0) {
+      return {
+        ok: false,
+        orderId,
+        detail:
+          last.live
+            ? `still open with no match (status ${last.status})`
+            : `matched nothing (status ${last.status})`,
+      };
+    }
+    return {
+      ok: true,
+      orderId,
+      price: usdSent > 0 ? Math.min(usdSent / last.matched, capPrice) : last.price,
+      shares: last.matched,
+      detail: `reconciled ${last.matched.toFixed(2)} shares (status ${last.status})`,
+    };
   }
 
   /**
@@ -637,7 +691,7 @@ export class OrderPlacer {
     shares: number,
     price: number,
     waitMs: number,
-  ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
+  ): Promise<OrderOutcome> {
     try {
       await this.init();
       const { OrderType, Side } = await import('@polymarket/clob-client-v2');
@@ -712,7 +766,7 @@ export class OrderPlacer {
      */
     usdSent?: number,
     waitMs = PENDING_CONFIRM_MS,
-  ): Promise<{ ok: boolean; orderId?: string; price?: number; shares?: number; detail: string }> {
+  ): Promise<OrderOutcome> {
     const deadline = Date.now() + waitMs;
     let last = await this.readOrder(orderId, fallbackPrice);
     while (Date.now() < deadline && (last === null || last.live)) {
@@ -723,10 +777,14 @@ export class OrderPlacer {
     if (last === null) {
       log.error(
         `order ${orderId} was accepted as "delayed" and could not be read back - ` +
-          'NOTHING recorded; reconcile this one by hand',
+          'queued for reconciliation',
       );
       return {
         ok: false,
+        orderId,
+        unconfirmed: true,
+        capPrice: fallbackPrice,
+        usdSent,
         detail:
           `accepted as "delayed" but could not be read back within ${Math.round(waitMs / 1000)}s — ` +
           `UNCONFIRMED, check order ${orderId.slice(0, 12)}… on Polymarket`,
@@ -735,6 +793,7 @@ export class OrderPlacer {
     if (last.matched <= 0) {
       return {
         ok: false,
+        orderId,
         detail: `delayed order matched nothing within ${Math.round(waitMs / 1000)}s (status ${last.status})`,
       };
     }

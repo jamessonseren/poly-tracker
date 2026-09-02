@@ -80,6 +80,7 @@ export function DailyBars({
   const tipX = xFor(hi);
   const tipY = yAt(activeVal);
   const tipAlign = tooltipAlign(tipX, w);
+  const tipFlip = tipY / h < 0.38 ? 'below' : 'above';
 
   return (
     <div className="pnl-chart-wrap" ref={wrapRef}>
@@ -92,6 +93,7 @@ export function DailyBars({
         )}
       </div>
 
+      <div className="pnl-chart-canvas">
       <svg
         className="pnl-chart"
         viewBox={`0 0 ${w} ${h}`}
@@ -186,6 +188,7 @@ export function DailyBars({
         <div
           className="pnl-chart-tooltip"
           data-align={tipAlign}
+          data-flip={tipFlip}
           style={{
             left: `${(tipX / w) * 100}%`,
             top: `${(tipY / h) * 100}%`,
@@ -204,6 +207,7 @@ export function DailyBars({
           )}
         </div>
       )}
+      </div>
     </div>
   );
 }

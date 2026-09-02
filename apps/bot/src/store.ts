@@ -280,6 +280,19 @@ export class Store {
     this.migrateEventScope();
     this.migrateEnteredPaper();
     this.migrateBook();
+    this.migrateUnconfirmedStatus();
+  }
+
+  /** Rows that timed out as "delayed" were stored as failed; relabel them. */
+  private migrateUnconfirmedStatus(): void {
+    this.db
+      .prepare(
+        `UPDATE copy_positions
+            SET status = 'unconfirmed'
+          WHERE status = 'failed'
+            AND detail LIKE '%UNCONFIRMED%'`,
+      )
+      .run();
   }
 
   /**
@@ -685,7 +698,7 @@ export class Store {
     })();
   }
 
-  copyStats(bot: number): { filled: number; skipped: number; failed: number; usd: number } {
+  copyStats(bot: number): { filled: number; skipped: number; failed: number; unconfirmed: number; usd: number } {
     const rows = this.db
       .prepare('SELECT status, COUNT(*) n, COALESCE(SUM(usd),0) usd FROM copy_positions WHERE bot = ? GROUP BY status')
       .all(bot) as Array<{ status: string; n: number; usd: number }>;
@@ -694,6 +707,7 @@ export class Store {
       filled: get('filled'),
       skipped: get('skipped'),
       failed: get('failed'),
+      unconfirmed: get('unconfirmed'),
       usd: rows.find((r) => r.status === 'filled')?.usd ?? 0,
     };
   }
@@ -745,6 +759,102 @@ export class Store {
 
   private runStartedKey(bot: number, paper: boolean): string {
     return `run_started_${bot}_${paper ? 'paper' : 'live'}`;
+  }
+
+  /** Live orders accepted as delayed but not yet confirmed. Newest first. */
+  listUnconfirmed(maxAgeMs = 24 * 60 * 60_000): Array<{
+    id: number;
+    bot: number;
+    tokenId: string;
+    conditionId: string;
+    outcome: string;
+    title: string;
+    eventSlug: string;
+    sourceWallet: string;
+    sourcePrice: number;
+    fillPrice: number;
+    usd: number;
+    paper: boolean;
+    orderId: string;
+    detail: string | null;
+    createdAt: number;
+  }> {
+    const since = Date.now() - maxAgeMs;
+    return this.db
+      .prepare(
+        `SELECT id, bot, token_id AS tokenId, condition_id AS conditionId, outcome, title,
+                event_slug AS eventSlug, source_wallet AS sourceWallet, source_price AS sourcePrice,
+                fill_price AS fillPrice, usd, paper, order_id AS orderId, detail, created_at AS createdAt
+           FROM copy_positions
+          WHERE status = 'unconfirmed' AND paper = 0 AND order_id IS NOT NULL AND created_at >= ?
+          ORDER BY created_at ASC`,
+      )
+      .all(since) as ReturnType<Store['listUnconfirmed']>;
+  }
+
+  /** Book a row the reconciliation sweep confirmed on the exchange. */
+  confirmUnconfirmed(
+    id: number,
+    fill: { fillPrice: number; usd: number; shares: number; detail: string },
+  ): boolean {
+    return this.db.transaction(() => {
+      const row = this.db
+        .prepare(
+          `SELECT bot, token_id AS tokenId, condition_id AS conditionId, outcome, title,
+                  event_slug AS eventSlug, side, paper, order_id AS orderId
+             FROM copy_positions
+            WHERE id = ? AND status = 'unconfirmed'`,
+        )
+        .get(id) as
+        | {
+            bot: number;
+            tokenId: string;
+            conditionId: string;
+            outcome: string;
+            title: string;
+            eventSlug: string;
+            side: string;
+            paper: number;
+            orderId: string | null;
+          }
+        | undefined;
+      if (!row) return false;
+
+      this.db
+        .prepare(
+          `UPDATE copy_positions
+              SET status = 'filled', fill_price = ?, usd = ?, shares = ?, detail = ?
+            WHERE id = ?`,
+        )
+        .run(fill.fillPrice, fill.usd, fill.shares, fill.detail, id);
+
+      this.ensureRunStartedAt(row.bot, row.paper === 1);
+      this.applyToBook({
+        bot: row.bot,
+        paper: row.paper === 1,
+        tokenId: row.tokenId,
+        conditionId: row.conditionId,
+        outcome: row.outcome,
+        title: row.title,
+        eventSlug: row.eventSlug,
+        side: row.side,
+        usd: fill.usd,
+        shares: fill.shares,
+      });
+      return true;
+    })();
+  }
+
+  /** Mark an unconfirmed row as a true miss and release its entry claim. */
+  failUnconfirmed(id: number, detail: string): { bot: number; tokenId: string; paper: boolean } | null {
+    const row = this.db
+      .prepare(`SELECT bot, token_id AS tokenId, paper FROM copy_positions WHERE id = ? AND status = 'unconfirmed'`)
+      .get(id) as { bot: number; tokenId: string; paper: number } | undefined;
+    if (!row) return null;
+    this.db
+      .prepare(`UPDATE copy_positions SET status = 'failed', detail = ?, usd = 0, shares = 0, fill_price = 0 WHERE id = ?`)
+      .run(detail, id);
+    return { bot: row.bot, tokenId: row.tokenId, paper: row.paper === 1 };
   }
 
   /** The latest copy rows across every bot, newest first. For the dashboard. */

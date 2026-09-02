@@ -536,6 +536,23 @@ td a:hover {
   border-color: rgba(248, 113, 113, 0.2);
 }
 
+.pill.unconfirmed {
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.28);
+}
+
+.trade-detail {
+  margin-top: 4px;
+  max-width: 280px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pill.skipped {
   background: var(--raised);
   color: var(--muted);
@@ -581,7 +598,6 @@ td a:hover {
 .pnl-chart-wrap {
   position: relative;
   width: 100%;
-  overflow: hidden;
 }
 
 .pnl-chart-head {
@@ -590,6 +606,13 @@ td a:hover {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 8px;
+  position: relative;
+  z-index: 1;
+}
+
+.pnl-chart-canvas {
+  position: relative;
+  overflow: hidden;
 }
 
 .pnl-chart-label {
@@ -664,16 +687,28 @@ td a:hover {
   box-shadow: var(--shadow);
 }
 
-.pnl-chart-tooltip[data-align='center'] {
+.pnl-chart-tooltip[data-flip='above'][data-align='center'] {
   transform: translate(-50%, calc(-100% - 14px));
 }
 
-.pnl-chart-tooltip[data-align='start'] {
+.pnl-chart-tooltip[data-flip='above'][data-align='start'] {
   transform: translate(0, calc(-100% - 14px));
 }
 
-.pnl-chart-tooltip[data-align='end'] {
+.pnl-chart-tooltip[data-flip='above'][data-align='end'] {
   transform: translate(-100%, calc(-100% - 14px));
+}
+
+.pnl-chart-tooltip[data-flip='below'][data-align='center'] {
+  transform: translate(-50%, 14px);
+}
+
+.pnl-chart-tooltip[data-flip='below'][data-align='start'] {
+  transform: translate(0, 14px);
+}
+
+.pnl-chart-tooltip[data-flip='below'][data-align='end'] {
+  transform: translate(-100%, 14px);
 }
 
 .pnl-chart-tooltip-date {
