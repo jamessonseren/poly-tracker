@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, renameSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { eventUrl, shortAddress } from '../format.js';
 import { logger } from '../logger.js';
@@ -224,6 +224,38 @@ export class TradeLog {
     }
     const mins = Math.max(1, Math.round((Date.now() - p.firstAt) / 60_000));
     this.append(`${p.line}  ×${p.count} over ${mins}m`);
+  }
+
+  /**
+   * Archive the current file and start a blank log for a new paper run.
+   *
+   * The previous file is kept as `*.log.bak` so nothing is lost on disk, but
+   * the active log — and anything that reads it as "this run" — is empty.
+   */
+  startNewRun(session?: TradeLogSession): void {
+    this.flush();
+    try {
+      if (existsSync(this.path)) {
+        const bak = `${this.path}.bak`;
+        try {
+          if (existsSync(bak)) renameSync(bak, `${this.path}.${Date.now()}.bak`);
+        } catch {
+          // Best-effort rotate of an older backup.
+        }
+        renameSync(this.path, bak);
+      }
+    } catch (err) {
+      log.warn(`could not archive ${this.path} — truncating instead`, err);
+      try {
+        appendFileSync(this.path, '', { flag: 'w' });
+      } catch (err2) {
+        log.error(`could not truncate ${this.path}`, err2);
+      }
+    }
+    this.append(
+      `\n──── session start · PAPER · ${formatDateTime(Date.now())} · run reset ────`,
+    );
+    if (session) this.writeSession(session);
   }
 
   private pushSkip(entry: TradeLogEntry): void {

@@ -3,7 +3,7 @@
  *
  * The bot posts here every couple of minutes from its VPS. This is the only
  * write path in the whole dashboard, and it is idempotent: a snapshot replaces
- * bot state, upserts the daily series and upserts trades by key, so a retry
+ * bot state and the daily series, and upserts trades by key, so a retry
  * after a network failure changes nothing.
  */
 import { NextResponse } from 'next/server';
@@ -108,18 +108,27 @@ export async function POST(req: Request): Promise<NextResponse> {
         equity = EXCLUDED.equity, start_balance = EXCLUDED.start_balance,
         realized = EXCLUDED.realized, unrealized = EXCLUDED.unrealized,
         total_pnl = EXCLUDED.total_pnl, open_positions = EXCLUDED.open_positions,
-        run_started_at = COALESCE(EXCLUDED.run_started_at, bot_state.run_started_at),
+        run_started_at = EXCLUDED.run_started_at,
         live_cash = EXCLUDED.live_cash, positions = EXCLUDED.positions,
         updated_at = EXCLUDED.updated_at`);
 
-    // The bot rebuilds the whole window each time, so an upsert also repairs
-    // any day whose figures changed after a late settlement.
+    // Replace this bot's daily window rather than only upserting. After a paper
+    // reset the bot sends an empty series; without the delete, old days would
+    // keep showing on the chart (and inflate Edge / staked / entries).
+    botWrites.push(db`DELETE FROM bot_daily WHERE bot = ${b.id}`);
     for (const d of b.daily ?? []) {
       botWrites.push(db`
         INSERT INTO bot_daily (bot, day, realized, entries, spent)
-        VALUES (${b.id}, ${d.day}, ${d.realized}, ${d.entries}, ${d.spent})
-        ON CONFLICT (bot, day) DO UPDATE SET
-          realized = EXCLUDED.realized, entries = EXCLUDED.entries, spent = EXCLUDED.spent`);
+        VALUES (${b.id}, ${d.day}, ${d.realized}, ${d.entries}, ${d.spent})`);
+    }
+
+    // Paper reset drops every local trade row. Drop the dashboard copy of the
+    // previous run so trade history, win rate inputs and P&L charts match.
+    if (b.paper && b.runStartedAt) {
+      botWrites.push(db`
+        DELETE FROM trades
+         WHERE bot = ${b.id} AND paper = true
+           AND at < ${new Date(b.runStartedAt).toISOString()}`);
     }
   }
   await run(botWrites);

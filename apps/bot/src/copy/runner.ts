@@ -624,6 +624,16 @@ export class CopyRunner {
   async resetPaper(bot: BotRuntime, to: number): Promise<string> {
     const before = this.resetPreview(bot);
     const cleared = bot.ledger.reset(to);
+    bot.tradeLog.startNewRun({
+      botId: bot.cfg.id,
+      label: bot.cfg.label,
+      paper: bot.cfg.paper,
+      mode: bot.cfg.mode,
+      sizeUsd: bot.cfg.sizeUsd,
+      exitMode: bot.cfg.exitMode,
+      wallets: bot.cfg.wallets,
+      startBalance: to,
+    });
     bot.tradeLog.writeSnapshot(await bot.ledger.snapshot(), `reset to ${to.toFixed(2)}`);
 
     return [
@@ -639,7 +649,7 @@ export class CopyRunner {
       `Bankroll: $${to.toFixed(2)} · realised $0.00 · no positions · running age reset`,
       `${cleared.entries} outcome${cleared.entries === 1 ? '' : 's'} released for re-entry`,
       '',
-      '<i>The trade log is append-only and keeps the old run for reference.</i>',
+      '<i>P&amp;L, win rate, staked, entries, daily chart and trade history cleared.</i>',
     ].join('\n');
   }
 

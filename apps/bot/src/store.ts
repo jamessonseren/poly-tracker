@@ -1041,14 +1041,9 @@ export class Store {
   /**
    * Wipe the paper trading record so a new run starts clean.
    *
-   * Resetting the bankroll alone is incoherent: the cash goes back to the
-   * starting figure while the positions it bought stay open, so equity reads
-   * as the new bankroll PLUS holdings that were paid for with refunded money,
-   * and the closed-trade record still describes the previous run. The point of
-   * a reset is a fresh measurement window, so the trades go with the money.
-   *
-   * Live rows are never touched. `copy_entered` has no paper flag - it predates
-   * the split - so an outcome is only released when no live position holds it.
+   * Clears positions, entry claims, the roll-up book, and the run clock. That
+   * zeroes realised P&amp;L, win rate, staked, entries and daily activity —
+   * all of which are derived from those rows. Live rows are never touched.
    */
   resetPaperRun(bot: number): { positions: number; entries: number } {
     return this.db.transaction(() => {
