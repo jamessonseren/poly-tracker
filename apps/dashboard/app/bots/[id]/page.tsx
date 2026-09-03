@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getBot, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone } from '@/lib/format';
+import { ago, cents, eventUrl, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone, untilKickoff } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
@@ -96,6 +96,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
                 <tr>
                   <th>Outcome</th>
                   <th>Market</th>
+                  <th>Starts</th>
                   <th className="r">Shares</th>
                   <th className="r">Entry</th>
                   <th className="r">Mark</th>
@@ -108,6 +109,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
                   .sort((a, b) => b.unrealized - a.unrealized)
                   .map((p) => {
                     const url = eventUrl(p.eventSlug);
+                    const starts = untilKickoff(p.gameStartMs);
                     return (
                       <tr key={p.tokenId}>
                         <td>{p.outcome}</td>
@@ -119,6 +121,16 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
                           ) : (
                             p.title
                           )}
+                        </td>
+                        <td
+                          style={{ color: starts === 'live' ? 'var(--up)' : 'var(--muted)', whiteSpace: 'nowrap' }}
+                          title={
+                            p.gameStartMs
+                              ? new Date(p.gameStartMs).toLocaleString()
+                              : undefined
+                          }
+                        >
+                          {starts}
                         </td>
                         <td className="n">{p.shares.toFixed(2)}</td>
                         <td className="n">{cents(p.entryPrice)}</td>

@@ -133,6 +133,8 @@ export interface PositionRow {
   entryPrice: number;
   mark: number | null;
   unrealized: number;
+  /** Unix ms kickoff; 0 / missing when unknown. */
+  gameStartMs?: number;
 }
 
 export interface DailyRow {

@@ -16,6 +16,7 @@ export const dynamic = 'force-dynamic';
 interface IncomingPosition {
   tokenId: string; outcome: string; title: string; eventSlug: string;
   shares: number; cost: number; entryPrice: number; mark: number | null; unrealized: number;
+  gameStartMs?: number;
 }
 interface IncomingBot {
   id: number; label: string; paper: boolean; enabled: boolean; mode: string;

@@ -52,6 +52,23 @@ export function runningDaysLabel(startedAt: string | Date | null | undefined): s
   return `${d}d`;
 }
 
+/**
+ * Time left until kickoff. `0` / missing → unknown; past kickoff → "live".
+ */
+export function untilKickoff(gameStartMs: number | null | undefined, now = Date.now()): string {
+  if (!gameStartMs || !Number.isFinite(gameStartMs)) return '—';
+  const ms = gameStartMs - now;
+  if (ms <= 0) return 'live';
+  const m = Math.round(ms / 60_000);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  if (h < 48) return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
+  const d = Math.floor(h / 24);
+  const rh = h % 24;
+  return rh === 0 ? `${d}d` : `${d}d ${rh}h`;
+}
+
 /** YYYY-MM-DD from a Postgres timestamp — Neon may return Date objects. */
 export function isoDay(iso: string | Date | null | undefined): string | null {
   if (!iso) return null;

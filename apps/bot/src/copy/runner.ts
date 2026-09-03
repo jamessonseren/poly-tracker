@@ -935,6 +935,12 @@ export class CopyRunner {
     ].join('\n');
   }
 
+  /** Kickoff for a token, via the shared market cache. 0 when unknown. */
+  async gameStartMs(tokenId: string): Promise<number> {
+    const meta = await this.resolveMarket(tokenId);
+    return meta?.gameStartMs ?? 0;
+  }
+
   /** Resolve the market behind a token id, using the on-chain condition id. */
   private async resolveMarket(tokenId: string): Promise<MarketMeta | null> {
     const cached = this.marketCache.get(tokenId);

@@ -12,6 +12,7 @@
  * copy decision or crash the process. It is telemetry, not a dependency.
  */
 import type { Config } from './config.js';
+import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
 import { startOfDayMs } from './time.js';
@@ -57,6 +58,8 @@ export interface DashboardBot {
     entryPrice: number;
     mark: number | null;
     unrealized: number;
+    /** Unix ms kickoff; 0 / omitted when unknown. */
+    gameStartMs?: number;
   }>;
   /** Local-day buckets, oldest first. */
   daily: Array<{ day: string; realized: number; entries: number; spent: number }>;
@@ -112,6 +115,7 @@ export class DashboardReporter {
     for (const bot of this.runner.roster) {
       const snap = await this.runner.snapshot(bot);
       const positions = await bot.ledger.positions();
+      const kickoffs = await mapLimit(positions, 8, async (p) => this.runner.gameStartMs(p.tokenId));
 
       const buckets = new Map<string, { realized: number; entries: number; spent: number }>();
       for (const row of this.store.activitySince(bot.cfg.id, bot.cfg.paper, since)) {
@@ -145,7 +149,7 @@ export class DashboardReporter {
         openPositions: snap.openPositions,
         runStartedAt: this.store.getRunStartedAt(bot.cfg.id, bot.cfg.paper) ?? null,
         liveCash: await this.runner.liveCash(bot),
-        positions: positions.map((p) => ({
+        positions: positions.map((p, i) => ({
           tokenId: p.tokenId,
           outcome: p.outcome,
           title: p.title,
@@ -155,6 +159,7 @@ export class DashboardReporter {
           entryPrice: p.entryPrice,
           mark: p.mark,
           unrealized: p.unrealized,
+          gameStartMs: kickoffs[i] ?? 0,
         })),
         daily: [...buckets.entries()]
           .sort((a, b) => (a[0] < b[0] ? -1 : 1))
