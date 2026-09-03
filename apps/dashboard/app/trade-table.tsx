@@ -64,7 +64,7 @@ export function TradeTable({
                   <span className={`pill ${status.className}`}>{status.label}</span>
                   {(t.status === 'failed' || t.status === 'unconfirmed') && t.detail && (
                     <div className="trade-detail" title={t.detail}>
-                      {truncateDetail(t.detail)}
+                      {shortReason(t.detail)}
                     </div>
                   )}
                 </td>
@@ -102,9 +102,21 @@ function tradeStatus(t: Trade): { label: string; className: string } {
   return { label: t.status, className: t.status };
 }
 
-function truncateDetail(detail: string, max = 72): string {
-  const oneLine = detail.replace(/\s+/g, ' ').trim();
-  return oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine;
+/** Compact label under the status pill; full text stays on hover. */
+function shortReason(detail: string): string {
+  const d = detail.toLowerCase();
+  if (d.includes('unconfirmed') || d.includes('could not be read back')) return 'unconfirmed';
+  if (d.includes('not enough balance') || d.includes('allowance')) return 'balance';
+  if (d.includes('matched nothing') || d.includes('not filled') || d.includes('unmatched')) return 'no fill';
+  if (d.includes('below') && d.includes('minimum')) return 'too small';
+  if (d.includes('book') && (d.includes('only') || d.includes('liquidity') || d.includes('asks'))) return 'no liquidity';
+  if (d.includes('slip') || d.includes('moved')) return 'slippage';
+  if (d.includes('max_buy') || d.includes('above max')) return 'price cap';
+  if (d.includes('exhausted') || d.includes('cash')) return 'no cash';
+  if (d.includes('geoblock') || d.includes('blocked')) return 'blocked';
+  if (d.includes('rejected') || d.includes('error')) return 'rejected';
+  const one = detail.replace(/\s+/g, ' ').trim();
+  return one.length > 18 ? `${one.slice(0, 17)}…` : one;
 }
 
 function parsePnlFromDetail(detail: string): number | null {
