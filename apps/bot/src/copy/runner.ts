@@ -5,13 +5,19 @@ import type { Config, CopyBotConfig } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
-import { fetchMarketByTokenId, fetchResolution } from '../polymarket.js';
+import { fetchMarketByTokenId, fetchResolution, fetchTrades } from '../polymarket.js';
 import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
 import { checkTradingAllowed, OrderPlacer, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
 import { Copier, type CopyDecision, type MarketMeta } from './copier.js';
 import { CollateralReader } from './collateral.js';
+import {
+  allocateMissingShares,
+  estimateManualExitPrice,
+  fetchFunderHoldings,
+  HOLDINGS_DUST,
+} from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
@@ -20,6 +26,11 @@ const log = logger('copy');
 
 /** How often unconfirmed live orders are read back from the exchange. */
 const RECONCILE_INTERVAL_MS = 60_000;
+/**
+ * How often live open positions are checked against the funder's real holdings.
+ * Manual sells on Polymarket leave a phantom book row until this catches them.
+ */
+const HOLDINGS_SYNC_INTERVAL_MS = 120_000;
 /** How often an idle run records a mark-to-market line. */
 const MARK_INTERVAL_MS = 60 * 60_000;
 /**
@@ -85,6 +96,7 @@ export class CopyRunner {
   private lastMarkAt = 0;
   private lastSettleAt = 0;
   private lastReconcileAt = 0;
+  private lastHoldingsSyncAt = 0;
   /** Last health state reported, so a persistent outage warns once. */
   private lastHealthy = true;
 
@@ -506,6 +518,10 @@ export class CopyRunner {
       await this.reconcileUnconfirmed();
     }
 
+    const dueHoldings = force || Date.now() - this.lastHoldingsSyncAt >= HOLDINGS_SYNC_INTERVAL_MS;
+    const syncedBots = dueHoldings ? await this.syncManualExits() : new Set<number>();
+    if (dueHoldings) this.lastHoldingsSyncAt = Date.now();
+
     const due = force || Date.now() - this.lastSettleAt >= this.cfg.copySettleIntervalMs;
     if (due) this.lastSettleAt = Date.now();
     const dueForMark = Date.now() - this.lastMarkAt >= MARK_INTERVAL_MS;
@@ -515,16 +531,174 @@ export class CopyRunner {
     // suppress another's mark line.
     for (const bot of this.bots) {
       const settled = due ? await this.settleResolved(bot) : 0;
-      if (settled > 0 || dueForMark) {
+      const manual = syncedBots.has(bot.cfg.id);
+      if (settled > 0 || manual || dueForMark) {
         const { snapshot, positions } = await bot.ledger.valuation();
         bot.tradeLog.writeSnapshot(
           snapshot,
-          settled > 0 ? `${settled} settled` : 'mark-to-market',
+          settled > 0 ? `${settled} settled` : manual ? 'manual exit' : 'mark-to-market',
           positions,
         );
       }
     }
     for (const b of this.bots) b.tradeLog.flush();
+  }
+
+  /**
+   * Close live book rows the funder no longer holds (sold on Polymarket by hand).
+   *
+   * Paper is untouched — there is no on-chain book to compare. Shared funders
+   * split the missing size across bots that still book the token. Resolved
+   * markets are left for {@link settleResolved} so redemption pricing wins.
+   */
+  private async syncManualExits(): Promise<Set<number>> {
+    const touched = new Set<number>();
+    const byFunder = new Map<string, BotRuntime[]>();
+    for (const bot of this.bots) {
+      if (bot.cfg.paper || !bot.cfg.funder) continue;
+      const f = bot.cfg.funder.toLowerCase();
+      const list = byFunder.get(f) ?? [];
+      list.push(bot);
+      byFunder.set(f, list);
+    }
+    if (byFunder.size === 0) return touched;
+
+    for (const [funder, bots] of byFunder) {
+      let held: Map<string, number>;
+      try {
+        held = await fetchFunderHoldings(funder);
+      } catch (err) {
+        log.warn(`holdings sync skipped for ${shortAddress(funder)} — could not read positions`, err);
+        continue;
+      }
+
+      let recentTrades: RawTrade[] | undefined;
+      const loadTrades = async () => {
+        if (!recentTrades) {
+          recentTrades = await fetchTrades(funder, 80).catch(() => [] as RawTrade[]);
+        }
+        return recentTrades;
+      };
+
+      type OpenRow = { bot: BotRuntime; pos: ReturnType<Store['openPositions']>[number] };
+      const byToken = new Map<string, OpenRow[]>();
+      for (const bot of bots) {
+        for (const pos of this.store.openPositions(bot.cfg.id, false)) {
+          const list = byToken.get(pos.tokenId) ?? [];
+          list.push({ bot, pos });
+          byToken.set(pos.tokenId, list);
+        }
+      }
+
+      for (const [tokenId, rows] of byToken) {
+        const onChain = held.get(tokenId) ?? 0;
+        const booked = rows.reduce((s, r) => s + r.pos.shares, 0);
+        if (onChain >= booked - HOLDINGS_DUST) continue;
+
+        try {
+          if (await fetchResolution(tokenId)) continue;
+        } catch {
+          // Ambiguous resolution must not invent a manual exit.
+          continue;
+        }
+
+        const cuts = allocateMissingShares(
+          rows.map((r) => ({ botId: r.bot.cfg.id, shares: r.pos.shares })),
+          onChain,
+        );
+        if (cuts.length === 0) continue;
+
+        const priced = await estimateManualExitPrice(funder, tokenId, await loadTrades());
+        for (const cut of cuts) {
+          const row = rows.find((r) => r.bot.cfg.id === cut.botId);
+          if (!row) continue;
+          const price = priced?.price ?? row.pos.entryPrice;
+          const source = priced?.source ?? 'entry';
+          this.bookManualExit(row.bot, row.pos, cut.sellShares, price, source);
+          touched.add(row.bot.cfg.id);
+        }
+      }
+    }
+    return touched;
+  }
+
+  /** Book a SELL the exchange already did — accounting only, no order placed. */
+  private bookManualExit(
+    bot: BotRuntime,
+    pos: ReturnType<Store['openPositions']>[number],
+    sellShares: number,
+    price: number,
+    priceSource: string,
+  ): void {
+    const fraction = Math.min(1, sellShares / pos.shares);
+    const costSold = pos.cost * fraction;
+    const proceeds = price * sellShares;
+    const pnl = proceeds - costSold;
+    const detail =
+      `manual exit · off-book · ${priceSource} ${(price * 100).toFixed(1)}¢ · ` +
+      `${pnl >= 0 ? '+' : '−'}$${Math.abs(pnl).toFixed(2)}`;
+
+    bot.ledger.credit(proceeds);
+    this.store.recordCopy({
+      bot: bot.cfg.id,
+      tokenId: pos.tokenId,
+      conditionId: pos.conditionId,
+      outcome: pos.outcome,
+      title: pos.title,
+      eventSlug: pos.eventSlug,
+      sourceWallet: 'manual',
+      side: 'SELL',
+      sourcePrice: price,
+      fillPrice: price,
+      usd: proceeds,
+      shares: sellShares,
+      paper: false,
+      status: 'filled',
+      detail,
+    });
+
+    log.info(
+      `[${bot.cfg.label}] manual exit ${pos.outcome} · ${sellShares.toFixed(2)} sh @ ` +
+        `${(price * 100).toFixed(1)}¢ · ${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}`,
+    );
+
+    bot.reportQueue = bot.reportQueue
+      .then(async () => {
+        const snap = await bot.ledger.snapshot();
+        bot.tradeLog.write(
+          {
+            action: 'SELL',
+            outcome: pos.outcome,
+            market: pos.title,
+            price,
+            shares: sellShares,
+            usd: proceeds,
+            cost: costSold,
+            realizedPnl: pnl,
+            tokenId: pos.tokenId,
+            conditionId: pos.conditionId,
+            eventSlug: pos.eventSlug,
+            detail,
+          },
+          snap,
+        );
+        if (this.isNotifyEnabled(bot)) {
+          const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
+          const url = eventUrl(pos.eventSlug);
+          await this.notifier.send(
+            [
+              `🖐️ <b>MANUAL EXIT DETECTED</b> <i>· ${escapeHtml(bot.cfg.label)}</i>`,
+              '',
+              ...(pos.title ? [escapeHtml(pos.title), ''] : []),
+              `<b>Outcome:</b> ${escapeHtml(pos.outcome)}`,
+              `<b>Closed:</b> ${sellShares.toFixed(2)} sh @ ${(price * 100).toFixed(1)}¢ = $${proceeds.toFixed(2)}`,
+              `<b>Result:</b> ${money(pnl)} <i>(priced from ${escapeHtml(priceSource)})</i>`,
+              ...(url ? ['', `📈 <a href="${url}">View market</a>`] : []),
+            ].join('\n'),
+          );
+        }
+      })
+      .catch((err) => log.warn('manual-exit report failed', err));
   }
 
   /**

@@ -2415,6 +2415,37 @@ console.log('\nCross-feed dedup');
   check('another wallet is a different fill', fillKey(TX, WALLET_A, TOKEN, 'BUY', 5338.97) !== fromChain);
 }
 
+// ── Manual-exit holdings allocation ──────────────────────────────────────
+console.log('\nmanual-exit holdings sync');
+{
+  const { allocateMissingShares } = await import('../copy/holdings.js');
+
+  check('no cut when funder still holds the book', allocateMissingShares([{ botId: 1, shares: 5 }], 5).length === 0);
+  check('no cut when funder holds slightly more', allocateMissingShares([{ botId: 1, shares: 5 }], 5.01).length === 0);
+
+  const full = allocateMissingShares([{ botId: 1, shares: 5 }], 0);
+  check('full close when funder holds nothing', full.length === 1 && Math.abs(full[0]!.sellShares - 5) < 1e-9);
+
+  const half = allocateMissingShares([{ botId: 1, shares: 10 }], 4);
+  check('partial close matches the missing size', half.length === 1 && Math.abs(half[0]!.sellShares - 6) < 1e-9);
+
+  const shared = allocateMissingShares(
+    [
+      { botId: 1, shares: 6 },
+      { botId: 2, shares: 4 },
+    ],
+    3,
+  );
+  const a = shared.find((c) => c.botId === 1);
+  const b = shared.find((c) => c.botId === 2);
+  check('shared funder splits missing 7 across bots', shared.length === 2);
+  check('bot 1 closes ~4.2 of 6', !!a && Math.abs(a.sellShares - 4.2) < 1e-9, `got ${a?.sellShares}`);
+  check('bot 2 closes ~2.8 of 4', !!b && Math.abs(b.sellShares - 2.8) < 1e-9, `got ${b?.sellShares}`);
+
+  const dust = allocateMissingShares([{ botId: 1, shares: 5 }], 4.995);
+  check('dust remainder is ignored', dust.length === 0);
+}
+
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);
 process.exit(failures === 0 ? 0 : 1);
