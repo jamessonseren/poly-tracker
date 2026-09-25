@@ -130,13 +130,14 @@ export default async function Overview({
                 <th className="r">Today</th>
                 <th className="r">Realised</th>
                 <th className="r">Open</th>
+                <th className="r">Pending</th>
                 <th className="r">Unrealised</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="empty-inline">
+                  <td colSpan={11} className="empty-inline">
                     No bots match this filter.
                   </td>
                 </tr>
@@ -144,6 +145,7 @@ export default async function Overview({
                 filtered.map((b) => {
                   const ret = Number(b.start_balance) > 0 ? Number(b.total_pnl) / Number(b.start_balance) : 0;
                   const t = todayByBot.get(b.bot) ?? 0;
+                  const pending = Array.isArray(b.deferred) ? b.deferred.length : 0;
                   return (
                     <tr key={b.bot}>
                       <td>
@@ -161,6 +163,7 @@ export default async function Overview({
                       <td className={`n ${tone(t)}`}>{t === 0 ? '—' : signed(t)}</td>
                       <td className={`n ${tone(Number(b.realized))}`}>{signed(Number(b.realized))}</td>
                       <td className="n">{b.open_positions}</td>
+                      <td className="n">{pending === 0 ? '—' : pending}</td>
                       <td className={`n ${tone(Number(b.unrealized))}`}>{signed(Number(b.unrealized))}</td>
                     </tr>
                   );
@@ -202,6 +205,12 @@ function SummaryTiles({
         <Tile k="Paper P&L" v={signed(sum(paper, 'total_pnl'))} t={tone(sum(paper, 'total_pnl'))} s={`${money(sum(paper, 'equity'))} equity`} />
         <Tile k="Today" v={today ? signed(today[1]) : '—'} t={tone(today?.[1] ?? 0)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
         <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />
+        <Tile
+          k="Pending"
+          v={String(filtered.reduce((s, b) => s + (Array.isArray(b.deferred) ? b.deferred.length : 0), 0))}
+          t="flat"
+          s="queued until near kickoff"
+        />
       </div>
     );
   }
@@ -213,6 +222,12 @@ function SummaryTiles({
       <Tile k="Equity" v={money(sum(filtered, 'equity'))} t="flat" s={`${filtered.length} bot(s)`} />
       <Tile k="Today" v={today ? signed(todayFiltered) : '—'} t={tone(todayFiltered)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
       <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />
+      <Tile
+        k="Pending"
+        v={String(filtered.reduce((s, b) => s + (Array.isArray(b.deferred) ? b.deferred.length : 0), 0))}
+        t="flat"
+        s="queued until near kickoff"
+      />
     </div>
   );
 }

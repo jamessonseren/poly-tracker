@@ -49,6 +49,8 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     exitMode: 'manual',
     takerOnly: false,
     preGameOnly: false,
+    deferUntilStartMs: 0,
+    deferMaxPending: 8,
     paper: true,
     paperStartBalance: 100,
     consensusCount: 2,
@@ -969,7 +971,7 @@ console.log('\nMIN_COPY_USD size gate');
 // moved by the time we arrive, and the roster trades traditional sport rather
 // than only esports.
 
-console.log('\nTAKER_ONLY / PREGAME_ONLY / MARKET_SCOPE gates');
+console.log('\nTAKER_ONLY / PREGAME_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
 {
   const dir = mkdtempSync(join(tmpdir(), 'polybot-gates-'));
   const s = new Store(join(dir, 'g.db'));
@@ -1069,6 +1071,73 @@ console.log('\nTAKER_ONLY / PREGAME_ONLY / MARKET_SCOPE gates');
     // A market with no kickoff cannot be in-play, so it must not be caught.
     const futures = build({ preGameOnly: true }, {}, { gameStartMs: 0 });
     check('a market with no kickoff time is unaffected', !blocked(await futures.handle(sig(), 0), 'PREGAME_ONLY'));
+
+    // ── DEFER_UNTIL_START_MS ─────────────────────────────────────────────
+    const hoursOut = Date.now() + 3 * 3_600_000;
+    const windowMs = 15 * 60_000;
+    const deferBot = build(
+      { deferUntilStartMs: windowMs, deferMaxPending: 2, preGameOnly: true },
+      {},
+      { gameStartMs: hoursOut },
+    );
+    const earlySig = sig({ tokenId: 'defer-early' });
+    const deferred = await deferBot.handle(earlySig, 0);
+    check('far-from-kickoff buy is deferred', deferred.action === 'deferred', deferred.reason);
+    check('and sits in the queue', deferBot.deferredCount === 1);
+
+    // Still holding → flush before the window must not buy.
+    s.applySourceFill('defer-early', 'BUY', 100);
+    const tooSoon = await deferBot.flushDeferred(Date.now());
+    check('flush before the window is a no-op', tooSoon.length === 0);
+    check('entry still queued', deferBot.deferredCount === 1);
+
+    // Source exits → cancel on sell. applySourceFill returns BEFORE (as the
+    // runner does); the book is already flat AFTER.
+    const beforeExit = s.applySourceFill('defer-early', 'SELL', 100);
+    const sell = await deferBot.handle(
+      sig({ side: 'SELL', tokenId: 'defer-early', shares: 100, usd: 50, price: 0.5 }),
+      beforeExit,
+    );
+    check('manual sell is still ignored', blocked(sell, 'COPY_EXIT_MODE'));
+    check('but the deferred entry is cancelled', deferBot.deferredCount === 0);
+
+    // Re-queue, then flush inside the window.
+    const deferBot2 = build(
+      { deferUntilStartMs: windowMs, deferMaxPending: 2, preGameOnly: true },
+      {},
+      { gameStartMs: hoursOut, outcome: 'Y', title: 'game-y' },
+    );
+    s.applySourceFill('defer-ready', 'BUY', 100);
+    await deferBot2.handle(sig({ tokenId: 'defer-ready' }), 100);
+    check('re-queued for flush test', deferBot2.deferredCount === 1);
+    const readyAt = hoursOut - windowMs;
+    const flushed = await deferBot2.flushDeferred(readyAt + 1_000);
+    check('flush inside the window attempts the buy', flushed.length === 1, `got ${flushed.length}`);
+    check(
+      'and reaches the book (or fills) rather than staying deferred',
+      flushed[0]!.action !== 'deferred',
+      flushed[0]!.reason,
+    );
+    check('queue is empty after flush', deferBot2.deferredCount === 0);
+
+    // Markets with no kickoff ignore defer.
+    const noKick = build({ deferUntilStartMs: windowMs }, {}, { gameStartMs: 0 });
+    check(
+      'no-kickoff market is not deferred',
+      (await noKick.handle(sig({ tokenId: 'no-kick' }), 0)).action !== 'deferred',
+    );
+
+    // Near kickoff already → buy path, not defer.
+    const soonKick = Date.now() + 5 * 60_000;
+    const near = build(
+      { deferUntilStartMs: windowMs, preGameOnly: true },
+      {},
+      { gameStartMs: soonKick },
+    );
+    check(
+      'already inside the window is not deferred',
+      (await near.handle(sig({ tokenId: 'near-kick' }), 0)).action !== 'deferred',
+    );
 
     // ── MARKET_SCOPE ────────────────────────────────────────────────────
     const sportMarket = { isEsports: false, isSport: true };

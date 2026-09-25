@@ -17,7 +17,7 @@ const log = logger('copy');
 
 /** Outcome of evaluating one signal, for logging and Telegram. */
 export interface CopyDecision {
-  action: 'filled' | 'skipped' | 'failed';
+  action: 'filled' | 'skipped' | 'failed' | 'deferred';
   reason: string;
   signal: CopySignal;
   /** Price we would pay / did pay. */
@@ -210,6 +210,27 @@ export interface MarketMeta {
   gameStartMs: number;
 }
 
+/** A buy that cleared every gate except time-to-kickoff. */
+interface DeferredEntry {
+  signal: CopySignal;
+  market: MarketMeta;
+  queuedAt: number;
+  readyAt: number;
+}
+
+/** Public view of one deferred entry for status / dashboard. */
+export interface DeferredSnapshot {
+  tokenId: string;
+  outcome: string;
+  title: string;
+  eventSlug: string;
+  sourcePrice: number;
+  sourceWallet: string;
+  queuedAt: number;
+  readyAt: number;
+  gameStartMs: number;
+}
+
 /**
  * Decides whether to mirror a fill, and places the order when it should.
  *
@@ -221,6 +242,11 @@ export interface MarketMeta {
 export class Copier {
   private readonly recentSize: RecentSize;
   private readonly consensus: ConsensusTracker;
+  /** tokenId → deferred buy waiting for the pre-kickoff window. */
+  private readonly deferred = new Map<string, DeferredEntry>();
+  private readonly deferTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Runner wakes the serial queue when a deferred entry becomes due. */
+  private wake: (() => void) | null = null;
 
   constructor(
     private readonly cfg: Config,
@@ -243,6 +269,33 @@ export class Copier {
   ) {
     this.recentSize = new RecentSize(bot.minCopyWindowMs);
     this.consensus = new ConsensusTracker(bot.consensusWindowMs);
+  }
+
+  /** Wire a callback that re-enters the runner's serial queue to flush due entries. */
+  setWakeHandler(wake: () => void): void {
+    this.wake = wake;
+  }
+
+  /** How many deferred entries are waiting (for status / tests). */
+  get deferredCount(): number {
+    return this.deferred.size;
+  }
+
+  /** Snapshot of the pending-until-kickoff queue, soonest first. */
+  listDeferred(): DeferredSnapshot[] {
+    return [...this.deferred.values()]
+      .map((e) => ({
+        tokenId: e.signal.tokenId,
+        outcome: e.market.outcome,
+        title: e.market.title,
+        eventSlug: e.market.eventSlug,
+        sourcePrice: e.signal.price,
+        sourceWallet: e.signal.wallet,
+        queuedAt: e.queuedAt,
+        readyAt: e.readyAt,
+        gameStartMs: e.market.gameStartMs,
+      }))
+      .sort((a, b) => a.readyAt - b.readyAt || a.gameStartMs - b.gameStartMs);
   }
 
   /**
@@ -419,6 +472,14 @@ export class Copier {
   async handle(signal: CopySignal, sourceHeld: number): Promise<CopyDecision> {
     const latencyMs = Date.now() - signal.seenAt;
 
+    // A source exit invalidates any deferred copy of that outcome — even under
+    // manual exit mode, where we would not mirror the sell into our book.
+    // `sourceHeld` is the size BEFORE this fill (exit math); the book already
+    // reflects AFTER, which is what tells us they are flat.
+    if (signal.side === 'SELL' && this.store.getSourceShares(signal.tokenId) < DUST_SHARES) {
+      this.cancelDeferred(signal.tokenId, 'source exited');
+    }
+
     // Entries only unless exits are explicitly automated. Positions still
     // close: settlement is swept on COPY_SETTLE_INTERVAL_MS regardless of mode.
     if (signal.side === 'SELL' && this.bot.exitMode === 'manual') {
@@ -521,6 +582,142 @@ export class Copier {
       );
     }
 
+    // Hold the entry until near kickoff so cash is not locked for hours when
+    // the source wallet loads early and the book is usually flat until then.
+    // Size / consensus already cleared — flushDeferred re-enters at placeBuy
+    // so those windows do not have to still be warm hours later.
+    if (this.bot.deferUntilStartMs > 0 && market.gameStartMs > 0) {
+      const readyAt = market.gameStartMs - this.bot.deferUntilStartMs;
+      if (Date.now() < readyAt) {
+        return this.queueDeferred(signal, market, readyAt, latencyMs);
+      }
+    }
+
+    return this.placeBuy(signal, market, latencyMs);
+  }
+
+  /**
+   * Buy every deferred entry whose pre-kickoff window has opened.
+   *
+   * Called from the runner's serial queue (timer wake + maintain tick). Entries
+   * whose source has exited, or that crossed into in-play under PREGAME_ONLY,
+   * are cancelled rather than filled.
+   */
+  async flushDeferred(now = Date.now()): Promise<CopyDecision[]> {
+    const due = [...this.deferred.values()]
+      .filter((e) => now >= e.readyAt)
+      .sort((a, b) => a.readyAt - b.readyAt);
+    const out: CopyDecision[] = [];
+    for (const entry of due) {
+      this.clearDeferTimer(entry.signal.tokenId);
+      this.deferred.delete(entry.signal.tokenId);
+      out.push(await this.executeDeferred(entry, now));
+    }
+    return out;
+  }
+
+  private async executeDeferred(entry: DeferredEntry, now: number): Promise<CopyDecision> {
+    const { signal, market } = entry;
+    const latencyMs = now - signal.seenAt;
+    const held = this.store.getSourceShares(signal.tokenId);
+    if (held < DUST_SHARES) {
+      return {
+        action: 'skipped',
+        reason: 'deferred entry cancelled — source no longer holds',
+        signal,
+        latencyMs,
+      };
+    }
+    if (this.bot.preGameOnly && market.gameStartMs > 0 && now >= market.gameStartMs) {
+      const mins = Math.round((now - market.gameStartMs) / 60_000);
+      return {
+        action: 'skipped',
+        reason: `deferred entry missed the pre-game window — kicked off ${mins}m ago`,
+        signal,
+        latencyMs,
+      };
+    }
+    return this.placeBuy(signal, market, latencyMs);
+  }
+
+  private queueDeferred(
+    signal: CopySignal,
+    market: MarketMeta,
+    readyAt: number,
+    latencyMs: number,
+  ): CopyDecision {
+    const existing = this.deferred.get(signal.tokenId);
+    if (existing) {
+      const mins = Math.max(0, Math.round((existing.readyAt - Date.now()) / 60_000));
+      return {
+        action: 'deferred',
+        reason: `already deferred until ~${mins}m before kickoff`,
+        signal,
+        latencyMs,
+      };
+    }
+
+    if (this.deferred.size >= this.bot.deferMaxPending) {
+      let farthest: DeferredEntry | null = null;
+      for (const e of this.deferred.values()) {
+        if (!farthest || e.market.gameStartMs > farthest.market.gameStartMs) farthest = e;
+      }
+      if (farthest && market.gameStartMs < farthest.market.gameStartMs) {
+        this.cancelDeferred(farthest.signal.tokenId, 'defer queue full — dropped farther kickoff');
+      } else {
+        return {
+          action: 'skipped',
+          reason: `defer queue full (${this.bot.deferMaxPending}) — sooner kickoffs preferred`,
+          signal,
+          latencyMs,
+        };
+      }
+    }
+
+    this.deferred.set(signal.tokenId, { signal, market, queuedAt: Date.now(), readyAt });
+    this.armDeferTimer(signal.tokenId, readyAt);
+    const mins = Math.max(0, Math.round((readyAt - Date.now()) / 60_000));
+    const windowMins = Math.round(this.bot.deferUntilStartMs / 60_000);
+    return {
+      action: 'deferred',
+      reason:
+        `deferred until ${windowMins}m before kickoff (~${mins}m from now) — ` +
+        `frees cash until near start`,
+      signal,
+      latencyMs,
+    };
+  }
+
+  /** Drop a queued entry. Returns true when something was cancelled. */
+  cancelDeferred(tokenId: string, _why: string): boolean {
+    this.clearDeferTimer(tokenId);
+    return this.deferred.delete(tokenId);
+  }
+
+  private armDeferTimer(tokenId: string, readyAt: number): void {
+    this.clearDeferTimer(tokenId);
+    const delay = Math.max(0, readyAt - Date.now());
+    const timer = setTimeout(() => {
+      this.deferTimers.delete(tokenId);
+      this.wake?.();
+    }, delay);
+    timer.unref?.();
+    this.deferTimers.set(tokenId, timer);
+  }
+
+  private clearDeferTimer(tokenId: string): void {
+    const timer = this.deferTimers.get(tokenId);
+    if (timer) {
+      clearTimeout(timer);
+      this.deferTimers.delete(tokenId);
+    }
+  }
+
+  /**
+   * Cash / book / claim / place — shared by live signals already in the window
+   * and by deferred flushes that cleared gates hours earlier.
+   */
+  private async placeBuy(signal: CopySignal, market: MarketMeta, latencyMs: number): Promise<CopyDecision> {
     // Cheap checks before the claim, so a rejected signal leaves no trace.
     if (this.store.hasEnteredBefore(this.bot.id, signal.tokenId, this.bot.paper)) {
       return { action: 'skipped', reason: 'already entered this outcome once (re-entry disabled)', signal, latencyMs };

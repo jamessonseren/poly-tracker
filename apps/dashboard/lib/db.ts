@@ -93,6 +93,7 @@ export function ensureSchema(): Promise<void> {
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS run_started_at TIMESTAMPTZ`;
+    await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS deferred JSONB NOT NULL DEFAULT '[]'`;
   })();
   return schemaReady;
 }
@@ -120,6 +121,7 @@ export interface BotRow {
   run_started_at: string | null;
   live_cash: number | null;
   positions: PositionRow[];
+  deferred: DeferredRow[];
   updated_at: string;
 }
 
@@ -135,6 +137,19 @@ export interface PositionRow {
   unrealized: number;
   /** Unix ms kickoff; 0 / missing when unknown. */
   gameStartMs?: number;
+}
+
+/** Buy queued until near kickoff (DEFER_UNTIL_START_MS). */
+export interface DeferredRow {
+  tokenId: string;
+  outcome: string;
+  title: string;
+  eventSlug: string;
+  sourcePrice: number;
+  sourceWallet: string;
+  queuedAt: number;
+  readyAt: number;
+  gameStartMs: number;
 }
 
 export interface DailyRow {
@@ -172,7 +187,7 @@ export async function getBots(): Promise<BotRow[]> {
            b.balance, b.equity, b.start_balance, b.realized, b.unrealized,
            b.total_pnl, b.open_positions,
            COALESCE(b.run_started_at, t.started) AS run_started_at,
-           b.live_cash, b.positions, b.updated_at
+           b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred, b.updated_at
       FROM bot_state b
       LEFT JOIN (
         SELECT bot, MIN(at) AS started
@@ -193,7 +208,7 @@ export async function getBot(id: number): Promise<BotRow | null> {
            b.balance, b.equity, b.start_balance, b.realized, b.unrealized,
            b.total_pnl, b.open_positions,
            COALESCE(b.run_started_at, t.started) AS run_started_at,
-           b.live_cash, b.positions, b.updated_at
+           b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred, b.updated_at
       FROM bot_state b
       LEFT JOIN (
         SELECT bot, MIN(at) AS started
@@ -245,6 +260,7 @@ function normalizeBot(row: BotRow): BotRow {
     updated_at: toIso(row.updated_at) ?? row.updated_at,
     wallets: Array.isArray(row.wallets) ? row.wallets : [],
     positions: Array.isArray(row.positions) ? row.positions : [],
+    deferred: Array.isArray(row.deferred) ? row.deferred : [],
   };
 }
 

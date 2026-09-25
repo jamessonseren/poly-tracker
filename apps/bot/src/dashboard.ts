@@ -61,6 +61,21 @@ export interface DashboardBot {
     /** Unix ms kickoff; 0 / omitted when unknown. */
     gameStartMs?: number;
   }>;
+  /**
+   * Buys waiting for the pre-kickoff window (DEFER_UNTIL_START_MS).
+   * Empty when the bot enters immediately or has nothing queued.
+   */
+  deferred: Array<{
+    tokenId: string;
+    outcome: string;
+    title: string;
+    eventSlug: string;
+    sourcePrice: number;
+    sourceWallet: string;
+    queuedAt: number;
+    readyAt: number;
+    gameStartMs: number;
+  }>;
   /** Local-day buckets, oldest first. */
   daily: Array<{ day: string; realized: number; entries: number; spent: number }>;
 }
@@ -161,6 +176,7 @@ export class DashboardReporter {
           unrealized: p.unrealized,
           gameStartMs: kickoffs[i] ?? 0,
         })),
+        deferred: bot.copier.listDeferred(),
         daily: [...buckets.entries()]
           .sort((a, b) => (a[0] < b[0] ? -1 : 1))
           .map(([day, v]) => ({ day, ...v })),

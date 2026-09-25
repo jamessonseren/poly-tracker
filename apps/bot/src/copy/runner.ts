@@ -163,7 +163,7 @@ export class CopyRunner {
         wallets: bot.wallets,
         startBalance: bot.paperStartBalance,
       });
-      return {
+      const runtime: BotRuntime = {
         cfg: bot,
         ledger,
         tradeLog,
@@ -189,6 +189,8 @@ export class CopyRunner {
           },
         ),
       };
+      runtime.copier.setWakeHandler(() => this.enqueueDeferredFlush(runtime));
+      return runtime;
     });
 
     this.watcher = new OnChainWatcher(cfg.polygonRpcUrl, cfg.copyWallets, (signal) => this.enqueue(signal));
@@ -336,6 +338,21 @@ export class CopyRunner {
     this.queue = this.queue.then(() => this.handle(signal)).catch((err) => log.error('copy handler failed', err));
   }
 
+  /** Wake from a Copier timer: flush due deferred entries on the serial queue. */
+  private enqueueDeferredFlush(bot: BotRuntime): void {
+    this.queue = this.queue
+      .then(() => this.flushDeferredFor(bot))
+      .catch((err) => log.error(`[${bot.cfg.label}] deferred flush failed`, err));
+  }
+
+  private async flushDeferredFor(bot: BotRuntime): Promise<void> {
+    if (!this.isEnabled(bot)) return;
+    const decisions = await bot.copier.flushDeferred();
+    for (const decision of decisions) {
+      await this.recordDecision(bot, decision);
+    }
+  }
+
   private async handle(signal: CopySignal): Promise<void> {
     if (!this.modules.copy) return;
 
@@ -367,15 +384,22 @@ export class CopyRunner {
 
   private async handleForBot(bot: BotRuntime, signal: CopySignal, sourceHeld: number): Promise<void> {
     const decision = await bot.copier.handle(signal, sourceHeld);
+    await this.recordDecision(bot, decision);
+  }
+
+  /**
+   * Log / alert a decision already taken (live signal or deferred flush).
+   */
+  private async recordDecision(bot: BotRuntime, decision: CopyDecision): Promise<void> {
+    const signal = decision.signal;
     const label = walletLabel(signal.wallet, this.cfg);
     const market = await this.resolveMarket(signal.tokenId);
 
-    if (decision.action === 'skipped') {
-      log.info(`[${bot.cfg.label}] skip ${label} ${signal.side} @ ${(signal.price * 100).toFixed(1)}¢ — ${decision.reason}`);
-      // Skips are logged without a balance line: nothing moved, and the reason
-      // is the whole point of recording them.
+    if (decision.action === 'skipped' || decision.action === 'deferred') {
+      const kind = decision.action === 'deferred' ? 'defer' : 'skip';
+      log.info(`[${bot.cfg.label}] ${kind} ${label} ${signal.side} @ ${(signal.price * 100).toFixed(1)}¢ — ${decision.reason}`);
       bot.tradeLog.write({
-        action: 'SKIP',
+        action: decision.action === 'deferred' ? 'DEFER' : 'SKIP',
         outcome: market?.outcome ?? '?',
         market: market?.title ?? signal.tokenId.slice(0, 20),
         price: decision.fillPrice,
@@ -511,6 +535,13 @@ export class CopyRunner {
     if (this.cfg.copyWallets.length === 0) return;
 
     await this.reportHealth();
+
+    // Deferred entries arm their own timers, but also flush here so a missed
+    // wake (restart, clock skew) still clears within one mark tick.
+    for (const bot of this.bots) {
+      if (!this.isEnabled(bot) || bot.copier.deferredCount === 0) continue;
+      await this.flushDeferredFor(bot);
+    }
 
     const dueReconcile = force || Date.now() - this.lastReconcileAt >= RECONCILE_INTERVAL_MS;
     if (dueReconcile) {

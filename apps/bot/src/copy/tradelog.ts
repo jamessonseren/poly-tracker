@@ -8,7 +8,7 @@ import type { LedgerSnapshot, MarkedPosition } from './ledger.js';
 const log = logger('tradelog');
 
 export interface TradeLogEntry {
-  action: 'BUY' | 'SELL' | 'SKIP' | 'FAIL' | 'REDEEM';
+  action: 'BUY' | 'SELL' | 'SKIP' | 'FAIL' | 'REDEEM' | 'DEFER';
   outcome: string;
   market: string;
   /** Price we transacted at, or the book price for a skip. */
@@ -116,7 +116,7 @@ export class TradeLog {
    * out to columns that would all be empty.
    */
   write(entry: TradeLogEntry, snapshot?: LedgerSnapshot): void {
-    if (entry.action === 'SKIP') {
+    if (entry.action === 'SKIP' || entry.action === 'DEFER') {
       this.pushSkip(entry);
       return;
     }
@@ -273,7 +273,7 @@ export class TradeLog {
     this.pending = {
       key,
       line:
-        `${formatDateTime(Date.now())} ${'SKIP'.padEnd(6)} ${truncate(entry.outcome, 20).padEnd(20)} ` +
+        `${formatDateTime(Date.now())} ${entry.action.padEnd(6)} ${truncate(entry.outcome, 20).padEnd(20)} ` +
         `│ ${truncate(entry.market, 52)} │ ${entry.detail}` +
         (tags.length ? ` │ ${tags.join(' ')}` : ''),
       count: 1,

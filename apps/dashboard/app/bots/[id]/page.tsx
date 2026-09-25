@@ -83,6 +83,74 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
 
       <section className="card">
         <div className="card-head">
+          <h2>Pending until kickoff ({bot.deferred.length})</h2>
+          <span className="spacer" />
+          <span className="stamp">queued buys · enter near start</span>
+        </div>
+        {bot.deferred.length === 0 ? (
+          <div className="empty">No deferred entries waiting.</div>
+        ) : (
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Outcome</th>
+                  <th>Market</th>
+                  <th>Kickoff</th>
+                  <th>Buy window</th>
+                  <th className="r">Their price</th>
+                  <th>Source</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...bot.deferred]
+                  .sort((a, b) => a.readyAt - b.readyAt || a.gameStartMs - b.gameStartMs)
+                  .map((d) => {
+                    const url = eventUrl(d.eventSlug);
+                    const kick = untilKickoff(d.gameStartMs);
+                    const window = untilKickoff(d.readyAt);
+                    const windowOpen = d.readyAt <= Date.now();
+                    return (
+                      <tr key={d.tokenId}>
+                        <td>
+                          <span className="pill deferred">defer</span> {d.outcome}
+                        </td>
+                        <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {url ? (
+                            <a href={url} target="_blank" rel="noreferrer">
+                              {d.title}
+                            </a>
+                          ) : (
+                            d.title
+                          )}
+                        </td>
+                        <td
+                          style={{ color: kick === 'live' ? 'var(--up)' : 'var(--muted)', whiteSpace: 'nowrap' }}
+                          title={d.gameStartMs ? new Date(d.gameStartMs).toLocaleString() : undefined}
+                        >
+                          {kick}
+                        </td>
+                        <td
+                          style={{ color: windowOpen ? 'var(--up)' : 'var(--muted)', whiteSpace: 'nowrap' }}
+                          title={new Date(d.readyAt).toLocaleString()}
+                        >
+                          {windowOpen ? 'open' : `in ${window}`}
+                        </td>
+                        <td className="n">{cents(d.sourcePrice)}</td>
+                        <td className="mono" style={{ fontSize: 12, color: 'var(--muted)' }}>
+                          {shortAddress(d.sourceWallet)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
           <h2>Open positions ({bot.positions.length})</h2>
           <span className="spacer" />
           <span className="stamp">{signed(Number(bot.unrealized))} unrealised</span>

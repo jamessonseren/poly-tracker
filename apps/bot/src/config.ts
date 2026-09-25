@@ -105,6 +105,21 @@ export interface CopyBotConfig {
    */
   preGameOnly: boolean;
   /**
+   * Hold a qualifying entry until this many ms before kickoff, then buy.
+   *
+   * 0 = act on the signal immediately (default). Useful when the tracked wallet
+   * buys hours early and the book is flat until near start: cash stays free
+   * for nearer games instead of locking into early positions. Markets with no
+   * kickoff time are bought immediately. Pair with `preGameOnly` so a late
+   * flush cannot chase an in-play price.
+   */
+  deferUntilStartMs: number;
+  /**
+   * Cap on queued deferred entries. When full, a farther kickoff is dropped in
+   * favour of a sooner one; an even farther new signal is refused.
+   */
+  deferMaxPending: number;
+  /**
    * true = decide and log, place no real orders.
    *
    * Per bot, so a strategy that has proved itself on paper can be promoted to
@@ -542,6 +557,8 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     exitMode: pchoice('EXIT_MODE', 'manual' as 'auto' | 'manual', ['manual', 'auto']),
     takerOnly: pflag('TAKER_ONLY', false),
     preGameOnly: pflag('PREGAME_ONLY', false),
+    deferUntilStartMs: pnum('DEFER_UNTIL_START_MS', 0, 0, 7 * 24 * 3_600_000),
+    deferMaxPending: pnum('DEFER_MAX_PENDING', 8, 1, 100),
     // Defaults to paper, and stays paper unless a bot says otherwise. Real
     // money is never the fallback for a missing value.
     paper: pchoice('PAPER', 'true', ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off']) !== 'false',
