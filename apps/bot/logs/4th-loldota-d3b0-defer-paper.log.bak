@@ -1,0 +1,23 @@
+
+──── session start · PAPER · 2026-09-24 13:41 GMT-3 ────
+bot #20 · 4th-loldota-d3b0-defer · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xd3b0…329e
+
+──── session start · PAPER · 2026-09-24 13:45 GMT-3 ────
+bot #20 · 4th-loldota-d3b0-defer · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xd3b0…329e
+2026-09-24 13:45 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-09-24 13:47 GMT-3 ────
+bot #20 · 4th-loldota-d3b0-defer · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xd3b0…329e
+2026-09-24 13:47 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+2026-09-24 13:52 GMT-3 SKIP   Team Yandex          │ Dota 2: Team Yandex vs 1win - Game 2 Winner │ in-play — kicked off 82m ago (PREGAME_ONLY) │ token=73353909252638137655006053513877843845908988767414839435320192961223575874368 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e
+2026-09-24 13:52 GMT-3 SKIP   1win                 │ Dota 2: Team Yandex vs 1win - Game 2 Winner │ sell ignored (COPY_EXIT_MODE=manual) │ token=90016067034964601935610659342730745601671360235524998590729393756786436407829 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e  ×17 over 1m
+2026-09-24 13:52 GMT-3 SKIP   Team Yandex          │ Dota 2: Team Yandex vs 1win - Game 2 Winner │ in-play — kicked off 82m ago (PREGAME_ONLY) │ token=73353909252638137655006053513877843845908988767414839435320192961223575874368 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e
+2026-09-24 14:06 GMT-3 SKIP   Yellow Submarine     │ Dota 2: Yellow Submarine vs Team Lynx (BO3) - Europ… │ in-play — kicked off 127m ago (PREGAME_ONLY) │ token=46006706339258598179158723897618822613615420849424476719321548728318229855450 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e
+2026-09-24 14:06 GMT-3 SKIP   Team Lynx            │ Dota 2: Yellow Submarine vs Team Lynx (BO3) - Europ… │ sell ignored (COPY_EXIT_MODE=manual) │ token=73488554528047584594664469084069381822595412624385675246016752583482515736030 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e  ×9 over 1m
+2026-09-24 14:06 GMT-3 SKIP   Yellow Submarine     │ Dota 2: Yellow Submarine vs Team Lynx (BO3) - Europ… │ in-play — kicked off 127m ago (PREGAME_ONLY) │ token=46006706339258598179158723897618822613615420849424476719321548728318229855450 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e  ×2 over 1m
+2026-09-24 14:08 GMT-3 SKIP   Yellow Submarine     │ Dota 2: Yellow Submarine vs Team Lynx (BO3) - Europ… │ sell ignored (COPY_EXIT_MODE=manual) │ token=46006706339258598179158723897618822613615420849424476719321548728318229855450 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e  ×2 over 1m
+2026-09-24 14:08 GMT-3 SKIP   Team Lynx            │ Dota 2: Yellow Submarine vs Team Lynx (BO3) - Europ… │ they committed $90.00 in 15m, below its MIN_COPY_USD ($250) │ token=73488554528047584594664469084069381822595412624385675246016752583482515736030 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e
+2026-09-24 14:08 GMT-3 SKIP   Yellow Submarine     │ Dota 2: Yellow Submarine vs Team Lynx (BO3) - Europ… │ sell ignored (COPY_EXIT_MODE=manual) │ token=46006706339258598179158723897618822613615420849424476719321548728318229855450 src=0xd3b034d7bfb2473fb252d0414646d9786bac329e
+2026-09-24 14:47 GMT-3 MARK                                                                │ bal  $100.00 eq  $100.00 pnl  +$0.00 │ real +$0.00 · open +$0.00 · 0 positions · mark-to-market
+
+──── session start · PAPER · 2026-09-24 15:31 GMT-3 ────

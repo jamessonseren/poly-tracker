@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { getBots, getDaily, type DailyRow } from '@/lib/db';
-import { ago, feedHealth, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
+import { ago, feedHealth, fillDailyGaps, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
 import { BotPnlGrid } from './bot-pnl-grid';
 import { FeedBadge, ModeBadge } from './live-badge';
@@ -67,7 +67,7 @@ export default async function Overview({
   const filteredDaily = daily.filter((d) => filteredIds.has(d.bot));
 
   const byDay = aggregateDaily(filteredDaily);
-  const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const days = fillDailyGaps([...byDay.entries()], 30);
   const today = days.at(-1);
 
   const live = bots.filter((b) => b.paper === false);
@@ -164,7 +164,7 @@ export default async function Overview({
                       <td className={`n ${tone(Number(b.total_pnl))}`}>{signed(Number(b.total_pnl))}</td>
                       <td className={`n ${tone(ret)}`}>{pct(ret)}</td>
                       <td className="n">{runningDaysLabel(b.run_started_at)}</td>
-                      <td className={`n ${tone(t)}`}>{t === 0 ? '—' : signed(t)}</td>
+                      <td className={`n ${tone(t)}`}>{signed(t)}</td>
                       <td className={`n ${tone(Number(b.realized))}`}>{signed(Number(b.realized))}</td>
                       <td className="n">{b.open_positions}</td>
                       <td className="n">{pending === 0 ? '—' : pending}</td>

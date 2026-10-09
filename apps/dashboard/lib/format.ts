@@ -61,6 +61,36 @@ export function shortAddress(a: string): string {
 
 export const dayLabel = (day: string): string => day.slice(5).replace('-', '/');
 
+/** UTC calendar day as YYYY-MM-DD (matches bot_daily / ingest keys). */
+export function utcDayKey(ms = Date.now()): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Pad a sparse daily P&L series so every calendar day in the window is present.
+ * Days with no activity (bot stopped, no closes) show as 0 instead of vanishing.
+ */
+export function fillDailyGaps(
+  days: Array<[string, number]>,
+  windowDays = 30,
+  endMs = Date.now(),
+): Array<[string, number]> {
+  const byDay = new Map(days);
+  const end = utcDayKey(endMs);
+  // Walk backwards from end so DST/leap quirks don't matter — keys are UTC dates.
+  const endUtc = Date.UTC(
+    Number(end.slice(0, 4)),
+    Number(end.slice(5, 7)) - 1,
+    Number(end.slice(8, 10)),
+  );
+  const out: Array<[string, number]> = [];
+  for (let i = windowDays - 1; i >= 0; i--) {
+    const key = utcDayKey(endUtc - i * 86_400_000);
+    out.push([key, byDay.get(key) ?? 0]);
+  }
+  return out;
+}
+
 /** Whole days since a run started. Returns null when unknown. */
 export function runningDays(
   startedAt: string | Date | null | undefined,

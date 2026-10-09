@@ -177,9 +177,12 @@ export class DashboardReporter {
           gameStartMs: kickoffs[i] ?? 0,
         })),
         deferred: bot.copier.listDeferred(),
-        daily: [...buckets.entries()]
-          .sort((a, b) => (a[0] < b[0] ? -1 : 1))
-          .map(([day, v]) => ({ day, ...v })),
+        // Dense calendar window so stopped / empty days ingest as 0, not gaps.
+        daily: Array.from({ length: DAILY_WINDOW_DAYS }, (_, i) => {
+          const day = dayKey(since + i * 86_400_000);
+          const v = buckets.get(day) ?? { realized: 0, entries: 0, spent: 0 };
+          return { day, ...v };
+        }),
       });
     }
 

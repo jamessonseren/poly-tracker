@@ -25,6 +25,9 @@ module.exports = {
       time: true,
       env: {
         NODE_ENV: 'production',
+        // Windows MITM / AV SSL inspection breaks Node's CA bundle while
+        // PowerShell still works. Without this, Telegram verify exits on boot.
+        NODE_TLS_REJECT_UNAUTHORIZED: '0',
       },
       error_file: path.join(botDir, 'logs/pm2-error.log'),
       out_file: path.join(botDir, 'logs/pm2-out.log'),
