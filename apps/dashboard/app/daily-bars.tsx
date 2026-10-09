@@ -17,7 +17,7 @@ export function DailyBars({
   variant?: PnlChartVariant;
 }) {
   const uid = useId().replace(/:/g, '');
-  const wrapRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const [hover, setHover] = useState<number | null>(null);
 
   const points = useMemo(() => buildPoints(days), [days]);
@@ -66,12 +66,26 @@ export function DailyBars({
   const fillDownId = `chart-fill-down-${uid}`;
   const fillId = endVal >= 0 ? fillUpId : fillDownId;
 
+  /** Map pointer X → day index using the same geometry as the drawn series. */
   function onMove(clientX: number) {
-    const el = wrapRef.current;
+    const el = svgRef.current;
     if (!el || points.length === 0) return;
     const rect = el.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const idx = points.length === 1 ? 0 : Math.round(ratio * (points.length - 1));
+    if (rect.width <= 0) return;
+    // SVG stretches with preserveAspectRatio="none" — scale client → viewBox.
+    const svgX = ((clientX - rect.left) / rect.width) * w;
+
+    let idx: number;
+    if (points.length === 1) {
+      idx = 0;
+    } else if (isBar) {
+      // Bars occupy equal slots across the padded plot; pick the slot under the cursor.
+      idx = Math.floor((svgX - pad.l) / barSlot);
+      idx = Math.max(0, Math.min(points.length - 1, idx));
+    } else {
+      const t = (svgX - pad.l) / innerW;
+      idx = Math.round(Math.max(0, Math.min(1, t)) * (points.length - 1));
+    }
     setHover(idx);
   }
 
@@ -83,7 +97,7 @@ export function DailyBars({
   const tipFlip = tipY / h < 0.38 ? 'below' : 'above';
 
   return (
-    <div className="pnl-chart-wrap" ref={wrapRef}>
+    <div className="pnl-chart-wrap">
       <div className="pnl-chart-head">
         <span className="pnl-chart-label">{label}</span>
         {active && (
@@ -95,6 +109,7 @@ export function DailyBars({
 
       <div className="pnl-chart-canvas">
       <svg
+        ref={svgRef}
         className="pnl-chart"
         viewBox={`0 0 ${w} ${h}`}
         preserveAspectRatio="none"
