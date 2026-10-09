@@ -30,3 +30,25 @@ export function ModeBadge({ paper }: { paper: boolean }) {
   if (paper) return <span className="pill paper">paper</span>;
   return <LiveBadge />;
 }
+
+/** Bot process health from last snapshot age (online / stale / offline). */
+export function FeedBadge({
+  state,
+  label,
+  detail,
+}: {
+  state: 'online' | 'stale' | 'offline';
+  label: string;
+  detail?: string;
+}) {
+  return (
+    <span
+      className={`pill feed-${state}`}
+      title={detail ?? 'Inferred from the last dashboard snapshot the bot pushed'}
+    >
+      <span className="feed-dot" aria-hidden="true" />
+      {label}
+      {detail ? <span className="feed-detail">{detail}</span> : null}
+    </span>
+  );
+}

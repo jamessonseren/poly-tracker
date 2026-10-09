@@ -1,10 +1,10 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { getBots, getDaily, type DailyRow } from '@/lib/db';
-import { ago, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
+import { ago, feedHealth, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
 import { BotPnlGrid } from './bot-pnl-grid';
-import { ModeBadge } from './live-badge';
+import { FeedBadge, ModeBadge } from './live-badge';
 import { ModeFilter } from './mode-filter';
 import { PnlChartSection } from './pnl-chart-section';
 
@@ -80,14 +80,18 @@ export default async function Overview({
   for (const d of filteredDaily) if (d.day === todayKey) todayByBot.set(d.bot, Number(d.realized));
 
   const updated = bots.reduce((a, b) => (a > b.updated_at ? a : b.updated_at), bots[0]!.updated_at);
+  const feed = feedHealth(updated);
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Overview</h1>
+          <h1>
+            Overview{' '}
+            <FeedBadge state={feed.state} label={feed.label} detail={`updated ${ago(updated)}`} />
+          </h1>
           <p className="sub">
-            {filtered.length} of {bots.length} bots · {live.length} live, {paper.length} paper · updated{' '}
+            {filtered.length} of {bots.length} bots · {live.length} live, {paper.length} paper · last snapshot{' '}
             {ago(updated)}
           </p>
         </div>

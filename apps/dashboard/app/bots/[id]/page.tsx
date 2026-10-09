@@ -1,9 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getBot, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone, untilKickoff } from '@/lib/format';
+import { ago, cents, eventUrl, feedHealth, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone, untilKickoff } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
-import { ModeBadge } from '../../live-badge';
+import { FeedBadge, ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +19,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
 
   const [daily, trades] = await Promise.all([getDaily(30, bot.bot), getTradesForBot(bot.bot, 120)]);
   const days = daily.map((d) => [d.day, Number(d.realized)] as [string, number]);
+  const feed = feedHealth(bot.updated_at);
 
   const ret = Number(bot.start_balance) > 0 ? Number(bot.total_pnl) / Number(bot.start_balance) : 0;
   const entries = daily.reduce((s, d) => s + Number(d.entries), 0);
@@ -38,7 +39,8 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
       <h1>
         {bot.label}{' '}
         <ModeBadge paper={bot.paper} />{' '}
-        <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>
+        <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>{' '}
+        <FeedBadge state={feed.state} label={feed.label} detail={`updated ${ago(bot.updated_at)}`} />
       </h1>
       <p className="sub">
         slot {bot.bot} · {bot.mode} · {runningDaysLabel(bot.run_started_at)} running · updated{' '}

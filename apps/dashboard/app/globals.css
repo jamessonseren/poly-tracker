@@ -524,6 +524,61 @@ td a:hover {
   border-color: var(--rule);
 }
 
+.pill.feed-online,
+.pill.feed-stale,
+.pill.feed-offline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+}
+
+.pill.feed-online {
+  background: var(--up-soft);
+  color: var(--up);
+  border-color: rgba(52, 211, 153, 0.22);
+}
+
+.pill.feed-stale {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.28);
+}
+
+.pill.feed-offline {
+  background: var(--down-soft);
+  color: var(--down);
+  border-color: rgba(248, 113, 113, 0.2);
+}
+
+.feed-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 0 currentColor;
+}
+
+.pill.feed-online .feed-dot {
+  animation: feed-pulse 1.8s ease-out infinite;
+}
+
+@keyframes feed-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+  70% { box-shadow: 0 0 0 6px rgba(52, 211, 153, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+
+.feed-detail {
+  color: inherit;
+  opacity: 0.72;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .pill.filled {
   background: var(--up-soft);
   color: var(--up);

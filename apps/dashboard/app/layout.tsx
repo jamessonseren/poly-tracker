@@ -1,7 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import './globals.css';
+import { getMeta } from '@/lib/db';
+import { ago, feedHealth } from '@/lib/format';
+import { FeedBadge } from './live-badge';
 import { PushToggle } from './push-toggle';
+
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: 'poly-bot',
@@ -14,7 +20,17 @@ export const viewport: Viewport = {
   themeColor: '#09090b',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  let feed = feedHealth(null);
+  let detail: string | undefined;
+  try {
+    const snap = await getMeta<{ at: number }>('last_snapshot');
+    feed = feedHealth(snap?.at ?? null);
+    if (snap?.at) detail = `last push ${ago(snap.at)}`;
+  } catch {
+    // DB down — leave offline; page body will explain.
+  }
+
   return (
     <html lang="en" className="dark">
       <body>
@@ -40,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <Link href="/trades">Trades</Link>
             </nav>
             <span className="spacer" />
+            <FeedBadge state={feed.state} label={feed.label} detail={detail} />
             <PushToggle />
           </div>
         </header>

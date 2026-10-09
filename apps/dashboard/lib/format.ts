@@ -29,6 +29,32 @@ export function ago(iso: string | number): string {
   return `${Math.floor(h / 24)}d ago`;
 }
 
+/**
+ * Process health inferred from the last dashboard snapshot.
+ *
+ * The bot posts about every 2 minutes. Fresh = running; a gap means the host
+ * stopped pushing (crash, PM2 down, network). Not a substitute for PM2 itself,
+ * but the only signal the dashboard can see.
+ */
+export type FeedState = 'online' | 'stale' | 'offline';
+
+/** Online under 5m; stale under 15m; offline after that (or never). */
+export function feedHealth(
+  updatedAt: string | number | null | undefined,
+  now = Date.now(),
+): { state: FeedState; ageMs: number | null; label: string } {
+  if (updatedAt == null || updatedAt === '') {
+    return { state: 'offline', ageMs: null, label: 'no snapshot' };
+  }
+  const ageMs = now - new Date(updatedAt).getTime();
+  if (!Number.isFinite(ageMs) || ageMs < 0) {
+    return { state: 'offline', ageMs: null, label: 'unknown' };
+  }
+  if (ageMs < 5 * 60_000) return { state: 'online', ageMs, label: 'online' };
+  if (ageMs < 15 * 60_000) return { state: 'stale', ageMs, label: 'stale' };
+  return { state: 'offline', ageMs, label: 'offline' };
+}
+
 export function shortAddress(a: string): string {
   return a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
 }
