@@ -65,8 +65,8 @@ export default async function WalletsPage() {
           <h1>Wallet analysis</h1>
           <p className="sub">
             {all.length} wallets screened {generated} · graded the way this bot trades: $1 flat,{' '}
-            {model.pregameOnly ? 'pregame only' : 'any time'}
-            {model.deferMs > 0 ? `, bought ${model.deferMs / 60_000}m before kickoff` : ''}, {model.slipCents}¢ slippage,
+            {model.pregameOnly ? 'pregame only' : 'pregame and in-play'}
+            {model.deferMs > 0 ? `, early buys held to ${model.deferMs / 60_000}m before kickoff` : ''}, {model.slipCents}¢ slippage,
             held to settlement
           </p>
         </div>
@@ -327,8 +327,8 @@ export default async function WalletsPage() {
           <span className="stamp">leaderboard rank first</span>
         </div>
         <p className="wa-note">
-          Leaderboard profit measures position size, maker rebates and in-play skill — none of which a flat $1 pregame
-          copier inherits. Compare the two P&amp;L columns.
+          Leaderboard profit measures position size and maker rebates — neither of which a flat $1 copier arriving
+          a second late inherits. Compare the two P&amp;L columns.
         </p>
         <div className="scroll">
           <table className="wa-table">
@@ -514,7 +514,7 @@ export default async function WalletsPage() {
             <dd>MAX_OPEN_POSITIONS, daily spend limit, defer-queue cap and book depth — entry counts are an upper bound</dd>
             <dt>Refresh</dt>
             <dd>
-              analyze-targets --pregame --defer=900000 → export-wallet-analysis → redeploy (see docs/WALLET-RANKING.md)
+              analyze-targets --defer=900000 → export-wallet-analysis → redeploy (see docs/WALLET-RANKING.md)
             </dd>
           </dl>
         </div>

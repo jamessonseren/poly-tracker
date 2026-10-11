@@ -4,7 +4,7 @@
  * The numbers come from `data/wallet-screening.json`, exported from an
  * analyze-targets run by `apps/bot/src/scripts/export-wallet-analysis.ts`. They
  * are a replay of the copier's gates over 90 days of each wallet's fills, not a
- * leaderboard: flat $1, pregame only, deferred to near kickoff, slipped, held to
+ * leaderboard: flat $1, early entries deferred to near kickoff, slipped, held to
  * settlement.
  *
  * The grade and the pros / cons are derived here from those numbers by fixed
@@ -86,8 +86,8 @@ export interface Screening {
 
 export const SCREENING = raw as unknown as Screening;
 
-/** Measured on our own paper fills since pregame mode began (268 fills). */
-export const MEASURED_SLIP = { medianCents: 1.0, p90Cents: 1.14, fills: 268, since: '2026-09-24' };
+/** Measured on every fill the bot has made, pregame and in-play, paper and live. */
+export const MEASURED_SLIP = { medianCents: 1.0, p90Cents: 2.13, fills: 1365, since: '2026-08-20' };
 
 export type Grade = 'A' | 'B' | 'watch' | 'reject' | 'dormant';
 
@@ -146,7 +146,7 @@ function classify(w: ScreenedWallet, b: BestRow | null, idle: number): { grade: 
   if (idle > DORMANT_DAYS) return { grade: 'dormant', reason: `Stopped trading ${Math.floor(idle)} days ago` };
   if (!b) {
     const flow = w.unfiltered?.perMonth ?? 0;
-    return { grade: 'reject', reason: `Only ${flow.toFixed(flow < 10 ? 1 : 0)} pregame entries/mo — trades in-play` };
+    return { grade: 'reject', reason: `Only ${flow.toFixed(flow < 10 ? 1 : 0)} entries/mo after the bot's filters` };
   }
   if (w.spanDays < 30) {
     return b.roi1 > 0
@@ -188,7 +188,7 @@ function consOf(w: ScreenedWallet, b: BestRow | null, idle: number): string[] {
   if (idle > DORMANT_DAYS) out.push(`Silent for ${Math.floor(idle)} days`);
   if (w.truncated) out.push('History truncated');
   if (!b) {
-    out.push(`${(w.unfiltered?.perMonth ?? 0).toFixed(1)} pregame entries/mo`);
+    out.push(`${(w.unfiltered?.perMonth ?? 0).toFixed(1)} entries/mo`);
     return out;
   }
   if (w.spanDays < 30) out.push(`${Math.round(w.spanDays)}-day track record`);
@@ -289,7 +289,7 @@ function actionFor(
   if (wallets.length > 1) return { label: 'Consensus — judge on paper', tone: 'muted' };
   const a = graded[0];
   if (!a || !model) return { label: 'Not screened', tone: 'muted' };
-  if (model.perMonth < 5) return { label: 'Disable or allow in-play', tone: 'bad' };
+  if (model.perMonth < 5) return { label: 'Disable — almost never trades', tone: 'bad' };
   if (model.roi1 <= 0) return { label: 'Disable — negative at this filter', tone: 'bad' };
   if (a.grade === 'reject') return { label: 'Probation', tone: 'warn' };
   // Enough paper to compare, and it is running far below the model.
