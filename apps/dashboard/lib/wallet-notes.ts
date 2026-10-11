@@ -56,4 +56,7 @@ export const DROPPED: DroppedBot[] = [
   { slot: 14, label: '4th-lol-f23c', wallet: '0xf23c5bc7b547867eb6532920144562718aa49f81', stoppedAt: '2026-09-23', why: 'Losing', result: '−$9.28' },
   { slot: 16, label: '5th-lol-tarot-10ef', wallet: '0x10ef48324b3ebc06d9137794c70285e8e37a7d7b', stoppedAt: '2026-09-23', why: 'Worst paper bot', result: '−$27' },
   { slot: 17, label: '5th-lol-johnb-3186', wallet: '0x31864feb9d25dee93728c6225ba891530967e9ca', stoppedAt: '2026-09-23', why: 'Losing', result: '−$7.43' },
+  { slot: 2, label: 'consensus3-fast', wallet: '0x292f242d62653d674ffbb5a0782f035069067fc2', stoppedAt: '2026-10-11', why: 'A voter stopped trading; no entries since 09-24', result: '≈ $0' },
+  { slot: 4, label: '3rd-hold-soccer-c72', wallet: '0xc72d7dcdb23597d143a83536fb97b1d7db7efc21', stoppedAt: '2026-10-11', why: 'Source stopped trading 09-15', result: '≈ $0' },
+  { slot: 5, label: '3rd-hold-soccer-04d', wallet: '0x04d5524a0a5af2eca6e39e03defc261d42fe66d8', stoppedAt: '2026-10-11', why: 'Source stopped trading 09-07', result: '≈ $0' },
 ];
