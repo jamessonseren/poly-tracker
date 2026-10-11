@@ -98,7 +98,7 @@ a:hover {
 .topbar-inner {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 0 20px;
+  padding: 0 10px;
   display: flex;
   align-items: center;
   gap: 22px;
@@ -293,7 +293,7 @@ button.mode-filter-btn[data-active='true'] {
 main {
   max-width: 1180px;
   margin: 0 auto;
-  padding: 28px 20px 72px;
+  padding: 28px 10px 72px;
 }
 
 h1 {
@@ -879,6 +879,7 @@ td a:hover {
 @media (max-width: 640px) {
   .topbar-inner {
     gap: 10px;
+    padding: 0 6px;
   }
 
   .nav a {
@@ -886,7 +887,7 @@ td a:hover {
   }
 
   main {
-    padding: 18px 14px 56px;
+    padding: 18px 6px 56px;
   }
 
   .tile .v {
