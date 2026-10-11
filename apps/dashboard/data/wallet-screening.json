@@ -1,0 +1,8252 @@
+{
+ "generatedAt": "2026-10-11T06:02:01.941Z",
+ "source": "screening-2026-10-11-pregame.json",
+ "model": {
+  "days": 90,
+  "slipCents": 1,
+  "maxBuyPrice": 0.9,
+  "pregameOnly": true,
+  "deferMs": 900000,
+  "maxSlipCents": 5
+ },
+ "wallets": [
+  {
+   "address": "0x6ac5bb06a9eb05641fd5e82640268b92f3ab4b6e",
+   "name": "fortnitethegoat667",
+   "leaderboard": {
+    "rank": 1,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 853918.24,
+    "pnl30dPct": 3.1,
+    "winRatePct": 50,
+    "avgBet": 3085.63,
+    "volume30d": 54603548.23,
+    "clv": 0.5,
+    "ageDays": 322
+   },
+   "spanDays": 67.5,
+   "firstFillAt": 1785862682000,
+   "lastFillAt": 1791643975000,
+   "fills": 26389,
+   "truncated": false,
+   "leagueMix": "lol 40% · cs2 32% · dota2 9% · other 5%",
+   "soldShare": 0.0288,
+   "unfiltered": {
+    "perMonth": 576.5,
+    "resolved": 1279,
+    "roi1": -0.0351,
+    "takerShare": 0.122
+   },
+   "best": {
+    "minUsd": 10000,
+    "perMonth": 100.1,
+    "resolved": 222,
+    "winRate": 0.5541,
+    "roi1": -0.0439,
+    "roi2": -0.0612,
+    "breakeven": 0,
+    "ci": [
+     -0.1655,
+     0.0742
+    ],
+    "firstHalf": -0.0904,
+    "secondHalf": 0.0026,
+    "drawdown": 21.48,
+    "lossStreak": 6,
+    "topTradeShare": 0.0311,
+    "medPrice": 0.54,
+    "monthlyProfit": -4.4
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 576.5,
+     "resolved": 1279,
+     "roi1": -0.0351,
+     "ci": [
+      -0.1008,
+      0.0271
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 438.6,
+     "resolved": 973,
+     "roi1": -0.0299,
+     "ci": [
+      -0.1029,
+      0.0437
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 382.7,
+     "resolved": 849,
+     "roi1": -0.0275,
+     "ci": [
+      -0.1044,
+      0.0458
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 336.7,
+     "resolved": 747,
+     "roi1": -0.0307,
+     "ci": [
+      -0.11,
+      0.0473
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 289.4,
+     "resolved": 642,
+     "roi1": -0.0554,
+     "ci": [
+      -0.1374,
+      0.0281
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 231.7,
+     "resolved": 514,
+     "roi1": -0.0623,
+     "ci": [
+      -0.1517,
+      0.0316
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 159.6,
+     "resolved": 354,
+     "roi1": -0.0767,
+     "ci": [
+      -0.1775,
+      0.0295
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 100.1,
+     "resolved": 222,
+     "roi1": -0.0439,
+     "ci": [
+      -0.1655,
+      0.0742
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.022
+  },
+  {
+   "address": "0x5fdd66ffd0325d4e8d1d86fbec50caa31770a747",
+   "name": "juice-fruit",
+   "leaderboard": {
+    "rank": 2,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 585701.9,
+    "pnl30dPct": 26.99,
+    "winRatePct": 70.97,
+    "avgBet": 4411.47,
+    "volume30d": 4950271.16,
+    "clv": -0.7,
+    "ageDays": 275
+   },
+   "spanDays": 7.6,
+   "firstFillAt": 1791042486000,
+   "lastFillAt": 1791653625000,
+   "fills": 498,
+   "truncated": false,
+   "leagueMix": "cs2 78% · other 13% · cfb 4% · epl 4%",
+   "soldShare": 0.08,
+   "unfiltered": {
+    "perMonth": 92.4,
+    "resolved": 23,
+    "roi1": 0.0707,
+    "takerShare": 0.7391
+   },
+   "best": {
+    "minUsd": 10000,
+    "perMonth": 84.3,
+    "resolved": 21,
+    "winRate": 0.619,
+    "roi1": 0.1067,
+    "roi2": 0.0849,
+    "breakeven": 6.36,
+    "ci": [
+     -0.3234,
+     0.5375
+    ],
+    "firstHalf": 0.2705,
+    "secondHalf": -0.0421,
+    "drawdown": 4.32,
+    "lossStreak": 4,
+    "topTradeShare": 0.2708,
+    "medPrice": 0.625,
+    "monthlyProfit": 9
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 92.4,
+     "resolved": 23,
+     "roi1": 0.0707,
+     "ci": [
+      -0.3117,
+      0.4806
+     ],
+     "breakeven": 4.6
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 92.4,
+     "resolved": 23,
+     "roi1": 0.0707,
+     "ci": [
+      -0.3062,
+      0.5153
+     ],
+     "breakeven": 4.6
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 92.4,
+     "resolved": 23,
+     "roi1": 0.0707,
+     "ci": [
+      -0.3105,
+      0.4927
+     ],
+     "breakeven": 4.6
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 88.4,
+     "resolved": 22,
+     "roi1": 0.0567,
+     "ci": [
+      -0.3723,
+      0.4796
+     ],
+     "breakeven": 3.83
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 88.4,
+     "resolved": 22,
+     "roi1": 0.0567,
+     "ci": [
+      -0.3359,
+      0.5048
+     ],
+     "breakeven": 3.83
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 88.4,
+     "resolved": 22,
+     "roi1": 0.0567,
+     "ci": [
+      -0.3445,
+      0.4618
+     ],
+     "breakeven": 3.83
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 88.4,
+     "resolved": 22,
+     "roi1": 0.0567,
+     "ci": [
+      -0.3577,
+      0.4948
+     ],
+     "breakeven": 3.83
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 84.3,
+     "resolved": 21,
+     "roi1": 0.1067,
+     "ci": [
+      -0.3234,
+      0.5375
+     ],
+     "breakeven": 6.36
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0xf68a281980f8c13828e84e147e3822381d6e5b1b",
+   "name": "Nooserac",
+   "leaderboard": {
+    "rank": 3,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 532741.99,
+    "pnl30dPct": 5.11,
+    "winRatePct": 60.31,
+    "avgBet": 1211.44,
+    "volume30d": 21742171.85,
+    "clv": 0.9,
+    "ageDays": 613
+   },
+   "spanDays": 90,
+   "firstFillAt": 1783923233000,
+   "lastFillAt": 1791692280000,
+   "fills": 23980,
+   "truncated": false,
+   "leagueMix": "other 43% · mlb 10% · nfl 9% · nhl 9%",
+   "soldShare": 0.01,
+   "unfiltered": {
+    "perMonth": 586.6,
+    "resolved": 1352,
+    "roi1": -0.0313,
+    "takerShare": 0.301
+   },
+   "best": {
+    "minUsd": 2000,
+    "perMonth": 214.5,
+    "resolved": 612,
+    "winRate": 0.5458,
+    "roi1": 0.0209,
+    "roi2": 0.0004,
+    "breakeven": 2.02,
+    "ci": [
+     -0.0606,
+     0.1029
+    ],
+    "firstHalf": -0.0175,
+    "secondHalf": 0.0594,
+    "drawdown": 20.41,
+    "lossStreak": 8,
+    "topTradeShare": 0.0138,
+    "medPrice": 0.505,
+    "monthlyProfit": 4.49
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 586.6,
+     "resolved": 1352,
+     "roi1": -0.0313,
+     "ci": [
+      -0.1233,
+      0.0824
+     ],
+     "breakeven": 0.44
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 383.6,
+     "resolved": 964,
+     "roi1": -0.0033,
+     "ci": [
+      -0.0785,
+      0.0826
+     ],
+     "breakeven": 0.87
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 332.2,
+     "resolved": 866,
+     "roi1": -0.0017,
+     "ci": [
+      -0.0824,
+      0.0828
+     ],
+     "breakeven": 0.93
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 295.3,
+     "resolved": 799,
+     "roi1": 0.0122,
+     "ci": [
+      -0.0695,
+      0.1038
+     ],
+     "breakeven": 1.48
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 260.8,
+     "resolved": 731,
+     "roi1": -0.0044,
+     "ci": [
+      -0.0801,
+      0.0755
+     ],
+     "breakeven": 0.8
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 214.5,
+     "resolved": 612,
+     "roi1": 0.0209,
+     "ci": [
+      -0.0606,
+      0.1029
+     ],
+     "breakeven": 2.02
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 114.7,
+     "resolved": 329,
+     "roi1": -0.0428,
+     "ci": [
+      -0.1441,
+      0.0523
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 36.9,
+     "resolved": 107,
+     "roi1": -0.0193,
+     "ci": [
+      -0.1794,
+      0.1341
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.098
+  },
+  {
+   "address": "0x292f242d62653d674ffbb5a0782f035069067fc2",
+   "name": "jackpeter888",
+   "leaderboard": null,
+   "spanDays": 80.7,
+   "firstFillAt": 1784725908000,
+   "lastFillAt": 1788704271000,
+   "fills": 7392,
+   "truncated": false,
+   "leagueMix": "lol 100%",
+   "soldShare": 0.4582,
+   "unfiltered": {
+    "perMonth": 0.4,
+    "resolved": 1,
+    "roi1": -1,
+    "takerShare": 0
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": null
+  },
+  {
+   "address": "0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23",
+   "name": null,
+   "leaderboard": null,
+   "spanDays": 88.4,
+   "firstFillAt": 1784058944000,
+   "lastFillAt": 1791634272000,
+   "fills": 3666,
+   "truncated": false,
+   "leagueMix": "cs2 52% · dota2 29% · lol 14% · wnba 5%",
+   "soldShare": 0.1203,
+   "unfiltered": {
+    "perMonth": 7.2,
+    "resolved": 21,
+    "roi1": 0.0173,
+    "takerShare": 0.3333
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 7.2,
+     "resolved": 21,
+     "roi1": 0.0173,
+     "ci": [
+      -0.3506,
+      0.403
+     ],
+     "breakeven": 2
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 6.9,
+     "resolved": 20,
+     "roi1": 0.0682,
+     "ci": [
+      -0.2872,
+      0.4223
+     ],
+     "breakeven": 4.96
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 5.9,
+     "resolved": 17,
+     "roi1": 0.0067,
+     "ci": [
+      -0.4317,
+      0.4383
+     ],
+     "breakeven": 1.37
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 5.5,
+     "resolved": 16,
+     "roi1": 0.0696,
+     "ci": [
+      -0.3593,
+      0.504
+     ],
+     "breakeven": 4.88
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 5.2,
+     "resolved": 15,
+     "roi1": 0.1409,
+     "ci": [
+      -0.2966,
+      0.5608
+     ],
+     "breakeven": 8.87
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 4.5,
+     "resolved": 13,
+     "roi1": 0.3173,
+     "ci": [
+      -0.1218,
+      0.7227
+     ],
+     "breakeven": 18.83
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 2.8,
+     "resolved": 8,
+     "roi1": 0.6323,
+     "ci": [
+      0.0951,
+      1.0594
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 1,
+     "resolved": 3,
+     "roi1": 0.5123,
+     "ci": [
+      0.3423,
+      0.7241
+     ],
+     "breakeven": 25
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0xb589734f08a5b12a7b6f30b782a5deeace3f91e3",
+   "name": "vananal0318",
+   "leaderboard": null,
+   "spanDays": 87.8,
+   "firstFillAt": 1784112907000,
+   "lastFillAt": 1791457478000,
+   "fills": 5541,
+   "truncated": false,
+   "leagueMix": "lol 71% · other 19% · dota2 10%",
+   "soldShare": 0.2673,
+   "unfiltered": {
+    "perMonth": 7.3,
+    "resolved": 21,
+    "roi1": 0.3908,
+    "takerShare": 0.7619
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 7.3,
+     "resolved": 21,
+     "roi1": 0.3908,
+     "ci": [
+      -0.0604,
+      0.8777
+     ],
+     "breakeven": 19.34
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 5.9,
+     "resolved": 17,
+     "roi1": 0.3767,
+     "ci": [
+      -0.1432,
+      0.9719
+     ],
+     "breakeven": 18.21
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 5.9,
+     "resolved": 17,
+     "roi1": 0.3767,
+     "ci": [
+      -0.1544,
+      0.9896
+     ],
+     "breakeven": 18.21
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 5.9,
+     "resolved": 17,
+     "roi1": 0.3767,
+     "ci": [
+      -0.1472,
+      0.972
+     ],
+     "breakeven": 18.21
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 5.5,
+     "resolved": 16,
+     "roi1": 0.4627,
+     "ci": [
+      -0.0524,
+      1.0744
+     ],
+     "breakeven": 22.49
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 4.2,
+     "resolved": 12,
+     "roi1": 0.5025,
+     "ci": [
+      -0.1574,
+      1.2454
+     ],
+     "breakeven": 23.5
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 1.7,
+     "resolved": 5,
+     "roi1": 0.6496,
+     "ci": [
+      0.355,
+      0.9012
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0556
+  },
+  {
+   "address": "0xc72d7dcdb23597d143a83536fb97b1d7db7efc21",
+   "name": null,
+   "leaderboard": null,
+   "spanDays": 78,
+   "firstFillAt": 1784956240000,
+   "lastFillAt": 1789497849000,
+   "fills": 3507,
+   "truncated": false,
+   "leagueMix": "other 70% · mls 21% · lal 8% · ucl 1%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 50.7,
+    "resolved": 130,
+    "roi1": 0.1885,
+    "takerShare": 0.3615
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 50.7,
+    "resolved": 130,
+    "winRate": 0.6538,
+    "roi1": 0.1885,
+    "roi2": 0.1659,
+    "breakeven": 10.8,
+    "ci": [
+     0.0337,
+     0.3567
+    ],
+    "firstHalf": 0.1379,
+    "secondHalf": 0.2392,
+    "drawdown": 6.45,
+    "lossStreak": 4,
+    "topTradeShare": 0.042,
+    "medPrice": 0.545,
+    "monthlyProfit": 9.56
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 50.7,
+     "resolved": 130,
+     "roi1": 0.1885,
+     "ci": [
+      0.0337,
+      0.3567
+     ],
+     "breakeven": 10.8
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 42.9,
+     "resolved": 110,
+     "roi1": 0.1734,
+     "ci": [
+      0.0044,
+      0.3438
+     ],
+     "breakeven": 10.27
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 40.2,
+     "resolved": 103,
+     "roi1": 0.133,
+     "ci": [
+      -0.0371,
+      0.3108
+     ],
+     "breakeven": 8.2
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 37.8,
+     "resolved": 97,
+     "roi1": 0.102,
+     "ci": [
+      -0.0786,
+      0.2828
+     ],
+     "breakeven": 6.57
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 35.1,
+     "resolved": 90,
+     "roi1": 0.1202,
+     "ci": [
+      -0.0637,
+      0.2978
+     ],
+     "breakeven": 7.68
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 31.6,
+     "resolved": 81,
+     "roi1": 0.1122,
+     "ci": [
+      -0.0724,
+      0.2966
+     ],
+     "breakeven": 7.26
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 23.4,
+     "resolved": 60,
+     "roi1": 0.1892,
+     "ci": [
+      -0.0241,
+      0.4099
+     ],
+     "breakeven": 11.55
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 14,
+     "resolved": 36,
+     "roi1": 0.2213,
+     "ci": [
+      -0.0445,
+      0.4845
+     ],
+     "breakeven": 13.15
+    }
+   ],
+   "deferSkipShare": 0.1583
+  },
+  {
+   "address": "0x04d5524a0a5af2eca6e39e03defc261d42fe66d8",
+   "name": null,
+   "leaderboard": null,
+   "spanDays": 87,
+   "firstFillAt": 1784179612000,
+   "lastFillAt": 1788740979000,
+   "fills": 44361,
+   "truncated": false,
+   "leagueMix": "other 73% · mls 27%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 67.5,
+    "resolved": 193,
+    "roi1": 0.0374,
+    "takerShare": 0.3575
+   },
+   "best": {
+    "minUsd": 10000,
+    "perMonth": 54.2,
+    "resolved": 155,
+    "winRate": 0.5419,
+    "roi1": 0.0677,
+    "roi2": 0.0462,
+    "breakeven": 4.3,
+    "ci": [
+     -0.0901,
+     0.2216
+    ],
+    "firstHalf": 0.1244,
+    "secondHalf": 0.0117,
+    "drawdown": 9.39,
+    "lossStreak": 6,
+    "topTradeShare": 0.028,
+    "medPrice": 0.504,
+    "monthlyProfit": 3.67
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 67.5,
+     "resolved": 193,
+     "roi1": 0.0374,
+     "ci": [
+      -0.1167,
+      0.1853
+     ],
+     "breakeven": 2.78
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 66.8,
+     "resolved": 191,
+     "roi1": 0.0288,
+     "ci": [
+      -0.1188,
+      0.1743
+     ],
+     "breakeven": 2.39
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 66.5,
+     "resolved": 190,
+     "roi1": 0.0252,
+     "ci": [
+      -0.1293,
+      0.1777
+     ],
+     "breakeven": 2.21
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 65.4,
+     "resolved": 187,
+     "roi1": 0.0256,
+     "ci": [
+      -0.1247,
+      0.1717
+     ],
+     "breakeven": 2.23
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 64.4,
+     "resolved": 184,
+     "roi1": 0.0339,
+     "ci": [
+      -0.123,
+      0.1866
+     ],
+     "breakeven": 2.62
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 63.7,
+     "resolved": 182,
+     "roi1": 0.031,
+     "ci": [
+      -0.1208,
+      0.1803
+     ],
+     "breakeven": 2.49
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 59.8,
+     "resolved": 171,
+     "roi1": 0.0341,
+     "ci": [
+      -0.1128,
+      0.1843
+     ],
+     "breakeven": 2.64
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 54.2,
+     "resolved": 155,
+     "roi1": 0.0677,
+     "ci": [
+      -0.0901,
+      0.2216
+     ],
+     "breakeven": 4.3
+    }
+   ],
+   "deferSkipShare": 0.0355
+  },
+  {
+   "address": "0x8c0b024c17831a0dde038547b7e791ae6a0d7aa5",
+   "name": "THEHIGHLIFE",
+   "leaderboard": {
+    "rank": 6,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 346321.95,
+    "pnl30dPct": 10.77,
+    "winRatePct": 80.35,
+    "avgBet": 442.33,
+    "volume30d": 6815438.59,
+    "clv": 2.2,
+    "ageDays": 343
+   },
+   "spanDays": 89.1,
+   "firstFillAt": 1783996027000,
+   "lastFillAt": 1791648528000,
+   "fills": 27821,
+   "truncated": false,
+   "leagueMix": "lol 44% · other 28% · cs2 14% · dota2 7%",
+   "soldShare": 0.1369,
+   "unfiltered": {
+    "perMonth": 67.3,
+    "resolved": 197,
+    "roi1": 0.1145,
+    "takerShare": 0.2081
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 67.3,
+    "resolved": 197,
+    "winRate": 0.4822,
+    "roi1": 0.1145,
+    "roi2": 0.0828,
+    "breakeven": 5.11,
+    "ci": [
+     -0.0722,
+     0.3206
+    ],
+    "firstHalf": 0.1916,
+    "secondHalf": 0.0382,
+    "drawdown": 10.14,
+    "lossStreak": 10,
+    "topTradeShare": 0.1014,
+    "medPrice": 0.44,
+    "monthlyProfit": 7.7
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 67.3,
+     "resolved": 197,
+     "roi1": 0.1145,
+     "ci": [
+      -0.0722,
+      0.3206
+     ],
+     "breakeven": 5.11
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 60.4,
+     "resolved": 177,
+     "roi1": 0.0826,
+     "ci": [
+      -0.1154,
+      0.3155
+     ],
+     "breakeven": 3.89
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 56,
+     "resolved": 164,
+     "roi1": 0.0458,
+     "ci": [
+      -0.158,
+      0.2716
+     ],
+     "breakeven": 2.52
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 49.9,
+     "resolved": 146,
+     "roi1": 0.0715,
+     "ci": [
+      -0.151,
+      0.3302
+     ],
+     "breakeven": 3.34
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 45.4,
+     "resolved": 133,
+     "roi1": 0.0656,
+     "ci": [
+      -0.1708,
+      0.3389
+     ],
+     "breakeven": 3.08
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 37.9,
+     "resolved": 111,
+     "roi1": -0.0083,
+     "ci": [
+      -0.2029,
+      0.2007
+     ],
+     "breakeven": 0.63
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 22.5,
+     "resolved": 66,
+     "roi1": -0.0145,
+     "ci": [
+      -0.2602,
+      0.2314
+     ],
+     "breakeven": 0.29
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 6.1,
+     "resolved": 18,
+     "roi1": -0.0261,
+     "ci": [
+      -0.4943,
+      0.4357
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0857
+  },
+  {
+   "address": "0xd3b034d7bfb2473fb252d0414646d9786bac329e",
+   "name": "Sunshine.Smile",
+   "leaderboard": {
+    "rank": 29,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 68810.94,
+    "pnl30dPct": 1.36,
+    "winRatePct": 44.41,
+    "avgBet": 524.06,
+    "volume30d": 10253357.64,
+    "clv": -2.2,
+    "ageDays": 284
+   },
+   "spanDays": 89.6,
+   "firstFillAt": 1783955207000,
+   "lastFillAt": 1791669106000,
+   "fills": 20646,
+   "truncated": false,
+   "leagueMix": "lol 76% · dota2 17% · cs2 7%",
+   "soldShare": 0.0407,
+   "unfiltered": {
+    "perMonth": 14.3,
+    "resolved": 42,
+    "roi1": -0.1467,
+    "takerShare": 0.7857
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 14.3,
+     "resolved": 42,
+     "roi1": -0.1467,
+     "ci": [
+      -0.4135,
+      0.1372
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 14.3,
+     "resolved": 42,
+     "roi1": -0.1457,
+     "ci": [
+      -0.416,
+      0.1472
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 13.9,
+     "resolved": 41,
+     "roi1": -0.1248,
+     "ci": [
+      -0.3853,
+      0.1568
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 13.6,
+     "resolved": 40,
+     "roi1": -0.1029,
+     "ci": [
+      -0.3698,
+      0.1945
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 13.2,
+     "resolved": 39,
+     "roi1": -0.0794,
+     "ci": [
+      -0.35,
+      0.2197
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 12.6,
+     "resolved": 37,
+     "roi1": -0.0859,
+     "ci": [
+      -0.3706,
+      0.2129
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 8.5,
+     "resolved": 25,
+     "roi1": -0.1168,
+     "ci": [
+      -0.4201,
+      0.1841
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 4.1,
+     "resolved": 12,
+     "roi1": -0.2392,
+     "ci": [
+      -0.5951,
+      0.1249
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.1667
+  },
+  {
+   "address": "0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a",
+   "name": "Sisyphus-",
+   "leaderboard": {
+    "rank": 21,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 95141.12,
+    "pnl30dPct": 7.5,
+    "winRatePct": 57.46,
+    "avgBet": 2548.43,
+    "volume30d": 2657270.18,
+    "clv": -3.4,
+    "ageDays": 249
+   },
+   "spanDays": 88.8,
+   "firstFillAt": 1784027650000,
+   "lastFillAt": 1791645639000,
+   "fills": 1506,
+   "truncated": false,
+   "leagueMix": "dota2 100%",
+   "soldShare": 0.0231,
+   "unfiltered": {
+    "perMonth": 0.3,
+    "resolved": 1,
+    "roi1": 1.0408,
+    "takerShare": 1
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 1.0408,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 1.0408,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 1.0408,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 1.0408,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 1.0408,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": null
+  },
+  {
+   "address": "0x01e6e3c5cfe50943e7721398054cb1e22032e7e0",
+   "name": "JustADonk",
+   "leaderboard": null,
+   "spanDays": 88.5,
+   "firstFillAt": 1784047996000,
+   "lastFillAt": 1791694685000,
+   "fills": 14403,
+   "truncated": false,
+   "leagueMix": "other 65% · cs2 9% · nfl 6% · mlb 5%",
+   "soldShare": 0.0997,
+   "unfiltered": {
+    "perMonth": 326.3,
+    "resolved": 423,
+    "roi1": -0.0222,
+    "takerShare": 0.2202
+   },
+   "best": {
+    "minUsd": 500,
+    "perMonth": 117.2,
+    "resolved": 298,
+    "winRate": 0.6544,
+    "roi1": 0.0379,
+    "roi2": 0.0203,
+    "breakeven": 3.21,
+    "ci": [
+     -0.0529,
+     0.1359
+    ],
+    "firstHalf": 0.1482,
+    "secondHalf": -0.0725,
+    "drawdown": 15.21,
+    "lossStreak": 4,
+    "topTradeShare": 0.0307,
+    "medPrice": 0.62,
+    "monthlyProfit": 4.44
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 326.3,
+     "resolved": 423,
+     "roi1": -0.0222,
+     "ci": [
+      -0.1092,
+      0.0648
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 171.6,
+     "resolved": 352,
+     "roi1": 0.0039,
+     "ci": [
+      -0.0885,
+      0.0925
+     ],
+     "breakeven": 1.23
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 143,
+     "resolved": 324,
+     "roi1": 0.0074,
+     "ci": [
+      -0.0849,
+      0.098
+     ],
+     "breakeven": 1.43
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 117.2,
+     "resolved": 298,
+     "roi1": 0.0379,
+     "ci": [
+      -0.0529,
+      0.1359
+     ],
+     "breakeven": 3.21
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 100.4,
+     "resolved": 274,
+     "roi1": 0.0149,
+     "ci": [
+      -0.0776,
+      0.1098
+     ],
+     "breakeven": 1.89
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 74.3,
+     "resolved": 209,
+     "roi1": 0.0328,
+     "ci": [
+      -0.0709,
+      0.131
+     ],
+     "breakeven": 3.07
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 33.7,
+     "resolved": 97,
+     "roi1": 0.0299,
+     "ci": [
+      -0.1086,
+      0.1612
+     ],
+     "breakeven": 2.98
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 5.2,
+     "resolved": 15,
+     "roi1": 0.0214,
+     "ci": [
+      -0.2761,
+      0.2678
+     ],
+     "breakeven": 2.59
+    }
+   ],
+   "deferSkipShare": 0.0238
+  },
+  {
+   "address": "0x29b52d98ac9ef9414b04164246c95bc63d74cc6c",
+   "name": "0x29b52d98ac9ef9414b04164246c95BC63d7",
+   "leaderboard": null,
+   "spanDays": 89.9,
+   "firstFillAt": 1783926856000,
+   "lastFillAt": 1791696564000,
+   "fills": 34401,
+   "truncated": false,
+   "leagueMix": "cs2 100%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 936.5,
+    "resolved": 2755,
+    "roi1": 0.0381,
+    "takerShare": 0.9693
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 936.5,
+    "resolved": 2755,
+    "winRate": 0.5325,
+    "roi1": 0.0381,
+    "roi2": 0.0167,
+    "breakeven": 2.81,
+    "ci": [
+     -0.0028,
+     0.0752
+    ],
+    "firstHalf": 0.1038,
+    "secondHalf": -0.0276,
+    "drawdown": 80.05,
+    "lossStreak": 18,
+    "topTradeShare": 0.0049,
+    "medPrice": 0.505,
+    "monthlyProfit": 35.68
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 936.5,
+     "resolved": 2755,
+     "roi1": 0.0381,
+     "ci": [
+      -0.0028,
+      0.0752
+     ],
+     "breakeven": 2.81
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 698.6,
+     "resolved": 2055,
+     "roi1": 0.0401,
+     "ci": [
+      -0.0038,
+      0.0832
+     ],
+     "breakeven": 2.98
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 586.5,
+     "resolved": 1725,
+     "roi1": 0.0235,
+     "ci": [
+      -0.0223,
+      0.069
+     ],
+     "breakeven": 2.18
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 475.9,
+     "resolved": 1400,
+     "roi1": 0.0182,
+     "ci": [
+      -0.0304,
+      0.0697
+     ],
+     "breakeven": 1.92
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 362.5,
+     "resolved": 1067,
+     "roi1": 0.0225,
+     "ci": [
+      -0.0361,
+      0.0785
+     ],
+     "breakeven": 2.15
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 258.6,
+     "resolved": 761,
+     "roi1": 0.0324,
+     "ci": [
+      -0.0349,
+      0.1036
+     ],
+     "breakeven": 2.66
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 131.7,
+     "resolved": 388,
+     "roi1": 0.0251,
+     "ci": [
+      -0.0671,
+      0.1154
+     ],
+     "breakeven": 2.35
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 49.4,
+     "resolved": 146,
+     "roi1": 0.0235,
+     "ci": [
+      -0.1238,
+      0.1649
+     ],
+     "breakeven": 2.29
+    }
+   ],
+   "deferSkipShare": 0.1896
+  },
+  {
+   "address": "0xcae693bcf9696a2ebf0a62de767719b45f354f85",
+   "name": "geiyecapixie",
+   "leaderboard": null,
+   "spanDays": 87.8,
+   "firstFillAt": 1784110177000,
+   "lastFillAt": 1791666171000,
+   "fills": 13926,
+   "truncated": false,
+   "leagueMix": "lol 100%",
+   "soldShare": 0.9959,
+   "unfiltered": {
+    "perMonth": 0.3,
+    "resolved": 1,
+    "roi1": 0.2195,
+    "takerShare": 1
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.2195,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.1494,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.1494,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.1592,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.1494,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.124,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.1111,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0xcd30f4698c6f5f3829893e68e183a8e5ea18f316",
+   "name": "SPCEXBUYER",
+   "leaderboard": null,
+   "spanDays": 87.5,
+   "firstFillAt": 1784135638000,
+   "lastFillAt": 1788193602000,
+   "fills": 35049,
+   "truncated": false,
+   "leagueMix": "cs2 43% · lol 19% · other 18% · mlb 16%",
+   "soldShare": 0.1361,
+   "unfiltered": {
+    "perMonth": 73.4,
+    "resolved": 211,
+    "roi1": 0.0998,
+    "takerShare": 0.4976
+   },
+   "best": {
+    "minUsd": 500,
+    "perMonth": 67.1,
+    "resolved": 193,
+    "winRate": 0.5285,
+    "roi1": 0.1862,
+    "roi2": 0.1566,
+    "breakeven": 8.46,
+    "ci": [
+     0.005,
+     0.3765
+    ],
+    "firstHalf": 0.1026,
+    "secondHalf": 0.269,
+    "drawdown": 21.9,
+    "lossStreak": 9,
+    "topTradeShare": 0.0465,
+    "medPrice": 0.455,
+    "monthlyProfit": 12.5
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 73.4,
+     "resolved": 211,
+     "roi1": 0.0998,
+     "ci": [
+      -0.0738,
+      0.2761
+     ],
+     "breakeven": 4.97
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 71,
+     "resolved": 204,
+     "roi1": 0.1306,
+     "ci": [
+      -0.0445,
+      0.3045
+     ],
+     "breakeven": 6.2
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 68.5,
+     "resolved": 197,
+     "roi1": 0.1618,
+     "ci": [
+      -0.0156,
+      0.3402
+     ],
+     "breakeven": 7.46
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 67.1,
+     "resolved": 193,
+     "roi1": 0.1862,
+     "ci": [
+      0.005,
+      0.3765
+     ],
+     "breakeven": 8.46
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 62.6,
+     "resolved": 180,
+     "roi1": 0.1567,
+     "ci": [
+      -0.0272,
+      0.3581
+     ],
+     "breakeven": 7.17
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 58.8,
+     "resolved": 169,
+     "roi1": 0.1877,
+     "ci": [
+      -0.0021,
+      0.3856
+     ],
+     "breakeven": 8.37
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 51.5,
+     "resolved": 148,
+     "roi1": 0.1917,
+     "ci": [
+      -0.0122,
+      0.4054
+     ],
+     "breakeven": 8.44
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 43.5,
+     "resolved": 125,
+     "roi1": 0.2634,
+     "ci": [
+      0.0351,
+      0.5086
+     ],
+     "breakeven": 11.27
+    }
+   ],
+   "deferSkipShare": 0.0457
+  },
+  {
+   "address": "0xc9a24fa249cf907c598544a4d46c077c1edf77d3",
+   "name": "0x7A3f9C2D8b41E6a570F2c93B1d4E8A",
+   "leaderboard": null,
+   "spanDays": 43.9,
+   "firstFillAt": 1787907847000,
+   "lastFillAt": 1788024108000,
+   "fills": 1778,
+   "truncated": false,
+   "leagueMix": "cs2 60% · lol 40%",
+   "soldShare": 0.0769,
+   "unfiltered": {
+    "perMonth": 13.9,
+    "resolved": 20,
+    "roi1": 0.4983,
+    "takerShare": 0.55
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 13.9,
+     "resolved": 20,
+     "roi1": 0.4983,
+     "ci": [
+      0.149,
+      0.8395
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 13.9,
+     "resolved": 20,
+     "roi1": 0.4983,
+     "ci": [
+      0.1509,
+      0.8217
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 13.2,
+     "resolved": 19,
+     "roi1": 0.4533,
+     "ci": [
+      0.0917,
+      0.7946
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 13.2,
+     "resolved": 19,
+     "roi1": 0.4533,
+     "ci": [
+      0.0975,
+      0.7904
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 13.2,
+     "resolved": 19,
+     "roi1": 0.4533,
+     "ci": [
+      0.101,
+      0.7848
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 12.5,
+     "resolved": 18,
+     "roi1": 0.4318,
+     "ci": [
+      0.0819,
+      0.7804
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 10.4,
+     "resolved": 15,
+     "roi1": 0.509,
+     "ci": [
+      0.1091,
+      0.9036
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 6.9,
+     "resolved": 10,
+     "roi1": 0.3521,
+     "ci": [
+      0.0153,
+      0.6113
+     ],
+     "breakeven": 25
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0xf201a19b43471261a3c1ba9247335d55270e527e",
+   "name": "0xF201A19b43471261A3c1Ba9247335d55270e527e",
+   "leaderboard": null,
+   "spanDays": 89.5,
+   "firstFillAt": 1783962686000,
+   "lastFillAt": 1791673852000,
+   "fills": 49617,
+   "truncated": false,
+   "leagueMix": "lol 97% · dota2 3%",
+   "soldShare": 0.3065,
+   "unfiltered": {
+    "perMonth": 11.6,
+    "resolved": 34,
+    "roi1": -0.1096,
+    "takerShare": 0.5882
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 11.6,
+     "resolved": 34,
+     "roi1": -0.1096,
+     "ci": [
+      -0.5184,
+      0.3493
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 10.5,
+     "resolved": 31,
+     "roi1": -0.082,
+     "ci": [
+      -0.5252,
+      0.4078
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 9.5,
+     "resolved": 28,
+     "roi1": -0.1265,
+     "ci": [
+      -0.5583,
+      0.3862
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 9.2,
+     "resolved": 27,
+     "roi1": -0.2112,
+     "ci": [
+      -0.6119,
+      0.2326
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 6.8,
+     "resolved": 20,
+     "roi1": -0.1295,
+     "ci": [
+      -0.6241,
+      0.4212
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 4.1,
+     "resolved": 12,
+     "roi1": -0.1532,
+     "ci": [
+      -0.7378,
+      0.5448
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 2.7,
+     "resolved": 8,
+     "roi1": -0.5478,
+     "ci": [
+      -1,
+      -0.0385
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 1.4,
+     "resolved": 4,
+     "roi1": -0.5833,
+     "ci": [
+      -1,
+      0.25
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0625
+  },
+  {
+   "address": "0x65c18d740c8246af3353741c0b32e4b6da552988",
+   "name": "casualbet2020",
+   "leaderboard": null,
+   "spanDays": 85.8,
+   "firstFillAt": 1784285923000,
+   "lastFillAt": 1790447666000,
+   "fills": 4153,
+   "truncated": false,
+   "leagueMix": "other 75% · cs2 8% · lol 5% · mlb 4%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 64.6,
+    "resolved": 182,
+    "roi1": 0.0011,
+    "takerShare": 0.5275
+   },
+   "best": {
+    "minUsd": 500,
+    "perMonth": 44.4,
+    "resolved": 125,
+    "winRate": 0.544,
+    "roi1": 0.0204,
+    "roi2": 0.0001,
+    "breakeven": 2.01,
+    "ci": [
+     -0.1536,
+     0.1951
+    ],
+    "firstHalf": -0.2004,
+    "secondHalf": 0.2377,
+    "drawdown": 15.92,
+    "lossStreak": 7,
+    "topTradeShare": 0.0651,
+    "medPrice": 0.505,
+    "monthlyProfit": 0.91
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 64.6,
+     "resolved": 182,
+     "roi1": 0.0011,
+     "ci": [
+      -0.1404,
+      0.144
+     ],
+     "breakeven": 1.05
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 55.7,
+     "resolved": 157,
+     "roi1": -0.0124,
+     "ci": [
+      -0.1673,
+      0.1458
+     ],
+     "breakeven": 0.38
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 51.8,
+     "resolved": 146,
+     "roi1": 0.0095,
+     "ci": [
+      -0.1563,
+      0.1723
+     ],
+     "breakeven": 1.47
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 44.4,
+     "resolved": 125,
+     "roi1": 0.0204,
+     "ci": [
+      -0.1536,
+      0.1951
+     ],
+     "breakeven": 2.01
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 36.2,
+     "resolved": 102,
+     "roi1": 0.0118,
+     "ci": [
+      -0.1702,
+      0.1933
+     ],
+     "breakeven": 1.62
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 29.5,
+     "resolved": 83,
+     "roi1": 0.0285,
+     "ci": [
+      -0.1765,
+      0.2285
+     ],
+     "breakeven": 2.51
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 20.6,
+     "resolved": 58,
+     "roi1": 0.0962,
+     "ci": [
+      -0.1356,
+      0.3237
+     ],
+     "breakeven": 6.12
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 13.1,
+     "resolved": 37,
+     "roi1": 0.0803,
+     "ci": [
+      -0.2208,
+      0.3745
+     ],
+     "breakeven": 5.27
+    }
+   ],
+   "deferSkipShare": 0.0714
+  },
+  {
+   "address": "0xf23c5bc7b547867eb6532920144562718aa49f81",
+   "name": "DoNotTailMe",
+   "leaderboard": null,
+   "spanDays": 59.8,
+   "firstFillAt": 1786532821000,
+   "lastFillAt": 1789959869000,
+   "fills": 6459,
+   "truncated": false,
+   "leagueMix": "lol 63% · nfl 15% · uel 7% · ucl 4%",
+   "soldShare": 0.0255,
+   "unfiltered": {
+    "perMonth": 13.7,
+    "resolved": 27,
+    "roi1": -0.1106,
+    "takerShare": 0.5926
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 13.7,
+     "resolved": 27,
+     "roi1": -0.1106,
+     "ci": [
+      -0.4573,
+      0.2477
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 13.2,
+     "resolved": 26,
+     "roi1": -0.0764,
+     "ci": [
+      -0.41,
+      0.2665
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 12.2,
+     "resolved": 24,
+     "roi1": -0.122,
+     "ci": [
+      -0.4639,
+      0.2106
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 11.2,
+     "resolved": 22,
+     "roi1": -0.1849,
+     "ci": [
+      -0.5299,
+      0.1583
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 10.7,
+     "resolved": 21,
+     "roi1": -0.2177,
+     "ci": [
+      -0.5531,
+      0.1483
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 10.2,
+     "resolved": 20,
+     "roi1": -0.2679,
+     "ci": [
+      -0.6264,
+      0.1175
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 6.6,
+     "resolved": 13,
+     "roi1": -0.2795,
+     "ci": [
+      -0.6545,
+      0.1691
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 4.6,
+     "resolved": 9,
+     "roi1": -0.2925,
+     "ci": [
+      -0.8163,
+      0.2436
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0909
+  },
+  {
+   "address": "0x6e2c0e9474af7d720e5aba2a5b0bb6f723b7787c",
+   "name": "0x99a093771ad58bcfc3023cd75566415f",
+   "leaderboard": {
+    "rank": 11,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 146437.12,
+    "pnl30dPct": 1.23,
+    "winRatePct": 52.17,
+    "avgBet": 32.17,
+    "volume30d": 24021679.18,
+    "clv": 2.7,
+    "ageDays": 276
+   },
+   "spanDays": 13.5,
+   "firstFillAt": 1790532761000,
+   "lastFillAt": 1791697188000,
+   "fills": 199898,
+   "truncated": true,
+   "leagueMix": "cs2 74% · other 15% · lol 12%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 548.6,
+    "resolved": 239,
+    "roi1": 0.0173,
+    "takerShare": 0.3663
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 548.6,
+    "resolved": 239,
+    "winRate": 0.5063,
+    "roi1": 0.0173,
+    "roi2": -0.0071,
+    "breakeven": 1.7,
+    "ci": [
+     -0.1297,
+     0.1715
+    ],
+    "firstHalf": 0.0383,
+    "secondHalf": -0.0036,
+    "drawdown": 8.1,
+    "lossStreak": 6,
+    "topTradeShare": 0.0548,
+    "medPrice": 0.5,
+    "monthlyProfit": 9.49
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 548.6,
+     "resolved": 239,
+     "roi1": 0.0173,
+     "ci": [
+      -0.1297,
+      0.1715
+     ],
+     "breakeven": 1.7
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 180.6,
+     "resolved": 76,
+     "roi1": -0.1181,
+     "ci": [
+      -0.3087,
+      0.069
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 67.7,
+     "resolved": 29,
+     "roi1": -0.019,
+     "ci": [
+      -0.3497,
+      0.3005
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 33.9,
+     "resolved": 15,
+     "roi1": -0.0566,
+     "ci": [
+      -0.5147,
+      0.3895
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 20.3,
+     "resolved": 9,
+     "roi1": -0.0506,
+     "ci": [
+      -0.6384,
+      0.5154
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 9,
+     "resolved": 4,
+     "roi1": -0.1531,
+     "ci": [
+      -1,
+      0.6938
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0x31864feb9d25dee93728c6225ba891530967e9ca",
+   "name": "johnbaster",
+   "leaderboard": {
+    "rank": 30,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 66174.43,
+    "pnl30dPct": 4.99,
+    "winRatePct": 56.91,
+    "avgBet": 262.04,
+    "volume30d": 2739033.02,
+    "clv": -5.9,
+    "ageDays": 270
+   },
+   "spanDays": 88.6,
+   "firstFillAt": 1784043214000,
+   "lastFillAt": 1791674127000,
+   "fills": 32183,
+   "truncated": false,
+   "leagueMix": "lol 100%",
+   "soldShare": 0.5487,
+   "unfiltered": {
+    "perMonth": 6.9,
+    "resolved": 20,
+    "roi1": -0.0075,
+    "takerShare": 0.8
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 6.9,
+     "resolved": 20,
+     "roi1": -0.0075,
+     "ci": [
+      -0.461,
+      0.4767
+     ],
+     "breakeven": 0.65
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 6.9,
+     "resolved": 20,
+     "roi1": -0.0114,
+     "ci": [
+      -0.4432,
+      0.4601
+     ],
+     "breakeven": 0.46
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 5.5,
+     "resolved": 16,
+     "roi1": 0.1221,
+     "ci": [
+      -0.3644,
+      0.6515
+     ],
+     "breakeven": 6.85
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 4.8,
+     "resolved": 14,
+     "roi1": -0.065,
+     "ci": [
+      -0.5208,
+      0.4588
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 2.7,
+     "resolved": 8,
+     "roi1": 0.0152,
+     "ci": [
+      -0.5197,
+      0.6233
+     ],
+     "breakeven": 1.87
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 1.4,
+     "resolved": 4,
+     "roi1": -0.261,
+     "ci": [
+      -1,
+      0.478
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.4085,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.1111
+  },
+  {
+   "address": "0x10ef48324b3ebc06d9137794c70285e8e37a7d7b",
+   "name": "Future-Tarot-Trader",
+   "leaderboard": {
+    "rank": 37,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 48762.51,
+    "pnl30dPct": 5.81,
+    "winRatePct": 42.01,
+    "avgBet": 183.6,
+    "volume30d": 1747957.81,
+    "clv": -6.4,
+    "ageDays": 100
+   },
+   "spanDays": 89.6,
+   "firstFillAt": 1783955395000,
+   "lastFillAt": 1791674052000,
+   "fills": 38570,
+   "truncated": false,
+   "leagueMix": "lol 100%",
+   "soldShare": 0.7097,
+   "unfiltered": {
+    "perMonth": 19,
+    "resolved": 56,
+    "roi1": 0.0414,
+    "takerShare": 1
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 19,
+     "resolved": 56,
+     "roi1": 0.0414,
+     "ci": [
+      -0.3198,
+      0.4441
+     ],
+     "breakeven": 2.39
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 6.1,
+     "resolved": 18,
+     "roi1": 0.1674,
+     "ci": [
+      -0.3704,
+      0.7593
+     ],
+     "breakeven": 7.84
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 4.4,
+     "resolved": 13,
+     "roi1": -0.1081,
+     "ci": [
+      -0.6972,
+      0.5786
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 1.7,
+     "resolved": 5,
+     "roi1": -0.2303,
+     "ci": [
+      -1,
+      0.6071
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.2667
+  },
+  {
+   "address": "0xda3a9b7afff7b44ad4fd75308723194e0a11381f",
+   "name": "Gooooooollllllllll",
+   "leaderboard": null,
+   "spanDays": 90,
+   "firstFillAt": 1783922957000,
+   "lastFillAt": 1791688778000,
+   "fills": 13532,
+   "truncated": false,
+   "leagueMix": "lol 62% · cs2 16% · other 16% · epl 2%",
+   "soldShare": 0.0013,
+   "unfiltered": {
+    "perMonth": 422.5,
+    "resolved": 1231,
+    "roi1": 0.0347,
+    "takerShare": 0.4644
+   },
+   "best": {
+    "minUsd": 250,
+    "perMonth": 267.6,
+    "resolved": 783,
+    "winRate": 0.5581,
+    "roi1": 0.057,
+    "roi2": 0.035,
+    "breakeven": 3.7,
+    "ci": [
+     -0.0196,
+     0.1332
+    ],
+    "firstHalf": 0.0931,
+    "secondHalf": 0.021,
+    "drawdown": 24.5,
+    "lossStreak": 10,
+    "topTradeShare": 0.0246,
+    "medPrice": 0.505,
+    "monthlyProfit": 15.25
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 422.5,
+     "resolved": 1231,
+     "roi1": 0.0347,
+     "ci": [
+      -0.0262,
+      0.0953
+     ],
+     "breakeven": 2.58
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 312.2,
+     "resolved": 913,
+     "roi1": 0.0464,
+     "ci": [
+      -0.025,
+      0.1154
+     ],
+     "breakeven": 3.17
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 267.6,
+     "resolved": 783,
+     "roi1": 0.057,
+     "ci": [
+      -0.0196,
+      0.1332
+     ],
+     "breakeven": 3.7
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 224.9,
+     "resolved": 659,
+     "roi1": 0.0668,
+     "ci": [
+      -0.0119,
+      0.1517
+     ],
+     "breakeven": 4.17
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 176.2,
+     "resolved": 516,
+     "roi1": 0.0648,
+     "ci": [
+      -0.0241,
+      0.157
+     ],
+     "breakeven": 4.07
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 124.1,
+     "resolved": 365,
+     "roi1": 0.0288,
+     "ci": [
+      -0.0794,
+      0.1383
+     ],
+     "breakeven": 2.33
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 38.6,
+     "resolved": 113,
+     "roi1": -0.1162,
+     "ci": [
+      -0.2778,
+      0.0516
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 3.7,
+     "resolved": 11,
+     "roi1": -0.4729,
+     "ci": [
+      -0.8682,
+      -0.0527
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.1066
+  },
+  {
+   "address": "0x6b97ebe911d7f2e5e3e8c4a0faad4a5c7c0b8d30",
+   "name": "vibing123",
+   "leaderboard": {
+    "rank": 40,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 41097.62,
+    "pnl30dPct": 2.74,
+    "winRatePct": 55.83,
+    "avgBet": 231.75,
+    "volume30d": 3061226.45,
+    "clv": 1,
+    "ageDays": 145
+   },
+   "spanDays": 90,
+   "firstFillAt": 1783921727000,
+   "lastFillAt": 1791691718000,
+   "fills": 24774,
+   "truncated": false,
+   "leagueMix": "cs2 48% · lol 20% · other 16% · dota2 12%",
+   "soldShare": 0.0179,
+   "unfiltered": {
+    "perMonth": 454.9,
+    "resolved": 1337,
+    "roi1": 0.0461,
+    "takerShare": 0.4885
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 454.9,
+    "resolved": 1337,
+    "winRate": 0.5266,
+    "roi1": 0.0461,
+    "roi2": 0.0235,
+    "breakeven": 3.09,
+    "ci": [
+     -0.0111,
+     0.106
+    ],
+    "firstHalf": 0.1196,
+    "secondHalf": -0.0273,
+    "drawdown": 51.16,
+    "lossStreak": 11,
+    "topTradeShare": 0.0103,
+    "medPrice": 0.505,
+    "monthlyProfit": 20.97
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 454.9,
+     "resolved": 1337,
+     "roi1": 0.0461,
+     "ci": [
+      -0.0111,
+      0.106
+     ],
+     "breakeven": 3.09
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 429.9,
+     "resolved": 1265,
+     "roi1": 0.0404,
+     "ci": [
+      -0.0204,
+      0.1013
+     ],
+     "breakeven": 2.84
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 412.6,
+     "resolved": 1215,
+     "roi1": 0.0338,
+     "ci": [
+      -0.028,
+      0.0968
+     ],
+     "breakeven": 2.53
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 388.6,
+     "resolved": 1145,
+     "roi1": 0.0214,
+     "ci": [
+      -0.0404,
+      0.0852
+     ],
+     "breakeven": 2
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 332.1,
+     "resolved": 978,
+     "roi1": -0.0185,
+     "ci": [
+      -0.0798,
+      0.0477
+     ],
+     "breakeven": 0.07
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 230,
+     "resolved": 677,
+     "roi1": -0.038,
+     "ci": [
+      -0.1069,
+      0.0316
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 24.4,
+     "resolved": 72,
+     "roi1": -0.0155,
+     "ci": [
+      -0.1911,
+      0.149
+     ],
+     "breakeven": 0.01
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.1224
+  },
+  {
+   "address": "0x8a8685a792c184e5c2ee8c7d4d4baba7c2c94998",
+   "name": "BrotherObama",
+   "leaderboard": null,
+   "spanDays": 88.4,
+   "firstFillAt": 1784056000000,
+   "lastFillAt": 1791659739000,
+   "fills": 3467,
+   "truncated": false,
+   "leagueMix": "lol 35% · mlb 27% · cs2 21% · nfl 4%",
+   "soldShare": 0.1061,
+   "unfiltered": {
+    "perMonth": 91.9,
+    "resolved": 267,
+    "roi1": 0.0396,
+    "takerShare": 0.9813
+   },
+   "best": {
+    "minUsd": 500,
+    "perMonth": 90.5,
+    "resolved": 263,
+    "winRate": 0.4677,
+    "roi1": 0.0471,
+    "roi2": 0.0215,
+    "breakeven": 2.89,
+    "ci": [
+     -0.1014,
+     0.2023
+    ],
+    "firstHalf": 0.1716,
+    "secondHalf": -0.0765,
+    "drawdown": 18.99,
+    "lossStreak": 7,
+    "topTradeShare": 0.0512,
+    "medPrice": 0.465,
+    "monthlyProfit": 4.26
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 91.9,
+     "resolved": 267,
+     "roi1": 0.0396,
+     "ci": [
+      -0.1047,
+      0.1903
+     ],
+     "breakeven": 2.59
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 91.5,
+     "resolved": 266,
+     "roi1": 0.0435,
+     "ci": [
+      -0.0996,
+      0.1926
+     ],
+     "breakeven": 2.75
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 91.5,
+     "resolved": 266,
+     "roi1": 0.0435,
+     "ci": [
+      -0.0974,
+      0.1959
+     ],
+     "breakeven": 2.75
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 90.5,
+     "resolved": 263,
+     "roi1": 0.0471,
+     "ci": [
+      -0.1014,
+      0.2023
+     ],
+     "breakeven": 2.89
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 90.5,
+     "resolved": 263,
+     "roi1": 0.0471,
+     "ci": [
+      -0.0986,
+      0.2026
+     ],
+     "breakeven": 2.89
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 89.8,
+     "resolved": 261,
+     "roi1": 0.031,
+     "ci": [
+      -0.1197,
+      0.1852
+     ],
+     "breakeven": 2.24
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 81.2,
+     "resolved": 236,
+     "roi1": -0.0124,
+     "ci": [
+      -0.1519,
+      0.139
+     ],
+     "breakeven": 0.44
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 71.2,
+     "resolved": 207,
+     "roi1": -0.0486,
+     "ci": [
+      -0.1884,
+      0.0881
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.015
+  },
+  {
+   "address": "0x9db82de5a71ae539bc82f4d9ac3a007c7d742eff",
+   "name": "sulumos",
+   "leaderboard": null,
+   "spanDays": 88.8,
+   "firstFillAt": 1784024912000,
+   "lastFillAt": 1791645336000,
+   "fills": 7923,
+   "truncated": false,
+   "leagueMix": "lol 40% · other 15% · cs2 12% · nfl 9%",
+   "soldShare": 0.3488,
+   "unfiltered": {
+    "perMonth": 55.5,
+    "resolved": 162,
+    "roi1": -0.1255,
+    "takerShare": 0.1975
+   },
+   "best": {
+    "minUsd": 5000,
+    "perMonth": 35.3,
+    "resolved": 103,
+    "winRate": 0.4951,
+    "roi1": -0.0403,
+    "roi2": -0.0601,
+    "breakeven": 0,
+    "ci": [
+     -0.2397,
+     0.1621
+    ],
+    "firstHalf": -0.0061,
+    "secondHalf": -0.0739,
+    "drawdown": 11.55,
+    "lossStreak": 4,
+    "topTradeShare": 0.07,
+    "medPrice": 0.495,
+    "monthlyProfit": -1.42
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 55.5,
+     "resolved": 162,
+     "roi1": -0.1255,
+     "ci": [
+      -0.2868,
+      0.0478
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 52.4,
+     "resolved": 153,
+     "roi1": -0.0842,
+     "ci": [
+      -0.2537,
+      0.1046
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 50,
+     "resolved": 146,
+     "roi1": -0.0805,
+     "ci": [
+      -0.2594,
+      0.1052
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 48.7,
+     "resolved": 142,
+     "roi1": -0.0636,
+     "ci": [
+      -0.244,
+      0.1243
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 45.6,
+     "resolved": 133,
+     "roi1": -0.0728,
+     "ci": [
+      -0.2543,
+      0.1156
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 43.2,
+     "resolved": 126,
+     "roi1": -0.0633,
+     "ci": [
+      -0.2539,
+      0.1331
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 35.3,
+     "resolved": 103,
+     "roi1": -0.0403,
+     "ci": [
+      -0.2397,
+      0.1621
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 26.4,
+     "resolved": 77,
+     "roi1": -0.0221,
+     "ci": [
+      -0.2395,
+      0.2006
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0131
+  },
+  {
+   "address": "0x5e6e2c3f06686f2607b86c90e35f536e81a1be00",
+   "name": "djdjdjekekekfan6969",
+   "leaderboard": null,
+   "spanDays": 89.5,
+   "firstFillAt": 1783965791000,
+   "lastFillAt": 1791695202000,
+   "fills": 6799,
+   "truncated": false,
+   "leagueMix": "cs2 70% · mlb 13% · nfl 6% · other 5%",
+   "soldShare": 0.0264,
+   "unfiltered": {
+    "perMonth": 88.1,
+    "resolved": 257,
+    "roi1": 0.0463,
+    "takerShare": 0.3282
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 88.1,
+    "resolved": 257,
+    "winRate": 0.4942,
+    "roi1": 0.0463,
+    "roi2": 0.0218,
+    "breakeven": 2.94,
+    "ci": [
+     -0.092,
+     0.1987
+    ],
+    "firstHalf": 0.1139,
+    "secondHalf": -0.0207,
+    "drawdown": 15.85,
+    "lossStreak": 6,
+    "topTradeShare": 0.0452,
+    "medPrice": 0.475,
+    "monthlyProfit": 4.08
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 88.1,
+     "resolved": 257,
+     "roi1": 0.0463,
+     "ci": [
+      -0.092,
+      0.1987
+     ],
+     "breakeven": 2.94
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 82.7,
+     "resolved": 241,
+     "roi1": -0.0103,
+     "ci": [
+      -0.1459,
+      0.124
+     ],
+     "breakeven": 0.55
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 79.6,
+     "resolved": 232,
+     "roi1": -0.0242,
+     "ci": [
+      -0.1608,
+      0.1191
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 76.2,
+     "resolved": 222,
+     "roi1": -0.0109,
+     "ci": [
+      -0.1567,
+      0.1369
+     ],
+     "breakeven": 0.52
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 71.8,
+     "resolved": 210,
+     "roi1": -0.0007,
+     "ci": [
+      -0.1531,
+      0.1567
+     ],
+     "breakeven": 0.97
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 65.6,
+     "resolved": 192,
+     "roi1": 0.0184,
+     "ci": [
+      -0.131,
+      0.1818
+     ],
+     "breakeven": 1.83
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 55.4,
+     "resolved": 162,
+     "roi1": 0.045,
+     "ci": [
+      -0.1277,
+      0.2287
+     ],
+     "breakeven": 2.97
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 31,
+     "resolved": 91,
+     "roi1": 0.0428,
+     "ci": [
+      -0.1637,
+      0.255
+     ],
+     "breakeven": 3.13
+    }
+   ],
+   "deferSkipShare": 0.024
+  },
+  {
+   "address": "0x3413c803c3a6efc8d963afbce2dcee48d3738ff2",
+   "name": "CyberScore.live",
+   "leaderboard": {
+    "rank": 19,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 116700.43,
+    "pnl30dPct": 6.68,
+    "winRatePct": 54.67,
+    "avgBet": 264.94,
+    "volume30d": 3634625.87,
+    "clv": -0.3,
+    "ageDays": 284
+   },
+   "spanDays": 88.8,
+   "firstFillAt": 1784027558000,
+   "lastFillAt": 1791645540000,
+   "fills": 16271,
+   "truncated": false,
+   "leagueMix": "dota2 93% · other 7%",
+   "soldShare": 0.0544,
+   "unfiltered": {
+    "perMonth": 4.8,
+    "resolved": 14,
+    "roi1": -0.2112,
+    "takerShare": 0.8571
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 4.8,
+     "resolved": 14,
+     "roi1": -0.2112,
+     "ci": [
+      -0.7049,
+      0.3523
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 3.8,
+     "resolved": 11,
+     "roi1": -0.1708,
+     "ci": [
+      -0.7306,
+      0.4431
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 3.8,
+     "resolved": 11,
+     "roi1": -0.1708,
+     "ci": [
+      -0.7645,
+      0.4724
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 3.8,
+     "resolved": 11,
+     "roi1": -0.1708,
+     "ci": [
+      -0.7145,
+      0.4688
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 3.1,
+     "resolved": 9,
+     "roi1": -0.3087,
+     "ci": [
+      -0.8222,
+      0.2595
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 2.7,
+     "resolved": 8,
+     "roi1": 0.0864,
+     "ci": [
+      -0.5525,
+      0.7253
+     ],
+     "breakeven": 5.32
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 1.7,
+     "resolved": 5,
+     "roi1": 0.2444,
+     "ci": [
+      -0.3837,
+      0.8083
+     ],
+     "breakeven": 14.48
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 0.4815,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    }
+   ],
+   "deferSkipShare": 0.3
+  },
+  {
+   "address": "0x866056133a70de9282a080758858d1a0c8b393ed",
+   "name": "esportsbetter1",
+   "leaderboard": {
+    "rank": 10,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 153148.59,
+    "pnl30dPct": 12.08,
+    "winRatePct": 63.5,
+    "avgBet": 487.3,
+    "volume30d": 2692103.82,
+    "clv": 0.3,
+    "ageDays": 135
+   },
+   "spanDays": 88.6,
+   "firstFillAt": 1784042374000,
+   "lastFillAt": 1791672250000,
+   "fills": 7328,
+   "truncated": false,
+   "leagueMix": "other 61% · cfb 19% · nfl 15% · ufc 4%",
+   "soldShare": 0.0044,
+   "unfiltered": {
+    "perMonth": 66.3,
+    "resolved": 193,
+    "roi1": 0.0472,
+    "takerShare": 0.544
+   },
+   "best": {
+    "minUsd": 1000,
+    "perMonth": 59.1,
+    "resolved": 172,
+    "winRate": 0.5291,
+    "roi1": 0.085,
+    "roi2": 0.0622,
+    "breakeven": 4.98,
+    "ci": [
+     -0.0737,
+     0.2489
+    ],
+    "firstHalf": 0.0901,
+    "secondHalf": 0.0799,
+    "drawdown": 9.56,
+    "lossStreak": 5,
+    "topTradeShare": 0.029,
+    "medPrice": 0.505,
+    "monthlyProfit": 5.02
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 66.3,
+     "resolved": 193,
+     "roi1": 0.0472,
+     "ci": [
+      -0.1033,
+      0.2024
+     ],
+     "breakeven": 3.17
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 63.9,
+     "resolved": 186,
+     "roi1": 0.0379,
+     "ci": [
+      -0.1097,
+      0.1849
+     ],
+     "breakeven": 2.79
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 62.9,
+     "resolved": 183,
+     "roi1": 0.0589,
+     "ci": [
+      -0.095,
+      0.2087
+     ],
+     "breakeven": 3.77
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 61.8,
+     "resolved": 180,
+     "roi1": 0.0647,
+     "ci": [
+      -0.0913,
+      0.2123
+     ],
+     "breakeven": 4.04
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 59.1,
+     "resolved": 172,
+     "roi1": 0.085,
+     "ci": [
+      -0.0737,
+      0.2489
+     ],
+     "breakeven": 4.98
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 55.3,
+     "resolved": 161,
+     "roi1": 0.0659,
+     "ci": [
+      -0.1001,
+      0.2265
+     ],
+     "breakeven": 4.14
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 44.3,
+     "resolved": 129,
+     "roi1": 0.0773,
+     "ci": [
+      -0.103,
+      0.2518
+     ],
+     "breakeven": 4.85
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 22.3,
+     "resolved": 65,
+     "roi1": -0.1402,
+     "ci": [
+      -0.3672,
+      0.0907
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.033
+  },
+  {
+   "address": "0xb35f674af4603c9602dfbf39564087e94897cf4c",
+   "name": "calculate10",
+   "leaderboard": null,
+   "spanDays": 73.8,
+   "firstFillAt": 1785325811000,
+   "lastFillAt": 1791689976000,
+   "fills": 59258,
+   "truncated": false,
+   "leagueMix": "lol 56% · cs2 30% · other 14%",
+   "soldShare": 0.2141,
+   "unfiltered": {
+    "perMonth": 33,
+    "resolved": 80,
+    "roi1": 0.0332,
+    "takerShare": 0
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 33,
+    "resolved": 80,
+    "winRate": 0.5125,
+    "roi1": 0.0332,
+    "roi2": 0.0075,
+    "breakeven": 2.3,
+    "ci": [
+     -0.2322,
+     0.3262
+    ],
+    "firstHalf": 0.156,
+    "secondHalf": -0.0895,
+    "drawdown": 6.37,
+    "lossStreak": 4,
+    "topTradeShare": 0.136,
+    "medPrice": 0.505,
+    "monthlyProfit": 1.1
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 33,
+     "resolved": 80,
+     "roi1": 0.0332,
+     "ci": [
+      -0.2322,
+      0.3262
+     ],
+     "breakeven": 2.3
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 17.3,
+     "resolved": 42,
+     "roi1": -0.091,
+     "ci": [
+      -0.3607,
+      0.1725
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 10.7,
+     "resolved": 26,
+     "roi1": -0.0182,
+     "ci": [
+      -0.3259,
+      0.2964
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 7,
+     "resolved": 17,
+     "roi1": -0.085,
+     "ci": [
+      -0.459,
+      0.2864
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 2.9,
+     "resolved": 7,
+     "roi1": 0.2297,
+     "ci": [
+      -0.3386,
+      0.7778
+     ],
+     "breakeven": 14.18
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.8,
+     "resolved": 2,
+     "roi1": 0.8065,
+     "ci": [
+      0.6129,
+      1
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.25
+  },
+  {
+   "address": "0xdaef2be2a19ad331737d06545f85615b094554e9",
+   "name": "PEYZ-BIGGEST-FAN",
+   "leaderboard": {
+    "rank": 20,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 110031.9,
+    "pnl30dPct": 7.55,
+    "winRatePct": 60.09,
+    "avgBet": 464.14,
+    "volume30d": 3012960.38,
+    "clv": 0.5,
+    "ageDays": 477
+   },
+   "spanDays": 89.9,
+   "firstFillAt": 1783932467000,
+   "lastFillAt": 1791686372000,
+   "fills": 11399,
+   "truncated": false,
+   "leagueMix": "nfl 34% · other 23% · cfb 16% · nhl 11%",
+   "soldShare": 0.0154,
+   "unfiltered": {
+    "perMonth": 52.5,
+    "resolved": 134,
+    "roi1": 0.0399,
+    "takerShare": 0.5484
+   },
+   "best": {
+    "minUsd": 2000,
+    "perMonth": 37.9,
+    "resolved": 102,
+    "winRate": 0.5686,
+    "roi1": 0.106,
+    "roi2": 0.0838,
+    "breakeven": 6.2,
+    "ci": [
+     -0.0906,
+     0.305
+    ],
+    "firstHalf": -0.1291,
+    "secondHalf": 0.341,
+    "drawdown": 10.98,
+    "lossStreak": 4,
+    "topTradeShare": 0.0493,
+    "medPrice": 0.508,
+    "monthlyProfit": 4.02
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 52.5,
+     "resolved": 134,
+     "roi1": 0.0399,
+     "ci": [
+      -0.1315,
+      0.215
+     ],
+     "breakeven": 2.96
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 50.1,
+     "resolved": 129,
+     "roi1": 0.0482,
+     "ci": [
+      -0.1272,
+      0.2246
+     ],
+     "breakeven": 3.36
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 48.1,
+     "resolved": 125,
+     "roi1": 0.0673,
+     "ci": [
+      -0.1111,
+      0.2497
+     ],
+     "breakeven": 4.3
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 45.7,
+     "resolved": 121,
+     "roi1": 0.0783,
+     "ci": [
+      -0.1055,
+      0.2608
+     ],
+     "breakeven": 4.84
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 43.7,
+     "resolved": 116,
+     "roi1": 0.0895,
+     "ci": [
+      -0.0893,
+      0.2767
+     ],
+     "breakeven": 5.39
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 37.9,
+     "resolved": 102,
+     "roi1": 0.106,
+     "ci": [
+      -0.0906,
+      0.305
+     ],
+     "breakeven": 6.2
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 26.8,
+     "resolved": 72,
+     "roi1": 0.1316,
+     "ci": [
+      -0.0906,
+      0.3767
+     ],
+     "breakeven": 7.45
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 9.1,
+     "resolved": 26,
+     "roi1": -0.0079,
+     "ci": [
+      -0.3338,
+      0.3387
+     ],
+     "breakeven": 0.55
+    }
+   ],
+   "deferSkipShare": 0.0093
+  },
+  {
+   "address": "0x6b23c73159b753c96d3c1ed94413f113300c04a3",
+   "name": "pauleta23",
+   "leaderboard": null,
+   "spanDays": 89.9,
+   "firstFillAt": 1783931084000,
+   "lastFillAt": 1791697406000,
+   "fills": 104598,
+   "truncated": false,
+   "leagueMix": "other 40% · mls 15% · atp 11% · wta 8%",
+   "soldShare": 0.0019,
+   "unfiltered": {
+    "perMonth": 461.2,
+    "resolved": 1322,
+    "roi1": -0.004,
+    "takerShare": 1
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 461.2,
+    "resolved": 1322,
+    "winRate": 0.562,
+    "roi1": -0.004,
+    "roi2": -0.0265,
+    "breakeven": 0.83,
+    "ci": [
+     -0.0664,
+     0.0597
+    ],
+    "firstHalf": 0.0229,
+    "secondHalf": -0.0309,
+    "drawdown": 33.88,
+    "lossStreak": 9,
+    "topTradeShare": 0.0334,
+    "medPrice": 0.57,
+    "monthlyProfit": -1.85
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 461.2,
+     "resolved": 1322,
+     "roi1": -0.004,
+     "ci": [
+      -0.0664,
+      0.0597
+     ],
+     "breakeven": 0.83
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 13.9,
+     "resolved": 38,
+     "roi1": -0.1895,
+     "ci": [
+      -0.4989,
+      0.1096
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 4.7,
+     "resolved": 12,
+     "roi1": -0.6032,
+     "ci": [
+      -1,
+      -0.1416
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 2.4,
+     "resolved": 6,
+     "roi1": -0.7862,
+     "ci": [
+      -1,
+      -0.3585
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 1,
+     "resolved": 2,
+     "roi1": -0.3585,
+     "ci": [
+      -1,
+      0.283
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.1744
+  },
+  {
+   "address": "0xe3611dada6c5ea53af7bf22e80e07c005f48ae44",
+   "name": "trgparking",
+   "leaderboard": null,
+   "spanDays": 89.6,
+   "firstFillAt": 1783956019000,
+   "lastFillAt": 1790580906000,
+   "fills": 27491,
+   "truncated": false,
+   "leagueMix": "cs2 40% · other 31% · lol 28% · dota2 1%",
+   "soldShare": 0.418,
+   "unfiltered": {
+    "perMonth": 92.7,
+    "resolved": 273,
+    "roi1": -0.0495,
+    "takerShare": 0.304
+   },
+   "best": {
+    "minUsd": 500,
+    "perMonth": 37.7,
+    "resolved": 111,
+    "winRate": 0.6396,
+    "roi1": 0.0374,
+    "roi2": 0.0186,
+    "breakeven": 3.04,
+    "ci": [
+     -0.1347,
+     0.2031
+    ],
+    "firstHalf": -0.0679,
+    "secondHalf": 0.1408,
+    "drawdown": 12.66,
+    "lossStreak": 6,
+    "topTradeShare": 0.1032,
+    "medPrice": 0.615,
+    "monthlyProfit": 1.41
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 92.7,
+     "resolved": 273,
+     "roi1": -0.0495,
+     "ci": [
+      -0.1967,
+      0.1063
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 87.6,
+     "resolved": 258,
+     "roi1": -0.0416,
+     "ci": [
+      -0.1916,
+      0.1165
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 71.7,
+     "resolved": 211,
+     "roi1": -0.1304,
+     "ci": [
+      -0.2592,
+      0.0047
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 37.7,
+     "resolved": 111,
+     "roi1": 0.0374,
+     "ci": [
+      -0.1347,
+      0.2031
+     ],
+     "breakeven": 3.04
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 3.1,
+     "resolved": 9,
+     "roi1": -0.0766,
+     "ci": [
+      -1,
+      1.0864
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 1,
+     "resolved": 3,
+     "roi1": 0.5552,
+     "ci": [
+      -1,
+      3.6656
+     ],
+     "breakeven": 12.9
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0292
+  },
+  {
+   "address": "0x203b0141b5a1301ca7dbbab6908a2443982646e1",
+   "name": "DanNgl",
+   "leaderboard": null,
+   "spanDays": 59,
+   "firstFillAt": 1786602045000,
+   "lastFillAt": 1789646853000,
+   "fills": 2229,
+   "truncated": false,
+   "leagueMix": "lol 100%",
+   "soldShare": 0.1122,
+   "unfiltered": {
+    "perMonth": 1,
+    "resolved": 2,
+    "roi1": 1.5549,
+    "takerShare": 1
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 1,
+     "resolved": 2,
+     "roi1": 1.5549,
+     "ci": [
+      0.5385,
+      2.5714
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 1,
+     "resolved": 2,
+     "roi1": 1.5549,
+     "ci": [
+      0.5385,
+      2.5714
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 1,
+     "resolved": 2,
+     "roi1": 1.5549,
+     "ci": [
+      0.5385,
+      2.5714
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 1,
+     "resolved": 2,
+     "roi1": 1.5549,
+     "ci": [
+      0.5385,
+      2.5714
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 1,
+     "resolved": 2,
+     "roi1": 1.5549,
+     "ci": [
+      0.5385,
+      2.5714
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": null
+  },
+  {
+   "address": "0xf184bff6a9217f1a76dcba7c0c4888351ebbc2d7",
+   "name": "drunkdegenerate",
+   "leaderboard": null,
+   "spanDays": 89.6,
+   "firstFillAt": 1783958462000,
+   "lastFillAt": 1791626697000,
+   "fills": 3579,
+   "truncated": false,
+   "leagueMix": "lol 77% · dota2 23%",
+   "soldShare": 0.0035,
+   "unfiltered": {
+    "perMonth": 83.3,
+    "resolved": 244,
+    "roi1": 0.0418,
+    "takerShare": 0.3265
+   },
+   "best": {
+    "minUsd": 2000,
+    "perMonth": 59.5,
+    "resolved": 174,
+    "winRate": 0.6322,
+    "roi1": 0.0992,
+    "roi2": 0.0794,
+    "breakeven": 6.44,
+    "ci": [
+     -0.0337,
+     0.2383
+    ],
+    "firstHalf": 0.1102,
+    "secondHalf": 0.0881,
+    "drawdown": 7.98,
+    "lossStreak": 3,
+    "topTradeShare": 0.028,
+    "medPrice": 0.555,
+    "monthlyProfit": 5.9
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 83.3,
+     "resolved": 244,
+     "roi1": 0.0418,
+     "ci": [
+      -0.0787,
+      0.1784
+     ],
+     "breakeven": 3.08
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 80.2,
+     "resolved": 235,
+     "roi1": 0.0473,
+     "ci": [
+      -0.07,
+      0.1798
+     ],
+     "breakeven": 3.36
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 80.2,
+     "resolved": 235,
+     "roi1": 0.0475,
+     "ci": [
+      -0.0811,
+      0.1752
+     ],
+     "breakeven": 3.36
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 77.8,
+     "resolved": 228,
+     "roi1": 0.0487,
+     "ci": [
+      -0.0795,
+      0.185
+     ],
+     "breakeven": 3.42
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 74.1,
+     "resolved": 217,
+     "roi1": 0.0504,
+     "ci": [
+      -0.0775,
+      0.1833
+     ],
+     "breakeven": 3.55
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 59.5,
+     "resolved": 174,
+     "roi1": 0.0992,
+     "ci": [
+      -0.0337,
+      0.2383
+     ],
+     "breakeven": 6.44
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 19.7,
+     "resolved": 58,
+     "roi1": 0.1642,
+     "ci": [
+      -0.0172,
+      0.34
+     ],
+     "breakeven": 11.54
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0579
+  },
+  {
+   "address": "0xb6ce76828a51b382f7e88cbb9baa0f03f9c17a7d",
+   "name": "black-rabbit",
+   "leaderboard": null,
+   "spanDays": 78.9,
+   "firstFillAt": 1784880684000,
+   "lastFillAt": 1791665119000,
+   "fills": 24255,
+   "truncated": false,
+   "leagueMix": "cs2 40% · other 37% · dota2 13% · lol 9%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 69.8,
+    "resolved": 181,
+    "roi1": 0.1108,
+    "takerShare": 0.4807
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 69.8,
+    "resolved": 181,
+    "winRate": 0.5304,
+    "roi1": 0.1108,
+    "roi2": 0.0833,
+    "breakeven": 5.48,
+    "ci": [
+     -0.0624,
+     0.305
+    ],
+    "firstHalf": 0.0858,
+    "secondHalf": 0.1355,
+    "drawdown": 14.06,
+    "lossStreak": 8,
+    "topTradeShare": 0.0649,
+    "medPrice": 0.51,
+    "monthlyProfit": 7.74
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 69.8,
+     "resolved": 181,
+     "roi1": 0.1108,
+     "ci": [
+      -0.0624,
+      0.305
+     ],
+     "breakeven": 5.48
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 53.2,
+     "resolved": 138,
+     "roi1": 0.0347,
+     "ci": [
+      -0.1625,
+      0.2476
+     ],
+     "breakeven": 2.33
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 45.5,
+     "resolved": 118,
+     "roi1": 0.006,
+     "ci": [
+      -0.2085,
+      0.2296
+     ],
+     "breakeven": 1.25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 37,
+     "resolved": 96,
+     "roi1": -0.0234,
+     "ci": [
+      -0.2386,
+      0.2222
+     ],
+     "breakeven": 0.06
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 20.4,
+     "resolved": 53,
+     "roi1": 0.0207,
+     "ci": [
+      -0.3038,
+      0.4104
+     ],
+     "breakeven": 1.78
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 10,
+     "resolved": 26,
+     "roi1": -0.1636,
+     "ci": [
+      -0.5475,
+      0.2594
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0.8,
+     "resolved": 2,
+     "roi1": -0.1379,
+     "ci": [
+      -1,
+      0.7241
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.1979
+  },
+  {
+   "address": "0x30c7ac0158499ddc6761047f7f69bcf7d036ac3b",
+   "name": "Wiretransferxyz",
+   "leaderboard": {
+    "rank": 8,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 206480.69,
+    "pnl30dPct": 8.22,
+    "winRatePct": 53.78,
+    "avgBet": 479.34,
+    "volume30d": 5242189.6,
+    "clv": 1.4,
+    "ageDays": 189
+   },
+   "spanDays": 89.6,
+   "firstFillAt": 1783958227000,
+   "lastFillAt": 1791625992000,
+   "fills": 21152,
+   "truncated": false,
+   "leagueMix": "cs2 80% · other 20%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 253.8,
+    "resolved": 746,
+    "roi1": 0.0385,
+    "takerShare": 0.5863
+   },
+   "best": {
+    "minUsd": 500,
+    "perMonth": 216.1,
+    "resolved": 635,
+    "winRate": 0.5685,
+    "roi1": 0.0706,
+    "roi2": 0.0483,
+    "breakeven": 4.36,
+    "ci": [
+     -0.0123,
+     0.152
+    ],
+    "firstHalf": 0.1856,
+    "secondHalf": -0.044,
+    "drawdown": 19.37,
+    "lossStreak": 5,
+    "topTradeShare": 0.0224,
+    "medPrice": 0.548,
+    "monthlyProfit": 15.25
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 253.8,
+     "resolved": 746,
+     "roi1": 0.0385,
+     "ci": [
+      -0.0326,
+      0.1134
+     ],
+     "breakeven": 2.84
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 236.8,
+     "resolved": 696,
+     "roi1": 0.045,
+     "ci": [
+      -0.0325,
+      0.1261
+     ],
+     "breakeven": 3.14
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 226.6,
+     "resolved": 666,
+     "roi1": 0.0537,
+     "ci": [
+      -0.0258,
+      0.1407
+     ],
+     "breakeven": 3.56
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 216.1,
+     "resolved": 635,
+     "roi1": 0.0706,
+     "ci": [
+      -0.0123,
+      0.152
+     ],
+     "breakeven": 4.36
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 202.2,
+     "resolved": 594,
+     "roi1": 0.0631,
+     "ci": [
+      -0.0151,
+      0.1446
+     ],
+     "breakeven": 4.14
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 180.8,
+     "resolved": 531,
+     "roi1": 0.0275,
+     "ci": [
+      -0.0551,
+      0.1117
+     ],
+     "breakeven": 2.4
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 132.5,
+     "resolved": 389,
+     "roi1": 0.0223,
+     "ci": [
+      -0.0608,
+      0.1099
+     ],
+     "breakeven": 2.24
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 76.1,
+     "resolved": 223,
+     "roi1": 0.0862,
+     "ci": [
+      -0.018,
+      0.1994
+     ],
+     "breakeven": 5.99
+    }
+   ],
+   "deferSkipShare": 0.1034
+  },
+  {
+   "address": "0x2c335066fe58fe9237c3d3dc7b275c2a034a0563",
+   "name": null,
+   "leaderboard": null,
+   "spanDays": 90,
+   "firstFillAt": 1783921516000,
+   "lastFillAt": 1791698063000,
+   "fills": 162344,
+   "truncated": false,
+   "leagueMix": "other 18% · mlb 17% · atp 16% · nfl 12%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 651.1,
+    "resolved": 1905,
+    "roi1": -0.0008,
+    "takerShare": 0.5377
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 651.1,
+    "resolved": 1905,
+    "winRate": 0.5113,
+    "roi1": -0.0008,
+    "roi2": -0.0249,
+    "breakeven": 0.97,
+    "ci": [
+     -0.0526,
+     0.0577
+    ],
+    "firstHalf": -0.0042,
+    "secondHalf": 0.0027,
+    "drawdown": 44.81,
+    "lossStreak": 10,
+    "topTradeShare": 0.0183,
+    "medPrice": 0.505,
+    "monthlyProfit": -0.5
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 651.1,
+     "resolved": 1905,
+     "roi1": -0.0008,
+     "ci": [
+      -0.0526,
+      0.0577
+     ],
+     "breakeven": 0.97
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 590.5,
+     "resolved": 1726,
+     "roi1": -0.0065,
+     "ci": [
+      -0.0658,
+      0.0539
+     ],
+     "breakeven": 0.75
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 566.5,
+     "resolved": 1656,
+     "roi1": -0.0143,
+     "ci": [
+      -0.0704,
+      0.0432
+     ],
+     "breakeven": 0.43
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 541.2,
+     "resolved": 1582,
+     "roi1": -0.0128,
+     "ci": [
+      -0.0696,
+      0.0479
+     ],
+     "breakeven": 0.49
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 506.7,
+     "resolved": 1480,
+     "roi1": -0.0164,
+     "ci": [
+      -0.073,
+      0.0456
+     ],
+     "breakeven": 0.31
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 457.6,
+     "resolved": 1336,
+     "roi1": -0.0211,
+     "ci": [
+      -0.0804,
+      0.0406
+     ],
+     "breakeven": 0.13
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 376.8,
+     "resolved": 1102,
+     "roi1": -0.0264,
+     "ci": [
+      -0.0853,
+      0.0294
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 295.9,
+     "resolved": 867,
+     "roi1": -0.016,
+     "ci": [
+      -0.0812,
+      0.0494
+     ],
+     "breakeven": 0.2
+    }
+   ],
+   "deferSkipShare": 0.0459
+  },
+  {
+   "address": "0x1e52bbdf389526f57abc62641d518868f4c5eb43",
+   "name": "dsasdaas",
+   "leaderboard": {
+    "rank": 4,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 393902.75,
+    "pnl30dPct": 19.75,
+    "winRatePct": 59.25,
+    "avgBet": 310.71,
+    "volume30d": 4390149.98,
+    "clv": 1.7,
+    "ageDays": 93
+   },
+   "spanDays": 86.9,
+   "firstFillAt": 1784194730000,
+   "lastFillAt": 1791661897000,
+   "fills": 9930,
+   "truncated": false,
+   "leagueMix": "cs2 74% · other 20% · dota2 2% · lol 2%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 101.6,
+    "resolved": 290,
+    "roi1": 0.1112,
+    "takerShare": 0.1621
+   },
+   "best": {
+    "minUsd": 100,
+    "perMonth": 68.3,
+    "resolved": 195,
+    "winRate": 0.6051,
+    "roi1": 0.1816,
+    "roi2": 0.156,
+    "breakeven": 9.47,
+    "ci": [
+     0.0292,
+     0.3409
+    ],
+    "firstHalf": 0.178,
+    "secondHalf": 0.1851,
+    "drawdown": 7.32,
+    "lossStreak": 7,
+    "topTradeShare": 0.0591,
+    "medPrice": 0.525,
+    "monthlyProfit": 12.41
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 101.6,
+     "resolved": 290,
+     "roi1": 0.1112,
+     "ci": [
+      -0.0126,
+      0.2336
+     ],
+     "breakeven": 6.31
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 68.3,
+     "resolved": 195,
+     "roi1": 0.1816,
+     "ci": [
+      0.0292,
+      0.3409
+     ],
+     "breakeven": 9.47
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 60.6,
+     "resolved": 173,
+     "roi1": 0.2028,
+     "ci": [
+      0.0311,
+      0.3748
+     ],
+     "breakeven": 10.41
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 54.3,
+     "resolved": 155,
+     "roi1": 0.1857,
+     "ci": [
+      0.016,
+      0.3687
+     ],
+     "breakeven": 9.61
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 49.1,
+     "resolved": 140,
+     "roi1": 0.1805,
+     "ci": [
+      -0.0023,
+      0.3578
+     ],
+     "breakeven": 9.58
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 39.3,
+     "resolved": 112,
+     "roi1": 0.0423,
+     "ci": [
+      -0.1327,
+      0.2201
+     ],
+     "breakeven": 3.19
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 29.8,
+     "resolved": 85,
+     "roi1": 0.0167,
+     "ci": [
+      -0.1731,
+      0.2234
+     ],
+     "breakeven": 1.89
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 20,
+     "resolved": 57,
+     "roi1": 0.1141,
+     "ci": [
+      -0.0934,
+      0.3144
+     ],
+     "breakeven": 7.79
+    }
+   ],
+   "deferSkipShare": 0.0236
+  },
+  {
+   "address": "0x676c1bb692c76b57b06f1b93817515acfa5ce139",
+   "name": "Thorin.CSGO",
+   "leaderboard": {
+    "rank": 5,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 358538.55,
+    "pnl30dPct": 18.07,
+    "winRatePct": 50.95,
+    "avgBet": 670.96,
+    "volume30d": 4330775.47,
+    "clv": 0.8,
+    "ageDays": 16
+   },
+   "spanDays": 16.9,
+   "firstFillAt": 1790238225000,
+   "lastFillAt": 1791676239000,
+   "fills": 3061,
+   "truncated": false,
+   "leagueMix": "nhl 48% · lol 18% · cs2 16% · other 8%",
+   "soldShare": 0.0372,
+   "unfiltered": {
+    "perMonth": 142.2,
+    "resolved": 77,
+    "roi1": 0.2046,
+    "takerShare": 0.2658
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 142.2,
+    "resolved": 77,
+    "winRate": 0.6234,
+    "roi1": 0.2046,
+    "roi2": 0.1809,
+    "breakeven": 11.24,
+    "ci": [
+     -0.0324,
+     0.4195
+    ],
+    "firstHalf": 0.2087,
+    "secondHalf": 0.2006,
+    "drawdown": 7.17,
+    "lossStreak": 3,
+    "topTradeShare": 0.0475,
+    "medPrice": 0.535,
+    "monthlyProfit": 29.1
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 142.2,
+     "resolved": 77,
+     "roi1": 0.2046,
+     "ci": [
+      -0.0324,
+      0.4195
+     ],
+     "breakeven": 11.24
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 140.4,
+     "resolved": 76,
+     "roi1": 0.1915,
+     "ci": [
+      -0.0347,
+      0.4027
+     ],
+     "breakeven": 10.61
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 131.4,
+     "resolved": 71,
+     "roi1": 0.15,
+     "ci": [
+      -0.0781,
+      0.3706
+     ],
+     "breakeven": 8.63
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 122.4,
+     "resolved": 66,
+     "roi1": 0.1537,
+     "ci": [
+      -0.0852,
+      0.3942
+     ],
+     "breakeven": 8.8
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 111.6,
+     "resolved": 60,
+     "roi1": 0.1804,
+     "ci": [
+      -0.0647,
+      0.4304
+     ],
+     "breakeven": 10.09
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 95.4,
+     "resolved": 51,
+     "roi1": 0.1837,
+     "ci": [
+      -0.0951,
+      0.4655
+     ],
+     "breakeven": 10.09
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 50.4,
+     "resolved": 28,
+     "roi1": 0.0397,
+     "ci": [
+      -0.3084,
+      0.3722
+     ],
+     "breakeven": 3.14
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 19.8,
+     "resolved": 11,
+     "roi1": 0.4752,
+     "ci": [
+      -0.0184,
+      0.8426
+     ],
+     "breakeven": 25
+    }
+   ],
+   "deferSkipShare": 0.0172
+  },
+  {
+   "address": "0x103721386ec40df5ab93df0bd0964e8fe70b5b09",
+   "name": "equalsignificance",
+   "leaderboard": {
+    "rank": 7,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 261117.93,
+    "pnl30dPct": 10.75,
+    "winRatePct": 70.09,
+    "avgBet": 550.14,
+    "volume30d": 5136295.21,
+    "clv": 0.9,
+    "ageDays": 28
+   },
+   "spanDays": 28.4,
+   "firstFillAt": 1789247031000,
+   "lastFillAt": 1791692498000,
+   "fills": 5199,
+   "truncated": false,
+   "leagueMix": "cs2 80% · lol 12% · other 6% · dota2 2%",
+   "soldShare": 0.1084,
+   "unfiltered": {
+    "perMonth": 120.1,
+    "resolved": 106,
+    "roi1": -0.1231,
+    "takerShare": 0.2857
+   },
+   "best": {
+    "minUsd": 2000,
+    "perMonth": 67.6,
+    "resolved": 63,
+    "winRate": 0.5079,
+    "roi1": -0.0596,
+    "roi2": -0.0774,
+    "breakeven": 0,
+    "ci": [
+     -0.2959,
+     0.1755
+    ],
+    "firstHalf": -0.0378,
+    "secondHalf": -0.0807,
+    "drawdown": 9.01,
+    "lossStreak": 5,
+    "topTradeShare": 0.0791,
+    "medPrice": 0.505,
+    "monthlyProfit": -4.03
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 120.1,
+     "resolved": 106,
+     "roi1": -0.1231,
+     "ci": [
+      -0.333,
+      0.1298
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 111.5,
+     "resolved": 101,
+     "roi1": -0.0793,
+     "ci": [
+      -0.3141,
+      0.1671
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 109.4,
+     "resolved": 99,
+     "roi1": -0.0607,
+     "ci": [
+      -0.2772,
+      0.1968
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 104,
+     "resolved": 94,
+     "roi1": -0.0943,
+     "ci": [
+      -0.3368,
+      0.1582
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 89,
+     "resolved": 81,
+     "roi1": -0.1096,
+     "ci": [
+      -0.3517,
+      0.1647
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 67.6,
+     "resolved": 63,
+     "roi1": -0.0596,
+     "ci": [
+      -0.2959,
+      0.1755
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 25.7,
+     "resolved": 24,
+     "roi1": 0.1167,
+     "ci": [
+      -0.214,
+      0.4419
+     ],
+     "breakeven": 7.69
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 4.3,
+     "resolved": 4,
+     "roi1": 0.0368,
+     "ci": [
+      -0.6528,
+      0.4818
+     ],
+     "breakeven": 3.63
+    }
+   ],
+   "deferSkipShare": 0.0777
+  },
+  {
+   "address": "0x15508cacc0af5bdb52874a315b156a9d7a645481",
+   "name": "Medo3D",
+   "leaderboard": {
+    "rank": 9,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 157851.62,
+    "pnl30dPct": 9.24,
+    "winRatePct": 43.33,
+    "avgBet": 310.91,
+    "volume30d": 3595252.48,
+    "clv": 2.4,
+    "ageDays": 35
+   },
+   "spanDays": 35.4,
+   "firstFillAt": 1788637638000,
+   "lastFillAt": 1791670857000,
+   "fills": 6219,
+   "truncated": false,
+   "leagueMix": "wnba 52% · nba 28% · dota2 20%",
+   "soldShare": 0.026,
+   "unfiltered": {
+    "perMonth": 21.5,
+    "resolved": 25,
+    "roi1": 0.0517,
+    "takerShare": 0.96
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 21.5,
+     "resolved": 25,
+     "roi1": 0.0517,
+     "ci": [
+      -0.487,
+      0.6426
+     ],
+     "breakeven": 2.67
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 21.5,
+     "resolved": 25,
+     "roi1": 0.0517,
+     "ci": [
+      -0.4693,
+      0.6551
+     ],
+     "breakeven": 2.67
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 21.5,
+     "resolved": 25,
+     "roi1": 0.0517,
+     "ci": [
+      -0.4664,
+      0.658
+     ],
+     "breakeven": 2.67
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 19.8,
+     "resolved": 23,
+     "roi1": 0.1432,
+     "ci": [
+      -0.4158,
+      0.8135
+     ],
+     "breakeven": 5.67
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 16.3,
+     "resolved": 19,
+     "roi1": -0.0592,
+     "ci": [
+      -0.6027,
+      0.5355
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 9.4,
+     "resolved": 11,
+     "roi1": 0.3169,
+     "ci": [
+      -0.4141,
+      1.1082
+     ],
+     "breakeven": 13.61
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.1429
+  },
+  {
+   "address": "0x1610db79f753a80207e1d66716be9e91e627ae49",
+   "name": "NS13",
+   "leaderboard": {
+    "rank": 12,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 137515.83,
+    "pnl30dPct": 1.37,
+    "winRatePct": 50.64,
+    "avgBet": 1616.49,
+    "volume30d": 20559368.3,
+    "clv": -0.1,
+    "ageDays": 148
+   },
+   "spanDays": 88.5,
+   "firstFillAt": 1784056072000,
+   "lastFillAt": 1791663291000,
+   "fills": 16704,
+   "truncated": false,
+   "leagueMix": "cs2 41% · mlb 35% · other 6% · atp 5%",
+   "soldShare": 0.065,
+   "unfiltered": {
+    "perMonth": 106.7,
+    "resolved": 308,
+    "roi1": 0.1119,
+    "takerShare": 0.9516
+   },
+   "best": {
+    "minUsd": 100,
+    "perMonth": 105.3,
+    "resolved": 305,
+    "winRate": 0.5443,
+    "roi1": 0.1146,
+    "roi2": 0.0881,
+    "breakeven": 5.81,
+    "ci": [
+     -0.0238,
+     0.2574
+    ],
+    "firstHalf": 0.1156,
+    "secondHalf": 0.1137,
+    "drawdown": 11.04,
+    "lossStreak": 8,
+    "topTradeShare": 0.037,
+    "medPrice": 0.505,
+    "monthlyProfit": 12.07
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 106.7,
+     "resolved": 308,
+     "roi1": 0.1119,
+     "ci": [
+      -0.0218,
+      0.2633
+     ],
+     "breakeven": 5.69
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 105.3,
+     "resolved": 305,
+     "roi1": 0.1146,
+     "ci": [
+      -0.0238,
+      0.2574
+     ],
+     "breakeven": 5.81
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 102.9,
+     "resolved": 298,
+     "roi1": 0.1057,
+     "ci": [
+      -0.0408,
+      0.2393
+     ],
+     "breakeven": 5.41
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 100.1,
+     "resolved": 290,
+     "roi1": 0.0924,
+     "ci": [
+      -0.0511,
+      0.2333
+     ],
+     "breakeven": 4.85
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 96,
+     "resolved": 278,
+     "roi1": 0.0978,
+     "ci": [
+      -0.0391,
+      0.2507
+     ],
+     "breakeven": 5.06
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 87.7,
+     "resolved": 254,
+     "roi1": 0.091,
+     "ci": [
+      -0.0524,
+      0.2429
+     ],
+     "breakeven": 4.93
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 77.4,
+     "resolved": 225,
+     "roi1": 0.0775,
+     "ci": [
+      -0.0813,
+      0.2375
+     ],
+     "breakeven": 4.34
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 52.6,
+     "resolved": 153,
+     "roi1": 0.1151,
+     "ci": [
+      -0.0616,
+      0.3044
+     ],
+     "breakeven": 6.07
+    }
+   ],
+   "deferSkipShare": 0.0118
+  },
+  {
+   "address": "0xe015b5a2a299167be835a2fd1e86f09c49e06ffd",
+   "name": "TAIWANNUMBERONE",
+   "leaderboard": {
+    "rank": 13,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 137302.7,
+    "pnl30dPct": 2.97,
+    "winRatePct": 58.64,
+    "avgBet": 925.37,
+    "volume30d": 9351351.77,
+    "clv": 1.1,
+    "ageDays": 249
+   },
+   "spanDays": 88.5,
+   "firstFillAt": 1784055016000,
+   "lastFillAt": 1791697982000,
+   "fills": 29863,
+   "truncated": false,
+   "leagueMix": "lol 81% · nfl 5% · other 4% · cs2 3%",
+   "soldShare": 0.0035,
+   "unfiltered": {
+    "perMonth": 341,
+    "resolved": 967,
+    "roi1": -0.0115,
+    "takerShare": 0.2644
+   },
+   "best": {
+    "minUsd": 5000,
+    "perMonth": 126.3,
+    "resolved": 364,
+    "winRate": 0.5797,
+    "roi1": 0.073,
+    "roi2": 0.0508,
+    "breakeven": 4.5,
+    "ci": [
+     -0.0353,
+     0.1871
+    ],
+    "firstHalf": 0.016,
+    "secondHalf": 0.1299,
+    "drawdown": 27.91,
+    "lossStreak": 7,
+    "topTradeShare": 0.0272,
+    "medPrice": 0.55,
+    "monthlyProfit": 9.21
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 341,
+     "resolved": 967,
+     "roi1": -0.0115,
+     "ci": [
+      -0.0752,
+      0.0585
+     ],
+     "breakeven": 0.48
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 293.8,
+     "resolved": 840,
+     "roi1": -0.0022,
+     "ci": [
+      -0.0776,
+      0.0708
+     ],
+     "breakeven": 0.9
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 271.5,
+     "resolved": 778,
+     "roi1": -0.0016,
+     "ci": [
+      -0.0757,
+      0.0748
+     ],
+     "breakeven": 0.93
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 242.6,
+     "resolved": 696,
+     "roi1": -0.0044,
+     "ci": [
+      -0.0879,
+      0.0784
+     ],
+     "breakeven": 0.8
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 215,
+     "resolved": 620,
+     "roi1": -0.0109,
+     "ci": [
+      -0.0931,
+      0.0797
+     ],
+     "breakeven": 0.51
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 183.4,
+     "resolved": 530,
+     "roi1": 0.0076,
+     "ci": [
+      -0.0851,
+      0.0991
+     ],
+     "breakeven": 1.35
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 126.3,
+     "resolved": 364,
+     "roi1": 0.073,
+     "ci": [
+      -0.0353,
+      0.1871
+     ],
+     "breakeven": 4.5
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 72.3,
+     "resolved": 208,
+     "roi1": -0.0274,
+     "ci": [
+      -0.1478,
+      0.099
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0453
+  },
+  {
+   "address": "0xed446954680979932092e970b443e6ae61e34f76",
+   "name": "iii252",
+   "leaderboard": {
+    "rank": 14,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 131489.63,
+    "pnl30dPct": 2.43,
+    "winRatePct": 55.9,
+    "avgBet": 128.76,
+    "volume30d": 10960386.5,
+    "clv": 2.4,
+    "ageDays": 144
+   },
+   "spanDays": 79.9,
+   "firstFillAt": 1784799079000,
+   "lastFillAt": 1791665224000,
+   "fills": 124884,
+   "truncated": false,
+   "leagueMix": "cs2 87% · dota2 11% · lol 2%",
+   "soldShare": 0.4231,
+   "unfiltered": {
+    "perMonth": 207.7,
+    "resolved": 545,
+    "roi1": -0.0457,
+    "takerShare": 0
+   },
+   "best": {
+    "minUsd": 250,
+    "perMonth": 85.4,
+    "resolved": 224,
+    "winRate": 0.5313,
+    "roi1": 0.0089,
+    "roi2": -0.012,
+    "breakeven": 1.42,
+    "ci": [
+     -0.1197,
+     0.154
+    ],
+    "firstHalf": -0.0485,
+    "secondHalf": 0.0664,
+    "drawdown": 10.18,
+    "lossStreak": 6,
+    "topTradeShare": 0.0464,
+    "medPrice": 0.51,
+    "monthlyProfit": 0.76
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 207.7,
+     "resolved": 545,
+     "roi1": -0.0457,
+     "ci": [
+      -0.1302,
+      0.0408
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 125.4,
+     "resolved": 329,
+     "roi1": 0.0047,
+     "ci": [
+      -0.1073,
+      0.1246
+     ],
+     "breakeven": 1.23
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 85.4,
+     "resolved": 224,
+     "roi1": 0.0089,
+     "ci": [
+      -0.1197,
+      0.154
+     ],
+     "breakeven": 1.42
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 53,
+     "resolved": 139,
+     "roi1": -0.0482,
+     "ci": [
+      -0.2127,
+      0.1163
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 25.2,
+     "resolved": 66,
+     "roi1": -0.1482,
+     "ci": [
+      -0.3641,
+      0.0623
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 9.9,
+     "resolved": 26,
+     "roi1": -0.2181,
+     "ci": [
+      -0.5561,
+      0.112
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 1.1,
+     "resolved": 3,
+     "roi1": 0.1026,
+     "ci": [
+      -1,
+      0.6949
+     ],
+     "breakeven": 7.2
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0464
+  },
+  {
+   "address": "0xbcc321b6336117432f4e9d2d28b20d8b6795ac9c",
+   "name": "ColdBlooded",
+   "leaderboard": {
+    "rank": 15,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 123521.34,
+    "pnl30dPct": 9.23,
+    "winRatePct": 63.3,
+    "avgBet": 596.03,
+    "volume30d": 2804987.73,
+    "clv": 2.1,
+    "ageDays": 15
+   },
+   "spanDays": 15.1,
+   "firstFillAt": 1790394596000,
+   "lastFillAt": 1791671443000,
+   "fills": 2277,
+   "truncated": false,
+   "leagueMix": "lol 90% · dota2 7% · other 3%",
+   "soldShare": 0.0248,
+   "unfiltered": {
+    "perMonth": 135,
+    "resolved": 65,
+    "roi1": 0.1971,
+    "takerShare": 0.5373
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 135,
+    "resolved": 65,
+    "winRate": 0.6308,
+    "roi1": 0.1971,
+    "roi2": 0.1683,
+    "breakeven": 9.39,
+    "ci": [
+     -0.0794,
+     0.4982
+    ],
+    "firstHalf": 0.4505,
+    "secondHalf": -0.0486,
+    "drawdown": 5.5,
+    "lossStreak": 4,
+    "topTradeShare": 0.1428,
+    "medPrice": 0.675,
+    "monthlyProfit": 26.62
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 135,
+     "resolved": 65,
+     "roi1": 0.1971,
+     "ci": [
+      -0.0794,
+      0.4982
+     ],
+     "breakeven": 9.39
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 104.8,
+     "resolved": 51,
+     "roi1": 0.1566,
+     "ci": [
+      -0.106,
+      0.4509
+     ],
+     "breakeven": 9.01
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 96.7,
+     "resolved": 48,
+     "roi1": 0.2167,
+     "ci": [
+      -0.0498,
+      0.5172
+     ],
+     "breakeven": 12.56
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 92.7,
+     "resolved": 46,
+     "roi1": 0.1107,
+     "ci": [
+      -0.1385,
+      0.4091
+     ],
+     "breakeven": 6.95
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 68.5,
+     "resolved": 34,
+     "roi1": 0.0689,
+     "ci": [
+      -0.1103,
+      0.2229
+     ],
+     "breakeven": 6.22
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 60.5,
+     "resolved": 30,
+     "roi1": -0.0505,
+     "ci": [
+      -0.2357,
+      0.1088
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 46.4,
+     "resolved": 23,
+     "roi1": -0.0215,
+     "ci": [
+      -0.2198,
+      0.1588
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 18.1,
+     "resolved": 9,
+     "roi1": -0.2211,
+     "ci": [
+      -0.6115,
+      0.1413
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.2967
+  },
+  {
+   "address": "0x446884aa55e3dcf7123d9a3d6243c4e34b70b165",
+   "name": "0x446884aa55e3dCF7123D9A3D6243c4E34B70B165",
+   "leaderboard": {
+    "rank": 16,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 123469.75,
+    "pnl30dPct": 22.36,
+    "winRatePct": 41.38,
+    "avgBet": 370.31,
+    "volume30d": 1221693.45,
+    "clv": 0.1,
+    "ageDays": 7
+   },
+   "spanDays": 7.4,
+   "firstFillAt": 1791064018000,
+   "lastFillAt": 1791698567000,
+   "fills": 1519,
+   "truncated": false,
+   "leagueMix": "cs2 36% · lol 28% · nhl 14% · dota2 12%",
+   "soldShare": 0.125,
+   "unfiltered": {
+    "perMonth": 206.9,
+    "resolved": 47,
+    "roi1": 0.1542,
+    "takerShare": 0.24
+   },
+   "best": {
+    "minUsd": 250,
+    "perMonth": 194.5,
+    "resolved": 45,
+    "winRate": 0.6444,
+    "roi1": 0.2055,
+    "roi2": 0.1824,
+    "breakeven": 11.58,
+    "ci": [
+     -0.0846,
+     0.4917
+    ],
+    "firstHalf": 0.4881,
+    "secondHalf": -0.0649,
+    "drawdown": 5.67,
+    "lossStreak": 4,
+    "topTradeShare": 0.0689,
+    "medPrice": 0.485,
+    "monthlyProfit": 39.97
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 206.9,
+     "resolved": 47,
+     "roi1": 0.1542,
+     "ci": [
+      -0.1234,
+      0.4086
+     ],
+     "breakeven": 8.93
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 194.5,
+     "resolved": 45,
+     "roi1": 0.1555,
+     "ci": [
+      -0.1297,
+      0.4425
+     ],
+     "breakeven": 9.05
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 194.5,
+     "resolved": 45,
+     "roi1": 0.2055,
+     "ci": [
+      -0.0846,
+      0.4917
+     ],
+     "breakeven": 11.58
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 198.7,
+     "resolved": 46,
+     "roi1": 0.1793,
+     "ci": [
+      -0.0955,
+      0.4594
+     ],
+     "breakeven": 10.22
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 194.5,
+     "resolved": 45,
+     "roi1": 0.1555,
+     "ci": [
+      -0.1185,
+      0.4255
+     ],
+     "breakeven": 9.05
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 190.4,
+     "resolved": 44,
+     "roi1": 0.1815,
+     "ci": [
+      -0.1017,
+      0.4583
+     ],
+     "breakeven": 10.4
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 115.9,
+     "resolved": 28,
+     "roi1": 0.3333,
+     "ci": [
+      0.02,
+      0.6333
+     ],
+     "breakeven": 19.12
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 53.8,
+     "resolved": 13,
+     "roi1": 0.0952,
+     "ci": [
+      -0.3398,
+      0.4934
+     ],
+     "breakeven": 6.91
+    }
+   ],
+   "deferSkipShare": 0.0417
+  },
+  {
+   "address": "0x55d94368a50750f264cf42096e9034315d9c832c",
+   "name": "Tokenn",
+   "leaderboard": {
+    "rank": 17,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 120815.99,
+    "pnl30dPct": 13.24,
+    "winRatePct": 48.62,
+    "avgBet": 463.29,
+    "volume30d": 1946120.7,
+    "clv": 1.6,
+    "ageDays": 212
+   },
+   "spanDays": 88.7,
+   "firstFillAt": 1784032529000,
+   "lastFillAt": 1791666255000,
+   "fills": 4623,
+   "truncated": false,
+   "leagueMix": "dota2 37% · cs2 25% · lol 16% · other 16%",
+   "soldShare": 0.0039,
+   "unfiltered": {
+    "perMonth": 31.9,
+    "resolved": 93,
+    "roi1": -0.0892,
+    "takerShare": 0.086
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 31.9,
+    "resolved": 93,
+    "winRate": 0.5161,
+    "roi1": -0.0892,
+    "roi2": -0.1061,
+    "breakeven": 0,
+    "ci": [
+     -0.2707,
+     0.0988
+    ],
+    "firstHalf": -0.0931,
+    "secondHalf": -0.0855,
+    "drawdown": 13.17,
+    "lossStreak": 5,
+    "topTradeShare": 0.0701,
+    "medPrice": 0.48,
+    "monthlyProfit": -2.85
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 31.9,
+     "resolved": 93,
+     "roi1": -0.0892,
+     "ci": [
+      -0.2707,
+      0.0988
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 25.7,
+     "resolved": 75,
+     "roi1": -0.008,
+     "ci": [
+      -0.2299,
+      0.2054
+     ],
+     "breakeven": 0.58
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 25,
+     "resolved": 73,
+     "roi1": 0.0189,
+     "ci": [
+      -0.2002,
+      0.2384
+     ],
+     "breakeven": 1.99
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 23.3,
+     "resolved": 68,
+     "roi1": 0.0381,
+     "ci": [
+      -0.1856,
+      0.2732
+     ],
+     "breakeven": 2.97
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 20.9,
+     "resolved": 61,
+     "roi1": 0.0709,
+     "ci": [
+      -0.1617,
+      0.3027
+     ],
+     "breakeven": 4.65
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 17.5,
+     "resolved": 51,
+     "roi1": 0.0979,
+     "ci": [
+      -0.1668,
+      0.3553
+     ],
+     "breakeven": 6.06
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 10.3,
+     "resolved": 30,
+     "roi1": 0.0095,
+     "ci": [
+      -0.2843,
+      0.3024
+     ],
+     "breakeven": 1.57
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 4.1,
+     "resolved": 12,
+     "roi1": 0.2078,
+     "ci": [
+      -0.2197,
+      0.5869
+     ],
+     "breakeven": 13.62
+    }
+   ],
+   "deferSkipShare": 0.0513
+  },
+  {
+   "address": "0xc0e4f49b80a2162aa8c1c1ad1bd0867574e3dd38",
+   "name": "dabossrealman",
+   "leaderboard": {
+    "rank": 18,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 118889.84,
+    "pnl30dPct": 3.95,
+    "winRatePct": 43.97,
+    "avgBet": 111.13,
+    "volume30d": 6204875.93,
+    "clv": -1.2,
+    "ageDays": 78
+   },
+   "spanDays": 78.3,
+   "firstFillAt": 1784935204000,
+   "lastFillAt": 1791698982000,
+   "fills": 94092,
+   "truncated": false,
+   "leagueMix": "cs2 71% · other 23% · lol 6% · nhl 0%",
+   "soldShare": 0.6626,
+   "unfiltered": {
+    "perMonth": 91.8,
+    "resolved": 234,
+    "roi1": -0.0407,
+    "takerShare": 1
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 91.8,
+    "resolved": 234,
+    "winRate": 0.5,
+    "roi1": -0.0407,
+    "roi2": -0.0613,
+    "breakeven": 0,
+    "ci": [
+     -0.1743,
+     0.0963
+    ],
+    "firstHalf": -0.0908,
+    "secondHalf": 0.0093,
+    "drawdown": 17.5,
+    "lossStreak": 7,
+    "topTradeShare": 0.0349,
+    "medPrice": 0.49,
+    "monthlyProfit": -3.74
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 91.8,
+     "resolved": 234,
+     "roi1": -0.0407,
+     "ci": [
+      -0.1743,
+      0.0963
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 13.2,
+     "resolved": 33,
+     "roi1": -0.0749,
+     "ci": [
+      -0.3966,
+      0.239
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 2.3,
+     "resolved": 6,
+     "roi1": -0.0157,
+     "ci": [
+      -0.5572,
+      0.4976
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 1.6,
+     "resolved": 4,
+     "roi1": 0.0294,
+     "ci": [
+      -0.6826,
+      0.5031
+     ],
+     "breakeven": 3.12
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": 0.5822,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": 0.5822,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": 0.5822,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.2632
+  },
+  {
+   "address": "0x6918ea182d963b1fb7888860b8a8b8bcfba5782b",
+   "name": "0x6918EA182D963b1Fb7888860b8a8b8bCfbA5782b",
+   "leaderboard": {
+    "rank": 22,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 88348.32,
+    "pnl30dPct": 10.97,
+    "winRatePct": 59.18,
+    "avgBet": 278.93,
+    "volume30d": 1715684.97,
+    "clv": 0,
+    "ageDays": 163
+   },
+   "spanDays": 89.9,
+   "firstFillAt": 1783931765000,
+   "lastFillAt": 1791661867000,
+   "fills": 11975,
+   "truncated": false,
+   "leagueMix": "lol 100% · other 0%",
+   "soldShare": 0.0034,
+   "unfiltered": {
+    "perMonth": 442.9,
+    "resolved": 1307,
+    "roi1": 0.0368,
+    "takerShare": 0.5665
+   },
+   "best": {
+    "minUsd": 250,
+    "perMonth": 355.2,
+    "resolved": 1048,
+    "winRate": 0.5859,
+    "roi1": 0.0591,
+    "roi2": 0.0382,
+    "breakeven": 3.95,
+    "ci": [
+     0.0024,
+     0.1188
+    ],
+    "firstHalf": 0.0215,
+    "secondHalf": 0.0966,
+    "drawdown": 28.03,
+    "lossStreak": 8,
+    "topTradeShare": 0.0097,
+    "medPrice": 0.545,
+    "monthlyProfit": 20.98
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 442.9,
+     "resolved": 1307,
+     "roi1": 0.0368,
+     "ci": [
+      -0.0187,
+      0.0913
+     ],
+     "breakeven": 2.83
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 387.7,
+     "resolved": 1144,
+     "roi1": 0.0476,
+     "ci": [
+      -0.0131,
+      0.1072
+     ],
+     "breakeven": 3.35
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 355.2,
+     "resolved": 1048,
+     "roi1": 0.0591,
+     "ci": [
+      0.0024,
+      0.1188
+     ],
+     "breakeven": 3.95
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 308.4,
+     "resolved": 910,
+     "roi1": 0.0534,
+     "ci": [
+      -0.01,
+      0.1138
+     ],
+     "breakeven": 3.78
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 221.4,
+     "resolved": 653,
+     "roi1": 0.0332,
+     "ci": [
+      -0.0297,
+      0.0977
+     ],
+     "breakeven": 2.88
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 115.8,
+     "resolved": 342,
+     "roi1": 0.0491,
+     "ci": [
+      -0.0359,
+      0.1377
+     ],
+     "breakeven": 3.87
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 31.1,
+     "resolved": 92,
+     "roi1": -0.0003,
+     "ci": [
+      -0.1582,
+      0.1567
+     ],
+     "breakeven": 0.98
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 7.1,
+     "resolved": 21,
+     "roi1": -0.1671,
+     "ci": [
+      -0.4448,
+      0.1155
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0897
+  },
+  {
+   "address": "0xc1de5ffb02d2b354932ccf5e31172545965e21f5",
+   "name": "Barbozaaa321",
+   "leaderboard": {
+    "rank": 23,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 84124.11,
+    "pnl30dPct": 11.92,
+    "winRatePct": 53.21,
+    "avgBet": 285.85,
+    "volume30d": 1498797.11,
+    "clv": -1.2,
+    "ageDays": 95
+   },
+   "spanDays": 88.8,
+   "firstFillAt": 1784027576000,
+   "lastFillAt": 1791646572000,
+   "fills": 6119,
+   "truncated": false,
+   "leagueMix": "dota2 100%",
+   "soldShare": 0.1049,
+   "unfiltered": {
+    "perMonth": 1.4,
+    "resolved": 4,
+    "roi1": 0.5229,
+    "takerShare": 0.75
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 1.4,
+     "resolved": 4,
+     "roi1": 0.5229,
+     "ci": [
+      -0.4898,
+      1.0842
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 1.4,
+     "resolved": 4,
+     "roi1": 0.5229,
+     "ci": [
+      -0.5192,
+      1.0842
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 1.7,
+     "resolved": 5,
+     "roi1": 0.6889,
+     "ci": [
+      -0.1663,
+      1.2045
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 1.4,
+     "resolved": 4,
+     "roi1": 1.1111,
+     "ci": [
+      0.9742,
+      1.2749
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 1,
+     "resolved": 3,
+     "roi1": 1.1738,
+     "ci": [
+      1.0408,
+      1.3529
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": 1.0408,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.6
+  },
+  {
+   "address": "0xddc38b82423310f5bbf2e2dc58745661a624029c",
+   "name": "JohnLKellyJr",
+   "leaderboard": {
+    "rank": 24,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 83627.94,
+    "pnl30dPct": 2.61,
+    "winRatePct": 61.1,
+    "avgBet": 147.35,
+    "volume30d": 6530494.4,
+    "clv": 2.3,
+    "ageDays": 141
+   },
+   "spanDays": 89.9,
+   "firstFillAt": 1783929158000,
+   "lastFillAt": 1791674296000,
+   "fills": 39959,
+   "truncated": false,
+   "leagueMix": "cs2 75% · other 23% · lol 1% · f1 1%",
+   "soldShare": 0.1936,
+   "unfiltered": {
+    "perMonth": 162.1,
+    "resolved": 427,
+    "roi1": 0.0179,
+    "takerShare": 0.7203
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 162.1,
+    "resolved": 427,
+    "winRate": 0.5457,
+    "roi1": 0.0179,
+    "roi2": -0.0102,
+    "breakeven": 1.62,
+    "ci": [
+     -0.097,
+     0.172
+    ],
+    "firstHalf": 0.0988,
+    "secondHalf": -0.0625,
+    "drawdown": 23.7,
+    "lossStreak": 12,
+    "topTradeShare": 0.126,
+    "medPrice": 0.56,
+    "monthlyProfit": 2.91
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 162.1,
+     "resolved": 427,
+     "roi1": 0.0179,
+     "ci": [
+      -0.097,
+      0.172
+     ],
+     "breakeven": 1.62
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 145.2,
+     "resolved": 386,
+     "roi1": -0.0196,
+     "ci": [
+      -0.1134,
+      0.0745
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 135.4,
+     "resolved": 360,
+     "roi1": -0.0386,
+     "ci": [
+      -0.1263,
+      0.0575
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 118.8,
+     "resolved": 320,
+     "roi1": -0.0258,
+     "ci": [
+      -0.1216,
+      0.0732
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 90.4,
+     "resolved": 243,
+     "roi1": 0.0111,
+     "ci": [
+      -0.092,
+      0.1192
+     ],
+     "breakeven": 1.64
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 58.2,
+     "resolved": 156,
+     "roi1": -0.0048,
+     "ci": [
+      -0.1316,
+      0.1157
+     ],
+     "breakeven": 0.71
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 17.6,
+     "resolved": 51,
+     "roi1": 0.1679,
+     "ci": [
+      -0.051,
+      0.4031
+     ],
+     "breakeven": 10.66
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 4.1,
+     "resolved": 12,
+     "roi1": -0.1344,
+     "ci": [
+      -0.5384,
+      0.2683
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.2697
+  },
+  {
+   "address": "0x4ebc2722adc772bde8680792d0a6fdf15499a33d",
+   "name": "aaaa298",
+   "leaderboard": {
+    "rank": 25,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 82570.28,
+    "pnl30dPct": 1.51,
+    "winRatePct": 51.39,
+    "avgBet": 297.43,
+    "volume30d": 11148360.77,
+    "clv": 1.6,
+    "ageDays": 144
+   },
+   "spanDays": 89.9,
+   "firstFillAt": 1783930223000,
+   "lastFillAt": 1791651601000,
+   "fills": 70853,
+   "truncated": false,
+   "leagueMix": "cs2 96% · dota2 3% · lol 0%",
+   "soldShare": 0.4662,
+   "unfiltered": {
+    "perMonth": 113.4,
+    "resolved": 335,
+    "roi1": -0.0081,
+    "takerShare": 1
+   },
+   "best": {
+    "minUsd": 100,
+    "perMonth": 80.2,
+    "resolved": 237,
+    "winRate": 0.5612,
+    "roi1": 0.0403,
+    "roi2": 0.0171,
+    "breakeven": 2.78,
+    "ci": [
+     -0.1008,
+     0.1855
+    ],
+    "firstHalf": -0.0481,
+    "secondHalf": 0.128,
+    "drawdown": 18.55,
+    "lossStreak": 5,
+    "topTradeShare": 0.0646,
+    "medPrice": 0.545,
+    "monthlyProfit": 3.24
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 113.4,
+     "resolved": 335,
+     "roi1": -0.0081,
+     "ci": [
+      -0.1218,
+      0.1118
+     ],
+     "breakeven": 0.64
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 80.2,
+     "resolved": 237,
+     "roi1": 0.0403,
+     "ci": [
+      -0.1008,
+      0.1855
+     ],
+     "breakeven": 2.78
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 62.6,
+     "resolved": 185,
+     "roi1": 0.0298,
+     "ci": [
+      -0.1271,
+      0.2023
+     ],
+     "breakeven": 2.28
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 41.6,
+     "resolved": 123,
+     "roi1": -0.0731,
+     "ci": [
+      -0.235,
+      0.0864
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 20.6,
+     "resolved": 61,
+     "roi1": -0.1786,
+     "ci": [
+      -0.3737,
+      0.0314
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 5.1,
+     "resolved": 15,
+     "roi1": -0.2787,
+     "ci": [
+      -0.6843,
+      0.1303
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0514
+  },
+  {
+   "address": "0x880b1fc5d3beb01c237f0848b249fd72b48fc98b",
+   "name": "cruzNBA",
+   "leaderboard": {
+    "rank": 26,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 80034.2,
+    "pnl30dPct": 5.98,
+    "winRatePct": 46.84,
+    "avgBet": 571.76,
+    "volume30d": 2785224.93,
+    "clv": -0.4,
+    "ageDays": 221
+   },
+   "spanDays": 89.2,
+   "firstFillAt": 1783993735000,
+   "lastFillAt": 1791662347000,
+   "fills": 5467,
+   "truncated": false,
+   "leagueMix": "cs2 49% · other 48% · lol 2% · nba 1%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 30,
+    "resolved": 87,
+    "roi1": 0.0217,
+    "takerShare": 0.8182
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 30,
+    "resolved": 87,
+    "winRate": 0.4253,
+    "roi1": 0.0217,
+    "roi2": -0.0053,
+    "breakeven": 1.8,
+    "ci": [
+     -0.2598,
+     0.2965
+    ],
+    "firstHalf": 0.0792,
+    "secondHalf": -0.0345,
+    "drawdown": 8.47,
+    "lossStreak": 6,
+    "topTradeShare": 0.0796,
+    "medPrice": 0.4,
+    "monthlyProfit": 0.65
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 30,
+     "resolved": 87,
+     "roi1": 0.0217,
+     "ci": [
+      -0.2598,
+      0.2965
+     ],
+     "breakeven": 1.8
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 28.3,
+     "resolved": 82,
+     "roi1": -0.0238,
+     "ci": [
+      -0.2814,
+      0.2412
+     ],
+     "breakeven": 0.06
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 25.9,
+     "resolved": 75,
+     "roi1": -0.0516,
+     "ci": [
+      -0.3123,
+      0.2172
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 23.5,
+     "resolved": 69,
+     "roi1": 0.0309,
+     "ci": [
+      -0.2561,
+      0.3178
+     ],
+     "breakeven": 2.27
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 20.8,
+     "resolved": 61,
+     "roi1": 0.1077,
+     "ci": [
+      -0.181,
+      0.4103
+     ],
+     "breakeven": 5.55
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 16.4,
+     "resolved": 48,
+     "roi1": 0.1928,
+     "ci": [
+      -0.1451,
+      0.5394
+     ],
+     "breakeven": 9.02
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 7.5,
+     "resolved": 22,
+     "roi1": 0.2284,
+     "ci": [
+      -0.2226,
+      0.7081
+     ],
+     "breakeven": 11.25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 1.4,
+     "resolved": 4,
+     "roi1": 0.9018,
+     "ci": [
+      -0.3976,
+      2.0851
+     ],
+     "breakeven": 25
+    }
+   ],
+   "deferSkipShare": 0.0714
+  },
+  {
+   "address": "0x6e553015227ef6f43683a866bec357d6608368d0",
+   "name": "yadens",
+   "leaderboard": {
+    "rank": 27,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 78326.18,
+    "pnl30dPct": 8.61,
+    "winRatePct": 55.23,
+    "avgBet": 882.78,
+    "volume30d": 1913254.61,
+    "clv": 0.5,
+    "ageDays": 23
+   },
+   "spanDays": 23.5,
+   "firstFillAt": 1789667440000,
+   "lastFillAt": 1791648304000,
+   "fills": 1248,
+   "truncated": false,
+   "leagueMix": "dota2 100%",
+   "soldShare": 0.1689,
+   "unfiltered": {
+    "perMonth": 1.3,
+    "resolved": 1,
+    "roi1": 0.4286,
+    "takerShare": 1
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 1.3,
+     "resolved": 1,
+     "roi1": 0.4286,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 1.3,
+     "resolved": 1,
+     "roi1": 0.4286,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 1.3,
+     "resolved": 1,
+     "roi1": 0.4286,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 1.3,
+     "resolved": 1,
+     "roi1": 0.4286,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 1.3,
+     "resolved": 1,
+     "roi1": 0.4286,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 1.3,
+     "resolved": 1,
+     "roi1": 0.4286,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 1.3,
+     "resolved": 1,
+     "roi1": 0.4406,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0xc49fe658479db29e1a2fefebf0735f657dca9e05",
+   "name": "jizzbucket57",
+   "leaderboard": {
+    "rank": 28,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 74645.16,
+    "pnl30dPct": 30.02,
+    "winRatePct": 63.64,
+    "avgBet": 663.15,
+    "volume30d": 577142.09,
+    "clv": 0.6,
+    "ageDays": 274
+   },
+   "spanDays": 81.2,
+   "firstFillAt": 1784681239000,
+   "lastFillAt": 1791562683000,
+   "fills": 802,
+   "truncated": false,
+   "leagueMix": "cs2 51% · lol 19% · other 11% · dota2 6%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 31.1,
+    "resolved": 83,
+    "roi1": 0.3035,
+    "takerShare": 0.0602
+   },
+   "best": {
+    "minUsd": 0,
+    "perMonth": 31.1,
+    "resolved": 83,
+    "winRate": 0.6867,
+    "roi1": 0.3035,
+    "roi2": 0.2768,
+    "breakeven": 15.95,
+    "ci": [
+     0.0875,
+     0.5251
+    ],
+    "firstHalf": 0.4247,
+    "secondHalf": 0.1852,
+    "drawdown": 3,
+    "lossStreak": 3,
+    "topTradeShare": 0.0758,
+    "medPrice": 0.52,
+    "monthlyProfit": 9.44
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 31.1,
+     "resolved": 83,
+     "roi1": 0.3035,
+     "ci": [
+      0.0875,
+      0.5251
+     ],
+     "breakeven": 15.95
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 30.7,
+     "resolved": 82,
+     "roi1": 0.2945,
+     "ci": [
+      0.0719,
+      0.5307
+     ],
+     "breakeven": 15.5
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 30.7,
+     "resolved": 82,
+     "roi1": 0.2943,
+     "ci": [
+      0.0659,
+      0.5138
+     ],
+     "breakeven": 15.49
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 30,
+     "resolved": 80,
+     "roi1": 0.3054,
+     "ci": [
+      0.0879,
+      0.5376
+     ],
+     "breakeven": 16
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 28.5,
+     "resolved": 76,
+     "roi1": 0.2831,
+     "ci": [
+      0.0671,
+      0.5009
+     ],
+     "breakeven": 15.67
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 24.4,
+     "resolved": 65,
+     "roi1": 0.2992,
+     "ci": [
+      0.0843,
+      0.506
+     ],
+     "breakeven": 17.14
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 12.4,
+     "resolved": 33,
+     "roi1": 0.3626,
+     "ci": [
+      0.15,
+      0.5618
+     ],
+     "breakeven": 23.46
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 4.9,
+     "resolved": 13,
+     "roi1": 0.3517,
+     "ci": [
+      0.0926,
+      0.5833
+     ],
+     "breakeven": 25
+    }
+   ],
+   "deferSkipShare": 0.0533
+  },
+  {
+   "address": "0xb26fa000b3b281ba582bebc3457e12f0b8219536",
+   "name": "GameGambleStakes",
+   "leaderboard": {
+    "rank": 31,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 64601.31,
+    "pnl30dPct": 3.39,
+    "winRatePct": 73.15,
+    "avgBet": 387.14,
+    "volume30d": 3904899.35,
+    "clv": -2.2,
+    "ageDays": 45
+   },
+   "spanDays": 45.7,
+   "firstFillAt": 1787748702000,
+   "lastFillAt": 1791665377000,
+   "fills": 12580,
+   "truncated": false,
+   "leagueMix": "lol 38% · dota2 38% · ufc 25%",
+   "soldShare": 0.7921,
+   "unfiltered": {
+    "perMonth": 5.3,
+    "resolved": 8,
+    "roi1": -0.0879,
+    "takerShare": 0.875
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 5.3,
+     "resolved": 8,
+     "roi1": -0.0879,
+     "ci": [
+      -0.8299,
+      0.9759
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 2,
+     "resolved": 3,
+     "roi1": -0.5465,
+     "ci": [
+      -1,
+      0.3605
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 1.3,
+     "resolved": 2,
+     "roi1": -0.3197,
+     "ci": [
+      -1,
+      0.3605
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 0.7,
+     "resolved": 1,
+     "roi1": 0.3605,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0xe1f313a980c5cfd4444f66bcf40563eb900e5402",
+   "name": "NeoBookScore2",
+   "leaderboard": {
+    "rank": 32,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 56332.99,
+    "pnl30dPct": 9.73,
+    "winRatePct": 50.74,
+    "avgBet": 252,
+    "volume30d": 1221399.65,
+    "clv": -0.8,
+    "ageDays": 65
+   },
+   "spanDays": 66,
+   "firstFillAt": 1786000544000,
+   "lastFillAt": 1791695367000,
+   "fills": 4317,
+   "truncated": false,
+   "leagueMix": "cs2 74% · lol 16% · other 10% · dota2 1%",
+   "soldShare": 0.5903,
+   "unfiltered": {
+    "perMonth": 47.5,
+    "resolved": 92,
+    "roi1": 0.1086,
+    "takerShare": 0.9709
+   },
+   "best": {
+    "minUsd": 100,
+    "perMonth": 37.8,
+    "resolved": 73,
+    "winRate": 0.5753,
+    "roi1": 0.1662,
+    "roi2": 0.1416,
+    "breakeven": 8.82,
+    "ci": [
+     -0.0908,
+     0.4085
+    ],
+    "firstHalf": 0.011,
+    "secondHalf": 0.3173,
+    "drawdown": 4.66,
+    "lossStreak": 4,
+    "topTradeShare": 0.0777,
+    "medPrice": 0.505,
+    "monthlyProfit": 6.29
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 47.5,
+     "resolved": 92,
+     "roi1": 0.1086,
+     "ci": [
+      -0.0915,
+      0.3269
+     ],
+     "breakeven": 6.14
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 37.8,
+     "resolved": 73,
+     "roi1": 0.1662,
+     "ci": [
+      -0.0908,
+      0.4085
+     ],
+     "breakeven": 8.82
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 33.2,
+     "resolved": 65,
+     "roi1": 0.0922,
+     "ci": [
+      -0.1661,
+      0.3336
+     ],
+     "breakeven": 5.38
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 30.9,
+     "resolved": 61,
+     "roi1": 0.1274,
+     "ci": [
+      -0.127,
+      0.3876
+     ],
+     "breakeven": 7.04
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 18.9,
+     "resolved": 37,
+     "roi1": 0.0097,
+     "ci": [
+      -0.2605,
+      0.2818
+     ],
+     "breakeven": 1.54
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 10.2,
+     "resolved": 21,
+     "roi1": 0.1074,
+     "ci": [
+      -0.2566,
+      0.4535
+     ],
+     "breakeven": 7.07
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 2.3,
+     "resolved": 5,
+     "roi1": -0.0649,
+     "ci": [
+      -0.7452,
+      0.6154
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0.9,
+     "resolved": 2,
+     "roi1": 0.6786,
+     "ci": [
+      0.2739,
+      1.0833
+     ],
+     "breakeven": 25
+    }
+   ],
+   "deferSkipShare": 0.21
+  },
+  {
+   "address": "0x87da2f16cf98af9b3e2f6ba6d9c4c470815b53d1",
+   "name": "GeorgeRe",
+   "leaderboard": {
+    "rank": 33,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 54079.49,
+    "pnl30dPct": 5.76,
+    "winRatePct": 63,
+    "avgBet": 335.84,
+    "volume30d": 1947914.44,
+    "clv": 1,
+    "ageDays": 285
+   },
+   "spanDays": 89.6,
+   "firstFillAt": 1783955237000,
+   "lastFillAt": 1791648039000,
+   "fills": 8706,
+   "truncated": false,
+   "leagueMix": "cs2 60% · other 27% · dota2 11% · lol 2%",
+   "soldShare": 0.3533,
+   "unfiltered": {
+    "perMonth": 28.2,
+    "resolved": 72,
+    "roi1": -0.1933,
+    "takerShare": 0.8554
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 28.2,
+     "resolved": 72,
+     "roi1": -0.1933,
+     "ci": [
+      -0.4268,
+      0.0496
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 24.5,
+     "resolved": 64,
+     "roi1": -0.2539,
+     "ci": [
+      -0.5005,
+      0.0013
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 20.4,
+     "resolved": 52,
+     "roi1": -0.3203,
+     "ci": [
+      -0.5544,
+      -0.0817
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 17.7,
+     "resolved": 47,
+     "roi1": -0.3805,
+     "ci": [
+      -0.6344,
+      -0.1284
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 11.9,
+     "resolved": 33,
+     "roi1": -0.4578,
+     "ci": [
+      -0.7049,
+      -0.1876
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 7.1,
+     "resolved": 20,
+     "roi1": -0.4986,
+     "ci": [
+      -0.8244,
+      -0.1029
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 3.4,
+     "resolved": 10,
+     "roi1": -0.567,
+     "ci": [
+      -1,
+      -0.1133
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 1.7,
+     "resolved": 5,
+     "roi1": -0.4758,
+     "ci": [
+      -1,
+      0.1257
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.0263
+  },
+  {
+   "address": "0x1c0180ddfa25ce792b1efb724215cd7cd012e7d0",
+   "name": "momijidan",
+   "leaderboard": {
+    "rank": 34,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 53469.3,
+    "pnl30dPct": 33.86,
+    "winRatePct": 51.49,
+    "avgBet": 393.81,
+    "volume30d": 371814.54,
+    "clv": 2.5,
+    "ageDays": 173
+   },
+   "spanDays": 82.9,
+   "firstFillAt": 1784537661000,
+   "lastFillAt": 1791564986000,
+   "fills": 2380,
+   "truncated": false,
+   "leagueMix": "lol 100%",
+   "soldShare": 0.1223,
+   "unfiltered": {
+    "perMonth": 2.2,
+    "resolved": 6,
+    "roi1": 1.0024,
+    "takerShare": 0.8333
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 2.2,
+     "resolved": 6,
+     "roi1": 1.0024,
+     "ci": [
+      0.0773,
+      1.9474
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 2.2,
+     "resolved": 6,
+     "roi1": 1.0024,
+     "ci": [
+      0.0577,
+      1.8753
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 2.2,
+     "resolved": 6,
+     "roi1": 1.0024,
+     "ci": [
+      0.0773,
+      1.8709
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 2.2,
+     "resolved": 6,
+     "roi1": 1.0024,
+     "ci": [
+      0.0577,
+      1.9094
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 2.2,
+     "resolved": 6,
+     "roi1": 0.9826,
+     "ci": [
+      0.0194,
+      1.8909
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 1.5,
+     "resolved": 4,
+     "roi1": 1.5956,
+     "ci": [
+      1.0008,
+      2.5102
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": null
+  },
+  {
+   "address": "0x8d9f8127677a6c64219b1ba5ecd126043551787a",
+   "name": "whatyouknowboutlove",
+   "leaderboard": {
+    "rank": 35,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 52074.72,
+    "pnl30dPct": 29.96,
+    "winRatePct": 59.73,
+    "avgBet": 170.05,
+    "volume30d": 401141.39,
+    "clv": 4.1,
+    "ageDays": 275
+   },
+   "spanDays": 87.8,
+   "firstFillAt": 1784114729000,
+   "lastFillAt": 1791563269000,
+   "fills": 1890,
+   "truncated": false,
+   "leagueMix": "lol 82% · other 18%",
+   "soldShare": 0.1731,
+   "unfiltered": {
+    "perMonth": 33.3,
+    "resolved": 83,
+    "roi1": 0.0635,
+    "takerShare": 0.6771
+   },
+   "best": {
+    "minUsd": 250,
+    "perMonth": 31.9,
+    "resolved": 79,
+    "winRate": 0.4937,
+    "roi1": 0.137,
+    "roi2": 0.1099,
+    "breakeven": 6.65,
+    "ci": [
+     -0.1197,
+     0.411
+    ],
+    "firstHalf": 0.0537,
+    "secondHalf": 0.2182,
+    "drawdown": 6.74,
+    "lossStreak": 5,
+    "topTradeShare": 0.0575,
+    "medPrice": 0.452,
+    "monthlyProfit": 4.37
+   },
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 33.3,
+     "resolved": 83,
+     "roi1": 0.0635,
+     "ci": [
+      -0.1779,
+      0.3345
+     ],
+     "breakeven": 3.65
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 32.9,
+     "resolved": 82,
+     "roi1": 0.1152,
+     "ci": [
+      -0.1395,
+      0.3824
+     ],
+     "breakeven": 5.77
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 31.9,
+     "resolved": 79,
+     "roi1": 0.137,
+     "ci": [
+      -0.1197,
+      0.411
+     ],
+     "breakeven": 6.65
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 28.4,
+     "resolved": 70,
+     "roi1": 0.0866,
+     "ci": [
+      -0.1884,
+      0.372
+     ],
+     "breakeven": 4.69
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 12.1,
+     "resolved": 33,
+     "roi1": 0.0625,
+     "ci": [
+      -0.3344,
+      0.4656
+     ],
+     "breakeven": 3.72
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 1,
+     "resolved": 3,
+     "roi1": 0.1766,
+     "ci": [
+      -1,
+      0.8349
+     ],
+     "breakeven": 10.99
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.2577
+  },
+  {
+   "address": "0xd2bb94594762beda042e596598800d83f781bd8e",
+   "name": "pnhkyb",
+   "leaderboard": {
+    "rank": 36,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 49463.87,
+    "pnl30dPct": 1.02,
+    "winRatePct": 50.1,
+    "avgBet": 89.7,
+    "volume30d": 9787594.21,
+    "clv": -1.2,
+    "ageDays": 78
+   },
+   "spanDays": 78.8,
+   "firstFillAt": 1784894250000,
+   "lastFillAt": 1791679203000,
+   "fills": 124048,
+   "truncated": false,
+   "leagueMix": "cs2 100%",
+   "soldShare": 0.0211,
+   "unfiltered": {
+    "perMonth": 24,
+    "resolved": 62,
+    "roi1": -0.2024,
+    "takerShare": 0
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 24,
+     "resolved": 62,
+     "roi1": -0.2024,
+     "ci": [
+      -0.4489,
+      0.0433
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 9.7,
+     "resolved": 25,
+     "roi1": -0.1773,
+     "ci": [
+      -0.5373,
+      0.2106
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 4.6,
+     "resolved": 12,
+     "roi1": -0.2724,
+     "ci": [
+      -0.7338,
+      0.2304
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 3.1,
+     "resolved": 8,
+     "roi1": 0.0881,
+     "ci": [
+      -0.5612,
+      0.6645
+     ],
+     "breakeven": 6
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0.8,
+     "resolved": 2,
+     "roi1": -0.0196,
+     "ci": [
+      -1,
+      0.9608
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0.3333
+  },
+  {
+   "address": "0x23cb737291afa36d7e8e1a23e3fd37b667da80d0",
+   "name": "Excentrico",
+   "leaderboard": {
+    "rank": 38,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 47118.85,
+    "pnl30dPct": 7.39,
+    "winRatePct": 59.56,
+    "avgBet": 459.32,
+    "volume30d": 1330791.13,
+    "clv": -2.8,
+    "ageDays": 589
+   },
+   "spanDays": 83.5,
+   "firstFillAt": 1784486896000,
+   "lastFillAt": 1791674820000,
+   "fills": 2747,
+   "truncated": false,
+   "leagueMix": "ufc 60% · other 20% · dota2 20%",
+   "soldShare": 0.2472,
+   "unfiltered": {
+    "perMonth": 1.8,
+    "resolved": 4,
+    "roi1": 0.5109,
+    "takerShare": 0.4
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 1.8,
+     "resolved": 4,
+     "roi1": 0.5109,
+     "ci": [
+      0.3913,
+      0.6305
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 1.8,
+     "resolved": 4,
+     "roi1": 0.4918,
+     "ci": [
+      0.3531,
+      0.6305
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 1.5,
+     "resolved": 3,
+     "roi1": 0.46,
+     "ci": [
+      0.3333,
+      0.6736
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 1.1,
+     "resolved": 3,
+     "roi1": 0.46,
+     "ci": [
+      0.3333,
+      0.6736
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": 0.3729,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0.4,
+     "resolved": 1,
+     "roi1": 0.3729,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 25
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": 0
+  },
+  {
+   "address": "0xc9f4bec86118be62d973fd53004efca8fed8c1e4",
+   "name": "RandomVibecoder",
+   "leaderboard": {
+    "rank": 39,
+    "source": "futurenews-2026-10-11-30d.csv",
+    "pnl30d": 44660.94,
+    "pnl30dPct": 6.4,
+    "winRatePct": 46.11,
+    "avgBet": 57.32,
+    "volume30d": 1454249.85,
+    "clv": 5.6,
+    "ageDays": 152
+   },
+   "spanDays": 88.8,
+   "firstFillAt": 1784027648000,
+   "lastFillAt": 1791652846000,
+   "fills": 20064,
+   "truncated": false,
+   "leagueMix": "dota2 100%",
+   "soldShare": 0,
+   "unfiltered": {
+    "perMonth": 1.7,
+    "resolved": 5,
+    "roi1": 0.012,
+    "takerShare": 1
+   },
+   "best": null,
+   "rows": [
+    {
+     "minUsd": 0,
+     "perMonth": 1.7,
+     "resolved": 5,
+     "roi1": 0.012,
+     "ci": [
+      -1,
+      1.127
+     ],
+     "breakeven": 1.47
+    },
+    {
+     "minUsd": 100,
+     "perMonth": 0.7,
+     "resolved": 2,
+     "roi1": 0.1364,
+     "ci": [
+      -1,
+      1.2727
+     ],
+     "breakeven": 7
+    },
+    {
+     "minUsd": 250,
+     "perMonth": 0.7,
+     "resolved": 2,
+     "roi1": 0.1364,
+     "ci": [
+      -1,
+      1.2727
+     ],
+     "breakeven": 7
+    },
+    {
+     "minUsd": 500,
+     "perMonth": 0.3,
+     "resolved": 1,
+     "roi1": -1,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 1000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 2000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 5000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    },
+    {
+     "minUsd": 10000,
+     "perMonth": 0,
+     "resolved": 0,
+     "roi1": 0,
+     "ci": [
+      0,
+      0
+     ],
+     "breakeven": 0
+    }
+   ],
+   "deferSkipShare": null
+  }
+ ]
+}

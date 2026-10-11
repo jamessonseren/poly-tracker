@@ -54,6 +54,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <nav className="nav">
               <Link href="/">Overview</Link>
               <Link href="/trades">Trades</Link>
+              <Link href="/wallets">Wallets</Link>
             </nav>
             <span className="spacer" />
             <FeedBadge state={feed.state} label={feed.label} detail={detail} />

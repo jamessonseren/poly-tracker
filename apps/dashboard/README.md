@@ -74,6 +74,10 @@ collapses into a single notification rather than one per trade.
 | `/` | How is everything doing? Live vs paper P&L, today's realised, daily bars, one row per bot |
 | `/bots/[id]` | How is *this* bot doing? Equity, 30-day edge on turnover, open positions, its config, its trades |
 | `/trades` | What has happened recently, across all bots, failures included |
+| `/wallets` | Which wallets are worth copying? Screening grades with pros / cons, each running bot's model vs paper result, candidates, rejects, dormant wallets and dropped bots |
+
+The wallet page's screening numbers are bundled in `data/wallet-screening.json`
+(see `docs/WALLET-RANKING.md` to refresh it); its paper figures are live.
 
 ## Local development
 

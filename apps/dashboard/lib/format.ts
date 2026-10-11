@@ -14,6 +14,13 @@ export const pct = (v: number, digits = 1): string =>
 
 export const cents = (v: number): string => `${(v * 100).toFixed(1)}¢`;
 
+/** Leaderboard-scale dollars: +$853.9k, −$1.2M. */
+export const compactMoney = (v: number): string => {
+  const a = Math.abs(v);
+  const body = a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(1)}k` : a.toFixed(0);
+  return `${v >= 0 ? '+' : '−'}$${body}`;
+};
+
 /** Positive / negative / flat, for colouring. Zero is not "good". */
 export const tone = (v: number): 'up' | 'down' | 'flat' =>
   v > 0.0001 ? 'up' : v < -0.0001 ? 'down' : 'flat';
