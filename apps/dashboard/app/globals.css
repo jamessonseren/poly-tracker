@@ -96,7 +96,7 @@ a:hover {
 }
 
 .topbar-inner {
-  max-width: 1180px;
+  max-width: 1600px;
   margin: 0 auto;
   padding: 0 10px;
   display: flex;
@@ -291,7 +291,7 @@ button.mode-filter-btn[data-active='true'] {
 }
 
 main {
-  max-width: 1180px;
+  max-width: 1600px;
   margin: 0 auto;
   padding: 28px 10px 72px;
 }
