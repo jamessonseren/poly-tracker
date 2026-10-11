@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { BotRow } from '@/lib/db';
-import { money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
+import { botName, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
 import { ModeBadge } from './live-badge';
 
 /** One card per bot — total P&L at a glance without scrolling the full table. */
@@ -23,7 +23,7 @@ export function BotPnlGrid({ bots }: { bots: BotRow[] }) {
             className={`bot-pnl-card${b.paper ? '' : ' is-live'}`}
           >
             <div className="bot-pnl-head">
-              <span className="bot-pnl-name">{b.label}</span>
+              <span className="bot-pnl-name">{botName(b.bot, b.label)}</span>
               <ModeBadge paper={b.paper} />
             </div>
             <div className={`bot-pnl-value ${tone(pnl)}`}>{signed(pnl)}</div>

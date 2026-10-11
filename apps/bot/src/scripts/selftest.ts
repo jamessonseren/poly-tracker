@@ -14,7 +14,7 @@ import { mapLimit } from '../concurrency.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
 import type { Config } from '../config.js';
-import { NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress } from '../format.js';
+import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { Store } from '../store.js';
 import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
@@ -547,6 +547,12 @@ console.log('\nCopy entry gates');
     check('an ambiguous fragment resolves to nothing', find('0x') === undefined);
     check('an unknown target resolves to nothing', find('0xdead') === undefined);
     check('an empty argument resolves to nothing', find('   ') === undefined);
+
+    // Bots are named by slot in Telegram, as keycap emoji.
+    check('slot 7 is a single keycap', slotEmoji(7) === '7️⃣');
+    check('slot 10 is the ten keycap', slotEmoji(10) === '🔟');
+    check('slot 13 is two keycaps', slotEmoji(13) === '1️⃣3️⃣');
+    check('a bot name leads with its slot', botName({ id: 4, label: 'x' }) === '4️⃣ x');
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });

@@ -133,7 +133,7 @@ async function main(): Promise<void> {
       void dashboard.push(true);
       return msg;
     },
-  });
+  }, (on) => tracker.setChainFeed(on));
 
   // Telemetry only. Every failure inside it is swallowed, so a dashboard that
   // is down can never delay a copy decision.

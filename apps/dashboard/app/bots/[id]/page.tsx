@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getBot, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, feedHealth, fillDailyGaps, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone, untilKickoff } from '@/lib/format';
+import { ago, botName, cents, eventUrl, feedHealth, fillDailyGaps, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone, untilKickoff } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
@@ -37,7 +37,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
         </Link>
       </p>
       <h1>
-        {bot.label}{' '}
+        {botName(bot.bot, bot.label)}{' '}
         <ModeBadge paper={bot.paper} />{' '}
         <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>{' '}
         <FeedBadge state={feed.state} label={feed.label} detail={`updated ${ago(bot.updated_at)}`} />

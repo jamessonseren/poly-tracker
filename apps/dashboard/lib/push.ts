@@ -10,6 +10,7 @@
  */
 import webpush from 'web-push';
 import { ensureSchema, sql } from './db';
+import { botName } from './format';
 
 export interface PushableTrade {
   key: string;
@@ -51,13 +52,13 @@ function describe(t: PushableTrade): { title: string; body: string } {
   const price = `${(t.price * 100).toFixed(1)}¢`;
   if (t.status === 'failed') {
     return {
-      title: `⚠️ ${t.label} — order failed`,
+      title: `⚠️ ${botName(t.bot, t.label)} — order failed`,
       body: `${t.outcome} · ${t.detail || 'no reason given'}`,
     };
   }
   const verb = t.side === 'SELL' ? 'sold' : 'bought';
   return {
-    title: `${t.side === 'SELL' ? '💰' : '🤖'} ${t.label} ${verb} ${t.outcome}`,
+    title: `${t.side === 'SELL' ? '💰' : '🤖'} ${botName(t.bot, t.label)} ${verb} ${t.outcome}`,
     body: `${money} at ${price} · ${t.title}`.slice(0, 160),
   };
 }

@@ -62,6 +62,20 @@ export function feedHealth(
   return { state: 'offline', ageMs, label: 'offline' };
 }
 
+const KEYCAPS = ['0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
+
+/** Slot number as keycap emoji, matching Telegram: 7 → 7️⃣, 10 → 🔟, 13 → 1️⃣3️⃣. */
+export function slotEmoji(slot: number): string {
+  if (slot === 10) return '🔟';
+  return String(slot)
+    .split('')
+    .map((d) => KEYCAPS[Number(d)] ?? d)
+    .join('');
+}
+
+/** A bot as every page names it: its slot, then its label. */
+export const botName = (slot: number, label: string): string => `${slotEmoji(slot)} ${label}`;
+
 export function shortAddress(a: string): string {
   return a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a;
 }

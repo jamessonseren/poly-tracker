@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { getTrades } from '@/lib/db';
-import { ago, cents, eventUrl, money, signed, tone } from '@/lib/format';
+import { ago, botName, cents, eventUrl, money, signed, tone } from '@/lib/format';
 import { LiveBadge } from './live-badge';
 
 /** The trade list, shared by the per-bot page and the all-bots page. */
@@ -41,7 +41,7 @@ export function TradeTable({
                 <td style={{ color: 'var(--muted)' }}>{ago(t.at)}</td>
                 {showBot && (
                   <td>
-                    <Link href={`/bots/${t.bot}`}>{t.label}</Link>{' '}
+                    <Link href={`/bots/${t.bot}`}>{botName(t.bot, t.label)}</Link>{' '}
                     {!t.paper && <LiveBadge />}
                   </td>
                 )}

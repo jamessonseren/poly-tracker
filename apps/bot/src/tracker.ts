@@ -141,6 +141,8 @@ export class Tracker {
   /** Unix ms; trades older than this are never alerted. See `alertCutoffMs`. */
   private trackingSince = 0;
   private modules: { alerts: boolean } = { alerts: true };
+  /** Is the alert chain subscription running? It follows the alerts module. */
+  private chainLive = false;
   private lastPrunedAt = 0;
   /** Serialises chain fills so two in one block cannot race the dedup check. */
   private chainQueue: Promise<void> = Promise.resolve();
@@ -468,6 +470,13 @@ export class Tracker {
     if (!this.cfg.chainAlerts || this.cfg.targetWallets.length === 0) {
       return { live: false, transport };
     }
+    // With alerts off nothing reads this feed, and every event on it is billed
+    // by the RPC a second time - the copy module runs its own subscription.
+    if (!this.modules.alerts) {
+      log.info('alert chain feed off while alerts are off · /alerts on starts it');
+      return { live: false, transport };
+    }
+    if (this.chainLive) return { live: true, transport };
 
     const chain = await this.chain.verifyChain();
     if (!chain.ok) {
@@ -475,11 +484,24 @@ export class Tracker {
       return { live: false, transport };
     }
     this.chain.start();
+    this.chainLive = true;
     log.info(
       `alert chain feed live · ${this.cfg.targetWallets.length} wallet(s) · ${transport} · ` +
         'REST poller retained as backfill',
     );
     return { live: true, transport };
+  }
+
+  /** Follows `/alerts on|off`: the chain feed exists only to make alerts fast. */
+  async setChainFeed(on: boolean): Promise<void> {
+    if (on) {
+      await this.startChainFeed();
+      return;
+    }
+    if (!this.chainLive) return;
+    this.chain.stop();
+    this.chainLive = false;
+    log.info('alert chain feed stopped with alerts');
   }
 
   /**

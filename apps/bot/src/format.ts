@@ -33,6 +33,22 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
+const KEYCAPS = ['0️⃣', '1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
+
+/** Slot number as keycap emoji: 7 → 7️⃣, 10 → 🔟, 13 → 1️⃣3️⃣. */
+export function slotEmoji(slot: number): string {
+  if (slot === 10) return '🔟';
+  return String(slot)
+    .split('')
+    .map((d) => KEYCAPS[Number(d)] ?? d)
+    .join('');
+}
+
+/** A bot as Telegram names it: its slot, then its label. */
+export function botName(bot: { id: number; label: string }): string {
+  return `${slotEmoji(bot.id)} ${bot.label}`;
+}
+
 export function walletLabel(address: string, cfg: Config): string {
   return cfg.walletAliases.get(address.toLowerCase()) ?? shortAddress(address);
 }
@@ -496,7 +512,7 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
           ? `consensus ${b.consensusCount}+ of ${b.wallets.length} within ${Math.round(b.consensusWindowMs / 60_000)}m`
           : `mirror · ${b.wallets.length} wallet${b.wallets.length === 1 ? '' : 's'}`;
       lines.push(
-        `• <b>${escapeHtml(b.label)}</b> — ${onOff(enabled)} · ${b.paper ? 'paper' : '<b>⚠️ LIVE</b>'}`,
+        `• <b>${escapeHtml(botName(b))}</b> — ${onOff(enabled)} · ${b.paper ? 'paper' : '<b>⚠️ LIVE</b>'}`,
       );
       // Dedicated live: on-chain account. Shared live: notional bankroll + wallet.
       const sharing =

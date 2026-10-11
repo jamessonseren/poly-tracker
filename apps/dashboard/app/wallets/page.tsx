@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getBots, getDaily, type BotRow, type DailyRow } from '@/lib/db';
-import { compactMoney, money, pct, signed, tone } from '@/lib/format';
+import { botName, compactMoney, money, pct, signed, tone } from '@/lib/format';
 import {
   assess,
   assessAll,
@@ -141,7 +141,7 @@ export default async function WalletsPage() {
                 {active.map((r) => (
                   <tr key={r.bot.bot}>
                     <td>
-                      <Link href={`/bots/${r.bot.bot}`}>{r.bot.label}</Link> <ModeBadge paper={r.bot.paper} />
+                      <Link href={`/bots/${r.bot.bot}`}>{botName(r.bot.bot, r.bot.label)}</Link> <ModeBadge paper={r.bot.paper} />
                       <div className="wa-wallet-sub">
                         slot {r.bot.bot} · {r.bot.mode}
                       </div>
@@ -452,7 +452,7 @@ export default async function WalletsPage() {
                 return (
                   <tr key={d.slot}>
                     <td>
-                      {row ? <Link href={`/bots/${d.slot}`}>{d.label}</Link> : d.label}
+                      {row ? <Link href={`/bots/${d.slot}`}>{botName(d.slot, d.label)}</Link> : botName(d.slot, d.label)}
                       <div className="wa-wallet-sub">slot {d.slot}</div>
                     </td>
                     <td>

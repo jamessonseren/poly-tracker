@@ -3,7 +3,7 @@ import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
 import type { Config, CopyBotConfig } from '../config.js';
 import { MarketClassifier } from '../markets.js';
-import { escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
+import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
 import { fetchMarketByTokenId, fetchResolution, fetchTrades } from '../polymarket.js';
 import type { Store } from '../store.js';
@@ -718,7 +718,7 @@ export class CopyRunner {
           const url = eventUrl(pos.eventSlug);
           await this.notifier.send(
             [
-              `🖐️ <b>MANUAL EXIT DETECTED</b> <i>· ${escapeHtml(bot.cfg.label)}</i>`,
+              `🖐️ <b>MANUAL EXIT DETECTED</b> <i>· ${escapeHtml(botName(bot.cfg))}</i>`,
               '',
               ...(pos.title ? [escapeHtml(pos.title), ''] : []),
               `<b>Outcome:</b> ${escapeHtml(pos.outcome)}`,
@@ -842,7 +842,7 @@ export class CopyRunner {
     bot.tradeLog.writeSnapshot(await bot.ledger.snapshot(), `reset to ${to.toFixed(2)}`);
 
     return [
-      `♻️ <b>PAPER RUN RESET — ${escapeHtml(bot.cfg.label)}</b>`,
+      `♻️ <b>PAPER RUN RESET — ${escapeHtml(botName(bot.cfg))}</b>`,
       '',
       '<b>Previous run — final</b>',
       `Realised P&amp;L: ${before.realized >= 0 ? '+' : '-'}$${Math.abs(before.realized).toFixed(2)} ` +
@@ -919,7 +919,7 @@ export class CopyRunner {
     const edge = staked > 0 ? (closed.reduce((s, t) => s + t.pnl, 0) / staked) * 100 : 0;
 
     const lines = [
-      `💰 <b>${bot.cfg.paper ? 'PAPER' : 'LIVE'} ACCOUNT — ${escapeHtml(bot.cfg.label)}</b>`,
+      `💰 <b>${bot.cfg.paper ? 'PAPER' : 'LIVE'} ACCOUNT — ${escapeHtml(botName(bot.cfg))}</b>`,
       `<i>${bot.cfg.mode}${bot.cfg.mode === 'consensus' ? ` · ${bot.cfg.consensusCount}+ of ${bot.cfg.wallets.length} wallets` : `  · ${bot.cfg.wallets.length} wallet(s)`} · ${this.isEnabled(bot) ? 'on' : 'OFF'}</i>`,
       '',
       pre([
@@ -1120,7 +1120,7 @@ export class CopyRunner {
     const icon = pnl >= 0 ? '🏆' : '💀';
     const url = eventUrl(eventSlug);
     return [
-      `${icon} <b>MARKET RESOLVED — ${escapeHtml(verdict)}</b> <i>· ${escapeHtml(bot.cfg.label)}</i>`,
+      `${icon} <b>MARKET RESOLVED — ${escapeHtml(verdict)}</b> <i>· ${escapeHtml(botName(bot.cfg))}</i>`,
       '',
       ...(pos.title ? [escapeHtml(pos.title), ''] : []),
       `<b>Outcome:</b> ${escapeHtml(pos.outcome)}`,
@@ -1238,7 +1238,7 @@ export class CopyRunner {
     const slip = d.fillPrice !== undefined ? (d.fillPrice - d.signal.price) * 100 : 0;
 
     const lines = [
-      `${head} <i>· ${escapeHtml(bot.cfg.label)}</i>`,
+      `${head} <i>· ${escapeHtml(botName(bot.cfg))}</i>`,
       '',
       ...(market?.title ? [escapeHtml(market.title), ''] : []),
       // WHICH SIDE they took. The market title alone names the fixture but not
@@ -1289,7 +1289,7 @@ export class CopyRunner {
   private renderFailure(bot: BotRuntime, d: CopyDecision, market?: MarketMeta | null): string {
     const isExit = d.signal.side === 'SELL';
     const lines = [
-      `⚠️ <b>COPY ${isExit ? 'EXIT ' : ''}FAILED</b> <i>· ${escapeHtml(bot.cfg.label)}${bot.cfg.paper ? ' · paper' : ''}</i>`,
+      `⚠️ <b>COPY ${isExit ? 'EXIT ' : ''}FAILED</b> <i>· ${escapeHtml(botName(bot.cfg))}${bot.cfg.paper ? ' · paper' : ''}</i>`,
       '',
       ...(market?.title ? [escapeHtml(market.title), ''] : []),
       ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),

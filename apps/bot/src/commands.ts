@@ -2,7 +2,7 @@ import { mapLimit } from './concurrency.js';
 import type { Config, CopyBotConfig } from './config.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
-import { escapeHtml, resolveTarget, shortAddress, walletLabel } from './format.js';
+import { botName, escapeHtml, resolveTarget, shortAddress, walletLabel } from './format.js';
 import type { TelegramNotifier } from './telegram.js';
 
 const log = logger('commands');
@@ -102,6 +102,8 @@ export class CommandListener {
     private readonly state: ModuleState,
     /** Owned by the copy runner, which holds the ledger these read and write. */
     private readonly copy: CopyControls,
+    /** Brings the alert chain feed up or down with `/alerts`. */
+    private readonly onAlerts: (on: boolean) => Promise<void> = async () => {},
   ) {
     this.base = `https://api.telegram.org/bot${cfg.telegramBotToken}`;
   }
@@ -415,6 +417,7 @@ export class CommandListener {
       if (on) await this.copy.start();
       else this.copy.kill();
     }
+    if (name === 'alerts') await this.onAlerts(on);
     log.info(`${label} ${on ? 'enabled' : 'disabled'} via Telegram`);
 
     // Only claim 'no real orders' when that is true of every bot.
@@ -451,7 +454,7 @@ export class CommandListener {
     if (wanted !== 'on' && wanted !== 'off') {
       const state = this.copy.isEnabled(id) ? 'on' : 'off';
       await this.notifier.send(
-        `<b>${escapeHtml(bot.cfg.label)}</b> is currently <b>${state}</b>.\n` +
+        `<b>${escapeHtml(botName(bot.cfg))}</b> is currently <b>${state}</b>.\n` +
           `Usage: <code>/copy${id} on</code> or <code>/copy${id} off</code>`,
       );
       return;
@@ -463,7 +466,7 @@ export class CommandListener {
 
     const note = on && !this.state.copy ? '\n\n⚠️ <i>The copy module itself is off — run /copy on.</i>' : '';
     await this.notifier.send(
-      `${on ? '✅' : '⏸'} <b>${escapeHtml(bot.cfg.label)}</b> ${on ? 'ON' : 'OFF'}` +
+      `${on ? '✅' : '⏸'} <b>${escapeHtml(botName(bot.cfg))}</b> ${on ? 'ON' : 'OFF'}` +
         `${bot.cfg.paper ? ' <i>(paper)</i>' : ' <b>⚠️ LIVE</b>'}${note}`,
     );
   }
@@ -483,7 +486,7 @@ export class CommandListener {
     if (wanted !== 'on' && wanted !== 'off') {
       const state = this.copy.isNotifyEnabled(id) ? 'on' : 'off';
       await this.notifier.send(
-        `<b>${escapeHtml(bot.cfg.label)}</b> copy notify is <b>${state}</b>.\n` +
+        `<b>${escapeHtml(botName(bot.cfg))}</b> copy notify is <b>${state}</b>.\n` +
           `Usage: <code>/copynotify${id} on</code> or <code>/copynotify${id} off</code>`,
       );
       return;
@@ -497,7 +500,7 @@ export class CommandListener {
       ? ''
       : '\n<i>This bot keeps trading — only its fill and settlement messages are silenced.</i>';
     await this.notifier.send(
-      `${on ? '✅' : '⏸'} <b>${escapeHtml(bot.cfg.label)}</b> copy notify ${on ? 'ON' : 'OFF'}` +
+      `${on ? '✅' : '⏸'} <b>${escapeHtml(botName(bot.cfg))}</b> copy notify ${on ? 'ON' : 'OFF'}` +
         `${bot.cfg.paper ? ' <i>(paper)</i>' : ' <b>⚠️ LIVE</b>'}${note}`,
     );
   }
@@ -517,7 +520,7 @@ export class CommandListener {
     }
     if (arg === undefined) {
       if (bots.length === 1) return bots[0] ?? null;
-      const list = bots.map((b) => `<code>/${verb} ${b.cfg.id}</code> — ${escapeHtml(b.cfg.label)}`).join('\n');
+      const list = bots.map((b) => `<code>/${verb} ${b.cfg.id}</code> — ${escapeHtml(botName(b.cfg))}`).join('\n');
       await this.notifier.send(`Which bot?\n\n${list}`);
       return null;
     }
@@ -547,7 +550,7 @@ export class CommandListener {
     // ones, and only its own results are off limits.
     if (!target.cfg.paper) {
       await this.notifier.send(
-        `⚠️ <b>Refused</b> — <b>${escapeHtml(target.cfg.label)}</b> is LIVE.\n\n` +
+        `⚠️ <b>Refused</b> — <b>${escapeHtml(botName(target.cfg))}</b> is LIVE.\n\n` +
           '<i>Reset only ever clears paper results; real positions and their history are never touched.</i>',
       );
       return;
@@ -565,7 +568,7 @@ export class CommandListener {
       const p = this.copy.resetPreview(target.cfg.id);
       await this.notifier.send(
         [
-          `♻️ <b>Reset ${escapeHtml(target.cfg.label)}?</b>`,
+          `♻️ <b>Reset ${escapeHtml(botName(target.cfg))}?</b>`,
           '',
           'This discards:',
           `• ${p.closed} closed trade${p.closed === 1 ? '' : 's'}`,
@@ -659,7 +662,7 @@ export class CommandListener {
 
       lines.push(
         '',
-        `<b>${escapeHtml(b.label)}</b> ${b.paper ? '<i>paper</i>' : '<b>⚠️ LIVE</b>'} — ` +
+        `<b>${escapeHtml(botName(b))}</b> ${b.paper ? '<i>paper</i>' : '<b>⚠️ LIVE</b>'} — ` +
           `${this.copy.isEnabled(b.id) ? '✅ on' : '⏸ off'} · notify ${this.copy.isNotifyEnabled(b.id) ? '✅' : '⏸'}`,
         `<code>${escapeHtml(shape)}</code>`,
         `Size $${b.sizeUsd} (${b.sizeMode}) · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,

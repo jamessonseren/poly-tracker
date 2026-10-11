@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { getBots, getDaily, type DailyRow } from '@/lib/db';
-import { ago, feedHealth, fillDailyGaps, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
+import { ago, botName, feedHealth, fillDailyGaps, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
 import { BotPnlGrid } from './bot-pnl-grid';
 import { FeedBadge, ModeBadge } from './live-badge';
@@ -153,7 +153,7 @@ export default async function Overview({
                   return (
                     <tr key={b.bot}>
                       <td>
-                        <Link href={`/bots/${b.bot}`}>{b.label}</Link>{' '}
+                        <Link href={`/bots/${b.bot}`}>{botName(b.bot, b.label)}</Link>{' '}
                         <span className={`pill ${b.enabled ? 'on' : 'off'}`}>{b.enabled ? 'on' : 'off'}</span>
                       </td>
                       <td>
