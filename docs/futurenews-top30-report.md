@@ -1,5 +1,8 @@
 # future.news esports screening — top 30 by 30-day P&L
 
+> **Superseded 2026-10-11 — see `WALLET-RANKING.md`.** These figures grade in-play entries the bot
+> no longer takes (`COPY_PREGAME_ONLY=true`); re-graded under the current bot there.
+
 Source: `docs/futurenews-esports-30d.csv` (future.news Smart Money, esports, 30-day window).
 Screened with `analyze-targets --days=90`, graded the way this bot actually trades:
 **flat $1 stake, slipped, held to resolution**, with the copier's real gates applied in

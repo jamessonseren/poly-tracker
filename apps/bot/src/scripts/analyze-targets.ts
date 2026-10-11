@@ -19,12 +19,19 @@
  *   2. MIN_COPY_USD        summed per wallet+token over MIN_COPY_WINDOW_MS
  *   3. entered-before      one entry per token id, ever
  *
+ * Optional, to match COPY_PREGAME_ONLY / COPY_DEFER_UNTIL_START_MS:
+ *   4. --pregame           a buy at or after kickoff is skipped (after the size gate)
+ *   5. --defer=<ms>        an earlier entry is bought <ms> before kickoff at the
+ *                          price then, cancelled if they exited or it moved more
+ *                          than --max-slip cents past theirs
+ *
  * Not simulated: MAX_OPEN_POSITIONS, DAILY_SPEND_LIMIT_USD and book depth.
  * Those cap what a config spends without changing which signals qualify, so
  * entry counts here are an upper bound.
  *
  *   npx tsx src/scripts/analyze-targets.ts 0xaaa,0xbbb
  *   npx tsx src/scripts/analyze-targets.ts --days=90 --slip=2
+ *   npx tsx src/scripts/analyze-targets.ts 0xaaa --pregame --defer=900000 --max-slip=5 --max-price=0.9
  *   npx tsx src/scripts/analyze-targets.ts --drift        (measures adverse drift, slow)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -43,6 +50,14 @@ const MAX_BUY_PRICE = Number(flag('max-price') ?? 0.95);
 /** Mirrors MIN_COPY_WINDOW_MS: how long their fills on one outcome are summed. */
 const MIN_WINDOW_MS = Number(flag('window') ?? 900_000);
 const MEASURE_DRIFT = argv.includes('--drift');
+/** Mirrors COPY_PREGAME_ONLY: a buy at or after kickoff is skipped, not entered. */
+const PREGAME_ONLY = argv.includes('--pregame');
+/** Mirrors COPY_DEFER_UNTIL_START_MS: early entries are bought this long before kickoff, at that price. */
+const DEFER_MS = Number(flag('defer') ?? 0);
+/** Mirrors MAX_SLIPPAGE_CENTS, applied to a deferred entry's move away from their price. */
+const MAX_SLIP_CENTS = Number(flag('max-slip') ?? 5);
+/** Mirrors the copier: a deferred entry is cancelled once they hold less than this. */
+const DUST_SHARES = 1;
 const CACHE_DIR = flag('cache') ?? join(process.cwd(), '.analyze-cache');
 const OUT = flag('out') ?? join(process.cwd(), 'target-analysis.json');
 
@@ -193,6 +208,10 @@ interface Entry {
   taker: boolean;
   league: string;
   inPlay: boolean;
+  /** Their fill price; `price` differs from it only when the entry was deferred. */
+  signalPrice: number;
+  /** Unix ms the copier would actually buy, when it deferred to near kickoff. */
+  deferAt: number;
 }
 
 // ── history ───────────────────────────────────────────────────────────────
@@ -463,10 +482,15 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     recent.set(key, { usd: committed, at: fill.at });
     if (minUsd > 0 && committed < minUsd) continue;
 
+    // After the size gate, as in the copier: an in-play fill still counts
+    // toward what they committed, it just cannot be the one we act on.
+    const market = markets.get(fill.conditionId);
+    const startMs = market?.gameStartMs ?? 0;
+    if (PREGAME_ONLY && startMs > 0 && fill.at >= startMs) continue;
+
     if (entered.has(fill.tokenId)) continue;
     entered.add(fill.tokenId);
 
-    const market = markets.get(fill.conditionId);
     const impact = burst.get(key);
     entries.push({
       wallet: fill.wallet,
@@ -481,11 +505,110 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
       burstImpact: impact ? impact.last - impact.first : 0,
       taker: fill.taker,
       league: leagueOf(fill.slug || market?.slug || '', fill.eventSlug || market?.eventSlug || '', fill.title),
-      inPlay: (market?.gameStartMs ?? 0) > 0 && fill.at > (market?.gameStartMs ?? 0),
+      inPlay: startMs > 0 && fill.at > startMs,
+      signalPrice: fill.price,
+      deferAt: DEFER_MS > 0 && startMs > 0 && fill.at < startMs - DEFER_MS ? startMs - DEFER_MS : 0,
     });
   }
 
   return entries;
+}
+
+// ── deferral ──────────────────────────────────────────────────────────────
+
+/**
+ * The traded price at `atMs`, from the CLOB's 5-minute history.
+ *
+ * This is the last trade, not the ask the copier would pay, so the slippage
+ * sweep is added on top exactly as it is to their own fill price.
+ */
+async function priceAt(tokenId: string, atMs: number): Promise<number | null> {
+  const ts = Math.floor(atMs / 1000);
+  const key = `defer-${tokenId}-${ts}`;
+  const hit = cacheRead<{ p: number | null }>(key);
+  if (hit) return hit.p;
+  try {
+    const url = `${CLOB_API}/prices-history?market=${tokenId}&startTs=${ts - 6 * 3600}&endTs=${ts}&fidelity=5`;
+    const res = await getJson<{ history?: { t: number; p: number }[] }>(url);
+    const last = (res.history ?? []).filter((h) => h.t <= ts).at(-1);
+    const p = last && Number.isFinite(last.p) ? last.p : null;
+    cacheWrite(key, { p });
+    return p;
+  } catch {
+    return null;
+  }
+}
+
+interface DeferStats {
+  deferred: number;
+  cancelledExit: number;
+  cancelledSlip: number;
+  noPrice: number;
+  /** Mean (deferred price − their price), in cents, over deferred entries that filled. */
+  meanMoveCents: number;
+}
+
+/**
+ * Re-price every deferred entry at its kickoff-minus-defer moment and apply the
+ * gates the copier runs then: cancelled if they no longer hold, skipped if the
+ * price moved more than MAX_SLIPPAGE_CENTS past theirs or above MAX_BUY_PRICE.
+ *
+ * Not simulated: a token freed by a cancellation can be re-entered by a later
+ * fill inside the defer window, and COPY_DEFER_MAX_PENDING drops the farthest
+ * kickoff when the queue is full. Both only remove entries.
+ */
+function applyDefer(
+  entries: Entry[],
+  prices: Map<string, number | null>,
+  heldAt: (tokenId: string, atMs: number) => number,
+): { entries: Entry[]; stats: DeferStats } {
+  const stats: DeferStats = { deferred: 0, cancelledExit: 0, cancelledSlip: 0, noPrice: 0, meanMoveCents: 0 };
+  const moves: number[] = [];
+  const out: Entry[] = [];
+  for (const e of entries) {
+    if (!e.deferAt) {
+      out.push(e);
+      continue;
+    }
+    stats.deferred++;
+    if (heldAt(e.tokenId, e.deferAt) < DUST_SHARES) {
+      stats.cancelledExit++;
+      continue;
+    }
+    const p = prices.get(`${e.tokenId}|${e.deferAt}`);
+    if (p === null || p === undefined) {
+      // No trade in the six hours before - the book was dead, and the copier
+      // would have found no liquidity to price against.
+      stats.noPrice++;
+      continue;
+    }
+    if ((p - e.signalPrice) * 100 > MAX_SLIP_CENTS || p > MAX_BUY_PRICE) {
+      stats.cancelledSlip++;
+      continue;
+    }
+    moves.push((p - e.signalPrice) * 100);
+    out.push({ ...e, price: p });
+  }
+  stats.meanMoveCents = mean(moves);
+  return { entries: out, stats };
+}
+
+/** Their net shares on a token at a moment, from their own fills. */
+function holdingsIndex(fills: Fill[]): (tokenId: string, atMs: number) => number {
+  const byToken = new Map<string, Fill[]>();
+  for (const f of fills) {
+    const list = byToken.get(f.tokenId) ?? [];
+    list.push(f);
+    byToken.set(f.tokenId, list);
+  }
+  return (tokenId, atMs) => {
+    let held = 0;
+    for (const f of byToken.get(tokenId) ?? []) {
+      if (f.at > atMs) break;
+      held += f.side === 'BUY' ? f.shares : -f.shares;
+    }
+    return held;
+  };
 }
 
 // ── grading ───────────────────────────────────────────────────────────────
@@ -798,7 +921,10 @@ async function main(): Promise<void> {
   console.log(`\nTarget analysis — ${wallets.length} wallets · last ${DAYS} days`);
   console.log(
     `bot model: $1 flat · hold to resolution · MAX_BUY_PRICE=${MAX_BUY_PRICE} · ` +
-      `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢\n`,
+      `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢` +
+      (PREGAME_ONLY ? ' · PREGAME_ONLY' : '') +
+      (DEFER_MS > 0 ? ` · defer to ${DEFER_MS / 60_000}m before kickoff (max slip ${MAX_SLIP_CENTS}¢)` : '') +
+      '\n',
   );
 
   // ── 1. history ────────────────────────────────────────────────────────
@@ -857,7 +983,16 @@ async function main(): Promise<void> {
   const markets = await fetchMarkets([...conditionIds]);
 
   // ── 3. per-wallet sweep ───────────────────────────────────────────────
-  const report: Record<string, unknown> = { generatedAt: new Date().toISOString(), days: DAYS, slipCents: SLIP_CENTS, wallets: {} };
+  const report: Record<string, unknown> = {
+    generatedAt: new Date().toISOString(),
+    days: DAYS,
+    slipCents: SLIP_CENTS,
+    maxBuyPrice: MAX_BUY_PRICE,
+    pregameOnly: PREGAME_ONLY,
+    deferMs: DEFER_MS,
+    maxSlipCents: MAX_SLIP_CENTS,
+    wallets: {},
+  };
 
   for (const wallet of wallets) {
     const data = byWallet.get(wallet);
@@ -867,6 +1002,29 @@ async function main(): Promise<void> {
     }
 
     const simulated = new Map(MIN_USD_GRID.map((minUsd) => [minUsd, simulate(data.fills, minUsd, markets)]));
+
+    // Every filtered row's tokens are a subset of the unfiltered row's, and a
+    // token's defer moment depends only on its kickoff, so one fetch covers all.
+    const deferStats = new Map<number, DeferStats>();
+    if (DEFER_MS > 0) {
+      const due = [
+        ...new Map(
+          (simulated.get(0) as Entry[]).filter((e) => e.deferAt).map((e) => [`${e.tokenId}|${e.deferAt}`, e]),
+        ).values(),
+      ];
+      process.stdout.write(`  pricing ${due.length} deferred entries for ${wallet.slice(0, 10)}…`);
+      const prices = new Map<string, number | null>();
+      await pool(due, 8, async (e) => {
+        prices.set(`${e.tokenId}|${e.deferAt}`, await priceAt(e.tokenId, e.deferAt));
+      });
+      process.stdout.write(' done\n');
+      const heldAt = holdingsIndex(data.fills);
+      for (const minUsd of MIN_USD_GRID) {
+        const applied = applyDefer(simulated.get(minUsd) as Entry[], prices, heldAt);
+        simulated.set(minUsd, applied.entries);
+        deferStats.set(minUsd, applied.stats);
+      }
+    }
     const rows = MIN_USD_GRID.map((minUsd) =>
       summarise(simulated.get(minUsd) as Entry[], markets, data.spanDays, minUsd),
     );
@@ -935,6 +1093,14 @@ async function main(): Promise<void> {
     }
 
     const base = rows[0] as Row;
+    const ds = deferStats.get(0);
+    if (ds) {
+      console.log(
+        `  deferral @0: ${ds.deferred} deferred · ${ds.cancelledExit} cancelled (they exited) · ` +
+          `${ds.cancelledSlip} skipped (moved >${MAX_SLIP_CENTS}¢ or above max) · ${ds.noPrice} no price · ` +
+          `filled ones moved ${ds.meanMoveCents >= 0 ? '+' : ''}${ds.meanMoveCents.toFixed(2)}¢ vs their price`,
+      );
+    }
     console.log(
       `  no-filter shape: ${pct(base.highPriceShare)} of entries ≥90¢ · ${pct(base.takerShare)} taker · ` +
         `${pct(base.inPlayShare)} in-play · own-order impact ${(base.meanBurstImpact * 100).toFixed(2)}¢ · ` +
@@ -958,7 +1124,19 @@ async function main(): Promise<void> {
       );
     }
 
-    (report.wallets as Record<string, unknown>)[wallet] = { rows, exits, leagueMix, drift, truncated: data.truncated, fills: data.fills.length };
+    (report.wallets as Record<string, unknown>)[wallet] = {
+      rows,
+      exits,
+      leagueMix,
+      drift,
+      truncated: data.truncated,
+      fills: data.fills.length,
+      spanDays: data.spanDays,
+      // A wallet that has stopped trading still grades well on its old record.
+      firstFillAt: data.fills[0]?.at ?? 0,
+      lastFillAt: data.fills.at(-1)?.at ?? 0,
+      defer: Object.fromEntries(deferStats),
+    };
   }
 
   writeFileSync(OUT, JSON.stringify(report, null, 2));

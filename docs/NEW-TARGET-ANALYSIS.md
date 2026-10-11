@@ -1,5 +1,8 @@
 # New target screening — 10 candidates
 
+> **Superseded 2026-10-11 — see `WALLET-RANKING.md`.** These figures grade in-play entries the bot
+> no longer takes (`COPY_PREGAME_ONLY=true`); re-graded under the current bot there.
+
 Generated from `npx tsx src/scripts/analyze-targets.ts --days=90`, graded the way
 this bot actually trades: **flat $1 stake, slipped, held to resolution**, with the
 copier's real gates applied in order (`MAX_BUY_PRICE` → `MIN_COPY_USD` summed over
