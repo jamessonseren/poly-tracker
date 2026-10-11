@@ -541,19 +541,6 @@ export class Copier {
       };
     }
 
-    // A market with no kickoff time cannot be in-play, so it is unaffected -
-    // this gate exists for scheduled fixtures, where the price after the whistle
-    // moves on the game rather than on the book.
-    if (this.bot.preGameOnly && market.gameStartMs > 0 && Date.now() >= market.gameStartMs) {
-      const mins = Math.round((Date.now() - market.gameStartMs) / 60_000);
-      return {
-        action: 'skipped',
-        reason: `in-play — kicked off ${mins}m ago (PREGAME_ONLY)`,
-        signal,
-        latencyMs,
-      };
-    }
-
     // A consensus bot does not follow anyone in particular - it enters only
     // once several of its wallets have independently backed the same thing.
     // Deliberately AFTER the size gate: a wallet that did not commit enough to
@@ -600,8 +587,7 @@ export class Copier {
    * Buy every deferred entry whose pre-kickoff window has opened.
    *
    * Called from the runner's serial queue (timer wake + maintain tick). Entries
-   * whose source has exited, or that crossed into in-play under PREGAME_ONLY,
-   * are cancelled rather than filled.
+   * whose source has exited are cancelled rather than filled.
    */
   async flushDeferred(now = Date.now()): Promise<CopyDecision[]> {
     const due = [...this.deferred.values()]
@@ -624,15 +610,6 @@ export class Copier {
       return {
         action: 'skipped',
         reason: 'deferred entry cancelled — source no longer holds',
-        signal,
-        latencyMs,
-      };
-    }
-    if (this.bot.preGameOnly && market.gameStartMs > 0 && now >= market.gameStartMs) {
-      const mins = Math.round((now - market.gameStartMs) / 60_000);
-      return {
-        action: 'skipped',
-        reason: `deferred entry missed the pre-game window — kicked off ${mins}m ago`,
         signal,
         latencyMs,
       };

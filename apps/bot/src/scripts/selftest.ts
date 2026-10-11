@@ -48,7 +48,6 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     maxSlippageCents: 5,
     exitMode: 'manual',
     takerOnly: false,
-    preGameOnly: false,
     deferUntilStartMs: 0,
     deferMaxPending: 8,
     paper: true,
@@ -964,14 +963,14 @@ console.log('\nMIN_COPY_USD size gate');
   }
 }
 
-// ── 1a-ix-b. TAKER_ONLY, PREGAME_ONLY and MARKET_SCOPE ──────────────────
+// ── 1a-ix-b. TAKER_ONLY, DEFER_UNTIL_START and MARKET_SCOPE ──────────────────
 //
 // Three entry gates that exist because of measured behaviour on the tracked
 // wallets: passive fills are unprofitable to copy, in-play prices have already
 // moved by the time we arrive, and the roster trades traditional sport rather
 // than only esports.
 
-console.log('\nTAKER_ONLY / PREGAME_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
+console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
 {
   const dir = mkdtempSync(join(tmpdir(), 'polybot-gates-'));
   const s = new Store(join(dir, 'g.db'));
@@ -1055,28 +1054,11 @@ console.log('\nTAKER_ONLY / PREGAME_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gate
     const exit = await exiting.handle(sig({ side: 'SELL', isMaker: true }), 500);
     check('TAKER_ONLY never blocks an exit', !blocked(exit, 'TAKER_ONLY'), exit.reason);
 
-    // ── PREGAME_ONLY ────────────────────────────────────────────────────
-    const kickedOff = Date.now() - 20 * 60_000;
-    const soon = Date.now() + 60 * 60_000;
-
-    const anytime = build({ preGameOnly: false }, {}, { gameStartMs: kickedOff });
-    check('PREGAME_ONLY off: in-play is allowed', !blocked(await anytime.handle(sig(), 0), 'PREGAME_ONLY'));
-
-    const pre = build({ preGameOnly: true }, {}, { gameStartMs: kickedOff });
-    check('PREGAME_ONLY on: an in-play entry is skipped', blocked(await pre.handle(sig(), 0), 'PREGAME_ONLY'));
-
-    const early = build({ preGameOnly: true }, {}, { gameStartMs: soon });
-    check('PREGAME_ONLY on: before kickoff passes', !blocked(await early.handle(sig(), 0), 'PREGAME_ONLY'));
-
-    // A market with no kickoff cannot be in-play, so it must not be caught.
-    const futures = build({ preGameOnly: true }, {}, { gameStartMs: 0 });
-    check('a market with no kickoff time is unaffected', !blocked(await futures.handle(sig(), 0), 'PREGAME_ONLY'));
-
     // ── DEFER_UNTIL_START_MS ─────────────────────────────────────────────
     const hoursOut = Date.now() + 3 * 3_600_000;
     const windowMs = 15 * 60_000;
     const deferBot = build(
-      { deferUntilStartMs: windowMs, deferMaxPending: 2, preGameOnly: true },
+      { deferUntilStartMs: windowMs, deferMaxPending: 2 },
       {},
       { gameStartMs: hoursOut },
     );
@@ -1103,7 +1085,7 @@ console.log('\nTAKER_ONLY / PREGAME_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gate
 
     // Re-queue, then flush inside the window.
     const deferBot2 = build(
-      { deferUntilStartMs: windowMs, deferMaxPending: 2, preGameOnly: true },
+      { deferUntilStartMs: windowMs, deferMaxPending: 2 },
       {},
       { gameStartMs: hoursOut, outcome: 'Y', title: 'game-y' },
     );
@@ -1130,7 +1112,7 @@ console.log('\nTAKER_ONLY / PREGAME_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gate
     // Near kickoff already → buy path, not defer.
     const soonKick = Date.now() + 5 * 60_000;
     const near = build(
-      { deferUntilStartMs: windowMs, preGameOnly: true },
+      { deferUntilStartMs: windowMs },
       {},
       { gameStartMs: soonKick },
     );

@@ -16,7 +16,7 @@
  * Gates simulated, in copier.ts order: MAX_BUY_PRICE, MIN_COPY_USD over its
  * window, TAKER_ONLY, consensus, entered-before, MAX_OPEN_POSITIONS,
  * DAILY_SPEND_LIMIT_USD, then cash. Not simulated: MARKET_SCOPE (every
- * configured wallet is in scope already), PREGAME_ONLY, and book depth.
+ * configured wallet is in scope already), DEFER_UNTIL_START_MS, and book depth.
  *
  *   npx tsx src/scripts/rank-bots.ts --bankroll=10
  *   npx tsx src/scripts/rank-bots.ts --bankroll=10,25,100 --slip=2

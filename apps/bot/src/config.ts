@@ -93,25 +93,13 @@ export interface CopyBotConfig {
    */
   takerOnly: boolean;
   /**
-   * Refuse entries once the fixture has kicked off.
-   *
-   * In-play prices move on the game, not on the book, so a bot that arrives
-   * seconds late is picking up whatever the market has already repriced to. One
-   * tracked wallet wins 64% of its in-play bets and is still uncopyable: a
-   * minute after it buys the price has moved 3.5c, against 3.1c of edge.
-   *
-   * Markets with no kickoff time - futures, season winners, anything not a
-   * scheduled fixture - are unaffected, because they cannot be in-play.
-   */
-  preGameOnly: boolean;
-  /**
    * Hold a qualifying entry until this many ms before kickoff, then buy.
    *
    * 0 = act on the signal immediately (default). Useful when the tracked wallet
    * buys hours early and the book is flat until near start: cash stays free
    * for nearer games instead of locking into early positions. Markets with no
-   * kickoff time are bought immediately. Pair with `preGameOnly` so a late
-   * flush cannot chase an in-play price.
+   * kickoff time, and signals that arrive after the window has opened (in-play
+   * included), are bought immediately.
    */
   deferUntilStartMs: number;
   /**
@@ -556,7 +544,6 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     maxSlippageCents: pnum('MAX_SLIPPAGE_CENTS', 5, 0, 100),
     exitMode: pchoice('EXIT_MODE', 'manual' as 'auto' | 'manual', ['manual', 'auto']),
     takerOnly: pflag('TAKER_ONLY', false),
-    preGameOnly: pflag('PREGAME_ONLY', false),
     deferUntilStartMs: pnum('DEFER_UNTIL_START_MS', 0, 0, 7 * 24 * 3_600_000),
     deferMaxPending: pnum('DEFER_MAX_PENDING', 8, 1, 100),
     // Defaults to paper, and stays paper unless a bot says otherwise. Real

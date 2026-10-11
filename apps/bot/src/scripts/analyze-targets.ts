@@ -19,11 +19,13 @@
  *   2. MIN_COPY_USD        summed per wallet+token over MIN_COPY_WINDOW_MS
  *   3. entered-before      one entry per token id, ever
  *
- * Optional, to match COPY_PREGAME_ONLY / COPY_DEFER_UNTIL_START_MS:
- *   4. --pregame           a buy at or after kickoff is skipped (after the size gate)
- *   5. --defer=<ms>        an earlier entry is bought <ms> before kickoff at the
- *                          price then, cancelled if they exited or it moved more
- *                          than --max-slip cents past theirs
+ * Optional:
+ *   4. --pregame           what-if only (the bot no longer has this gate): a buy
+ *                          at or after kickoff is skipped, after the size gate
+ *   5. --defer=<ms>        mirrors COPY_DEFER_UNTIL_START_MS: an earlier entry is
+ *                          bought <ms> before kickoff at the price then, cancelled
+ *                          if they exited or it moved more than --max-slip cents
+ *                          past theirs
  *
  * Not simulated: MAX_OPEN_POSITIONS, DAILY_SPEND_LIMIT_USD and book depth.
  * Those cap what a config spends without changing which signals qualify, so
@@ -50,7 +52,7 @@ const MAX_BUY_PRICE = Number(flag('max-price') ?? 0.95);
 /** Mirrors MIN_COPY_WINDOW_MS: how long their fills on one outcome are summed. */
 const MIN_WINDOW_MS = Number(flag('window') ?? 900_000);
 const MEASURE_DRIFT = argv.includes('--drift');
-/** Mirrors COPY_PREGAME_ONLY: a buy at or after kickoff is skipped, not entered. */
+/** What-if: a buy at or after kickoff is skipped, not entered. The bot itself copies in-play. */
 const PREGAME_ONLY = argv.includes('--pregame');
 /** Mirrors COPY_DEFER_UNTIL_START_MS: early entries are bought this long before kickoff, at that price. */
 const DEFER_MS = Number(flag('defer') ?? 0);

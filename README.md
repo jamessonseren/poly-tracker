@@ -499,7 +499,6 @@ reason, so a quiet module can always be explained.
 | `MIN_COPY_USD` / `MIN_COPY_WINDOW_MS` | skip unless they committed that much within the window |
 | `COPY_TAKER_ONLY` | skip fills where *they* were the maker |
 | `MARKET_SCOPE` | same tag check as the alerts |
-| `COPY_PREGAME_ONLY` | skip once the fixture has kicked off |
 | **entered before** | **one entry per outcome, ever — re-entry is never allowed** |
 | `COPY_MAX_OPEN_POSITIONS` | cap concurrent positions |
 | `COPY_DAILY_SPEND_LIMIT_USD` | hard daily stop |
@@ -574,19 +573,6 @@ Two deliberate limits on the gate:
   and finished with a cross is still copied, on the cross.
 - **It never blocks an exit.** Refusing to sell because their sell happened to be passive leaves you
   holding something you had already decided to be out of.
-
-### Before the whistle only (`COPY_PREGAME_ONLY`)
-
-Once a game is under way its price moves on the game, not on the book. A bot that arrives seconds
-late is not paying a spread, it is buying something the market has already repriced around a goal it
-has not seen yet.
-
-One tracked wallet makes the point: 97% of its entries are in-play, it wins **64%** of them, and it
-is still uncopyable. A minute after it buys, the price has moved **3.5¢** — against an edge that
-only survives 3.1¢. Its skill is reaction time, which is exactly the thing a copy bot does not have.
-
-Kickoff comes from `gameStartTime` on the Gamma market. Markets that do not have one — futures,
-season winners, anything not a scheduled fixture — are unaffected, because they cannot be in-play.
 
 ### Slippage is structural
 
