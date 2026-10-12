@@ -1,8 +1,10 @@
 /**
- * Reset paper trading history for every paper-configured bot.
- * Live rows are never touched.
+ * Reset paper trading history for every paper-configured bot, or only the
+ * slots given. Live rows are never touched. Stop the bot first: a running
+ * process keeps its own view of the ledger.
  *
  *   npx tsx src/scripts/reset-all-paper.ts
+ *   npx tsx src/scripts/reset-all-paper.ts --slots=4,5,13
  */
 import { loadConfig } from '../config.js';
 import { TradeLog } from '../copy/tradelog.js';
@@ -15,8 +17,19 @@ function main(): void {
   const cfg = loadConfig();
   const store = new Store(cfg.dbPath);
 
-  const paper = cfg.copyBots.filter((b) => b.paper);
-  const live = cfg.copyBots.filter((b) => !b.paper);
+  const slotArg = process.argv.find((a) => a.startsWith('--slots='))?.slice('--slots='.length);
+  const slots = slotArg ? new Set(slotArg.split(',').map((s) => Number(s.trim()))) : null;
+  if (slots) {
+    const unknown = [...slots].filter((s) => !cfg.copyBots.some((b) => b.id === s));
+    if (unknown.length > 0) {
+      log.error(`no configured bot in slot(s) ${unknown.join(', ')} — nothing reset`);
+      store.close();
+      process.exit(1);
+    }
+  }
+  const chosen = cfg.copyBots.filter((b) => !slots || slots.has(b.id));
+  const paper = chosen.filter((b) => b.paper);
+  const live = chosen.filter((b) => !b.paper);
   if (live.length > 0) {
     log.info(`leaving ${live.length} LIVE bot(s) untouched: ${live.map((b) => b.label).join(', ')}`);
   }
