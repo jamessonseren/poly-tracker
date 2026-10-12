@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getBots, getDaily, type BotRow, type DailyRow } from '@/lib/db';
-import { botName, compactMoney, money, pct, signed, tone } from '@/lib/format';
+import { compactMoney, money, pct, signed, tone } from '@/lib/format';
 import {
   assess,
   assessAll,
@@ -14,6 +14,7 @@ import {
 import { DROPPED } from '@/lib/wallet-notes';
 import { ModeBadge } from '../live-badge';
 import { CiBar, GradePill, ProsCons, Roi, Trend, WalletCell } from './parts';
+import { SlotLabel } from '../slot-label';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -141,7 +142,7 @@ export default async function WalletsPage() {
                 {active.map((r) => (
                   <tr key={r.bot.bot}>
                     <td>
-                      <Link href={`/bots/${r.bot.bot}`}>{botName(r.bot.bot, r.bot.label)}</Link> <ModeBadge paper={r.bot.paper} />
+                      <Link href={`/bots/${r.bot.bot}`}><SlotLabel slot={r.bot.bot} label={r.bot.label} /></Link> <ModeBadge paper={r.bot.paper} />
                       <div className="wa-wallet-sub">
                         slot {r.bot.bot} · {r.bot.mode}
                       </div>
@@ -452,7 +453,7 @@ export default async function WalletsPage() {
                 return (
                   <tr key={d.slot}>
                     <td>
-                      {row ? <Link href={`/bots/${d.slot}`}>{botName(d.slot, d.label)}</Link> : botName(d.slot, d.label)}
+                      {row ? <Link href={`/bots/${d.slot}`}><SlotLabel slot={d.slot} label={d.label} /></Link> : <SlotLabel slot={d.slot} label={d.label} />}
                       <div className="wa-wallet-sub">slot {d.slot}</div>
                     </td>
                     <td>

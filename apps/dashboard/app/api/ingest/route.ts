@@ -139,6 +139,18 @@ export async function POST(req: Request): Promise<NextResponse> {
            AND at < ${new Date(b.runStartedAt).toISOString()}`);
     }
   }
+
+  // A slot removed from the bot's .env is gone, not paused: the snapshot lists
+  // every configured slot, enabled or not, so anything missing from it is
+  // pruned rather than left on the overview with a frozen last state. An empty
+  // snapshot prunes nothing - that is a bot with no slots configured, or a
+  // misfire, and must not wipe the dashboard.
+  const ids = body.bots.map((b) => b.id);
+  if (ids.length > 0) {
+    botWrites.push(db`DELETE FROM bot_state WHERE bot <> ALL(${ids}::int[])`);
+    botWrites.push(db`DELETE FROM bot_daily WHERE bot <> ALL(${ids}::int[])`);
+    botWrites.push(db`DELETE FROM trades WHERE bot <> ALL(${ids}::int[])`);
+  }
   await run(botWrites);
 
   // Which of these trades we had not already seen. Computed BEFORE the insert,
