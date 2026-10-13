@@ -615,7 +615,7 @@ export function loadConfig(): Config {
   if (!isValidTimeZone(timezone)) {
     throw new ConfigError(
       `TIMEZONE "${timezone}" is not a recognised IANA zone.\n` +
-        '  Use a name like America/Sao_Paulo, America/Manaus or UTC.',
+        '  Use a name like Asia/Tokyo, America/New_York or UTC.',
     );
   }
   const timezoneLabel = raw('TIMEZONE_LABEL');

@@ -15,7 +15,7 @@ import type { Config } from './config.js';
 import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
-import { startOfDayMs } from './time.js';
+import { formatDay, startOfDayMs } from './time.js';
 import type { CopyRunner } from './copy/runner.js';
 
 const log = logger('dashboard');
@@ -105,7 +105,7 @@ export interface DashboardSnapshot {
 
 /** `2026-08-29` in the operator's zone, so an evening's fixtures stay on one day. */
 function dayKey(ms: number): string {
-  return new Date(startOfDayMs(ms)).toISOString().slice(0, 10);
+  return formatDay(ms);
 }
 
 export class DashboardReporter {

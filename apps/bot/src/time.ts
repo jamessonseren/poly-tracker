@@ -2,18 +2,20 @@
  * Wall-clock rendering for alerts and logs.
  *
  * One process-wide zone, set once from config at startup. Timestamps are
- * always stored and compared as unix ms - this module only decides how they
- * are shown, so changing the zone can never affect dedup or windowing.
+ * always stored and compared as unix ms for trading logic - the zone decides
+ * how they are shown, and where "today" begins for daily spend / P&L buckets.
  */
 
-const DEFAULT_TIMEZONE = 'America/Sao_Paulo';
+const DEFAULT_TIMEZONE = 'Asia/Tokyo';
 
 interface Formatters {
   /** Alert stamps: date + hh:mm + zone. */
   stamp: Intl.DateTimeFormat;
   /** Log lines: date + hh:mm:ss, no zone suffix. */
   log: Intl.DateTimeFormat;
-  /** Overrides the zone abbreviation when set, e.g. "BRT" instead of "GMT-3". */
+  /** Calendar day only: YYYY-MM-DD in the configured zone. */
+  day: Intl.DateTimeFormat;
+  /** Overrides the zone abbreviation when set, e.g. "JST" instead of "GMT+9". */
   label?: string;
 }
 
@@ -40,6 +42,12 @@ function build(timeZone: string, label?: string): Formatters {
       minute: '2-digit',
       second: '2-digit',
       hourCycle: 'h23',
+    }),
+    day: new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
     }),
     label,
   };
@@ -71,7 +79,7 @@ function part(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTyp
 }
 
 /**
- * "2026-08-11 16:54 GMT-3".
+ * "2026-08-12 04:54 JST" (or "GMT+9" when no label is set).
  *
  * The zone suffix is read back out of the formatted parts rather than computed
  * once at startup, so zones that observe DST stay correct across the changeover
@@ -85,7 +93,7 @@ export function formatDateTime(ms: number): string {
   return `${date} ${time} ${zone}`;
 }
 
-/** "2026-08-11 16:54:32" - no zone suffix, log lines are already dense. */
+/** "2026-08-12 04:54:32" - no zone suffix, log lines are already dense. */
 export function formatLogTime(ms: number): string {
   const parts = active.log.formatToParts(ms);
   return (
@@ -95,11 +103,23 @@ export function formatLogTime(ms: number): string {
 }
 
 /**
+ * Calendar day in the configured zone: `2026-08-12`.
+ *
+ * Must not use `Date#toISOString().slice(0, 10)` — that is the UTC date of the
+ * instant. East of Greenwich (JST), local midnight is still the previous UTC
+ * day, so ISO slicing puts every evening's fixtures on the wrong chart day.
+ */
+export function formatDay(ms: number): string {
+  const parts = active.day.formatToParts(ms);
+  return `${part(parts, 'year')}-${part(parts, 'month')}-${part(parts, 'day')}`;
+}
+
+/**
  * The instant today began, in the CONFIGURED zone.
  *
- * The daily spend limit resets at midnight, and "midnight" was the host's,
- * not the operator's - a server on UTC rolls the limit over three hours early
- * for an operator in São Paulo, in the middle of a European evening's fixtures.
+ * The daily spend limit resets at midnight, and "midnight" must be the
+ * operator's, not the host's — a server on UTC would roll the limit over
+ * nine hours early for an operator in Tokyo.
  *
  * Derived from the wall clock rather than from a fixed offset, so a zone that
  * observes DST stays right across the changeover.

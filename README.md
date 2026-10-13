@@ -27,7 +27,7 @@ Trader: Whale-1
 0xa92b85c61c7e930d436a002c56c2a63b60a5a4dc
 
 📈 Market  ·  👤 Profile  ·  🔗 Tx
-2026-08-11 16:54 GMT-3 · 7 fills merged
+2026-08-12 04:54 JST · 7 fills merged
 
 ━━━━━━━━━━━━━━━━━━━━
 🔥 2 TARGETS ON THE SAME SIDE (within 60m)
@@ -238,21 +238,20 @@ likely to tune:
 | `TRACK_SELLS` | `true` | `false` for entries only. |
 | `BACKFILL_ON_START` | `false` | `true` replays recent history as alerts — testing only. |
 | `MAX_TRADE_AGE_MS` | `21600000` | 6h ceiling on how old an alertable trade may be. |
-| `TIMEZONE` | `America/Sao_Paulo` | IANA zone for all displayed timestamps. |
+| `TIMEZONE` | `Asia/Tokyo` | IANA zone for stamps, daily spend reset, and P&L day buckets. |
+| `TIMEZONE_LABEL` | `JST` | Optional short name shown instead of `GMT+9`. |
 
 ### Timezone
 
-Alerts and log lines are stamped in `TIMEZONE`, defaulting to `America/Sao_Paulo` (UTC−3). Brazil
-abolished DST in 2019, so that offset holds year-round — but the zone suffix is derived per
-timestamp rather than fixed at startup, so zones that *do* observe DST stay correct across the
-changeover. Set `TIMEZONE_LABEL=BRT` to show a name instead of the default `GMT-3`.
+Alerts, log lines and dashboard day buckets use `TIMEZONE`, defaulting to `Asia/Tokyo`
+(Japan Standard Time, UTC+9). Japan has no DST, so that offset holds year-round — but the zone
+suffix is still derived per timestamp rather than fixed at startup, so zones that *do* observe DST
+stay correct across the changeover. Set `TIMEZONE_LABEL=JST` to show a name instead of `GMT+9`.
 
-This is display only. Everything internal — deduplication, the merge window, the consensus window —
-compares unix milliseconds, so changing the zone cannot affect behaviour. An unrecognised zone is
-rejected at startup rather than silently falling back to UTC.
-
-Other Brazilian zones: `America/Manaus` (UTC−4), `America/Rio_Branco` (UTC−5),
-`America/Noronha` (UTC−2).
+Trading logic — deduplication, the merge window, the consensus window — compares unix milliseconds,
+so changing the zone cannot affect when a copy fires. The zone *does* decide where "today" begins
+for the daily spend limit and for the daily P&L series pushed to the dashboard. An unrecognised zone
+is rejected at startup rather than silently falling back to UTC.
 
 ### Why old trades never get alerted
 
@@ -606,13 +605,13 @@ Every balance-changing line carries the state *after* the action, plus ids neede
 analyse a bot **without the SQLite database** (token, condition, source wallet, trade P&L):
 
 ```
-──── session start · PAPER · 2026-08-26 04:00 GMT-3 ────
+──── session start · PAPER · 2026-08-26 16:00 JST ────
 bot #1 · solo-c65 · PAPER · mirror · size $1 · exit manual · start $100.00 · wallets 0xc65c…dea39
-02:37 GMT-3 BUY    LGD Gaming    68.0¢     $1.00     1.47sh  slip +0.0¢ │ bal   $99.00 eq   $99.99 pnl  -$0.01 real  +$0.00 open  -$0.01 │ Dota 2: LGD vs Xtreme │ first-hold-258 · 0ms · PAPER │ token=123… src=0xc65c… their 1200.00sh/$816.00 lat=0ms │ https://polymarket.com/event/…
-02:38 GMT-3 SKIP   LGD Gaming   │ Dota 2: LGD vs Xtreme │ already entered this outcome once │ token=123… src=0xc65c…  ×108 over 3m
-02:53 GMT-3 SELL   LGD Gaming    79.0¢     $0.99     1.25sh  slip -1.0¢ │ bal … │ … │ cost=$1.00 tradePnl=-$0.01 │ …
-03:04 GMT-3 REDEEM LGD Gaming  100.0¢     $1.69     1.69sh             │ bal … │ WON · +$0.69 │ token=… cost=$1.00 tradePnl=+$0.69 │ …
-03:04 GMT-3 MARK                                                        │ bal … │ real +$1.68 · open +$0.00 · 1 positions · mark-to-market
+14:37 JST BUY    LGD Gaming    68.0¢     $1.00     1.47sh  slip +0.0¢ │ bal   $99.00 eq   $99.99 pnl  -$0.01 real  +$0.00 open  -$0.01 │ Dota 2: LGD vs Xtreme │ first-hold-258 · 0ms · PAPER │ token=123… src=0xc65c… their 1200.00sh/$816.00 lat=0ms │ https://polymarket.com/event/…
+14:38 JST SKIP   LGD Gaming   │ Dota 2: LGD vs Xtreme │ already entered this outcome once │ token=123… src=0xc65c…  ×108 over 3m
+14:53 JST SELL   LGD Gaming    79.0¢     $0.99     1.25sh  slip -1.0¢ │ bal … │ … │ cost=$1.00 tradePnl=-$0.01 │ …
+15:04 JST REDEEM LGD Gaming  100.0¢     $1.69     1.69sh             │ bal … │ WON · +$0.69 │ token=… cost=$1.00 tradePnl=+$0.69 │ …
+15:04 JST MARK                                                        │ bal … │ real +$1.68 · open +$0.00 · 1 positions · mark-to-market
   OPEN   Team Liquid             1.50sh cost $   1.00 entry  55.0¢ mark  61.0¢ unreal  +$0.09 │ token=…
 ```
 

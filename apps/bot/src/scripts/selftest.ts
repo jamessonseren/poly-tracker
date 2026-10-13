@@ -17,7 +17,7 @@ import type { Config } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { Store } from '../store.js';
-import { configureTimezone, formatDateTime, isValidTimeZone } from '../time.js';
+import { configureTimezone, formatDateTime, formatDay, isValidTimeZone, startOfDayMs } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
@@ -104,12 +104,13 @@ const cfg: Config = {
   dashboardIntervalMs: 120_000,
   dbPath: '',
   logLevel: 'error',
-  timezone: 'America/Sao_Paulo',
+  timezone: 'Asia/Tokyo',
+  timezoneLabel: 'JST',
   tradesPageLimit: 100,
   dryRun: true,
 };
 
-configureTimezone(cfg.timezone);
+configureTimezone(cfg.timezone, cfg.timezoneLabel);
 
 let failures = 0;
 
@@ -2046,34 +2047,43 @@ console.log('\nPer-wallet watermarks');
 
 console.log('\nTimezone');
 {
-  // 2026-08-11 19:54 UTC is 16:54 in Brazil (UTC-3).
+  // 2026-08-11 19:54 UTC is 04:54 next calendar day in Japan (UTC+9).
   const ms = Date.parse('2026-08-11T19:54:00Z');
 
-  configureTimezone('America/Sao_Paulo');
-  check('Brazil time shifts UTC-3', formatDateTime(ms) === '2026-08-11 16:54 GMT-3', formatDateTime(ms));
+  configureTimezone('Asia/Tokyo');
+  check('Japan time shifts UTC+9', formatDateTime(ms) === '2026-08-12 04:54 GMT+9', formatDateTime(ms));
+  check('calendar day uses the zone, not UTC', formatDay(ms) === '2026-08-12', formatDay(ms));
+  // East of Greenwich, local midnight is still the previous UTC day — ISO
+  // slicing would put every evening on the wrong chart day.
+  check(
+    'day key is not the UTC date of local midnight',
+    formatDay(startOfDayMs(ms)) === '2026-08-12' &&
+      new Date(startOfDayMs(ms)).toISOString().slice(0, 10) === '2026-08-11',
+    `day=${formatDay(startOfDayMs(ms))} iso=${new Date(startOfDayMs(ms)).toISOString()}`,
+  );
 
-  // Brazil abolished DST in 2019, so the offset must not move across seasons.
+  // Japan has no DST, so the offset must not move across seasons.
   const january = Date.parse('2026-01-15T19:54:00Z');
-  check('no DST shift in January', formatDateTime(january) === '2026-01-15 16:54 GMT-3', formatDateTime(january));
+  check('no DST shift in January', formatDateTime(january) === '2026-01-16 04:54 GMT+9', formatDateTime(january));
 
-  // A UTC instant that lands on the previous day in Brazil.
-  const rollover = Date.parse('2026-08-12T02:30:00Z');
-  check('date rolls back across midnight', formatDateTime(rollover).startsWith('2026-08-11 23:30'), formatDateTime(rollover));
+  // A UTC instant that has already rolled into the next day in Japan.
+  const rollover = Date.parse('2026-08-11T16:30:00Z');
+  check('date rolls forward across midnight', formatDateTime(rollover).startsWith('2026-08-12 01:30'), formatDateTime(rollover));
 
-  // Midnight must render 00:xx, not 24:xx.
-  const midnight = Date.parse('2026-08-12T03:10:00Z');
+  // Midnight must render 00:xx, not 24:xx. Tokyo midnight = 15:00 previous UTC day.
+  const midnight = Date.parse('2026-08-11T15:10:00Z');
   check('midnight renders as 00:10', formatDateTime(midnight).includes(' 00:10 '), formatDateTime(midnight));
 
-  configureTimezone('America/Sao_Paulo', 'BRT');
-  check('custom label overrides the offset', formatDateTime(ms) === '2026-08-11 16:54 BRT', formatDateTime(ms));
+  configureTimezone('Asia/Tokyo', 'JST');
+  check('custom label overrides the offset', formatDateTime(ms) === '2026-08-12 04:54 JST', formatDateTime(ms));
 
-  configureTimezone('America/Manaus');
-  check('other Brazilian zones work', formatDateTime(ms) === '2026-08-11 15:54 GMT-4', formatDateTime(ms));
+  configureTimezone('Asia/Seoul');
+  check('other zones work', formatDateTime(ms) === '2026-08-12 04:54 GMT+9', formatDateTime(ms));
 
-  check('valid zone accepted', isValidTimeZone('America/Sao_Paulo'));
-  check('typo rejected rather than silently defaulting', !isValidTimeZone('America/Sao Paulo'));
+  check('valid zone accepted', isValidTimeZone('Asia/Tokyo'));
+  check('typo rejected rather than silently defaulting', !isValidTimeZone('Asia/Tokio'));
 
-  configureTimezone(cfg.timezone);
+  configureTimezone(cfg.timezone, cfg.timezoneLabel);
 }
 
 // ── 2. consensus ────────────────────────────────────────────────────────

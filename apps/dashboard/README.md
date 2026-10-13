@@ -97,7 +97,7 @@ curl -X POST http://localhost:3500/api/ingest \
 
 ## A note on days
 
-The bot buckets its daily series **in the operator's configured timezone**
-before sending, rather than the dashboard grouping by UTC. An evening of
-fixtures otherwise splits across two dates for anyone not on GMT — which is
-exactly when the numbers get looked at.
+Both the bot and the dashboard use **Asia/Tokyo (JST)**. The bot buckets its
+daily series in that zone before sending; the dashboard pads charts with the
+same calendar days. An evening of fixtures otherwise splits across two dates
+for anyone not on GMT — which is exactly when the numbers get looked at.

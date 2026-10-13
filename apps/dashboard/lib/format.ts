@@ -102,10 +102,25 @@ export function shortAddress(a: string): string {
 
 export const dayLabel = (day: string): string => day.slice(5).replace('-', '/');
 
-/** UTC calendar day as YYYY-MM-DD (matches bot_daily / ingest keys). */
-export function utcDayKey(ms = Date.now()): string {
-  return new Date(ms).toISOString().slice(0, 10);
+/** Project timezone — must match the bot's `TIMEZONE` (Asia/Tokyo / JST). */
+export const DASHBOARD_TIMEZONE = 'Asia/Tokyo';
+
+const dayFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: DASHBOARD_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Calendar day in JST as YYYY-MM-DD (matches bot_daily / ingest keys). */
+export function calendarDay(ms = Date.now()): string {
+  // en-CA yields YYYY-MM-DD. Do not use Date#toISOString — local midnight in
+  // Tokyo is still the previous UTC day, which would shift every evening.
+  return dayFmt.format(new Date(ms));
 }
+
+/** @deprecated Prefer {@link calendarDay}; kept as an alias for older call sites. */
+export const utcDayKey = calendarDay;
 
 /**
  * Pad a sparse daily P&L series so every calendar day in the window is present.
@@ -117,8 +132,8 @@ export function fillDailyGaps(
   endMs = Date.now(),
 ): Array<[string, number]> {
   const byDay = new Map(days);
-  const end = utcDayKey(endMs);
-  // Walk backwards from end so DST/leap quirks don't matter — keys are UTC dates.
+  const end = calendarDay(endMs);
+  // Walk backwards from end. Keys are JST dates (same as the bot's day buckets).
   const endUtc = Date.UTC(
     Number(end.slice(0, 4)),
     Number(end.slice(5, 7)) - 1,
@@ -126,7 +141,9 @@ export function fillDailyGaps(
   );
   const out: Array<[string, number]> = [];
   for (let i = windowDays - 1; i >= 0; i--) {
-    const key = utcDayKey(endUtc - i * 86_400_000);
+    // Adding whole UTC days to a JST YYYY-MM-DD that we re-parse as UTC noon
+    // keeps the calendar stepping correct (Tokyo has no DST).
+    const key = calendarDay(endUtc + 12 * 3_600_000 - i * 86_400_000);
     out.push([key, byDay.get(key) ?? 0]);
   }
   return out;
@@ -166,12 +183,12 @@ export function untilKickoff(gameStartMs: number | null | undefined, now = Date.
   return rh === 0 ? `${d}d` : `${d}d ${rh}h`;
 }
 
-/** YYYY-MM-DD from a Postgres timestamp — Neon may return Date objects. */
+/** YYYY-MM-DD in JST from a Postgres timestamp — Neon may return Date objects. */
 export function isoDay(iso: string | Date | null | undefined): string | null {
   if (!iso) return null;
   const d = iso instanceof Date ? iso : new Date(iso);
   if (!Number.isFinite(d.getTime())) return null;
-  return d.toISOString().slice(0, 10);
+  return calendarDay(d.getTime());
 }
 
 /** polymarket.com link for an event, or null when the slug is missing. */
