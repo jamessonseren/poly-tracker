@@ -1,11 +1,11 @@
 import Link from 'next/link';
-import type { BotRow } from '@/lib/db';
-import { money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
+import type { BotRow, ClosedRecord } from '@/lib/db';
+import { money, pct, recordLabel, runningDaysLabel, signed, tone, winRateLabel, winRatePct } from '@/lib/format';
 import { ModeBadge } from './live-badge';
 import { SlotLabel } from './slot-label';
 
 /** One card per bot — total P&L at a glance without scrolling the full table. */
-export function BotPnlGrid({ bots }: { bots: BotRow[] }) {
+export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<number, ClosedRecord> }) {
   if (bots.length === 0) {
     return <p className="empty-inline">No bots in this filter.</p>;
   }
@@ -17,6 +17,7 @@ export function BotPnlGrid({ bots }: { bots: BotRow[] }) {
       {sorted.map((b) => {
         const pnl = Number(b.total_pnl);
         const ret = Number(b.start_balance) > 0 ? pnl / Number(b.start_balance) : 0;
+        const rec = records.get(b.bot) ?? { wins: 0, losses: 0 };
         return (
           <Link
             key={b.bot}
@@ -32,6 +33,9 @@ export function BotPnlGrid({ bots }: { bots: BotRow[] }) {
               <span className={tone(ret)}>{pct(ret)}</span>
               <span>{money(Number(b.equity))} equity</span>
               <span>{runningDaysLabel(b.run_started_at)} run</span>
+              <span title={recordLabel(rec.wins, rec.losses)}>
+                {winRatePct(rec.wins, rec.losses) === null ? 'no closes' : `${winRateLabel(rec.wins, rec.losses)} win`}
+              </span>
             </div>
           </Link>
         );

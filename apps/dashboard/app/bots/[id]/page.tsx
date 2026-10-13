@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getBot, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, feedHealth, fillDailyGaps, isoDay, money, pct, runningDaysLabel, shortAddress, signed, tone, untilKickoff } from '@/lib/format';
+import { getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
+import { ago, cents, eventUrl, feedHealth, fillDailyGaps, isoDay, money, pct, recordLabel, runningDaysLabel, shortAddress, signed, tone, untilKickoff, winRateLabel } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
@@ -18,7 +18,12 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
   const bot = await getBot(botId);
   if (!bot) notFound();
 
-  const [daily, trades] = await Promise.all([getDaily(30, bot.bot), getTradesForBot(bot.bot, 120)]);
+  const [daily, trades, records] = await Promise.all([
+    getDaily(30, bot.bot),
+    getTradesForBot(bot.bot, 120),
+    getClosedRecords(),
+  ]);
+  const rec = records.get(bot.bot) ?? { wins: 0, losses: 0 };
   const days = fillDailyGaps(daily.map((d) => [d.day, Number(d.realized)] as [string, number]), 30);
   const feed = feedHealth(bot.updated_at);
 
@@ -58,6 +63,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           t="flat"
           s={isoDay(bot.run_started_at) ? `since ${isoDay(bot.run_started_at)}` : 'unknown start'}
         />
+        <Tile k="Win rate" v={winRateLabel(rec.wins, rec.losses)} t="flat" s={recordLabel(rec.wins, rec.losses)} />
         <Tile
           k="Edge (30d)"
           v={pct(edge)}

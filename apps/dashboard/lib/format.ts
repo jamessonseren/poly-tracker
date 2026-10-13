@@ -12,6 +12,26 @@ export const signed = (v: number): string => {
 export const pct = (v: number, digits = 1): string =>
   `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(digits)}%`;
 
+/**
+ * Win rate on decided closes. A scratch (P&L of exactly $0) is neither a win
+ * nor a loss, matching the bot's own record. Null when nothing has settled.
+ */
+export function winRatePct(wins: number, losses: number): number | null {
+  const decided = wins + losses;
+  if (decided === 0) return null;
+  return (wins / decided) * 100;
+}
+
+export function winRateLabel(wins: number, losses: number): string {
+  const rate = winRatePct(wins, losses);
+  return rate === null ? '—' : `${rate.toFixed(0)}%`;
+}
+
+export function recordLabel(wins: number, losses: number): string {
+  if (wins + losses === 0) return 'nothing closed';
+  return `${wins}W ${losses}L`;
+}
+
 export const cents = (v: number): string => `${(v * 100).toFixed(1)}¢`;
 
 /** Leaderboard-scale dollars: +$853.9k, −$1.2M. */

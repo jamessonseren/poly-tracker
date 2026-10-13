@@ -221,6 +221,42 @@ export async function getBot(id: number): Promise<BotRow | null> {
   return row ? normalizeBot(row) : null;
 }
 
+export interface ClosedRecord {
+  wins: number;
+  losses: number;
+}
+
+/**
+ * Win/loss counts per bot, from filled trades of the bot's current mode.
+ *
+ * A position is closed when bought shares are gone (same dust rule as the
+ * bot). Grouping by event, title and outcome matches grouping by token: each
+ * outcome is one market. P&L above zero is a win, below zero a loss; a scratch
+ * is omitted so the rate is wins / (wins + losses).
+ */
+export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
+  await ensureSchema();
+  const rows = (await sql()`
+    SELECT bot,
+           COUNT(*) FILTER (WHERE pnl > 0)::int AS wins,
+           COUNT(*) FILTER (WHERE pnl < 0)::int AS losses
+      FROM (
+        SELECT t.bot,
+               SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl
+          FROM trades t
+          JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+         WHERE t.status = 'filled'
+         GROUP BY t.bot, t.event_slug, t.title, t.outcome
+        HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+           AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+      ) closed
+     GROUP BY bot
+  `) as unknown as Array<{ bot: number; wins: number; losses: number }>;
+  return new Map(
+    rows.map((r) => [Number(r.bot), { wins: Number(r.wins), losses: Number(r.losses) }]),
+  );
+}
+
 export async function getDaily(days = 30, bot?: number): Promise<DailyRow[]> {
   await ensureSchema();
   const rows =

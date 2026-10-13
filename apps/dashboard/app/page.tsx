@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getBots, getDaily, type DailyRow } from '@/lib/db';
-import { ago, feedHealth, fillDailyGaps, money, pct, runningDaysLabel, signed, tone } from '@/lib/format';
+import { getBots, getClosedRecords, getDaily, type ClosedRecord, type DailyRow } from '@/lib/db';
+import { ago, feedHealth, fillDailyGaps, money, pct, recordLabel, runningDaysLabel, signed, tone, winRateLabel } from '@/lib/format';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
 import { BotPnlGrid } from './bot-pnl-grid';
 import { FeedBadge, ModeBadge } from './live-badge';
@@ -21,10 +21,11 @@ export default async function Overview({
 
   let bots: Awaited<ReturnType<typeof getBots>> = [];
   let daily: DailyRow[] = [];
+  let records = new Map<number, ClosedRecord>();
   let error: string | null = null;
 
   try {
-    [bots, daily] = await Promise.all([getBots(), getDaily(30)]);
+    [bots, daily, records] = await Promise.all([getBots(), getDaily(30), getClosedRecords()]);
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
@@ -110,7 +111,7 @@ export default async function Overview({
           <span className="stamp">{modeLabel(mode)}</span>
         </div>
         <div style={{ padding: '14px 17px 17px' }}>
-          <BotPnlGrid bots={filtered} />
+          <BotPnlGrid bots={filtered} records={records} />
         </div>
       </section>
 
@@ -132,6 +133,7 @@ export default async function Overview({
                 <th className="r">Total P&amp;L</th>
                 <th className="r">Return</th>
                 <th className="r">Run</th>
+                <th className="r">Win rate</th>
                 <th className="r">Today</th>
                 <th className="r">Realised</th>
                 <th className="r">Open</th>
@@ -142,7 +144,7 @@ export default async function Overview({
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={11} className="empty-inline">
+                  <td colSpan={12} className="empty-inline">
                     No bots match this filter.
                   </td>
                 </tr>
@@ -151,6 +153,7 @@ export default async function Overview({
                   const ret = Number(b.start_balance) > 0 ? Number(b.total_pnl) / Number(b.start_balance) : 0;
                   const t = todayByBot.get(b.bot) ?? 0;
                   const pending = Array.isArray(b.deferred) ? b.deferred.length : 0;
+                  const rec = records.get(b.bot) ?? { wins: 0, losses: 0 };
                   return (
                     <tr key={b.bot}>
                       <td>
@@ -165,6 +168,10 @@ export default async function Overview({
                       <td className={`n ${tone(Number(b.total_pnl))}`}>{signed(Number(b.total_pnl))}</td>
                       <td className={`n ${tone(ret)}`}>{pct(ret)}</td>
                       <td className="n">{runningDaysLabel(b.run_started_at)}</td>
+                      <td className="n" title={recordLabel(rec.wins, rec.losses)}>
+                        {winRateLabel(rec.wins, rec.losses)}
+                        <span className="cell-sub">{recordLabel(rec.wins, rec.losses)}</span>
+                      </td>
                       <td className={`n ${tone(t)}`}>{signed(t)}</td>
                       <td className={`n ${tone(Number(b.realized))}`}>{signed(Number(b.realized))}</td>
                       <td className="n">{b.open_positions}</td>
