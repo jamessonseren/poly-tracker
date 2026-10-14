@@ -242,7 +242,10 @@ function buildPoints(days: Array<[string, number]>): DayPoint[] {
   });
 }
 
+/** `day` is already a JST YYYY-MM-DD key from the bot — do not re-parse in the browser zone. */
 function formatDay(day: string): string {
-  const d = new Date(`${day}T12:00:00`);
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const [y, m, d] = day.split('-').map(Number);
+  if (!y || !m || !d) return day;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[m - 1]} ${d}, ${y}`;
 }

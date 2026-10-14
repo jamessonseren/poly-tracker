@@ -14,6 +14,7 @@ import { createPublicClient, formatEther, formatUnits, parseAbiItem, webSocket, 
 import { polygon } from 'viem/chains';
 import { privateKeyToAccount } from 'viem/accounts';
 import { loadConfig } from '../config.js';
+import { formatDateTime } from '../time.js';
 
 const argv = process.argv.slice(2);
 const HOURS = Number(argv.find((a) => a.startsWith('--hours='))?.slice(8) ?? 48);
@@ -132,9 +133,9 @@ async function main(): Promise<void> {
   // ── recent transfers involving either address ──────────────────────
   const head = await client.getBlockNumber();
   const { from, blockSeconds } = await blocksBack(client, head, HOURS);
-  const since = new Date(Date.now() - HOURS * 3_600_000).toISOString().slice(0, 16).replace('T', ' ');
+  const since = formatDateTime(Date.now() - HOURS * 3_600_000);
   console.log(
-    `\nTRANSFERS — since ${since} UTC · ${HOURS}h ` +
+    `\nTRANSFERS — since ${since} · ${HOURS}h ` +
       `(blocks ${from} → ${head}, measured ${blockSeconds.toFixed(2)}s/block)`,
   );
 

@@ -38,6 +38,9 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
+
+configureTimezone(DEFAULT_TIMEZONE, 'JST');
 
 // ── argv ──────────────────────────────────────────────────────────────────
 
@@ -975,7 +978,7 @@ async function main(): Promise<void> {
     const short = spanDays < DAYS - 2;
     console.log(
       `${String(fills.length).padStart(6)} fills · ${String(new Set(fills.map((f) => f.conditionId)).size).padStart(4)} markets · ` +
-        `${new Date(oldest).toISOString().slice(0, 10)} → ${new Date(newest).toISOString().slice(0, 10)} ` +
+        `${formatDay(oldest)} → ${formatDay(newest)} ` +
         `(${spanDays.toFixed(0)}d)${all.truncated ? ' ⚠TRUNCATED' : short ? ' ← full history: new account' : ''}`,
     );
   }

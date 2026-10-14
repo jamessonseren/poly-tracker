@@ -21,6 +21,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
+
+configureTimezone(DEFAULT_TIMEZONE, 'JST');
 
 const argv = process.argv.slice(2);
 const flag = (n: string): string | undefined => argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -216,7 +219,7 @@ function pressure(gs: Graded[]): { concurrent: number; busiestDay: number; p90Da
   }
   const perDay = new Map<string, number>();
   for (const g of gs) {
-    const k = new Date(g.entry.at).toISOString().slice(0, 10);
+    const k = formatDay(g.entry.at);
     perDay.set(k, (perDay.get(k) ?? 0) + 1);
   }
   const days = [...perDay.values()].sort((a, b) => b - a);

@@ -92,7 +92,7 @@ To exercise ingest without the bot running:
 curl -X POST http://localhost:3500/api/ingest \
   -H 'authorization: Bearer <DASHBOARD_SECRET>' \
   -H 'content-type: application/json' \
-  -d '{"at":1756400000000,"timezone":"UTC","bots":[],"trades":[]}'
+  -d '{"at":1756400000000,"timezone":"Asia/Tokyo","bots":[],"trades":[]}'
 ```
 
 ## A note on days

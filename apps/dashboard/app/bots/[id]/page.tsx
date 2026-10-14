@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, feedHealth, fillDailyGaps, isoDay, money, pct, recordLabel, runningDaysLabel, shortAddress, signed, tone, untilKickoff, winRateLabel } from '@/lib/format';
+import { ago, cents, eventUrl, feedHealth, fillDailyGaps, formatStamp, isoDay, money, pct, recordLabel, runningDaysLabel, shortAddress, signed, tone, untilKickoff, winRateLabel } from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
@@ -135,13 +135,13 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
                         </td>
                         <td
                           style={{ color: kick === 'live' ? 'var(--up)' : 'var(--muted)', whiteSpace: 'nowrap' }}
-                          title={d.gameStartMs ? new Date(d.gameStartMs).toLocaleString() : undefined}
+                          title={d.gameStartMs ? formatStamp(d.gameStartMs) : undefined}
                         >
                           {kick}
                         </td>
                         <td
                           style={{ color: windowOpen ? 'var(--up)' : 'var(--muted)', whiteSpace: 'nowrap' }}
-                          title={new Date(d.readyAt).toLocaleString()}
+                          title={formatStamp(d.readyAt)}
                         >
                           {windowOpen ? 'open' : `in ${window}`}
                         </td>
@@ -201,11 +201,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
                         </td>
                         <td
                           style={{ color: starts === 'live' ? 'var(--up)' : 'var(--muted)', whiteSpace: 'nowrap' }}
-                          title={
-                            p.gameStartMs
-                              ? new Date(p.gameStartMs).toLocaleString()
-                              : undefined
-                          }
+                          title={p.gameStartMs ? formatStamp(p.gameStartMs) : undefined}
                         >
                           {starts}
                         </td>

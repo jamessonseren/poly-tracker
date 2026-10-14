@@ -17,7 +17,15 @@ import type { Config } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { Store } from '../store.js';
-import { configureTimezone, formatDateTime, formatDay, isValidTimeZone, startOfDayMs } from '../time.js';
+import {
+  configureTimezone,
+  formatDateTime,
+  formatDay,
+  formatMonth,
+  formatWeekStart,
+  isValidTimeZone,
+  startOfDayMs,
+} from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
@@ -2053,6 +2061,9 @@ console.log('\nTimezone');
   configureTimezone('Asia/Tokyo');
   check('Japan time shifts UTC+9', formatDateTime(ms) === '2026-08-12 04:54 GMT+9', formatDateTime(ms));
   check('calendar day uses the zone, not UTC', formatDay(ms) === '2026-08-12', formatDay(ms));
+  check('calendar month uses the zone', formatMonth(ms) === '2026-08', formatMonth(ms));
+  // 2026-08-12 is a Wednesday → Monday of that week is 2026-08-10.
+  check('week start is the JST Monday', formatWeekStart(ms) === '2026-08-10', formatWeekStart(ms));
   // East of Greenwich, local midnight is still the previous UTC day — ISO
   // slicing would put every evening on the wrong chart day.
   check(

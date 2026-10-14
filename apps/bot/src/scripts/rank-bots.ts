@@ -24,6 +24,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type CopyBotConfig, loadConfig } from '../config.js';
+import { formatDay } from '../time.js';
 
 const argv = process.argv.slice(2);
 const flag = (n: string): string | undefined => argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -235,7 +236,7 @@ function simulate(bot: CopyBotConfig, bankroll: number, cfgMaxBuyPrice: number):
       res.missedOpen++;
       continue;
     }
-    const day = new Date(fill.at).toISOString().slice(0, 10);
+    const day = formatDay(fill.at);
     const spent = spentOn.get(day) ?? 0;
     if (spent + bot.sizeUsd > bot.dailySpendLimitUsd) {
       res.missedDaily++;

@@ -104,6 +104,7 @@ export const dayLabel = (day: string): string => day.slice(5).replace('-', '/');
 
 /** Project timezone — must match the bot's `TIMEZONE` (Asia/Tokyo / JST). */
 export const DASHBOARD_TIMEZONE = 'Asia/Tokyo';
+export const DASHBOARD_TIMEZONE_LABEL = 'JST';
 
 const dayFmt = new Intl.DateTimeFormat('en-CA', {
   timeZone: DASHBOARD_TIMEZONE,
@@ -112,11 +113,33 @@ const dayFmt = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
+const stampFmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: DASHBOARD_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+function stampPart(parts: Intl.DateTimeFormatPart[], type: Intl.DateTimeFormatPartTypes): string {
+  return parts.find((p) => p.type === type)?.value ?? '';
+}
+
 /** Calendar day in JST as YYYY-MM-DD (matches bot_daily / ingest keys). */
 export function calendarDay(ms = Date.now()): string {
   // en-CA yields YYYY-MM-DD. Do not use Date#toISOString — local midnight in
   // Tokyo is still the previous UTC day, which would shift every evening.
   return dayFmt.format(new Date(ms));
+}
+
+/** Wall-clock stamp in JST: `2026-10-14 01:25 JST`. Never use the browser locale. */
+export function formatStamp(ms: number): string {
+  const parts = stampFmt.formatToParts(new Date(ms));
+  const date = `${stampPart(parts, 'year')}-${stampPart(parts, 'month')}-${stampPart(parts, 'day')}`;
+  const time = `${stampPart(parts, 'hour')}:${stampPart(parts, 'minute')}`;
+  return `${date} ${time} ${DASHBOARD_TIMEZONE_LABEL}`;
 }
 
 /** @deprecated Prefer {@link calendarDay}; kept as an alias for older call sites. */

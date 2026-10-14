@@ -15,6 +15,8 @@ interface Formatters {
   log: Intl.DateTimeFormat;
   /** Calendar day only: YYYY-MM-DD in the configured zone. */
   day: Intl.DateTimeFormat;
+  /** Calendar month only: YYYY-MM in the configured zone. */
+  month: Intl.DateTimeFormat;
   /** Overrides the zone abbreviation when set, e.g. "JST" instead of "GMT+9". */
   label?: string;
 }
@@ -48,6 +50,11 @@ function build(timeZone: string, label?: string): Formatters {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
+    }),
+    month: new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
     }),
     label,
   };
@@ -112,6 +119,26 @@ export function formatLogTime(ms: number): string {
 export function formatDay(ms: number): string {
   const parts = active.day.formatToParts(ms);
   return `${part(parts, 'year')}-${part(parts, 'month')}-${part(parts, 'day')}`;
+}
+
+/** Calendar month in the configured zone: `2026-08`. */
+export function formatMonth(ms: number): string {
+  const parts = active.month.formatToParts(ms);
+  return `${part(parts, 'year')}-${part(parts, 'month')}`;
+}
+
+/**
+ * Monday of the week containing `ms`, as YYYY-MM-DD in the configured zone.
+ *
+ * Built from the wall-clock date so week buckets match JST days, not UTC weeks.
+ */
+export function formatWeekStart(ms: number): string {
+  const day = formatDay(ms);
+  // Noon UTC of that calendar date has a stable weekday for stepping.
+  const noon = Date.parse(`${day}T12:00:00Z`);
+  const dow = new Date(noon).getUTCDay(); // 0=Sun … 6=Sat
+  const mondayNoon = noon - ((dow + 6) % 7) * 86_400_000;
+  return new Date(mondayNoon).toISOString().slice(0, 10);
 }
 
 /**

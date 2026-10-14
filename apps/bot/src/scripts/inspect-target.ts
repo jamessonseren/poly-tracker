@@ -10,6 +10,9 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DEFAULT_TIMEZONE, configureTimezone, formatDay, formatMonth, formatWeekStart } from '../time.js';
+
+configureTimezone(DEFAULT_TIMEZONE, 'JST');
 
 const argv = process.argv.slice(2);
 const flag = (n: string): string | undefined => argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -93,7 +96,7 @@ console.log(`${fills.length} fills · ${entries.length} entries (min$${MIN_USD})
 // ── month by month ────────────────────────────────────────────────────────
 const months = new Map<string, { n: number; w: number; pnl: number }>();
 for (const g of graded) {
-  const key = new Date(g.e.at).toISOString().slice(0, 7);
+  const key = formatMonth(g.e.at);
   const row = months.get(key) ?? { n: 0, w: 0, pnl: 0 };
   row.n++;
   if (g.settle > 0.5) row.w++;
@@ -112,10 +115,8 @@ for (const [k, v] of [...months].sort()) {
 // ── weekly activity, to catch a wallet that has gone quiet ────────────────
 const weeks = new Map<string, number>();
 for (const e of entries) {
-  const d = new Date(e.at);
-  const monday = new Date(d);
-  monday.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-  weeks.set(monday.toISOString().slice(0, 10), (weeks.get(monday.toISOString().slice(0, 10)) ?? 0) + 1);
+  const key = formatWeekStart(e.at);
+  weeks.set(key, (weeks.get(key) ?? 0) + 1);
 }
 console.log('\nentries per week:');
 for (const [k, v] of [...weeks].sort()) console.log(`  ${k}  ${'█'.repeat(Math.min(60, v))} ${v}`);
@@ -157,7 +158,7 @@ console.log('\nmost recent 25 graded entries:');
 console.log('date        price  settle  P&L    outcome / market');
 for (const g of graded.slice(-25)) {
   console.log(
-    `${new Date(g.e.at).toISOString().slice(0, 10)}  ` +
+    `${formatDay(g.e.at)}  ` +
       `${(g.e.price * 100).toFixed(0).padStart(3)}¢   ${g.settle.toFixed(2)}  ` +
       `${(pnl(g) >= 0 ? '+' : '') + pnl(g).toFixed(2)}`.padStart(6) +
       `  ${g.e.outcome.slice(0, 22).padEnd(22)} ${g.m.question.slice(0, 58)}`,

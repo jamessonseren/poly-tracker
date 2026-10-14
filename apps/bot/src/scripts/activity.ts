@@ -13,6 +13,7 @@
  */
 import { loadConfig } from '../config.js';
 import { walletLabel } from '../format.js';
+import { formatDay } from '../time.js';
 
 const argv = process.argv.slice(2);
 const DAYS = Number(argv.find((a) => a.startsWith('--days='))?.slice(7) ?? 21);
@@ -77,12 +78,13 @@ async function main(): Promise<void> {
   const cfg = loadConfig();
   const sinceSec = Math.floor(Date.now() / 1000) - DAYS * 86_400;
 
+  // loadConfig() already set Asia/Tokyo — walk JST calendar days, not UTC.
   const days: string[] = [];
   for (let i = DAYS - 1; i >= 0; i--) {
-    days.push(new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10));
+    days.push(formatDay(Date.now() - i * 86_400_000));
   }
 
-  console.log(`\nDaily trades per wallet — last ${DAYS} days (UTC)\n`);
+  console.log(`\nDaily trades per wallet — last ${DAYS} days (JST)\n`);
   console.log(`${''.padEnd(24)}${days.map((d) => d.slice(8)).join('')}`);
 
   const totals = new Map<string, number>();
@@ -92,7 +94,7 @@ async function main(): Promise<void> {
     const trades = await history(wallet, sinceSec);
     const perDay = new Map<string, number>();
     for (const t of trades) {
-      const d = new Date(t.timestamp * 1000).toISOString().slice(0, 10);
+      const d = formatDay(t.timestamp * 1000);
       perDay.set(d, (perDay.get(d) ?? 0) + 1);
       totals.set(d, (totals.get(d) ?? 0) + 1);
     }

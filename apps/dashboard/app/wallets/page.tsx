@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getBots, getDaily, type BotRow, type DailyRow } from '@/lib/db';
-import { compactMoney, money, pct, signed, tone } from '@/lib/format';
+import { calendarDay, compactMoney, money, pct, signed, tone } from '@/lib/format';
 import {
   assess,
   assessAll,
@@ -404,7 +404,7 @@ export default async function WalletsPage() {
                       <WalletCell address={a.wallet.address} name={a.display} sub={a.wallet.leagueMix.split(' · ')[0]} />
                     </td>
                     <td className="mono">
-                      {new Date(a.wallet.lastFillAt).toISOString().slice(0, 10)}
+                      {calendarDay(a.wallet.lastFillAt)}
                       <span className="wa-vs"> · {Math.floor(a.daysSinceLastFill)}d before screen</span>
                     </td>
                     <td className="n"><Roi roi={roi} n={n} /></td>
