@@ -26,17 +26,6 @@ export function roiLabel(realized: number, staked: number, digits = 1): string {
   return r === null ? '—' : pct(r, digits);
 }
 
-/** Account return: realised / start bankroll. Secondary to traded ROI. */
-export function bankrollRoiPct(realized: number, startBalance: number): number | null {
-  if (!(startBalance > 0) || !Number.isFinite(realized)) return null;
-  return realized / startBalance;
-}
-
-export function bankrollRoiLabel(realized: number, startBalance: number, digits = 1): string {
-  const r = bankrollRoiPct(realized, startBalance);
-  return r === null ? '—' : pct(r, digits);
-}
-
 /**
  * Max drawdown as a fraction of start bankroll. Null when bankroll is unknown
  * or nothing has drawn down.

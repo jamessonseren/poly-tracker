@@ -3,7 +3,6 @@ import { notFound } from 'next/navigation';
 import { emptyClosedRecord, getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
 import {
   ago,
-  bankrollRoiLabel,
   cents,
   eventUrl,
   feedHealth,
@@ -89,7 +88,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           k="ROI"
           v={roiLabel(realized, stakedLife)}
           t={roi === null ? 'flat' : tone(roi)}
-          s={`${money(stakedLife)} traded · bank ${bankrollRoiLabel(realized, start)}`}
+          s={`${money(stakedLife)} traded`}
         />
         <Tile
           k="Max DD"

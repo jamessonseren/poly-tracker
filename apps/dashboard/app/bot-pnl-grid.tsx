@@ -2,8 +2,6 @@ import Link from 'next/link';
 import type { BotRow, ClosedRecord } from '@/lib/db';
 import { emptyClosedRecord } from '@/lib/db';
 import {
-  bankrollRoiLabel,
-  bankrollRoiPct,
   maxDdLabel,
   money,
   recordLabel,
@@ -35,7 +33,6 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
         const rec = records.get(b.bot) ?? emptyClosedRecord();
         const staked = Number(rec.staked) || 0;
         const roi = roiPct(realized, staked);
-        const bank = bankrollRoiPct(realized, start);
         const mdd = Number(rec.maxDrawdown) || 0;
         return (
           <Link
@@ -55,12 +52,6 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
                 title={`Realised / traded (${money(staked)} staked)`}
               >
                 ROI {roiLabel(realized, staked)}
-              </span>
-              <span
-                className={bank === null ? 'bot-pnl-open' : `bot-pnl-open ${tone(bank)}`}
-                title="Realised / start bankroll"
-              >
-                bank {bankrollRoiLabel(realized, start)}
               </span>
               <span
                 className={mdd > 0.005 ? 'down' : ''}

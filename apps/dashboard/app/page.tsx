@@ -10,7 +10,6 @@ import {
 } from '@/lib/db';
 import {
   ago,
-  bankrollRoiLabel,
   feedHealth,
   fillDailyGaps,
   maxDdLabel,
@@ -202,9 +201,6 @@ export default async function Overview({
                         title={`Realised / traded (${money(staked)} staked)`}
                       >
                         {roiLabel(realized, staked)}
-                        <span className="cell-sub" title="Realised / start bankroll">
-                          bank {bankrollRoiLabel(realized, start)}
-                        </span>
                       </td>
                       <td
                         className={`n ${mdd > 0.005 ? 'down' : ''}`}
