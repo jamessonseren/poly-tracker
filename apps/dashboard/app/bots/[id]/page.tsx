@@ -6,7 +6,7 @@ import {
   cents,
   eventUrl,
   feedHealth,
-  fillDailyGaps,
+  fillDailySpan,
   formatStamp,
   isoDay,
   maxDdLabel,
@@ -18,12 +18,13 @@ import {
   runningDaysLabel,
   shortAddress,
   signed,
+  slicePnlRange,
   tone,
   untilKickoff,
   winRateLabel,
 } from '@/lib/format';
-import { DailyBars } from '../../daily-bars';
 import { FeedBadge, ModeBadge } from '../../live-badge';
+import { PnlChartSection } from '../../pnl-chart-section';
 import { TradeTable } from '../../trade-table';
 import { SlotLabel } from '../../slot-label';
 
@@ -39,12 +40,12 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
   if (!bot) notFound();
 
   const [daily, trades, records] = await Promise.all([
-    getDaily(30, bot.bot),
+    getDaily(null, bot.bot),
     getTradesForBot(bot.bot, 120),
     getClosedRecords(),
   ]);
   const rec = records.get(bot.bot) ?? emptyClosedRecord();
-  const days = fillDailyGaps(daily.map((d) => [d.day, Number(d.realized)] as [string, number]), 30);
+  const days = fillDailySpan(daily.map((d) => [d.day, Number(d.realized)] as [string, number]));
   const feed = feedHealth(bot.updated_at);
 
   const start = Number(bot.start_balance);
@@ -52,9 +53,11 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
   const stakedLife = Number(rec.staked) || 0;
   const roi = roiPct(realized, stakedLife);
   const mdd = Number(rec.maxDrawdown) || 0;
-  const entries = daily.reduce((s, d) => s + Number(d.entries), 0);
-  const staked30 = daily.reduce((s, d) => s + Number(d.spent), 0);
-  const realised30 = daily.reduce((s, d) => s + Number(d.realized), 0);
+  const last30Keys = new Set(slicePnlRange(days, '30d').map(([d]) => d));
+  const daily30 = daily.filter((d) => last30Keys.has(d.day));
+  const entries = daily30.reduce((s, d) => s + Number(d.entries), 0);
+  const staked30 = daily30.reduce((s, d) => s + Number(d.spent), 0);
+  const realised30 = daily30.reduce((s, d) => s + Number(d.realized), 0);
   // Short-window traded ROI — same denominator idea as lifetime ROI.
   const edge = staked30 > 0 ? realised30 / staked30 : 0;
 
@@ -117,23 +120,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
         />
       </div>
 
-      <section className="card card-pnl">
-        <div className="card-head">
-          <h2>P&amp;L history</h2>
-          <span className="spacer" />
-          <span className="stamp">last {days.length} days</span>
-        </div>
-        <div className="pnl-chart-stack">
-          {days.length === 0 ? (
-            <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
-          ) : (
-            <>
-              <DailyBars days={days} variant="cumulative" />
-              <DailyBars days={days} variant="daily" />
-            </>
-          )}
-        </div>
-      </section>
+      <PnlChartSection days={days} title="P&L history" />
 
       <section className="card">
         <div className="card-head">

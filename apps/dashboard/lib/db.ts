@@ -335,8 +335,21 @@ export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
   return out;
 }
 
-export async function getDaily(days = 30, bot?: number): Promise<DailyRow[]> {
+/**
+ * Daily realised / spent buckets. Pass `null` for every stored day (chart "all");
+ * otherwise only the last `days` calendar days.
+ */
+export async function getDaily(days: number | null = 30, bot?: number): Promise<DailyRow[]> {
   await ensureSchema();
+  if (days == null) {
+    const rows =
+      bot === undefined
+        ? await sql()`SELECT bot, to_char(day,'YYYY-MM-DD') AS day, realized, entries, spent
+                        FROM bot_daily ORDER BY day`
+        : await sql()`SELECT bot, to_char(day,'YYYY-MM-DD') AS day, realized, entries, spent
+                        FROM bot_daily WHERE bot = ${bot} ORDER BY day`;
+    return rows as unknown as DailyRow[];
+  }
   const rows =
     bot === undefined
       ? await sql()`SELECT bot, to_char(day,'YYYY-MM-DD') AS day, realized, entries, spent

@@ -10,8 +10,9 @@ import {
 } from '@/lib/db';
 import {
   ago,
+  calendarDay,
   feedHealth,
-  fillDailyGaps,
+  fillDailySpan,
   maxDdLabel,
   money,
   pct,
@@ -46,7 +47,7 @@ export default async function Overview({
   let error: string | null = null;
 
   try {
-    [bots, daily, records] = await Promise.all([getBots(), getDaily(30), getClosedRecords()]);
+    [bots, daily, records] = await Promise.all([getBots(), getDaily(null), getClosedRecords()]);
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
@@ -90,8 +91,10 @@ export default async function Overview({
   const filteredDaily = daily.filter((d) => filteredIds.has(d.bot));
 
   const byDay = aggregateDaily(filteredDaily);
-  const days = fillDailyGaps([...byDay.entries()], 30);
-  const today = days.at(-1);
+  const days = fillDailySpan([...byDay.entries()]);
+  const todayKey = calendarDay();
+  const today: [string, number] | undefined =
+    bots.length > 0 ? [todayKey, byDay.get(todayKey) ?? 0] : undefined;
 
   const live = bots.filter((b) => b.paper === false);
   const paper = bots.filter((b) => b.paper === true);
@@ -99,7 +102,6 @@ export default async function Overview({
     rows.reduce((s, b) => s + Number(b[k]), 0);
 
   const todayByBot = new Map<number, number>();
-  const todayKey = today?.[0];
   for (const d of filteredDaily) if (d.day === todayKey) todayByBot.set(d.bot, Number(d.realized));
 
   const updated = bots.reduce((a, b) => (a > b.updated_at ? a : b.updated_at), bots[0]!.updated_at);
@@ -136,7 +138,7 @@ export default async function Overview({
         </div>
       </section>
 
-      <PnlChartSection days={days} stamp={`${modeLabel(mode)} · last ${days.length} days`} />
+      <PnlChartSection days={days} stampPrefix={modeLabel(mode)} />
 
       <section className="card">
         <div className="card-head">

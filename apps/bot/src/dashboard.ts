@@ -20,8 +20,8 @@ import type { CopyRunner } from './copy/runner.js';
 
 const log = logger('dashboard');
 
-/** How far back the daily series is rebuilt on every push. */
-const DAILY_WINDOW_DAYS = 45;
+/** How far back the daily series is rebuilt on every push (chart "all" ceiling). */
+const DAILY_WINDOW_DAYS = 365;
 /** Recent trades carried with each snapshot. The dashboard dedupes on key. */
 const RECENT_TRADES = 120;
 const REQUEST_TIMEOUT_MS = 15_000;

@@ -203,6 +203,54 @@ export function fillDailyGaps(
   return out;
 }
 
+/**
+ * Pad from the earliest day in `days` through today (JST). Empty input → [].
+ * Used for the chart's "all" range so we do not invent months of leading zeros.
+ */
+export function fillDailySpan(
+  days: Array<[string, number]>,
+  endMs = Date.now(),
+): Array<[string, number]> {
+  if (days.length === 0) return [];
+  const byDay = new Map(days);
+  const start = [...byDay.keys()].sort()[0]!;
+  const end = calendarDay(endMs);
+  const startUtc = Date.UTC(
+    Number(start.slice(0, 4)),
+    Number(start.slice(5, 7)) - 1,
+    Number(start.slice(8, 10)),
+  );
+  const endUtc = Date.UTC(
+    Number(end.slice(0, 4)),
+    Number(end.slice(5, 7)) - 1,
+    Number(end.slice(8, 10)),
+  );
+  const out: Array<[string, number]> = [];
+  for (let t = startUtc; t <= endUtc; t += 86_400_000) {
+    const key = calendarDay(t + 12 * 3_600_000);
+    out.push([key, byDay.get(key) ?? 0]);
+  }
+  return out;
+}
+
+export type PnlRange = '7d' | '30d' | 'all';
+
+/** Take the last N calendar days of a filled series; `all` returns the series as-is. */
+export function slicePnlRange(
+  days: Array<[string, number]>,
+  range: PnlRange,
+): Array<[string, number]> {
+  if (range === 'all' || days.length === 0) return days;
+  const n = range === '7d' ? 7 : 30;
+  return days.length <= n ? days : days.slice(-n);
+}
+
+export function pnlRangeStamp(range: PnlRange, dayCount: number): string {
+  if (range === 'all') return dayCount <= 1 ? 'all time' : `all · ${dayCount} days`;
+  if (range === '7d') return 'last 7 days';
+  return 'last 30 days';
+}
+
 /** Whole days since a run started. Returns null when unknown. */
 export function runningDays(
   startedAt: string | Date | null | undefined,
