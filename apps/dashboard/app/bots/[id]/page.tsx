@@ -27,7 +27,6 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
   const days = fillDailyGaps(daily.map((d) => [d.day, Number(d.realized)] as [string, number]), 30);
   const feed = feedHealth(bot.updated_at);
 
-  const ret = Number(bot.start_balance) > 0 ? Number(bot.total_pnl) / Number(bot.start_balance) : 0;
   const entries = daily.reduce((s, d) => s + Number(d.entries), 0);
   const staked = daily.reduce((s, d) => s + Number(d.spent), 0);
   const realised30 = daily.reduce((s, d) => s + Number(d.realized), 0);
@@ -55,8 +54,18 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
 
       <div className="tiles">
         <Tile k="Equity" v={money(Number(bot.equity))} t="flat" s={`from ${money(Number(bot.start_balance))}`} />
-        <Tile k="Total P&L" v={signed(Number(bot.total_pnl))} t={tone(Number(bot.total_pnl))} s={pct(ret)} />
-        <Tile k="Realised" v={signed(Number(bot.realized))} t={tone(Number(bot.realized))} s="booked on closes" />
+        <Tile
+          k="Realised"
+          v={signed(Number(bot.realized))}
+          t={tone(Number(bot.realized))}
+          s={`${pct(Number(bot.start_balance) > 0 ? Number(bot.realized) / Number(bot.start_balance) : 0)} · booked on closes`}
+        />
+        <Tile
+          k="Unrealised"
+          v={signed(Number(bot.unrealized))}
+          t={tone(Number(bot.unrealized))}
+          s={`${bot.open_positions} open · total ${signed(Number(bot.total_pnl))}`}
+        />
         <Tile
           k="Running"
           v={runningDaysLabel(bot.run_started_at)}

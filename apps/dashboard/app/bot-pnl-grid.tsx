@@ -4,19 +4,20 @@ import { money, pct, recordLabel, runningDaysLabel, signed, tone, winRateLabel, 
 import { ModeBadge } from './live-badge';
 import { SlotLabel } from './slot-label';
 
-/** One card per bot — total P&L at a glance without scrolling the full table. */
+/** One card per bot — realised P&L first; unrealised stays secondary. */
 export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<number, ClosedRecord> }) {
   if (bots.length === 0) {
     return <p className="empty-inline">No bots in this filter.</p>;
   }
 
-  const sorted = [...bots].sort((a, b) => Number(b.total_pnl) - Number(a.total_pnl));
+  const sorted = [...bots].sort((a, b) => Number(b.realized) - Number(a.realized));
 
   return (
     <div className="bot-pnl-grid">
       {sorted.map((b) => {
-        const pnl = Number(b.total_pnl);
-        const ret = Number(b.start_balance) > 0 ? pnl / Number(b.start_balance) : 0;
+        const realized = Number(b.realized);
+        const unrealized = Number(b.unrealized);
+        const ret = Number(b.start_balance) > 0 ? realized / Number(b.start_balance) : 0;
         const rec = records.get(b.bot) ?? { wins: 0, losses: 0 };
         return (
           <Link
@@ -28,9 +29,13 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
               <span className="bot-pnl-name"><SlotLabel slot={b.bot} label={b.label} /></span>
               <ModeBadge paper={b.paper} />
             </div>
-            <div className={`bot-pnl-value ${tone(pnl)}`}>{signed(pnl)}</div>
+            <div className={`bot-pnl-value ${tone(realized)}`}>{signed(realized)}</div>
+            <div className="bot-pnl-sub">realised</div>
             <div className="bot-pnl-meta">
               <span className={tone(ret)}>{pct(ret)}</span>
+              <span className="bot-pnl-open" title="Mark-to-market on open positions">
+                open {signed(unrealized)}
+              </span>
               <span>{money(Number(b.equity))} equity</span>
               <span>{runningDaysLabel(b.run_started_at)} run</span>
               <span title={recordLabel(rec.wins, rec.losses)}>

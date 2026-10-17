@@ -130,15 +130,15 @@ export default async function Overview({
                 <th>Bot</th>
                 <th>Mode</th>
                 <th className="r">Equity</th>
-                <th className="r">Total P&amp;L</th>
+                <th className="r">Realised</th>
                 <th className="r">Return</th>
                 <th className="r">Run</th>
                 <th className="r">Win rate</th>
                 <th className="r">Today</th>
-                <th className="r">Realised</th>
                 <th className="r">Open</th>
                 <th className="r">Pending</th>
                 <th className="r">Unrealised</th>
+                <th className="r">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -150,7 +150,8 @@ export default async function Overview({
                 </tr>
               ) : (
                 filtered.map((b) => {
-                  const ret = Number(b.start_balance) > 0 ? Number(b.total_pnl) / Number(b.start_balance) : 0;
+                  const realized = Number(b.realized);
+                  const ret = Number(b.start_balance) > 0 ? realized / Number(b.start_balance) : 0;
                   const t = todayByBot.get(b.bot) ?? 0;
                   const pending = Array.isArray(b.deferred) ? b.deferred.length : 0;
                   const rec = records.get(b.bot) ?? { wins: 0, losses: 0 };
@@ -165,7 +166,7 @@ export default async function Overview({
                         <span style={{ color: 'var(--muted)' }}>{b.mode}</span>
                       </td>
                       <td className="n">{money(Number(b.equity))}</td>
-                      <td className={`n ${tone(Number(b.total_pnl))}`}>{signed(Number(b.total_pnl))}</td>
+                      <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
                       <td className={`n ${tone(ret)}`}>{pct(ret)}</td>
                       <td className="n">{runningDaysLabel(b.run_started_at)}</td>
                       <td className="n" title={recordLabel(rec.wins, rec.losses)}>
@@ -173,10 +174,12 @@ export default async function Overview({
                         <span className="cell-sub">{recordLabel(rec.wins, rec.losses)}</span>
                       </td>
                       <td className={`n ${tone(t)}`}>{signed(t)}</td>
-                      <td className={`n ${tone(Number(b.realized))}`}>{signed(Number(b.realized))}</td>
                       <td className="n">{b.open_positions}</td>
                       <td className="n">{pending === 0 ? '—' : pending}</td>
-                      <td className={`n ${tone(Number(b.unrealized))}`}>{signed(Number(b.unrealized))}</td>
+                      <td className={`n faint ${tone(Number(b.unrealized))}`}>{signed(Number(b.unrealized))}</td>
+                      <td className={`n faint ${tone(Number(b.total_pnl))}`} title="Realised + unrealised">
+                        {signed(Number(b.total_pnl))}
+                      </td>
                     </tr>
                   );
                 })
@@ -213,8 +216,18 @@ function SummaryTiles({
   if (mode === 'all') {
     return (
       <div className="tiles">
-        <Tile k="Live P&L" v={signed(sum(live, 'total_pnl'))} t={tone(sum(live, 'total_pnl'))} s={`${money(sum(live, 'equity'))} equity`} />
-        <Tile k="Paper P&L" v={signed(sum(paper, 'total_pnl'))} t={tone(sum(paper, 'total_pnl'))} s={`${money(sum(paper, 'equity'))} equity`} />
+        <Tile
+          k="Live realised"
+          v={signed(sum(live, 'realized'))}
+          t={tone(sum(live, 'realized'))}
+          s={`open ${signed(sum(live, 'unrealized'))} · ${money(sum(live, 'equity'))}`}
+        />
+        <Tile
+          k="Paper realised"
+          v={signed(sum(paper, 'realized'))}
+          t={tone(sum(paper, 'realized'))}
+          s={`open ${signed(sum(paper, 'unrealized'))} · ${money(sum(paper, 'equity'))}`}
+        />
         <Tile k="Today" v={today ? signed(today[1]) : '—'} t={tone(today?.[1] ?? 0)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
         <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />
         <Tile
@@ -230,7 +243,12 @@ function SummaryTiles({
   const todayFiltered = today?.[1] ?? 0;
   return (
     <div className="tiles">
-      <Tile k="Total P&L" v={signed(sum(filtered, 'total_pnl'))} t={tone(sum(filtered, 'total_pnl'))} s={modeLabel(mode)} />
+      <Tile
+        k="Realised"
+        v={signed(sum(filtered, 'realized'))}
+        t={tone(sum(filtered, 'realized'))}
+        s={`open ${signed(sum(filtered, 'unrealized'))} · ${modeLabel(mode)}`}
+      />
       <Tile k="Equity" v={money(sum(filtered, 'equity'))} t="flat" s={`${filtered.length} bot(s)`} />
       <Tile k="Today" v={today ? signed(todayFiltered) : '—'} t={tone(todayFiltered)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
       <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />

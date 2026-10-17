@@ -316,7 +316,14 @@ pm2 restart poly-bot # after changing apps/bot/.env or rebuilding
 ```
 
 ### VPS with systemd
+Hi Darrel Arjoon 
 
+I have one question about Collection and Processing Cost Calculator.
+
+There is Cost Assumption item.
+Here there are 44 items and they can change in the app by cost manager.
+So should we fix that values as current value?
+and if not, who can read/update them?
 `/etc/systemd/system/poly-bot.service`:
 
 ```ini
@@ -632,10 +639,11 @@ shutdown, so nothing is lost and the file stays in order.
 
 ### Settlement
 
-Every `COPY_SETTLE_INTERVAL_MS` (default **30 minutes**) the bot checks whether any held market has
+Every `COPY_SETTLE_INTERVAL_MS` (default **5 minutes**) the bot checks whether any held market has
 resolved, and books it by the result of the game: a winning
 outcome pays **$1.00 a share**, a loser **$0.00**, a split whatever it settled at. That runs through
-the same credit path as a normal exit, so realised P&L stays in one place.
+the same credit path as a normal exit, so realised P&L stays in one place. The interval only
+controls how often the bot *looks*; it still waits for Polymarket/UMA to mark the market resolved.
 
 Without this, a finished position sits marked at whatever the last bid was, forever — and the paper
 run never produces the only number it exists to produce.

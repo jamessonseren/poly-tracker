@@ -652,7 +652,7 @@ export function loadConfig(): Config {
     copySizeUsd: num('COPY_SIZE_USD', 1, 0.1, 100_000),
     minCopyUsd: num('MIN_COPY_USD', 0, 0, 1_000_000),
     minCopyWindowMs: num('MIN_COPY_WINDOW_MS', 900_000, 1_000, 6 * 3_600_000),
-    copySettleIntervalMs: num('COPY_SETTLE_INTERVAL_MS', 1_800_000, 60_000, 24 * 3_600_000),
+    copySettleIntervalMs: num('COPY_SETTLE_INTERVAL_MS', 300_000, 60_000, 24 * 3_600_000),
     copyMaxOpenPositions: num('COPY_MAX_OPEN_POSITIONS', 5, 1, 1000),
     copyDailySpendLimitUsd: num('COPY_DAILY_SPEND_LIMIT_USD', 25, 0, 1_000_000),
     copyMaxSlippageCents: num('COPY_MAX_SLIPPAGE_CENTS', 5, 0, 100),
