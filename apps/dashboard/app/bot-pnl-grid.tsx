@@ -1,6 +1,9 @@
 import Link from 'next/link';
 import type { BotRow, ClosedRecord } from '@/lib/db';
+import { emptyClosedRecord } from '@/lib/db';
 import {
+  bankrollRoiLabel,
+  bankrollRoiPct,
   maxDdLabel,
   money,
   recordLabel,
@@ -15,7 +18,7 @@ import {
 import { ModeBadge } from './live-badge';
 import { SlotLabel } from './slot-label';
 
-/** One card per bot — realised P&L first; ROI / max DD / unrealised secondary. */
+/** One card per bot — realised P&L first; traded ROI / max DD secondary. */
 export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<number, ClosedRecord> }) {
   if (bots.length === 0) {
     return <p className="empty-inline">No bots in this filter.</p>;
@@ -29,8 +32,10 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
         const realized = Number(b.realized);
         const start = Number(b.start_balance);
         const unrealized = Number(b.unrealized);
-        const roi = roiPct(realized, start);
-        const rec = records.get(b.bot) ?? { wins: 0, losses: 0, maxDrawdown: 0 };
+        const rec = records.get(b.bot) ?? emptyClosedRecord();
+        const staked = Number(rec.staked) || 0;
+        const roi = roiPct(realized, staked);
+        const bank = bankrollRoiPct(realized, start);
         const mdd = Number(rec.maxDrawdown) || 0;
         return (
           <Link
@@ -45,8 +50,17 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
             <div className={`bot-pnl-value ${tone(realized)}`}>{signed(realized)}</div>
             <div className="bot-pnl-sub">realised</div>
             <div className="bot-pnl-meta">
-              <span className={roi === null ? '' : tone(roi)} title="Realised / start bankroll">
-                ROI {roiLabel(realized, start)}
+              <span
+                className={roi === null ? '' : tone(roi)}
+                title={`Realised / traded (${money(staked)} staked)`}
+              >
+                ROI {roiLabel(realized, staked)}
+              </span>
+              <span
+                className={bank === null ? 'bot-pnl-open' : `bot-pnl-open ${tone(bank)}`}
+                title="Realised / start bankroll"
+              >
+                bank {bankrollRoiLabel(realized, start)}
               </span>
               <span
                 className={mdd > 0.005 ? 'down' : ''}

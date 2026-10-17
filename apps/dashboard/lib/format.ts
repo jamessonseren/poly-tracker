@@ -12,14 +12,28 @@ export const signed = (v: number): string => {
 export const pct = (v: number, digits = 1): string =>
   `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(digits)}%`;
 
-/** Realised return on bankroll. Null when there is no start balance. */
-export function roiPct(realized: number, startBalance: number): number | null {
+/**
+ * Realised return on dollars put into markets (filled BUY notional).
+ * Null when nothing has been staked yet.
+ */
+export function roiPct(realized: number, staked: number): number | null {
+  if (!(staked > 0) || !Number.isFinite(realized)) return null;
+  return realized / staked;
+}
+
+export function roiLabel(realized: number, staked: number, digits = 1): string {
+  const r = roiPct(realized, staked);
+  return r === null ? '—' : pct(r, digits);
+}
+
+/** Account return: realised / start bankroll. Secondary to traded ROI. */
+export function bankrollRoiPct(realized: number, startBalance: number): number | null {
   if (!(startBalance > 0) || !Number.isFinite(realized)) return null;
   return realized / startBalance;
 }
 
-export function roiLabel(realized: number, startBalance: number, digits = 1): string {
-  const r = roiPct(realized, startBalance);
+export function bankrollRoiLabel(realized: number, startBalance: number, digits = 1): string {
+  const r = bankrollRoiPct(realized, startBalance);
   return r === null ? '—' : pct(r, digits);
 }
 

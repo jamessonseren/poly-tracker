@@ -1,8 +1,16 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getBots, getClosedRecords, getDaily, type ClosedRecord, type DailyRow } from '@/lib/db';
+import {
+  emptyClosedRecord,
+  getBots,
+  getClosedRecords,
+  getDaily,
+  type ClosedRecord,
+  type DailyRow,
+} from '@/lib/db';
 import {
   ago,
+  bankrollRoiLabel,
   feedHealth,
   fillDailyGaps,
   maxDdLabel,
@@ -145,7 +153,9 @@ export default async function Overview({
                 <th>Mode</th>
                 <th className="r">Equity</th>
                 <th className="r">Realised</th>
-                <th className="r">ROI</th>
+                <th className="r" title="Realised / dollars put into markets (filled buys)">
+                  ROI
+                </th>
                 <th className="r" title="Worst peak-to-trough on start + cumulative realised">
                   Max DD
                 </th>
@@ -169,10 +179,11 @@ export default async function Overview({
                 filtered.map((b) => {
                   const realized = Number(b.realized);
                   const start = Number(b.start_balance);
-                  const roi = roiPct(realized, start);
+                  const rec = records.get(b.bot) ?? emptyClosedRecord();
+                  const staked = Number(rec.staked) || 0;
+                  const roi = roiPct(realized, staked);
                   const t = todayByBot.get(b.bot) ?? 0;
                   const pending = Array.isArray(b.deferred) ? b.deferred.length : 0;
-                  const rec = records.get(b.bot) ?? { wins: 0, losses: 0, maxDrawdown: 0 };
                   const mdd = Number(rec.maxDrawdown) || 0;
                   return (
                     <tr key={b.bot}>
@@ -186,7 +197,15 @@ export default async function Overview({
                       </td>
                       <td className="n">{money(Number(b.equity))}</td>
                       <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
-                      <td className={`n ${roi === null ? '' : tone(roi)}`}>{roiLabel(realized, start)}</td>
+                      <td
+                        className={`n ${roi === null ? '' : tone(roi)}`}
+                        title={`Realised / traded (${money(staked)} staked)`}
+                      >
+                        {roiLabel(realized, staked)}
+                        <span className="cell-sub" title="Realised / start bankroll">
+                          bank {bankrollRoiLabel(realized, start)}
+                        </span>
+                      </td>
                       <td
                         className={`n ${mdd > 0.005 ? 'down' : ''}`}
                         title="Worst peak-to-trough on start + cumulative realised"

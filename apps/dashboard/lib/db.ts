@@ -229,10 +229,19 @@ export interface ClosedRecord {
    * (`start_balance` + cumulative closed P&L), in dollars. Always ≥ 0.
    */
   maxDrawdown: number;
+  /** Lifetime filled BUY notional for this run (traded / staked dollars). */
+  staked: number;
+}
+
+const EMPTY_RECORD: ClosedRecord = { wins: 0, losses: 0, maxDrawdown: 0, staked: 0 };
+
+export function emptyClosedRecord(): ClosedRecord {
+  return { ...EMPTY_RECORD };
 }
 
 /**
- * Win/loss and max drawdown per bot, from filled trades of the bot's current mode.
+ * Win/loss, max drawdown, and staked notional per bot, from filled trades of
+ * the bot's current mode.
  *
  * A position is closed when bought shares are gone (same dust rule as the
  * bot). Grouping by event, title and outcome matches grouping by token: each
@@ -242,23 +251,45 @@ export interface ClosedRecord {
  * Max drawdown walks closes in settlement order on
  * `start_balance + cum(pnl)` — open marks are not in the history, so this is
  * realised-path drawdown only.
+ *
+ * Staked is sum of filled BUY `usd` in the current run — the denominator for
+ * traded ROI (`realized / staked`).
  */
 export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
   await ensureSchema();
-  const rows = (await sql()`
-    SELECT t.bot,
-           b.start_balance,
-           SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
-           MAX(t.at) AS closed_at
-      FROM trades t
-      JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
-     WHERE t.status = 'filled'
-       AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
-     GROUP BY t.bot, b.start_balance, t.event_slug, t.title, t.outcome
-    HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
-       AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
-     ORDER BY t.bot, MAX(t.at)
-  `) as unknown as Array<{ bot: number; start_balance: number; pnl: number; closed_at: string }>;
+  const db = sql();
+  const [closeRows, stakeRows] = await Promise.all([
+    db`
+      SELECT t.bot,
+             b.start_balance,
+             SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
+             MAX(t.at) AS closed_at
+        FROM trades t
+        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+       WHERE t.status = 'filled'
+         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+       GROUP BY t.bot, b.start_balance, t.event_slug, t.title, t.outcome
+      HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+         AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+       ORDER BY t.bot, MAX(t.at)
+    `,
+    db`
+      SELECT t.bot, COALESCE(SUM(t.usd), 0) AS staked
+        FROM trades t
+        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+       WHERE t.status = 'filled'
+         AND t.side = 'BUY'
+         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+       GROUP BY t.bot
+    `,
+  ]);
+  const closes = closeRows as unknown as Array<{
+    bot: number;
+    start_balance: number;
+    pnl: number;
+    closed_at: string;
+  }>;
+  const stakes = stakeRows as unknown as Array<{ bot: number; staked: number }>;
 
   const out = new Map<number, ClosedRecord>();
   let cur: number | null = null;
@@ -270,10 +301,10 @@ export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
 
   const flush = () => {
     if (cur == null) return;
-    out.set(cur, { wins, losses, maxDrawdown: dd });
+    out.set(cur, { wins, losses, maxDrawdown: dd, staked: 0 });
   };
 
-  for (const r of rows) {
+  for (const r of closes) {
     const bot = Number(r.bot);
     const pnl = Number(r.pnl);
     if (bot !== cur) {
@@ -294,6 +325,13 @@ export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
     if (drop > dd) dd = drop;
   }
   flush();
+
+  for (const r of stakes) {
+    const bot = Number(r.bot);
+    const staked = Number(r.staked) || 0;
+    const prev = out.get(bot) ?? emptyClosedRecord();
+    out.set(bot, { ...prev, staked });
+  }
   return out;
 }
 

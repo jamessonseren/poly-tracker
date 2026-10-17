@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
+import { emptyClosedRecord, getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
 import {
   ago,
+  bankrollRoiLabel,
   cents,
   eventUrl,
   feedHealth,
@@ -43,20 +44,20 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
     getTradesForBot(bot.bot, 120),
     getClosedRecords(),
   ]);
-  const rec = records.get(bot.bot) ?? { wins: 0, losses: 0, maxDrawdown: 0 };
+  const rec = records.get(bot.bot) ?? emptyClosedRecord();
   const days = fillDailyGaps(daily.map((d) => [d.day, Number(d.realized)] as [string, number]), 30);
   const feed = feedHealth(bot.updated_at);
 
   const start = Number(bot.start_balance);
   const realized = Number(bot.realized);
-  const roi = roiPct(realized, start);
+  const stakedLife = Number(rec.staked) || 0;
+  const roi = roiPct(realized, stakedLife);
   const mdd = Number(rec.maxDrawdown) || 0;
   const entries = daily.reduce((s, d) => s + Number(d.entries), 0);
-  const staked = daily.reduce((s, d) => s + Number(d.spent), 0);
+  const staked30 = daily.reduce((s, d) => s + Number(d.spent), 0);
   const realised30 = daily.reduce((s, d) => s + Number(d.realized), 0);
-  // Return on turnover, not on bankroll: the figure that transfers to a
-  // different account size.
-  const edge = staked > 0 ? realised30 / staked : 0;
+  // Short-window traded ROI — same denominator idea as lifetime ROI.
+  const edge = staked30 > 0 ? realised30 / staked30 : 0;
 
   return (
     <>
@@ -86,9 +87,9 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
         />
         <Tile
           k="ROI"
-          v={roiLabel(realized, start)}
+          v={roiLabel(realized, stakedLife)}
           t={roi === null ? 'flat' : tone(roi)}
-          s="realised / start bankroll"
+          s={`${money(stakedLife)} traded · bank ${bankrollRoiLabel(realized, start)}`}
         />
         <Tile
           k="Max DD"
@@ -107,7 +108,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           k="Edge (30d)"
           v={pct(edge)}
           t={tone(edge)}
-          s={`${money(staked)} staked · ${entries} entries`}
+          s={`${money(staked30)} staked · ${entries} entries`}
         />
         <Tile
           k="Running"
