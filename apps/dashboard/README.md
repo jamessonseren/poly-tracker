@@ -72,7 +72,7 @@ collapses into a single notification rather than one per trade.
 | route | what it answers |
 |---|---|
 | `/` | How is everything doing? Live vs paper P&L, today's realised, daily bars, one row per bot |
-| `/bots/[id]` | How is *this* bot doing? Equity, 30-day edge on turnover, open positions, its config, its trades |
+| `/bots/[id]` | How is *this* bot doing? Equity, ROI, max drawdown, 30-day edge on turnover, open positions, config, trades |
 | `/trades` | What has happened recently, across all bots, failures included |
 | `/wallets` | Which wallets are worth copying? Screening grades with pros / cons, each running bot's model vs paper result, candidates, rejects, dormant wallets and dropped bots |
 

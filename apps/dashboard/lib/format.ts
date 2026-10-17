@@ -12,6 +12,34 @@ export const signed = (v: number): string => {
 export const pct = (v: number, digits = 1): string =>
   `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(digits)}%`;
 
+/** Realised return on bankroll. Null when there is no start balance. */
+export function roiPct(realized: number, startBalance: number): number | null {
+  if (!(startBalance > 0) || !Number.isFinite(realized)) return null;
+  return realized / startBalance;
+}
+
+export function roiLabel(realized: number, startBalance: number, digits = 1): string {
+  const r = roiPct(realized, startBalance);
+  return r === null ? '—' : pct(r, digits);
+}
+
+/**
+ * Max drawdown as a fraction of start bankroll. Null when bankroll is unknown
+ * or nothing has drawn down.
+ */
+export function maxDdPct(maxDrawdown: number, startBalance: number): number | null {
+  if (!(startBalance > 0) || !Number.isFinite(maxDrawdown) || maxDrawdown <= 0) return null;
+  return maxDrawdown / startBalance;
+}
+
+/** Always a magnitude (no sign) — drawdown is a drop from peak. */
+export function maxDdLabel(maxDrawdown: number, startBalance: number): string {
+  if (!(maxDrawdown > 0.005)) return '—';
+  const ofBank = maxDdPct(maxDrawdown, startBalance);
+  const dollars = `$${maxDrawdown.toFixed(2)}`;
+  return ofBank === null ? dollars : `${dollars} (${(ofBank * 100).toFixed(0)}%)`;
+}
+
 /**
  * Win rate on decided closes. A scratch (P&L of exactly $0) is neither a win
  * nor a loss, matching the bot's own record. Null when nothing has settled.

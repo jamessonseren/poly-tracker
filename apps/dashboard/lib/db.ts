@@ -224,37 +224,77 @@ export async function getBot(id: number): Promise<BotRow | null> {
 export interface ClosedRecord {
   wins: number;
   losses: number;
+  /**
+   * Worst peak-to-trough drop on the bankroll equity curve
+   * (`start_balance` + cumulative closed P&L), in dollars. Always ≥ 0.
+   */
+  maxDrawdown: number;
 }
 
 /**
- * Win/loss counts per bot, from filled trades of the bot's current mode.
+ * Win/loss and max drawdown per bot, from filled trades of the bot's current mode.
  *
  * A position is closed when bought shares are gone (same dust rule as the
  * bot). Grouping by event, title and outcome matches grouping by token: each
  * outcome is one market. P&L above zero is a win, below zero a loss; a scratch
  * is omitted so the rate is wins / (wins + losses).
+ *
+ * Max drawdown walks closes in settlement order on
+ * `start_balance + cum(pnl)` — open marks are not in the history, so this is
+ * realised-path drawdown only.
  */
 export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
   await ensureSchema();
   const rows = (await sql()`
-    SELECT bot,
-           COUNT(*) FILTER (WHERE pnl > 0)::int AS wins,
-           COUNT(*) FILTER (WHERE pnl < 0)::int AS losses
-      FROM (
-        SELECT t.bot,
-               SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl
-          FROM trades t
-          JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
-         WHERE t.status = 'filled'
-         GROUP BY t.bot, t.event_slug, t.title, t.outcome
-        HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
-           AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
-      ) closed
-     GROUP BY bot
-  `) as unknown as Array<{ bot: number; wins: number; losses: number }>;
-  return new Map(
-    rows.map((r) => [Number(r.bot), { wins: Number(r.wins), losses: Number(r.losses) }]),
-  );
+    SELECT t.bot,
+           b.start_balance,
+           SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
+           MAX(t.at) AS closed_at
+      FROM trades t
+      JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+     WHERE t.status = 'filled'
+       AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+     GROUP BY t.bot, b.start_balance, t.event_slug, t.title, t.outcome
+    HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+       AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+     ORDER BY t.bot, MAX(t.at)
+  `) as unknown as Array<{ bot: number; start_balance: number; pnl: number; closed_at: string }>;
+
+  const out = new Map<number, ClosedRecord>();
+  let cur: number | null = null;
+  let wins = 0;
+  let losses = 0;
+  let equity = 0;
+  let peak = 0;
+  let dd = 0;
+
+  const flush = () => {
+    if (cur == null) return;
+    out.set(cur, { wins, losses, maxDrawdown: dd });
+  };
+
+  for (const r of rows) {
+    const bot = Number(r.bot);
+    const pnl = Number(r.pnl);
+    if (bot !== cur) {
+      flush();
+      cur = bot;
+      wins = 0;
+      losses = 0;
+      const start = Number(r.start_balance);
+      equity = Number.isFinite(start) && start > 0 ? start : 0;
+      peak = equity;
+      dd = 0;
+    }
+    if (pnl > 0) wins++;
+    else if (pnl < 0) losses++;
+    equity += pnl;
+    if (equity > peak) peak = equity;
+    const drop = peak - equity;
+    if (drop > dd) dd = drop;
+  }
+  flush();
+  return out;
 }
 
 export async function getDaily(days = 30, bot?: number): Promise<DailyRow[]> {

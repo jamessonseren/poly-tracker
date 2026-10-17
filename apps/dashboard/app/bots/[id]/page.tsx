@@ -1,7 +1,27 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
-import { ago, cents, eventUrl, feedHealth, fillDailyGaps, formatStamp, isoDay, money, pct, recordLabel, runningDaysLabel, shortAddress, signed, tone, untilKickoff, winRateLabel } from '@/lib/format';
+import {
+  ago,
+  cents,
+  eventUrl,
+  feedHealth,
+  fillDailyGaps,
+  formatStamp,
+  isoDay,
+  maxDdLabel,
+  money,
+  pct,
+  recordLabel,
+  roiLabel,
+  roiPct,
+  runningDaysLabel,
+  shortAddress,
+  signed,
+  tone,
+  untilKickoff,
+  winRateLabel,
+} from '@/lib/format';
 import { DailyBars } from '../../daily-bars';
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { TradeTable } from '../../trade-table';
@@ -23,10 +43,14 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
     getTradesForBot(bot.bot, 120),
     getClosedRecords(),
   ]);
-  const rec = records.get(bot.bot) ?? { wins: 0, losses: 0 };
+  const rec = records.get(bot.bot) ?? { wins: 0, losses: 0, maxDrawdown: 0 };
   const days = fillDailyGaps(daily.map((d) => [d.day, Number(d.realized)] as [string, number]), 30);
   const feed = feedHealth(bot.updated_at);
 
+  const start = Number(bot.start_balance);
+  const realized = Number(bot.realized);
+  const roi = roiPct(realized, start);
+  const mdd = Number(rec.maxDrawdown) || 0;
   const entries = daily.reduce((s, d) => s + Number(d.entries), 0);
   const staked = daily.reduce((s, d) => s + Number(d.spent), 0);
   const realised30 = daily.reduce((s, d) => s + Number(d.realized), 0);
@@ -53,12 +77,24 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
       </p>
 
       <div className="tiles">
-        <Tile k="Equity" v={money(Number(bot.equity))} t="flat" s={`from ${money(Number(bot.start_balance))}`} />
+        <Tile k="Equity" v={money(Number(bot.equity))} t="flat" s={`from ${money(start)}`} />
         <Tile
           k="Realised"
-          v={signed(Number(bot.realized))}
-          t={tone(Number(bot.realized))}
-          s={`${pct(Number(bot.start_balance) > 0 ? Number(bot.realized) / Number(bot.start_balance) : 0)} · booked on closes`}
+          v={signed(realized)}
+          t={tone(realized)}
+          s="booked on closes"
+        />
+        <Tile
+          k="ROI"
+          v={roiLabel(realized, start)}
+          t={roi === null ? 'flat' : tone(roi)}
+          s="realised / start bankroll"
+        />
+        <Tile
+          k="Max DD"
+          v={maxDdLabel(mdd, start)}
+          t={mdd > 0.005 ? 'down' : 'flat'}
+          s="peak-to-trough on realised path"
         />
         <Tile
           k="Unrealised"
@@ -66,18 +102,18 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           t={tone(Number(bot.unrealized))}
           s={`${bot.open_positions} open · total ${signed(Number(bot.total_pnl))}`}
         />
-        <Tile
-          k="Running"
-          v={runningDaysLabel(bot.run_started_at)}
-          t="flat"
-          s={isoDay(bot.run_started_at) ? `since ${isoDay(bot.run_started_at)}` : 'unknown start'}
-        />
         <Tile k="Win rate" v={winRateLabel(rec.wins, rec.losses)} t="flat" s={recordLabel(rec.wins, rec.losses)} />
         <Tile
           k="Edge (30d)"
           v={pct(edge)}
           t={tone(edge)}
           s={`${money(staked)} staked · ${entries} entries`}
+        />
+        <Tile
+          k="Running"
+          v={runningDaysLabel(bot.run_started_at)}
+          t="flat"
+          s={isoDay(bot.run_started_at) ? `since ${isoDay(bot.run_started_at)}` : 'unknown start'}
         />
       </div>
 

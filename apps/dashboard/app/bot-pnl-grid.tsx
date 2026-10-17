@@ -1,10 +1,21 @@
 import Link from 'next/link';
 import type { BotRow, ClosedRecord } from '@/lib/db';
-import { money, pct, recordLabel, runningDaysLabel, signed, tone, winRateLabel, winRatePct } from '@/lib/format';
+import {
+  maxDdLabel,
+  money,
+  recordLabel,
+  roiLabel,
+  roiPct,
+  runningDaysLabel,
+  signed,
+  tone,
+  winRateLabel,
+  winRatePct,
+} from '@/lib/format';
 import { ModeBadge } from './live-badge';
 import { SlotLabel } from './slot-label';
 
-/** One card per bot — realised P&L first; unrealised stays secondary. */
+/** One card per bot — realised P&L first; ROI / max DD / unrealised secondary. */
 export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<number, ClosedRecord> }) {
   if (bots.length === 0) {
     return <p className="empty-inline">No bots in this filter.</p>;
@@ -16,9 +27,11 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
     <div className="bot-pnl-grid">
       {sorted.map((b) => {
         const realized = Number(b.realized);
+        const start = Number(b.start_balance);
         const unrealized = Number(b.unrealized);
-        const ret = Number(b.start_balance) > 0 ? realized / Number(b.start_balance) : 0;
-        const rec = records.get(b.bot) ?? { wins: 0, losses: 0 };
+        const roi = roiPct(realized, start);
+        const rec = records.get(b.bot) ?? { wins: 0, losses: 0, maxDrawdown: 0 };
+        const mdd = Number(rec.maxDrawdown) || 0;
         return (
           <Link
             key={b.bot}
@@ -32,7 +45,15 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
             <div className={`bot-pnl-value ${tone(realized)}`}>{signed(realized)}</div>
             <div className="bot-pnl-sub">realised</div>
             <div className="bot-pnl-meta">
-              <span className={tone(ret)}>{pct(ret)}</span>
+              <span className={roi === null ? '' : tone(roi)} title="Realised / start bankroll">
+                ROI {roiLabel(realized, start)}
+              </span>
+              <span
+                className={mdd > 0.005 ? 'down' : ''}
+                title="Worst peak-to-trough on start + cumulative realised"
+              >
+                MDD {maxDdLabel(mdd, start)}
+              </span>
               <span className="bot-pnl-open" title="Mark-to-market on open positions">
                 open {signed(unrealized)}
               </span>

@@ -1,7 +1,21 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { getBots, getClosedRecords, getDaily, type ClosedRecord, type DailyRow } from '@/lib/db';
-import { ago, feedHealth, fillDailyGaps, money, pct, recordLabel, runningDaysLabel, signed, tone, winRateLabel } from '@/lib/format';
+import {
+  ago,
+  feedHealth,
+  fillDailyGaps,
+  maxDdLabel,
+  money,
+  pct,
+  recordLabel,
+  roiLabel,
+  roiPct,
+  runningDaysLabel,
+  signed,
+  tone,
+  winRateLabel,
+} from '@/lib/format';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
 import { BotPnlGrid } from './bot-pnl-grid';
 import { FeedBadge, ModeBadge } from './live-badge';
@@ -131,7 +145,10 @@ export default async function Overview({
                 <th>Mode</th>
                 <th className="r">Equity</th>
                 <th className="r">Realised</th>
-                <th className="r">Return</th>
+                <th className="r">ROI</th>
+                <th className="r" title="Worst peak-to-trough on start + cumulative realised">
+                  Max DD
+                </th>
                 <th className="r">Run</th>
                 <th className="r">Win rate</th>
                 <th className="r">Today</th>
@@ -144,17 +161,19 @@ export default async function Overview({
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="empty-inline">
+                  <td colSpan={13} className="empty-inline">
                     No bots match this filter.
                   </td>
                 </tr>
               ) : (
                 filtered.map((b) => {
                   const realized = Number(b.realized);
-                  const ret = Number(b.start_balance) > 0 ? realized / Number(b.start_balance) : 0;
+                  const start = Number(b.start_balance);
+                  const roi = roiPct(realized, start);
                   const t = todayByBot.get(b.bot) ?? 0;
                   const pending = Array.isArray(b.deferred) ? b.deferred.length : 0;
-                  const rec = records.get(b.bot) ?? { wins: 0, losses: 0 };
+                  const rec = records.get(b.bot) ?? { wins: 0, losses: 0, maxDrawdown: 0 };
+                  const mdd = Number(rec.maxDrawdown) || 0;
                   return (
                     <tr key={b.bot}>
                       <td>
@@ -167,7 +186,13 @@ export default async function Overview({
                       </td>
                       <td className="n">{money(Number(b.equity))}</td>
                       <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
-                      <td className={`n ${tone(ret)}`}>{pct(ret)}</td>
+                      <td className={`n ${roi === null ? '' : tone(roi)}`}>{roiLabel(realized, start)}</td>
+                      <td
+                        className={`n ${mdd > 0.005 ? 'down' : ''}`}
+                        title="Worst peak-to-trough on start + cumulative realised"
+                      >
+                        {maxDdLabel(mdd, start)}
+                      </td>
                       <td className="n">{runningDaysLabel(b.run_started_at)}</td>
                       <td className="n" title={recordLabel(rec.wins, rec.losses)}>
                         {winRateLabel(rec.wins, rec.losses)}
