@@ -94,6 +94,7 @@ export function ensureSchema(): Promise<void> {
       )`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS run_started_at TIMESTAMPTZ`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS deferred JSONB NOT NULL DEFAULT '[]'`;
+    await db`ALTER TABLE trades ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION NOT NULL DEFAULT 0`;
   })();
   return schemaReady;
 }
@@ -174,6 +175,8 @@ export interface TradeRow {
   price: number;
   usd: number;
   shares: number;
+  /** Taker fee in dollars, already inside usd/shares (so inside every P&L figure). */
+  fee: number;
   source_wallet: string;
   detail: string;
 }

@@ -223,7 +223,9 @@ export class Store {
         status        TEXT    NOT NULL,
         order_id      TEXT,
         detail        TEXT,
-        created_at    INTEGER NOT NULL
+        created_at    INTEGER NOT NULL,
+        /** Taker fee in dollars. Already inside usd/shares; recorded to be seen. */
+        fee           REAL    NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_copy_positions_at ON copy_positions (created_at);
       CREATE INDEX IF NOT EXISTS idx_copy_positions_token ON copy_positions (token_id);
@@ -283,6 +285,33 @@ export class Store {
     this.migrateEnteredPaper();
     this.migrateBook();
     this.migrateUnconfirmedStatus();
+    this.migrateCopyFee();
+  }
+
+  /**
+   * Add `fee` to a ledger created before fees were recorded.
+   *
+   * Paper fills from the first fee-charging build carry the fee only in their
+   * detail text ("fee $0.025"), so it is read back from there once. Older rows
+   * paid none in the simulation and stay at 0.
+   */
+  private migrateCopyFee(): void {
+    const cols = this.db.prepare('PRAGMA table_info(copy_positions)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'fee')) return;
+
+    log.warn('adding fee to the copy ledger');
+    this.db.transaction(() => {
+      this.db.exec('ALTER TABLE copy_positions ADD COLUMN fee REAL NOT NULL DEFAULT 0');
+      const rows = this.db
+        .prepare("SELECT id, detail FROM copy_positions WHERE detail LIKE '%fee $%'")
+        .all() as Array<{ id: number; detail: string }>;
+      const set = this.db.prepare('UPDATE copy_positions SET fee = ? WHERE id = ?');
+      for (const r of rows) {
+        const m = /fee \$([\d.]+)/.exec(r.detail);
+        if (m) set.run(Number(m[1]), r.id);
+      }
+      log.info(`fee backfilled from detail on ${rows.length} row(s)`);
+    })();
   }
 
   /** Rows that timed out as "delayed" were stored as failed; relabel them. */
@@ -528,6 +557,8 @@ export class Store {
     status: string;
     orderId?: string;
     detail?: string;
+    /** Taker fee in dollars, already reflected in usd/shares. */
+    fee?: number;
   }): void {
     // The row and its roll-up go in together or not at all - a book that has
     // counted a fill the ledger has not is worse than no book.
@@ -557,13 +588,14 @@ export class Store {
     status: string;
     orderId?: string;
     detail?: string;
+    fee?: number;
   }): void {
     this.db
       .prepare(
         `INSERT INTO copy_positions
            (bot, token_id, condition_id, outcome, title, event_slug, source_wallet, side,
-            source_price, fill_price, usd, shares, paper, status, order_id, detail, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            source_price, fill_price, usd, shares, paper, status, order_id, detail, created_at, fee)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         row.bot,
@@ -583,6 +615,7 @@ export class Store {
         row.orderId ?? null,
         row.detail ?? null,
         Date.now(),
+        row.fee ?? 0,
       );
   }
 
@@ -888,12 +921,13 @@ export class Store {
     status: string;
     detail: string | null;
     createdAt: number;
+    fee: number;
   }> {
     return this.db
       .prepare(
         `SELECT id, bot, token_id AS tokenId, outcome, title, event_slug AS eventSlug,
                 source_wallet AS sourceWallet, side, fill_price AS fillPrice, usd, shares,
-                paper, status, detail, created_at AS createdAt
+                paper, status, detail, created_at AS createdAt, fee
            FROM copy_positions ORDER BY created_at DESC LIMIT ?`,
       )
       .all(limit) as ReturnType<Store['recentCopies']>;

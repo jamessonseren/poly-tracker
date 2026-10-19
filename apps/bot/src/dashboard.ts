@@ -98,6 +98,8 @@ export interface DashboardSnapshot {
     price: number;
     usd: number;
     shares: number;
+    /** Taker fee in dollars, already inside usd/shares. */
+    fee: number;
     sourceWallet: string;
     detail: string;
   }>;
@@ -201,6 +203,7 @@ export class DashboardReporter {
       price: t.fillPrice,
       usd: t.usd,
       shares: t.shares,
+      fee: t.fee,
       sourceWallet: t.sourceWallet,
       detail: t.detail ?? '',
     }));

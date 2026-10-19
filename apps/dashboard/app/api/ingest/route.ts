@@ -36,6 +36,8 @@ interface IncomingTrade {
   key: string; at: number; bot: number; label: string; paper: boolean; side: string;
   status: string; outcome: string; title: string; eventSlug: string; price: number;
   usd: number; shares: number; sourceWallet: string; detail: string;
+  /** Taker fee in dollars. Absent from bots older than the fee column. */
+  fee?: number;
 }
 interface Incoming {
   at: number; timezone: string; bots: IncomingBot[]; trades: IncomingTrade[];
@@ -167,13 +169,13 @@ export async function POST(req: Request): Promise<NextResponse> {
     (body.trades ?? []).map(
       (t) => db`
       INSERT INTO trades (key, at, bot, label, paper, side, status, outcome, title,
-        event_slug, price, usd, shares, source_wallet, detail)
+        event_slug, price, usd, shares, source_wallet, detail, fee)
       VALUES (${t.key}, ${new Date(t.at).toISOString()}, ${t.bot}, ${t.label}, ${t.paper},
         ${t.side}, ${t.status}, ${t.outcome}, ${t.title}, ${t.eventSlug ?? ''}, ${t.price},
-        ${t.usd}, ${t.shares}, ${t.sourceWallet ?? ''}, ${t.detail ?? ''})
+        ${t.usd}, ${t.shares}, ${t.sourceWallet ?? ''}, ${t.detail ?? ''}, ${Number(t.fee) || 0})
       ON CONFLICT (key) DO UPDATE SET
         status = EXCLUDED.status, price = EXCLUDED.price, usd = EXCLUDED.usd,
-        shares = EXCLUDED.shares, detail = EXCLUDED.detail`,
+        shares = EXCLUDED.shares, detail = EXCLUDED.detail, fee = EXCLUDED.fee`,
     ),
   );
 

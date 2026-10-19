@@ -1237,6 +1237,10 @@ console.log('\npaper taker fee');
     check('5% market: the fee comes out of the shares (1.95)', charged.action === 'filled' && Math.abs((charged.shares ?? 0) - 1.95) < 1e-9, `${charged.action} ${charged.shares}`);
     check('5% market: the dollars spent are unchanged', Math.abs((charged.usd ?? 0) - 1) < 1e-9);
     check('the fee is reported', charged.reason.includes('fee $0.025'), charged.reason);
+    const rows = s.recentCopies(10);
+    const feeRow = rows.find((r) => r.bot === 32);
+    check('the fee is stored on the trade row', Math.abs((feeRow?.fee ?? 0) - 0.025) < 1e-12, `fee=${feeRow?.fee}`);
+    check('a fee-free fill stores 0', rows.find((r) => r.bot === 31)?.fee === 0);
   } finally {
     globalThis.fetch = realFetch;
     s.close();

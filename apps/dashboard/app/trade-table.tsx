@@ -29,6 +29,9 @@ export function TradeTable({
             <th>Market</th>
             <th className="r">Price</th>
             <th className="r">Size</th>
+            <th className="r" title="Taker fee, already included in the size and in P&L">
+              Fee
+            </th>
             <th>Status</th>
           </tr>
         </thead>
@@ -61,6 +64,7 @@ export function TradeTable({
                 </td>
                 <td className="n">{Number(t.price) > 0 ? cents(Number(t.price)) : '—'}</td>
                 <td className={`n ${size.tone}`}>{size.text}</td>
+                <td className="n faint">{feeText(t)}</td>
                 <td>
                   <span className={`pill ${status.className}`}>{status.label}</span>
                   {(t.status === 'failed' || t.status === 'unconfirmed') && t.detail && (
@@ -93,6 +97,15 @@ function tradeSize(t: Trade): { text: string; tone: 'up' | 'down' | 'flat' } {
   if (upper.includes('LOST')) return { text, tone: 'down' };
   if (upper.includes('WON')) return { text, tone: 'up' };
   return { text, tone: tone(usd) };
+}
+
+/**
+ * Three decimals: a $1 copy pays fractions of a cent to a few cents, which
+ * two would round to $0.00 or $0.03 alike.
+ */
+function feeText(t: Trade): string {
+  const fee = Number(t.fee);
+  return fee > 0 ? `$${fee.toFixed(3)}` : '—';
 }
 
 function tradeStatus(t: Trade): { label: string; className: string } {

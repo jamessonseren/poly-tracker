@@ -390,8 +390,10 @@ export class Copier {
     const costSold = position.cost * (sellShares / position.shares);
     const partial = sellShares < position.shares - 1e-9;
 
-    // Paper only: a live exit's fee is taken by the exchange and reported back.
-    const fee = this.bot.paper ? feeOn(await this.resolveMarket(signal.tokenId), sellShares, quote.avgPrice) : 0;
+    // Charged to proceeds on paper. A live exit's fee is taken by the exchange,
+    // so there it is only recorded - see the live branch below.
+    const market = await this.resolveMarket(signal.tokenId);
+    const fee = this.bot.paper ? feeOn(market, sellShares, quote.avgPrice) : 0;
     const proceeds = quote.avgPrice * sellShares - fee;
     const pnl = proceeds - costSold;
     const pnlPct = costSold > 0 ? (pnl / costSold) * 100 : 0;
@@ -406,7 +408,7 @@ export class Copier {
 
     if (this.bot.paper) {
       this.ledger.credit(proceeds);
-      this.recordExit(signal, position, quote.avgPrice, proceeds, sellShares, true, 'filled', undefined, `paper · ${summary}`);
+      this.recordExit(signal, position, quote.avgPrice, proceeds, sellShares, true, 'filled', undefined, `paper · ${summary}`, fee);
       return {
         action: 'filled',
         reason: `PAPER EXIT · ${summary}`,
@@ -433,7 +435,10 @@ export class Copier {
     const realProceeds = filledPrice * filledShares;
     const realCost = position.cost * Math.min(1, filledShares / position.shares);
     this.ledger.credit(realProceeds);
-    this.recordExit(signal, position, filledPrice, realProceeds, filledShares, false, 'filled', result.orderId, summary);
+    // An estimate from the market's schedule, for the record only: the exchange
+    // takes the real fee, and what it reports back is what the book uses.
+    const liveFee = feeOn(market, filledShares, filledPrice);
+    this.recordExit(signal, position, filledPrice, realProceeds, filledShares, false, 'filled', result.orderId, summary, liveFee);
 
     return {
       action: 'filled',
@@ -457,8 +462,10 @@ export class Copier {
     status: string,
     orderId?: string,
     detail?: string,
+    fee = 0,
   ): void {
     this.store.recordCopy({
+      fee,
       bot: this.bot.id,
       tokenId: signal.tokenId,
       conditionId: position.conditionId,
@@ -893,6 +900,7 @@ export class Copier {
         paper: true,
         status: 'filled',
         detail: `paper ${plan.kind} · slip ${slipCents.toFixed(1)}¢${feeNote}${partialNote}`,
+        fee,
       });
       return {
         action: 'filled',
@@ -977,6 +985,9 @@ export class Copier {
       status: 'filled',
       orderId: result.orderId,
       detail: `slip ${realSlip.toFixed(1)}¢${partialNote}`,
+      // Estimated from the schedule, for the record. The book uses what the
+      // exchange reported, which is where the real fee lands.
+      fee: feeOn(market, gotShares, gotPrice),
     });
 
     return {
