@@ -1205,6 +1205,48 @@ tbody tr.wa-row-a td:first-child {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── category badge: ES / SP / WE, from the slot block ───────────────── */
+.cat-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 18px;
+  padding: 0 5px;
+  margin-right: 7px;
+  border-radius: 5px;
+  border: 1px solid;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  vertical-align: 1px;
+}
+
+.cat-esports {
+  color: #c4b5fd;
+  background: rgba(167, 139, 250, 0.14);
+  border-color: rgba(167, 139, 250, 0.3);
+}
+
+.cat-sports {
+  color: #93c5fd;
+  background: rgba(96, 165, 250, 0.14);
+  border-color: rgba(96, 165, 250, 0.3);
+}
+
+.cat-weather {
+  color: #67e8f9;
+  background: rgba(34, 211, 238, 0.12);
+  border-color: rgba(34, 211, 238, 0.3);
+}
+
+h1 .cat-badge {
+  height: 22px;
+  font-size: 12px;
+  vertical-align: 3px;
+}
+
 h1 .slot-badge {
   height: 22px;
   min-width: 24px;

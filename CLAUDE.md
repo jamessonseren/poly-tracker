@@ -18,7 +18,8 @@ Slots come in blocks of 20, one category and one chain feed each (`SLOT_RANGES` 
 - Never reuse or renumber a slot that has history. The slot number is the bot's key in the database, and its paper book follows the number, not the label.
 - The block sets defaults only. `COPY<N>_SCOPE` and `COPY<N>_RPC_URL` override it. A scope outside the block's category logs a warning but runs.
 - A block whose URL is unset runs on `POLYGON_RPC_URL`, with a startup warning.
-- A new category gets a new block of 20 (61–80, ...) with its own `POLYGON_RPC_URL_<n>`. Extend `SLOT_RANGES`, `MAX_COPY_BOTS`, this table and `.env.example` together.
+- A new category gets a new block of 20 (61–80, ...) with its own `POLYGON_RPC_URL_<n>`. Extend `SLOT_RANGES`, `MAX_COPY_BOTS`, this table, `.env.example` and the dashboard's `apps/dashboard/lib/category.ts` together.
+- The dashboard derives a bot's ES / SP / WE badge and its `?cat=` filter from the slot number alone (`lib/category.ts`), not from the bot's scope. A bot outside its category's block is mislabelled there, which is another reason to keep to the blocks.
 
 ## Configuration
 

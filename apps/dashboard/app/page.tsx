@@ -16,10 +16,12 @@ import {
   tone,
   winRateLabel,
 } from '@/lib/format';
+import { categoryStamp, filterByCategory, parseCategory } from '@/lib/category';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
 import { buildPeriodStats, emptyPeriodStats, sumPeriodRealized, type PeriodStats } from '@/lib/period';
 import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay, type PnlRange } from '@/lib/range';
 import { BotPnlGrid } from './bot-pnl-grid';
+import { CategoryFilter } from './category-filter';
 import { FeedBadge, ModeBadge } from './live-badge';
 import { ModeFilter } from './mode-filter';
 import { PnlChartSection } from './pnl-chart-section';
@@ -32,10 +34,11 @@ export const revalidate = 0;
 export default async function Overview({
   searchParams,
 }: {
-  searchParams: Promise<{ mode?: string; range?: string }>;
+  searchParams: Promise<{ mode?: string; range?: string; cat?: string }>;
 }) {
   const sp = await searchParams;
   const mode = parseMode(sp.mode);
+  const cat = parseCategory(sp.cat);
   const range = parseRange(sp.range);
   const sinceDay = rangeStartDay(range);
 
@@ -91,7 +94,10 @@ export default async function Overview({
     );
   }
 
-  const filtered = filterBots(bots, mode);
+  // Category narrows everything on the page, the live/paper split included;
+  // mode then narrows within it.
+  const inCategory = filterByCategory(bots, cat, (b) => b.bot);
+  const filtered = filterBots(inCategory, mode);
   const filteredIds = new Set(filtered.map((b) => b.bot));
   const filteredDaily = daily.filter((d) => filteredIds.has(d.bot));
 
@@ -101,8 +107,8 @@ export default async function Overview({
   const today: [string, number] | undefined =
     bots.length > 0 ? [todayKey, byDay.get(todayKey) ?? 0] : undefined;
 
-  const live = filterBots(bots, 'live');
-  const paper = filterBots(bots, 'paper');
+  const live = filterBots(inCategory, 'live');
+  const paper = filterBots(inCategory, 'paper');
   const sumBook = (rows: typeof bots, k: 'equity' | 'unrealized') =>
     rows.reduce((s, b) => s + Number(b[k]), 0);
 
@@ -111,7 +117,7 @@ export default async function Overview({
 
   const updated = bots.reduce((a, b) => (a > b.updated_at ? a : b.updated_at), bots[0]!.updated_at);
   const feed = feedHealth(updated);
-  const stamp = `${modeLabel(mode)} · ${rangeLabel(range)}`;
+  const stamp = `${categoryStamp(cat)}${modeLabel(mode)} · ${rangeLabel(range)}`;
 
   return (
     <>
@@ -129,6 +135,9 @@ export default async function Overview({
         <div className="page-head-filters">
           <Suspense fallback={null}>
             <RangeFilter range={range} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <CategoryFilter cat={cat} />
           </Suspense>
           <Suspense fallback={null}>
             <ModeFilter mode={mode} />
@@ -158,7 +167,7 @@ export default async function Overview({
         </div>
       </section>
 
-      <PnlChartSection days={days} range={range} stampPrefix={modeLabel(mode)} />
+      <PnlChartSection days={days} range={range} stampPrefix={`${categoryStamp(cat)}${modeLabel(mode)}`} />
 
       <section className="card">
         <div className="card-head">
