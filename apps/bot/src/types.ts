@@ -50,6 +50,9 @@ export interface GammaMarket {
   /** JSON-encoded string array, e.g. '["Yes","No"]'. */
   outcomes?: string;
   events?: GammaEvent[];
+  feesEnabled?: boolean;
+  /** e.g. `{ rate: 0.05, exponent: 1, takerOnly: true }` - see `takerFee`. */
+  feeSchedule?: { rate?: number; exponent?: number; takerOnly?: boolean } | null;
 }
 
 export interface GammaEvent {
@@ -78,6 +81,8 @@ export interface EventInfo {
    * scopes impossible to tell apart.
    */
   isSport: boolean;
+  /** Carries a WEATHER_TAG_SLUGS tag. Exclusive of the two above. */
+  isWeather: boolean;
   /** Non-umbrella tags, e.g. ["lol"] or ["ufc"] - used for the alert badge. */
   disciplines: string[];
 }

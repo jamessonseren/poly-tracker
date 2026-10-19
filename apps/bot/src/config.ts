@@ -45,6 +45,45 @@ export function inScope(scope: MarketScope, info: { isEsports: boolean; isSport:
   }
 }
 
+/** One market category a copy bot can be scoped to. */
+export type MarketCategory = 'esports' | 'sports' | 'weather';
+
+const MARKET_CATEGORIES: readonly MarketCategory[] = ['esports', 'sports', 'weather'];
+
+/**
+ * A copy bot's own scope: a list of categories, or everything.
+ *
+ * A list rather than MARKET_SCOPE's named combinations, because a third
+ * category turns `both` into four more names (`esports+weather`, ...) and a
+ * fourth into eleven.
+ */
+export type CopyScope = 'all' | readonly MarketCategory[];
+
+/** MARKET_SCOPE read as a CopyScope - what a bot without its own SCOPE follows. */
+export function copyScopeOf(scope: MarketScope): CopyScope {
+  switch (scope) {
+    case 'all':
+      return 'all';
+    case 'both':
+      return ['esports', 'sports'];
+    default:
+      return [scope];
+  }
+}
+
+/** Does this market fall inside a copy bot's scope? */
+export function inCopyScope(
+  scope: CopyScope,
+  info: { isEsports: boolean; isSport: boolean; isWeather: boolean },
+): boolean {
+  if (scope === 'all') return true;
+  return scope.some((c) => (c === 'esports' ? info.isEsports : c === 'sports' ? info.isSport : info.isWeather));
+}
+
+export function formatCopyScope(scope: CopyScope): string {
+  return scope === 'all' ? 'all' : scope.join(',');
+}
+
 /** One independent copy bot. Configured as `COPY<N>_*` in the environment. */
 export interface CopyBotConfig {
   /** 1-based slot from `COPY<N>_*`. Also its key in the database. */
@@ -56,6 +95,23 @@ export interface CopyBotConfig {
   enabled: boolean;
   /** Whose trades this bot watches. Must be a subset of targetWallets. */
   wallets: string[];
+  /**
+   * Which market categories this bot copies. Unset = follow MARKET_SCOPE.
+   *
+   * Per bot because the global setting also drives the alert channel: letting
+   * weather in there meant every esports bot copying its wallets' weather (and
+   * politics, and crypto) trades too.
+   */
+  scope?: CopyScope;
+  /** Skip buys above this price. Falls back to MAX_BUY_PRICE. */
+  maxBuyPrice: number;
+  /**
+   * The Polygon endpoint this bot's wallets are watched on. Unset = POLYGON_RPC_URL.
+   *
+   * Bots sharing a URL share one subscription. A separate URL isolates a busy
+   * category's feed - an outage or a rate limit there blinds only its own bots.
+   */
+  rpcUrl?: string;
   sizeUsd: number;
   /**
    * What `sizeUsd` means when the market's minimum gets in the way.
@@ -156,6 +212,14 @@ export interface Config {
   esportsTagSlugs: Set<string>;
   /** Tags that mark a traditional sport, e.g. `sports`. */
   sportsTagSlugs: Set<string>;
+  /**
+   * Tags that mark a weather market a bot can scope to with `weather`.
+   *
+   * `daily-temperature` by default, which is the daily highest/lowest city
+   * ladders only. The broader `weather` tag also covers hurricanes, earthquakes,
+   * NASA climate and river-level markets, which trade nothing like the ladders.
+   */
+  weatherTagSlugs: Set<string>;
   minTradeUsd: number;
   /** Ignore BUYs whose merged average price exceeds this (0..1). 1 disables. */
   maxBuyPrice: number;
@@ -411,7 +475,33 @@ function parseCopyWallets(tracked: string[], key = 'COPY_WALLETS'): string[] {
  * signal behind them. Spread bots across distinct wallets rather than stacking
  * variants of one.
  */
-const MAX_COPY_BOTS = 20;
+const MAX_COPY_BOTS = 60;
+
+/**
+ * The slot layout: each block of twenty slots is one category on its own
+ * chain feed, so a category's traffic or outage stays inside its block.
+ *
+ * Defaults only. A bot's own `COPY<N>_SCOPE` / `COPY<N>_RPC_URL` still wins,
+ * and a scope outside its block's category is warned about, not refused. A
+ * block whose URL is unset runs on POLYGON_RPC_URL, so its bots can start
+ * before their socket exists. Slots 1-20 keep following MARKET_SCOPE, which is
+ * what every bot there was built and graded under.
+ */
+export const SLOT_RANGES = [
+  { first: 1, last: 20, category: 'esports', rpcKey: 'POLYGON_RPC_URL', scope: undefined },
+  { first: 21, last: 40, category: 'weather', rpcKey: 'POLYGON_RPC_URL_2', scope: ['weather'] },
+  { first: 41, last: 60, category: 'sports', rpcKey: 'POLYGON_RPC_URL_3', scope: ['sports'] },
+] as const satisfies ReadonlyArray<{
+  first: number;
+  last: number;
+  category: MarketCategory;
+  rpcKey: string;
+  scope: CopyScope | undefined;
+}>;
+
+export function slotRange(id: number): (typeof SLOT_RANGES)[number] {
+  return SLOT_RANGES.find((r) => id >= r.first && id <= r.last) ?? SLOT_RANGES[0];
+}
 
 /**
  * Read `COPY<N>_*` into one bot per slot that defines wallets.
@@ -431,6 +521,19 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
     bots.push(readBot(id, p, tracked));
   }
 
+  // Said once per block rather than once per bot: a block running on the
+  // shared socket is a deliberate interim state, not a per-bot problem.
+  for (const range of SLOT_RANGES) {
+    if (range.rpcKey === 'POLYGON_RPC_URL' || raw(range.rpcKey) !== undefined) continue;
+    const onShared = bots.filter((b) => b.id >= range.first && b.id <= range.last && b.rpcUrl === undefined);
+    if (onShared.length > 0) {
+      console.warn(
+        `WARN  [config] ${range.rpcKey} is not set - ${onShared.length} ${range.category} bot(s) in slots ` +
+          `${range.first}-${range.last} run on POLYGON_RPC_URL until it is`,
+      );
+    }
+  }
+
   // No indexed bots: fall back to the single-module form.
   if (bots.length === 0 && raw('COPY_WALLETS') !== undefined) {
     bots.push(readBot(1, '', tracked));
@@ -445,7 +548,26 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  * them - which is not a cosmetic miss: `MIN_COPY_USD` unread means the size
  * floor is 0 and every dust fill qualifies.
  */
-const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE']);
+const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
+
+/**
+ * `COPY<N>_SCOPE`: `all`, or a comma list of categories. `both` is accepted as
+ * the MARKET_SCOPE spelling of `esports,sports`.
+ */
+function parseCopyScope(key: string, value: string): CopyScope {
+  const parts = list(value.toLowerCase()).flatMap((p) => (p === 'both' ? ['esports', 'sports'] : [p]));
+  if (parts.includes('all')) {
+    if (parts.length > 1) throw new ConfigError(`${key} is "${value}" - "all" cannot be combined with categories`);
+    return 'all';
+  }
+  const bad = parts.filter((p) => !MARKET_CATEGORIES.includes(p as MarketCategory));
+  if (bad.length > 0 || parts.length === 0) {
+    throw new ConfigError(
+      `${key} must be "all" or a comma list of ${MARKET_CATEGORIES.join(', ')}, got "${value}"`,
+    );
+  }
+  return [...new Set(parts as MarketCategory[])];
+}
 
 function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
   /** `COPY<N>_KEY`, else the shared `COPY_KEY`, else the bare legacy name. */
@@ -529,12 +651,32 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     );
   }
 
+  // Its own setting, else its slot block's default (see SLOT_RANGES).
+  const range = slotRange(id);
+  const scopeRaw = pick('SCOPE');
+  const scope = scopeRaw === undefined ? range.scope : parseCopyScope(`${prefix || 'COPY_'}SCOPE`, scopeRaw);
+  if (scope !== undefined && scope !== 'all' && !scope.includes(range.category)) {
+    console.warn(
+      `WARN  [config] slot ${id} is in the ${range.category} block (${range.first}-${range.last}) ` +
+        `but is scoped to ${formatCopyScope(scope)}`,
+    );
+  }
+  // The block's URL applies only when set; POLYGON_RPC_URL is the fallback
+  // either way, through the runner's `bot.rpcUrl ?? cfg.polygonRpcUrl`.
+  const rpcUrl = pick('RPC_URL') ?? (range.rpcKey === 'POLYGON_RPC_URL' ? undefined : raw(range.rpcKey));
+  if (rpcUrl !== undefined && !/^(wss?|https?):\/\//i.test(rpcUrl)) {
+    throw new ConfigError(`${prefix || 'COPY_'}RPC_URL must be a ws(s):// or http(s):// URL, got "${rpcUrl}"`);
+  }
+
   return {
     id,
     label: pick('LABEL') ?? (prefix ? `copy${id}` : 'copy'),
     mode,
     enabled: (pick('ENABLED') ?? 'true').toLowerCase() !== 'false',
     wallets,
+    scope,
+    maxBuyPrice: pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
+    rpcUrl,
     sizeUsd: pnum('SIZE_USD', 1, 0.1, 100_000),
     sizeMode: pchoice('SIZE_MODE', 'usd' as CopySizeMode, ['usd', 'share']),
     minCopyUsd: pnum('MIN_COPY_USD', 0, 0, 1_000_000),
@@ -635,6 +777,7 @@ export function loadConfig(): Config {
     marketScope: parseMarketScope(),
     esportsTagSlugs: new Set(list(str('ESPORTS_TAG_SLUGS', 'esports')).map((s) => s.toLowerCase())),
     sportsTagSlugs: new Set(list(str('SPORTS_TAG_SLUGS', 'sports')).map((s) => s.toLowerCase())),
+    weatherTagSlugs: new Set(list(str('WEATHER_TAG_SLUGS', 'daily-temperature')).map((s) => s.toLowerCase())),
     minTradeUsd: num('MIN_TRADE_USD', 50, 0, 1_000_000),
     maxBuyPrice: num('MAX_BUY_PRICE', 0.95, 0.01, 1),
     trackSells: bool('TRACK_SELLS', true),
@@ -687,6 +830,18 @@ export function loadConfig(): Config {
   }
   if ((cfg.marketScope === 'sports' || cfg.marketScope === 'both') && cfg.sportsTagSlugs.size === 0) {
     throw new ConfigError(`MARKET_SCOPE is "${cfg.marketScope}" but SPORTS_TAG_SLUGS is empty - nothing would ever match`);
+  }
+  for (const b of copyBots) {
+    if (b.scope === undefined || b.scope === 'all') continue;
+    const empty = b.scope.find(
+      (c) =>
+        (c === 'esports' ? cfg.esportsTagSlugs : c === 'sports' ? cfg.sportsTagSlugs : cfg.weatherTagSlugs).size === 0,
+    );
+    if (empty) {
+      throw new ConfigError(
+        `${b.label} is scoped to ${empty} but ${empty.toUpperCase()}_TAG_SLUGS is empty - nothing would ever match`,
+      );
+    }
   }
 
   return cfg;

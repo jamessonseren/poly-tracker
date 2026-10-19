@@ -1,0 +1,50 @@
+# poly-tracker development rules
+
+Polymarket wallet tracker, copy-trading bot (`apps/bot`) and its dashboard (`apps/dashboard`).
+Follow these rules in every change. If a request conflicts with them, say so before building.
+
+## Bot slots
+
+Copy bots are configured as `COPY<N>_*` in `apps/bot/.env`, slots 1–60 (`MAX_COPY_BOTS`).
+Slots come in blocks of 20, one category and one chain feed each (`SLOT_RANGES` in `apps/bot/src/config.ts`):
+
+| Slots | Category | Chain feed | Default scope |
+|---|---|---|---|
+| 1–20 | esports | `POLYGON_RPC_URL` | follows `MARKET_SCOPE` (currently `both`) |
+| 21–40 | weather | `POLYGON_RPC_URL_2` | `weather` |
+| 41–60 | sports | `POLYGON_RPC_URL_3` | `sports` |
+
+- Add a new bot in its category's block: esports from 1, weather from 21, sports from 41. Take the lowest free slot in the block.
+- Never reuse or renumber a slot that has history. The slot number is the bot's key in the database, and its paper book follows the number, not the label.
+- The block sets defaults only. `COPY<N>_SCOPE` and `COPY<N>_RPC_URL` override it. A scope outside the block's category logs a warning but runs.
+- A block whose URL is unset runs on `POLYGON_RPC_URL`, with a startup warning.
+- A new category gets a new block of 20 (61–80, ...) with its own `POLYGON_RPC_URL_<n>`. Extend `SLOT_RANGES`, `MAX_COPY_BOTS`, this table and `.env.example` together.
+
+## Configuration
+
+- Every per-bot setting is read through `pick()` in `readBot`: `COPY<N>_KEY`, then the shared `COPY_KEY`, then (for keys in `LEGACY_SHARED_KEYS`) the bare name.
+- Every new setting is documented in `apps/bot/.env.example` in the same change.
+- Paper is the default. A missing or malformed value must never turn a bot live.
+- `MARKET_SCOPE` and `MAX_BUY_PRICE` without a prefix still govern the alert channel. A bot's own scope or price cap does not change alerts.
+- Never print an RPC URL unredacted. Alchemy URLs carry the key in the path, so use `redactRpc` in logs and Telegram.
+
+## Market categories
+
+- Categories are decided by Gamma event tags: `ESPORTS_TAG_SLUGS`, `SPORTS_TAG_SLUGS` and `WEATHER_TAG_SLUGS` (default `daily-temperature`, the daily high/low city ladders only). They are mutually exclusive, with esports winning over sports.
+- Weather markets carry a Gamma `gameStartTime` equal to local midnight of the measured day. Every weather bot must set `COPY<N>_DEFER_UNTIL_START_MS=0`; otherwise the shared defer holds day-ahead entries until just before midnight.
+- Weather fills are $1–5, so weather bots set `COPY<N>_MIN_COPY_USD=0` rather than inherit the shared floor.
+- Adding a field to `EventInfo` needs an `event_cache` migration (see `migrateEventWeather` in `store.ts`) that expires cached rows, because the cache does not store the tags.
+
+## Fees and simulation
+
+- Polymarket charges takers `shares × rate × p × (1 − p)`. The rate comes from the market's Gamma `feeSchedule`: 5% on esports match, weather and most sports markets as of 2026-10.
+- Paper fills pay this fee out of the shares bought (`takerFee` in `polymarket.ts`). Any new simulation, screener or backtest must charge it too. A fee-free result overstates ROI by `rate × (1 − p)` of stake.
+- `analyze-targets.ts` does not charge fees yet. Treat its ROIs as pre-fee.
+- Paper results from before 2026-10-19 are fee-free and must not be compared directly with later ones.
+
+## Before calling a change done
+
+- `npm run typecheck` and `npm run selftest` (from the repo root) both pass.
+- New behaviour gets a self-test check in `apps/bot/src/scripts/selftest.ts`.
+- The running bot is pm2 `poly-bot` on `apps/bot/dist`. A change takes effect only after `npm run build` and `npx pm2 restart poly-bot`. Never restart it without the user's go-ahead.
+- Match the existing code style: comments explain why, often citing the measured incident behind a rule.

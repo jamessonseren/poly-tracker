@@ -74,7 +74,7 @@ export class MarketClassifier {
       // Blank the synthetic cache key back out - it is not a real event slug
       // and must never reach the polymarket.com/event/<slug> link builder.
       if (cached) return { ...cached, slug: '' };
-      const info: EventInfo = { slug: '', title: trade.title, isEsports: false, isSport: false, disciplines: [] };
+      const info: EventInfo = { slug: '', title: trade.title, isEsports: false, isSport: false, isWeather: false, disciplines: [] };
       this.save(key, info);
       return info;
     }
@@ -86,18 +86,20 @@ export class MarketClassifier {
     try {
       const event = await fetchEventBySlug(slug);
       if (!event) {
-        info = { slug, title: trade.title, isEsports: false, isSport: false, disciplines: [] };
+        info = { slug, title: trade.title, isEsports: false, isSport: false, isWeather: false, disciplines: [] };
       } else {
         const tagSlugs = (event.tags ?? []).map((t) => (t.slug ?? '').toLowerCase()).filter(Boolean);
         const isEsports = tagSlugs.some((t) => this.cfg.esportsTagSlugs.has(t));
+        // Esports events carry the `sports` and `games` tags too, so the
+        // esports verdict has to win outright - otherwise every CS2 match is
+        // also a traditional sport and the two scopes stop meaning anything.
+        const isSport = !isEsports && tagSlugs.some((t) => this.cfg.sportsTagSlugs.has(t));
         info = {
           slug,
           title: event.title || trade.title,
           isEsports,
-          // Esports events carry the `sports` and `games` tags too, so the
-          // esports verdict has to win outright - otherwise every CS2 match is
-          // also a traditional sport and the two scopes stop meaning anything.
-          isSport: !isEsports && tagSlugs.some((t) => this.cfg.sportsTagSlugs.has(t)),
+          isSport,
+          isWeather: !isEsports && !isSport && tagSlugs.some((t) => this.cfg.weatherTagSlugs.has(t)),
           disciplines: tagSlugs.filter((t) => !UMBRELLA_TAGS.has(t)).slice(0, 3),
         };
       }
@@ -105,12 +107,12 @@ export class MarketClassifier {
       // A Gamma hiccup must not drop the trade. Return an uncached provisional
       // verdict so the next fill retries the lookup.
       log.warn(`event lookup failed for "${slug}", treating as out of scope this round`, err);
-      return { slug, title: trade.title, isEsports: false, isSport: false, disciplines: [] };
+      return { slug, title: trade.title, isEsports: false, isSport: false, isWeather: false, disciplines: [] };
     }
 
     this.save(slug, info);
     log.debug(
-      `${slug} -> ${info.isEsports ? 'esports' : info.isSport ? 'sport' : 'other'} tags=[${info.disciplines.join(',')}]`,
+      `${slug} -> ${info.isEsports ? 'esports' : info.isSport ? 'sport' : info.isWeather ? 'weather' : 'other'} tags=[${info.disciplines.join(',')}]`,
     );
     return info;
   }

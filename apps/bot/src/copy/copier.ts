@@ -1,5 +1,13 @@
-import { type Config, type CopyBotConfig, type CopySizeMode, inScope } from '../config.js';
+import {
+  type Config,
+  type CopyBotConfig,
+  type CopySizeMode,
+  copyScopeOf,
+  formatCopyScope,
+  inCopyScope,
+} from '../config.js';
 import { logger } from '../logger.js';
+import { takerFee } from '../polymarket.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
 import {
@@ -206,8 +214,18 @@ export interface MarketMeta {
   isEsports: boolean;
   /** Traditional sport, exclusive of `isEsports`. */
   isSport: boolean;
+  /** A WEATHER_TAG_SLUGS market, exclusive of the two above. */
+  isWeather: boolean;
   /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
   gameStartMs: number;
+  /** Taker fee schedule, charged on paper fills. Absent = no fee. */
+  takerFeeRate?: number;
+  takerFeeExponent?: number;
+}
+
+/** The taker fee on a fill in this market, in dollars. */
+function feeOn(market: MarketMeta | null, shares: number, price: number): number {
+  return takerFee(shares, price, market?.takerFeeRate ?? 0, market?.takerFeeExponent ?? 1);
 }
 
 /** A buy that cleared every gate except time-to-kickoff. */
@@ -372,7 +390,9 @@ export class Copier {
     const costSold = position.cost * (sellShares / position.shares);
     const partial = sellShares < position.shares - 1e-9;
 
-    const proceeds = quote.avgPrice * sellShares;
+    // Paper only: a live exit's fee is taken by the exchange and reported back.
+    const fee = this.bot.paper ? feeOn(await this.resolveMarket(signal.tokenId), sellShares, quote.avgPrice) : 0;
+    const proceeds = quote.avgPrice * sellShares - fee;
     const pnl = proceeds - costSold;
     const pnlPct = costSold > 0 ? (pnl / costSold) * 100 : 0;
     const scale = partial
@@ -381,7 +401,8 @@ export class Copier {
       : '';
     const summary =
       `${scale}${cents(position.entryPrice)} → ${cents(quote.avgPrice)} · ` +
-      `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)`;
+      `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)` +
+      `${fee > 0 ? ` · fee $${fee.toFixed(3)}` : ''}`;
 
     if (this.bot.paper) {
       this.ledger.credit(proceeds);
@@ -489,10 +510,10 @@ export class Copier {
       return this.exit(signal, latencyMs, sourceHeld);
     }
 
-    if (signal.price > this.cfg.maxBuyPrice) {
+    if (signal.price > this.bot.maxBuyPrice) {
       return {
         action: 'skipped',
-        reason: `their price ${cents(signal.price)} is above MAX_BUY_PRICE ${cents(this.cfg.maxBuyPrice)}`,
+        reason: `their price ${cents(signal.price)} is above MAX_BUY_PRICE ${cents(this.bot.maxBuyPrice)}`,
         signal,
         latencyMs,
       };
@@ -532,10 +553,12 @@ export class Copier {
     if (!market) {
       return { action: 'skipped', reason: 'could not resolve the market for this token', signal, latencyMs };
     }
-    if (!inScope(this.cfg.marketScope, market)) {
+    if (!inCopyScope(this.bot.scope ?? copyScopeOf(this.cfg.marketScope), market)) {
       return {
         action: 'skipped',
-        reason: `outside MARKET_SCOPE=${this.cfg.marketScope}`,
+        reason: this.bot.scope
+          ? `outside its SCOPE=${formatCopyScope(this.bot.scope)}`
+          : `outside MARKET_SCOPE=${this.cfg.marketScope}`,
         signal,
         latencyMs,
       };
@@ -705,7 +728,7 @@ export class Copier {
     }
     // Cap the order at their price plus the allowance, never at the raw book -
     // otherwise a thin book fills us far above the signal we are copying.
-    const maxPrice = Math.min(signal.price + this.bot.maxSlippageCents / 100, this.cfg.maxBuyPrice);
+    const maxPrice = Math.min(signal.price + this.bot.maxSlippageCents / 100, this.bot.maxBuyPrice);
 
     // Which instrument this entry is, and what it can cost. Known HERE, before
     // the daily limit and the bankroll are checked, because in `share` mode the
@@ -767,7 +790,7 @@ export class Copier {
         latencyMs,
       };
     }
-    if (quote.avgPrice > this.cfg.maxBuyPrice) {
+    if (quote.avgPrice > this.bot.maxBuyPrice) {
       return {
         action: 'skipped',
         reason: `book price ${cents(quote.avgPrice)} is above MAX_BUY_PRICE`,
@@ -845,6 +868,12 @@ export class Copier {
     const partialNote = partial ? ` · partial: book held $${quote.available.toFixed(2)}` : '';
 
     if (this.bot.paper) {
+      // The taker fee, taken out of the shares received: the same dollars
+      // leave the wallet and buy fewer shares, so the entry price on the book
+      // (cost / shares) carries the fee into every P&L figure downstream.
+      const fee = feeOn(market, shares, quote.avgPrice);
+      const netShares = shares - fee / quote.avgPrice;
+      const feeNote = fee > 0 ? ` · fee $${fee.toFixed(3)}` : '';
       // Debit before recording, so the balance in the log line reflects the
       // trade that line describes.
       this.ledger.debit(cost);
@@ -860,19 +889,19 @@ export class Copier {
         sourcePrice: signal.price,
         fillPrice: quote.avgPrice,
         usd: cost,
-        shares,
+        shares: netShares,
         paper: true,
         status: 'filled',
-        detail: `paper ${plan.kind} · slip ${slipCents.toFixed(1)}¢${partialNote}`,
+        detail: `paper ${plan.kind} · slip ${slipCents.toFixed(1)}¢${feeNote}${partialNote}`,
       });
       return {
         action: 'filled',
         reason:
           `PAPER · would ${plan.kind === 'limit' ? `bid ${cents(plan.limitPrice!)} for ${plan.shares!.toFixed(2)} sh` : 'buy'}` +
-          ` at ${cents(quote.avgPrice)} (slip ${slipCents.toFixed(1)}¢)${partialNote}`,
+          ` at ${cents(quote.avgPrice)} (slip ${slipCents.toFixed(1)}¢)${feeNote}${partialNote}`,
         signal,
         fillPrice: quote.avgPrice,
-        shares,
+        shares: netShares,
         usd: cost,
         latencyMs,
       };

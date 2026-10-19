@@ -173,6 +173,9 @@ export async function fetchMarketByTokenId(
   eventSlug: string;
   /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
   gameStartMs: number;
+  /** Taker fee rate from the market's fee schedule, 0 when fees are off. See `takerFee`. */
+  takerFeeRate: number;
+  takerFeeExponent: number;
 } | null> {
   const params = new URLSearchParams({ clob_token_ids: tokenId });
   const rows = await getJson<GammaMarket[]>(
@@ -203,7 +206,23 @@ export async function fetchMarketByTokenId(
     outcomeIndex,
     eventSlug: market.events?.[0]?.slug ?? '',
     gameStartMs: parseGameStart((market as { gameStartTime?: string }).gameStartTime),
+    takerFeeRate: market.feesEnabled ? Number(market.feeSchedule?.rate ?? 0) || 0 : 0,
+    takerFeeExponent: Number(market.feeSchedule?.exponent ?? 1) || 1,
   };
+}
+
+/**
+ * The taker fee on a fill, in dollars: `shares × rate × (p × (1 − p))^exponent`.
+ *
+ * Polymarket's documented formula is `C × feeRate × p × (1 − p)`; every
+ * schedule sampled has exponent 1, which is that exactly. On a $1 buy at p it
+ * comes to `rate × (1 − p)` of the stake - 2.5% at 50c on a 5% market - which
+ * is the same size as the edge on most copied wallets, so a paper book that
+ * leaves it out is not measuring the trade the live bot makes.
+ */
+export function takerFee(shares: number, price: number, rate: number, exponent = 1): number {
+  if (!(rate > 0) || !(shares > 0) || !(price > 0) || price >= 1) return 0;
+  return shares * rate * (price * (1 - price)) ** exponent;
 }
 
 /**

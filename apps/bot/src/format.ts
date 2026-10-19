@@ -503,8 +503,11 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
     // are unrelated: that is REST polling for alerts, this is how fills reach
     // the copy module. Without this line the banner looks like it contradicts
     // a wss:// endpoint.
+    const feedUrls = new Set(bots.map(({ cfg: b }) => b.rpcUrl ?? cfg.polygonRpcUrl));
+    const allWs = [...feedUrls].every((u) => u.startsWith('ws'));
     lines.push(
-      `Chain feed: ${cfg.polygonRpcUrl.startsWith('ws') ? 'websocket (~2s)' : 'http polling (2s) — wss:// is faster and cheaper'}`,
+      `Chain feed${feedUrls.size > 1 ? `s: ${feedUrls.size} ·` : ':'} ` +
+        `${allWs ? 'websocket (~2s)' : 'http polling (2s) on at least one — wss:// is faster and cheaper'}`,
     );
     for (const { cfg: b, enabled, liveCash } of bots) {
       const shape =

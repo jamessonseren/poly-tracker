@@ -133,6 +133,7 @@ export class Store {
         title       TEXT    NOT NULL,
         is_esports  INTEGER NOT NULL,
         is_sport    INTEGER NOT NULL DEFAULT 0,
+        is_weather  INTEGER NOT NULL DEFAULT 0,
         disciplines TEXT    NOT NULL,
         fetched_at  INTEGER NOT NULL
       );
@@ -278,6 +279,7 @@ export class Store {
 
     this.migrateCopyToBots();
     this.migrateEventScope();
+    this.migrateEventWeather();
     this.migrateEnteredPaper();
     this.migrateBook();
     this.migrateUnconfirmedStatus();
@@ -391,6 +393,18 @@ export class Store {
     this.db.transaction(() => {
       this.db.exec('ALTER TABLE event_cache ADD COLUMN is_sport INTEGER NOT NULL DEFAULT 0');
       // Force a refetch: a stale fetched_at is how getEvent already expires a row.
+      this.db.exec('UPDATE event_cache SET fetched_at = 0');
+    })();
+  }
+
+  /** The same again for `is_weather`: cached rows never stored the tags it needs. */
+  private migrateEventWeather(): void {
+    const cols = this.db.prepare('PRAGMA table_info(event_cache)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'is_weather')) return;
+
+    log.warn('adding is_weather to the event cache - cached verdicts are refetched once');
+    this.db.transaction(() => {
+      this.db.exec('ALTER TABLE event_cache ADD COLUMN is_weather INTEGER NOT NULL DEFAULT 0');
       this.db.exec('UPDATE event_cache SET fetched_at = 0');
     })();
   }
@@ -1356,7 +1370,15 @@ export class Store {
 
   getEvent(slug: string): EventInfo | undefined {
     const row = this.db.prepare('SELECT * FROM event_cache WHERE slug = ?').get(slug) as
-      | { slug: string; title: string; is_esports: number; is_sport: number; disciplines: string; fetched_at: number }
+      | {
+          slug: string;
+          title: string;
+          is_esports: number;
+          is_sport: number;
+          is_weather: number;
+          disciplines: string;
+          fetched_at: number;
+        }
       | undefined;
     if (!row) return undefined;
     if (Date.now() - row.fetched_at > EVENT_CACHE_TTL_MS) return undefined;
@@ -1365,6 +1387,7 @@ export class Store {
       title: row.title,
       isEsports: row.is_esports === 1,
       isSport: row.is_sport === 1,
+      isWeather: row.is_weather === 1,
       disciplines: row.disciplines ? row.disciplines.split(',') : [],
     };
   }
@@ -1372,16 +1395,25 @@ export class Store {
   putEvent(info: EventInfo): void {
     this.db
       .prepare(
-        `INSERT INTO event_cache (slug, title, is_esports, is_sport, disciplines, fetched_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO event_cache (slug, title, is_esports, is_sport, is_weather, disciplines, fetched_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(slug) DO UPDATE SET
            title       = excluded.title,
            is_esports  = excluded.is_esports,
            is_sport    = excluded.is_sport,
+           is_weather  = excluded.is_weather,
            disciplines = excluded.disciplines,
            fetched_at  = excluded.fetched_at`,
       )
-      .run(info.slug, info.title, info.isEsports ? 1 : 0, info.isSport ? 1 : 0, info.disciplines.join(','), Date.now());
+      .run(
+        info.slug,
+        info.title,
+        info.isEsports ? 1 : 0,
+        info.isSport ? 1 : 0,
+        info.isWeather ? 1 : 0,
+        info.disciplines.join(','),
+        Date.now(),
+      );
   }
 
   // ── maintenance ───────────────────────────────────────────────────────

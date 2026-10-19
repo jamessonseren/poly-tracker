@@ -1,7 +1,7 @@
 import type { ModuleState } from '../commands.js';
 import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
-import type { Config, CopyBotConfig } from '../config.js';
+import { type Config, type CopyBotConfig, formatCopyScope } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
@@ -82,8 +82,26 @@ export interface BotRuntime {
   reportQueue: Promise<void>;
 }
 
+/**
+ * One chain subscription and the wallets it watches.
+ *
+ * One per distinct RPC URL, so bots given their own `COPY<N>_RPC_URL` are
+ * watched on their own socket. A wallet followed by bots on two URLs is on both
+ * feeds; `claimFill` makes the second delivery a no-op, and the first is
+ * handed to every bot following the wallet, whichever feed it came in on.
+ */
+interface ChainFeed {
+  url: string;
+  watcher: OnChainWatcher;
+  /** Last health state reported, so a persistent outage warns once. */
+  lastHealthy: boolean;
+}
+
+/** An Alchemy-style URL carries its API key in the path. Never show it. */
+const redactRpc = (url: string): string => url.replace(/\/v2\/.+$/, '/v2/…');
+
 export class CopyRunner {
-  private readonly watcher: OnChainWatcher;
+  private readonly feeds: ChainFeed[];
   private readonly bots: BotRuntime[];
   /** Per-bot order placer (shared instance when bots share credentials). */
   private readonly placers = new Map<number, OrderPlacer>();
@@ -97,8 +115,6 @@ export class CopyRunner {
   private lastSettleAt = 0;
   private lastReconcileAt = 0;
   private lastHoldingsSyncAt = 0;
-  /** Last health state reported, so a persistent outage warns once. */
-  private lastHealthy = true;
 
   constructor(
     private readonly cfg: Config,
@@ -193,7 +209,30 @@ export class CopyRunner {
       return runtime;
     });
 
-    this.watcher = new OnChainWatcher(cfg.polygonRpcUrl, cfg.copyWallets, (signal) => this.enqueue(signal));
+    const walletsByUrl = new Map<string, Set<string>>();
+    for (const bot of cfg.copyBots) {
+      const url = this.feedUrl(bot);
+      const wallets = walletsByUrl.get(url) ?? new Set<string>();
+      for (const w of bot.wallets) wallets.add(w.toLowerCase());
+      walletsByUrl.set(url, wallets);
+    }
+    this.feeds = [...walletsByUrl].map(([url, wallets]) => ({
+      url,
+      watcher: new OnChainWatcher(url, [...wallets], (signal) => this.enqueue(signal)),
+      lastHealthy: true,
+    }));
+  }
+
+  private feedUrl(bot: CopyBotConfig): string {
+    return bot.rpcUrl ?? this.cfg.polygonRpcUrl;
+  }
+
+  /** Labels of the bots a feed serves, for the operator messages about it. */
+  private feedBots(feed: ChainFeed): string {
+    return this.bots
+      .filter((b) => this.feedUrl(b.cfg) === feed.url)
+      .map((b) => b.cfg.label)
+      .join(', ');
   }
 
   /** Every configured bot, for status and per-bot commands. */
@@ -227,35 +266,43 @@ export class CopyRunner {
   }
 
   /**
-   * Bring the chain feed up, verifying the endpoint first.
+   * Bring the chain feeds up, verifying each endpoint first.
    *
-   * Safe to call repeatedly - the watcher ignores a start it is already running
-   * - which is what lets `/copy on` reach it after a boot with copy off or
-   * after `/kill`. Without that the module would report itself enabled while
-   * nothing was actually listening.
+   * Safe to call repeatedly - a feed already running is skipped - which is what
+   * lets `/copy on` reach it after a boot with copy off or after `/kill`.
+   * Without that the module would report itself enabled while nothing was
+   * actually listening. A feed whose endpoint fails verification stays down on
+   * its own; the bots on the other feeds start regardless.
    */
   async start(): Promise<void> {
     if (this.bots.length === 0) {
       log.warn('no copy bots configured - set COPY1_WALLETS (or COPY_WALLETS) to enable copying');
       return;
     }
-    if (this.watcher.isRunning) return;
+    const idle = this.feeds.filter((f) => !f.watcher.isRunning);
+    if (idle.length === 0) return;
 
-    const chain = await this.watcher.verifyChain();
-    if (!chain.ok) {
-      log.error(chain.detail);
-      await this.notifier.send(
-        [
-          '⛔ <b>COPY REFUSED TO START</b>',
-          '',
-          escapeHtml(chain.detail),
-          '',
-          `<i>${escapeHtml(this.cfg.polygonRpcUrl.replace(/\/v2\/.+$/, '/v2/…'))}</i>`,
-        ].join('\n'),
-      );
-      return;
+    const verified: ChainFeed[] = [];
+    for (const feed of idle) {
+      const chain = await feed.watcher.verifyChain();
+      if (!chain.ok) {
+        log.error(`${chain.detail} (${redactRpc(feed.url)})`);
+        await this.notifier.send(
+          [
+            '⛔ <b>COPY REFUSED TO START</b>',
+            '',
+            escapeHtml(chain.detail),
+            '',
+            `<i>${escapeHtml(redactRpc(feed.url))}</i>`,
+            ...(this.feeds.length > 1 ? [`Bots on this feed: ${escapeHtml(this.feedBots(feed))}`] : []),
+          ].join('\n'),
+        );
+        continue;
+      }
+      log.info(`rpc verified: ${chain.detail} · ${feed.watcher.transport} · ${redactRpc(feed.url)}`);
+      verified.push(feed);
     }
-    log.info(`rpc verified: ${chain.detail} · ${this.watcher.transport}`);
+    if (verified.length === 0) return;
 
     // Can this host place an order at all? Only worth asking when something
     // would actually try. A blocked host reads every public endpoint normally
@@ -294,14 +341,15 @@ export class CopyRunner {
       }
     }
 
-    this.watcher.start();
+    for (const feed of verified) feed.watcher.start();
     const live = this.bots.filter((b) => !b.cfg.paper).length;
     const accounts = new Set(
       this.bots.filter((b) => !b.cfg.paper && b.cfg.funder).map((b) => b.cfg.funder!.toLowerCase()),
     );
     log.info(
       `copy module started · ${this.bots.length} bot(s)` +
-        `${live > 0 ? ` · ${live} LIVE across ${accounts.size} account(s)` : ' · all paper'}`,
+        `${live > 0 ? ` · ${live} LIVE across ${accounts.size} account(s)` : ' · all paper'}` +
+        `${this.feeds.length > 1 ? ` · ${this.feeds.length} chain feeds` : ''}`,
     );
     for (const b of this.bots) {
       const account =
@@ -318,13 +366,15 @@ export class CopyRunner {
       log.info(
         `  ${b.cfg.label} [${b.cfg.paper ? 'paper' : 'LIVE'}]: ${b.cfg.mode}${b.cfg.mode === 'consensus' ? ` (${b.cfg.consensusCount}+ of ${b.cfg.wallets.length})` : ''} · ` +
           `${b.cfg.wallets.length} wallet(s) · ${b.cfg.sizeUsd}/entry${bankrollNote}${account} · ` +
+          `${b.cfg.scope ? `scope ${formatCopyScope(b.cfg.scope)} · ` : ''}` +
+          `${b.cfg.rpcUrl ? `feed ${redactRpc(b.cfg.rpcUrl)} · ` : ''}` +
           `${this.isEnabled(b) ? 'on' : 'off'} · ${b.tradeLog.file}`,
       );
     }
   }
 
   stop(): void {
-    this.watcher.stop();
+    for (const feed of this.feeds) feed.watcher.stop();
     log.info('copy module stopped');
   }
 
@@ -868,29 +918,34 @@ export class CopyRunner {
    */
   private async reportHealth(): Promise<void> {
     if (!this.modules.copy) return;
-    const h = this.watcher.health();
-    if (h.healthy === this.lastHealthy) return;
-    this.lastHealthy = h.healthy;
+    for (const feed of this.feeds) {
+      const h = feed.watcher.health();
+      if (h.healthy === feed.lastHealthy) continue;
+      feed.lastHealthy = h.healthy;
+      const which = this.feeds.length > 1 ? ` (${this.feedBots(feed)})` : '';
 
-    if (!h.healthy) {
-      const mins = h.lastBlockAt > 0 ? Math.round((Date.now() - h.lastBlockAt) / 60_000) : 0;
-      log.error(`chain feed is blind - no RPC response for ${mins}m`);
-      await this.notifier.send(
-        [
-          '🔌 <b>COPY FEED DOWN</b>',
-          '',
-          `No response from the Polygon RPC for <b>${mins}m</b>.`,
-          `<i>${escapeHtml(this.cfg.polygonRpcUrl)}</i>`,
-          '',
-          'The copy module sees trades only through this feed, so it is not copying anything right now.',
-          `Resubscribe attempts: ${h.resubscribes}`,
-        ].join('\n'),
-      );
-      return;
+      if (!h.healthy) {
+        const mins = h.lastBlockAt > 0 ? Math.round((Date.now() - h.lastBlockAt) / 60_000) : 0;
+        log.error(`chain feed is blind - no RPC response for ${mins}m · ${redactRpc(feed.url)}`);
+        await this.notifier.send(
+          [
+            `🔌 <b>COPY FEED DOWN</b>${escapeHtml(which)}`,
+            '',
+            `No response from the Polygon RPC for <b>${mins}m</b>.`,
+            `<i>${escapeHtml(redactRpc(feed.url))}</i>`,
+            '',
+            this.feeds.length > 1
+              ? 'The bots on this feed see trades only through it, so they are not copying anything right now.'
+              : 'The copy module sees trades only through this feed, so it is not copying anything right now.',
+            `Resubscribe attempts: ${h.resubscribes}`,
+          ].join('\n'),
+        );
+        continue;
+      }
+
+      log.info(`chain feed recovered · ${redactRpc(feed.url)}`);
+      await this.notifier.send(`✅ <b>COPY FEED BACK</b>${escapeHtml(which)} — the chain feed is responding again.`);
     }
-
-    log.info('chain feed recovered');
-    await this.notifier.send('✅ <b>COPY FEED BACK</b> — the chain feed is responding again.');
   }
 
   /**
@@ -1170,7 +1225,10 @@ export class CopyRunner {
           eventSlug: info.slug || market.eventSlug,
           isEsports: info.isEsports,
           isSport: info.isSport,
+          isWeather: info.isWeather,
           gameStartMs: market.gameStartMs,
+          takerFeeRate: market.takerFeeRate,
+          takerFeeExponent: market.takerFeeExponent,
         };
       }
     } catch (err) {

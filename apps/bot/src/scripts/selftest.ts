@@ -13,9 +13,10 @@ import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } f
 import { mapLimit } from '../concurrency.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
-import type { Config } from '../config.js';
+import { type Config, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
+import { takerFee } from '../polymarket.js';
 import { Store } from '../store.js';
 import {
   configureTimezone,
@@ -63,6 +64,7 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     consensusCount: 2,
     consensusWindowMs: 1_800_000,
     consensusScope: 'token',
+    maxBuyPrice: 0.95,
     signatureType: 3,
     ...over,
   };
@@ -81,6 +83,7 @@ const cfg: Config = {
   marketScope: 'esports',
   esportsTagSlugs: new Set(['esports']),
   sportsTagSlugs: new Set(['sports']),
+  weatherTagSlugs: new Set(['daily-temperature']),
   minTradeUsd: 50,
   maxBuyPrice: 0.95,
   trackSells: true,
@@ -158,6 +161,7 @@ const EVENT_INFO: EventInfo = {
   title: 'LoL: Gen.G vs T1 - LCK Final',
   isEsports: true,
   isSport: false,
+  isWeather: false,
   disciplines: ['lol'],
 };
 
@@ -562,6 +566,15 @@ console.log('\nCopy entry gates');
     check('slot 10 is the ten keycap', slotEmoji(10) === '🔟');
     check('slot 13 is two keycaps', slotEmoji(13) === '1️⃣3️⃣');
     check('a bot name leads with its slot', botName({ id: 4, label: 'x' }) === '4️⃣ x');
+    check('slot 59 is two keycaps', slotEmoji(59) === '5️⃣9️⃣');
+
+    // Slot blocks: category and chain feed by slot number.
+    check('slot 20 is the esports block on POLYGON_RPC_URL', slotRange(20).category === 'esports' && slotRange(20).rpcKey === 'POLYGON_RPC_URL');
+    check('slots 1-20 follow MARKET_SCOPE', slotRange(1).scope === undefined);
+    check('slot 21 is the weather block on POLYGON_RPC_URL_2', slotRange(21).category === 'weather' && slotRange(21).rpcKey === 'POLYGON_RPC_URL_2');
+    check('slot 40 defaults to weather scope', JSON.stringify(slotRange(40).scope) === '["weather"]');
+    check('slot 41 is the sports block on POLYGON_RPC_URL_3', slotRange(41).category === 'sports' && slotRange(41).rpcKey === 'POLYGON_RPC_URL_3');
+    check('slot 60 defaults to sports scope', JSON.stringify(slotRange(60).scope) === '["sports"]');
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -930,7 +943,7 @@ console.log('\nMIN_COPY_USD size gate');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-mincopy-'));
   const s = new Store(join(dir, 'm.db'));
   try {
-    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true, isSport: false, gameStartMs: 0 };
+    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true, isSport: false, isWeather: false, gameStartMs: 0 };
     const build = (minCopyUsd: number) => {
       const c = { ...cfg, copyPaper: true };
       const b = testBot({ minCopyUsd, dailySpendLimitUsd: 1000, maxOpenPositions: 50 });
@@ -997,6 +1010,7 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
       eventSlug: 'e',
       isEsports: false,
       isSport: true,
+      isWeather: false,
       gameStartMs: 0,
       ...over,
     });
@@ -1152,7 +1166,79 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
     check('scope=both accepts an esport', !blocked(await scoped('both', esportMarket).handle(sig(), 0), 'MARKET_SCOPE'));
     check('scope=both still rejects politics', blocked(await scoped('both', neither).handle(sig(), 0), 'MARKET_SCOPE'));
     check('scope=all accepts anything', !blocked(await scoped('all', neither).handle(sig(), 0), 'MARKET_SCOPE'));
+
+    // ── COPY<N>_SCOPE: a bot's own scope overrides MARKET_SCOPE ─────────
+    const weatherMarket = { isEsports: false, isSport: false, isWeather: true };
+    const own = (scope: import('../config.js').CopyScope, market: Partial<import('../copy/copier.js').MarketMeta>) =>
+      build({ scope }, { marketScope: 'both' }, market);
+
+    check('MARKET_SCOPE=both alone rejects weather', blocked(await scoped('both', weatherMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('bot SCOPE=weather accepts weather under MARKET_SCOPE=both', !blocked(await own(['weather'], weatherMarket).handle(sig(), 0), 'SCOPE'));
+    check('bot SCOPE=weather rejects an esport', blocked(await own(['weather'], esportMarket).handle(sig(), 0), 'SCOPE=weather'));
+    check('bot SCOPE=weather rejects politics', blocked(await own(['weather'], neither).handle(sig(), 0), 'SCOPE=weather'));
+    check('bot SCOPE=esports,weather accepts both', !blocked(await own(['esports', 'weather'], esportMarket).handle(sig(), 0), 'SCOPE') &&
+      !blocked(await own(['esports', 'weather'], weatherMarket).handle(sig(), 0), 'SCOPE'));
+    check('bot SCOPE=all accepts politics', !blocked(await own('all', neither).handle(sig(), 0), 'SCOPE'));
+
+    // ── COPY<N>_MAX_BUY_PRICE ───────────────────────────────────────────
+    check('bot MAX_BUY_PRICE=0.9 rejects a 92c buy', blocked(await build({ maxBuyPrice: 0.9 }).handle(sig({ price: 0.92 }), 0), 'MAX_BUY_PRICE'));
+    check('bot MAX_BUY_PRICE=0.95 passes a 92c buy', !blocked(await build({ maxBuyPrice: 0.95 }).handle(sig({ price: 0.92 }), 0), 'MAX_BUY_PRICE'));
   } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-w. Paper fills pay the market's taker fee ────────────────────────
+//
+// Polymarket charges takers shares × rate × p × (1 − p) on esports, sports and
+// weather alike. A paper book without it reads ~2.5% of stake better than the
+// same trades placed live at 50c, which is the size of most copied edges.
+
+console.log('\npaper taker fee');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-fee-'));
+  const s = new Store(join(dir, 'f.db'));
+  const realFetch = globalThis.fetch;
+  // One flat 50c book, so a $1 buy is exactly 2 shares before the fee.
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes('/book?')) {
+      return new Response(JSON.stringify({ asks: [{ price: '0.5', size: '1000' }], bids: [{ price: '0.5', size: '1000' }] }));
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    check('takerFee: 2 sh at 50c on a 5% market = 2.5c', Math.abs(takerFee(2, 0.5, 0.05) - 0.025) < 1e-12);
+    check('takerFee: no rate, no fee', takerFee(2, 0.5, 0) === 0);
+    check('takerFee: a $1 buy at 20c costs 4% of stake', Math.abs(takerFee(1 / 0.2, 0.2, 0.05) - 0.04) < 1e-12);
+
+    const buyOnce = async (id: number, takerFeeRate?: number) => {
+      const b = testBot({ id });
+      return new Copier(
+        { ...cfg, marketScope: 'all' },
+        b,
+        s,
+        new PaperLedger(s, b.id, 100, true),
+        async () => ({
+          conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e',
+          isEsports: true, isSport: false, isWeather: false, gameStartMs: 0, takerFeeRate,
+        }),
+        async () => ({ ok: true, detail: 'ok' }),
+      ).handle(
+        { wallet: WALLET_C, side: 'BUY', tokenId: `fee-${id}`, shares: 200, usd: 100, price: 0.5, isMaker: false,
+          txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now() },
+        0,
+      );
+    };
+    const free = await buyOnce(31);
+    const charged = await buyOnce(32, 0.05);
+    check('no fee schedule: $1 at 50c is 2 shares', free.action === 'filled' && Math.abs((free.shares ?? 0) - 2) < 1e-9, `${free.action} ${free.reason}`);
+    check('5% market: the fee comes out of the shares (1.95)', charged.action === 'filled' && Math.abs((charged.shares ?? 0) - 1.95) < 1e-9, `${charged.action} ${charged.shares}`);
+    check('5% market: the dollars spent are unchanged', Math.abs((charged.usd ?? 0) - 1) < 1e-9);
+    check('the fee is reported', charged.reason.includes('fee $0.025'), charged.reason);
+  } finally {
+    globalThis.fetch = realFetch;
     s.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1170,7 +1256,7 @@ console.log('\nproportional exits');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-exit-'));
   const s = new Store(join(dir, 'e.db'));
   try {
-    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true, isSport: false, gameStartMs: 0 };
+    const meta = { conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', isEsports: true, isSport: false, isWeather: false, gameStartMs: 0 };
     const copier = () => {
       const c = { ...cfg, copyPaper: true };
       const b = testBot({ exitMode: 'auto' });
@@ -1389,7 +1475,7 @@ console.log('\nconsensus mode');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-cons-'));
   const s = new Store(join(dir, 'c2.db'));
   try {
-    const meta = { conditionId: '0xc', outcome: 'Astralis', title: 'CS2: A vs B', eventSlug: 'cs-a-b', isEsports: true, isSport: false, gameStartMs: 0 };
+    const meta = { conditionId: '0xc', outcome: 'Astralis', title: 'CS2: A vs B', eventSlug: 'cs-a-b', isEsports: true, isSport: false, isWeather: false, gameStartMs: 0 };
     const build = (over = {}) => {
       const b = testBot({ mode: 'consensus', consensusCount: 2, wallets: [WALLET_A, WALLET_B, WALLET_C], ...over });
       return new Copier(
