@@ -27,7 +27,7 @@ export function LiveBadge() {
 }
 
 export function ModeBadge({ paper }: { paper: boolean }) {
-  if (paper) return <span className="pill paper">paper</span>;
+  if (paper) return <span className="pill paper" title="paper">P</span>;
   return <LiveBadge />;
 }
 
