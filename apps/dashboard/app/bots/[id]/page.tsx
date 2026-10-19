@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { emptyClosedRecord, getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
+import { Suspense } from 'react';
+import { getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
 import {
   ago,
   cents,
@@ -11,28 +12,37 @@ import {
   isoDay,
   maxDdLabel,
   money,
-  pct,
   recordLabel,
   roiLabel,
   roiPct,
   runningDaysLabel,
   shortAddress,
   signed,
-  slicePnlRange,
   tone,
   untilKickoff,
   winRateLabel,
 } from '@/lib/format';
+import { buildPeriodStats, emptyPeriodStats, filterDailyByRange } from '@/lib/period';
+import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay } from '@/lib/range';
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { PnlChartSection } from '../../pnl-chart-section';
+import { RangeFilter } from '../../range-filter';
 import { TradeTable } from '../../trade-table';
 import { SlotLabel } from '../../slot-label';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export default async function BotPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function BotPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ range?: string }>;
+}) {
   const { id } = await params;
+  const range = parseRange((await searchParams).range);
+  const sinceDay = rangeStartDay(range);
   const botId = Number(id);
   if (!Number.isInteger(botId)) notFound();
 
@@ -42,42 +52,47 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
   const [daily, trades, records] = await Promise.all([
     getDaily(null, bot.bot),
     getTradesForBot(bot.bot, 120),
-    getClosedRecords(),
+    getClosedRecords(sinceDay),
   ]);
-  const rec = records.get(bot.bot) ?? emptyClosedRecord();
+  const stats = buildPeriodStats([bot], daily, records, range);
+  const s = stats.get(bot.bot) ?? emptyPeriodStats();
   const days = fillDailySpan(daily.map((d) => [d.day, Number(d.realized)] as [string, number]));
   const feed = feedHealth(bot.updated_at);
 
   const start = Number(bot.start_balance);
-  const realized = Number(bot.realized);
-  const stakedLife = Number(rec.staked) || 0;
-  const roi = roiPct(realized, stakedLife);
-  const mdd = Number(rec.maxDrawdown) || 0;
-  const last30Keys = new Set(slicePnlRange(days, '30d').map(([d]) => d));
-  const daily30 = daily.filter((d) => last30Keys.has(d.day));
-  const entries = daily30.reduce((s, d) => s + Number(d.entries), 0);
-  const staked30 = daily30.reduce((s, d) => s + Number(d.spent), 0);
-  const realised30 = daily30.reduce((s, d) => s + Number(d.realized), 0);
-  // Short-window traded ROI — same denominator idea as lifetime ROI.
-  const edge = staked30 > 0 ? realised30 / staked30 : 0;
+  const realized = s.realized;
+  const staked = s.staked;
+  const roi = roiPct(realized, staked);
+  const mdd = s.maxDrawdown;
+  const periodDaily = filterDailyByRange(daily, range);
+  const entries = periodDaily.reduce((n, d) => n + Number(d.entries), 0);
+  const window = rangeLabel(range);
+  const overviewHref = range === DEFAULT_PNL_RANGE ? '/' : `/?range=${range}`;
 
   return (
     <>
-      <p className="sub" style={{ marginBottom: 6 }}>
-        <Link href="/" style={{ color: 'var(--muted)', textDecoration: 'none' }}>
-          ← Overview
-        </Link>
-      </p>
-      <h1>
-        <SlotLabel slot={bot.bot} label={bot.label} />{' '}
-        <ModeBadge paper={bot.paper} />{' '}
-        <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>{' '}
-        <FeedBadge state={feed.state} label={feed.label} detail={`updated ${ago(bot.updated_at)}`} />
-      </h1>
-      <p className="sub">
-        slot {bot.bot} · {bot.mode} · {runningDaysLabel(bot.run_started_at)} running · updated{' '}
-        {ago(bot.updated_at)}
-      </p>
+      <div className="page-head" style={{ marginBottom: 12 }}>
+        <div>
+          <p className="sub" style={{ marginBottom: 6 }}>
+            <Link href={overviewHref} style={{ color: 'var(--muted)', textDecoration: 'none' }}>
+              ← Overview
+            </Link>
+          </p>
+          <h1>
+            <SlotLabel slot={bot.bot} label={bot.label} />{' '}
+            <ModeBadge paper={bot.paper} />{' '}
+            <span className={`pill ${bot.enabled ? 'on' : 'off'}`}>{bot.enabled ? 'on' : 'off'}</span>{' '}
+            <FeedBadge state={feed.state} label={feed.label} detail={`updated ${ago(bot.updated_at)}`} />
+          </h1>
+          <p className="sub">
+            slot {bot.bot} · {bot.mode} · {runningDaysLabel(bot.run_started_at)} running · updated{' '}
+            {ago(bot.updated_at)}
+          </p>
+        </div>
+        <Suspense fallback={null}>
+          <RangeFilter range={range} />
+        </Suspense>
+      </div>
 
       <div className="tiles">
         <Tile k="Equity" v={money(Number(bot.equity))} t="flat" s={`from ${money(start)}`} />
@@ -85,19 +100,19 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           k="Realised"
           v={signed(realized)}
           t={tone(realized)}
-          s="booked on closes"
+          s={window}
         />
         <Tile
           k="ROI"
-          v={roiLabel(realized, stakedLife)}
+          v={roiLabel(realized, staked)}
           t={roi === null ? 'flat' : tone(roi)}
-          s={`${money(stakedLife)} traded`}
+          s={`${money(staked)} traded · ${entries} entries`}
         />
         <Tile
           k="Max DD"
           v={maxDdLabel(mdd, start)}
           t={mdd > 0.005 ? 'down' : 'flat'}
-          s="peak-to-trough on realised path"
+          s={`peak-to-trough · ${window}`}
         />
         <Tile
           k="Unrealised"
@@ -105,13 +120,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
           t={tone(Number(bot.unrealized))}
           s={`${bot.open_positions} open · total ${signed(Number(bot.total_pnl))}`}
         />
-        <Tile k="Win rate" v={winRateLabel(rec.wins, rec.losses)} t="flat" s={recordLabel(rec.wins, rec.losses)} />
-        <Tile
-          k="Edge (30d)"
-          v={pct(edge)}
-          t={tone(edge)}
-          s={`${money(staked30)} staked · ${entries} entries`}
-        />
+        <Tile k="Win rate" v={winRateLabel(s.wins, s.losses)} t="flat" s={`${recordLabel(s.wins, s.losses)} · ${window}`} />
         <Tile
           k="Running"
           v={runningDaysLabel(bot.run_started_at)}
@@ -120,7 +129,7 @@ export default async function BotPage({ params }: { params: Promise<{ id: string
         />
       </div>
 
-      <PnlChartSection days={days} title="P&L history" />
+      <PnlChartSection days={days} range={range} title="P&L history" />
 
       <section className="card">
         <div className="card-head">

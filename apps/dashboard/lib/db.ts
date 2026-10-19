@@ -243,46 +243,76 @@ export function emptyClosedRecord(): ClosedRecord {
  * Win/loss, max drawdown, and staked notional per bot, from filled trades of
  * the bot's current mode.
  *
+ * @param sinceDay Inclusive JST `YYYY-MM-DD` — only closes whose last fill is
+ *   on/after this day, and BUY notional on/after this day. `null` = full run.
+ *
  * A position is closed when bought shares are gone (same dust rule as the
  * bot). Grouping by event, title and outcome matches grouping by token: each
  * outcome is one market. P&L above zero is a win, below zero a loss; a scratch
  * is omitted so the rate is wins / (wins + losses).
  *
- * Max drawdown walks closes in settlement order on
- * `start_balance + cum(pnl)` — open marks are not in the history, so this is
- * realised-path drawdown only.
+ * Max drawdown walks closes in settlement order. Full-run uses
+ * `start_balance + cum(pnl)`; a window starts the curve at 0 so the figure is
+ * peak-to-trough *inside* that window.
  *
- * Staked is sum of filled BUY `usd` in the current run — the denominator for
- * traded ROI (`realized / staked`).
+ * Staked is sum of filled BUY `usd` — the denominator for traded ROI.
  */
-export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
+export async function getClosedRecords(sinceDay: string | null = null): Promise<Map<number, ClosedRecord>> {
   await ensureSchema();
   const db = sql();
-  const [closeRows, stakeRows] = await Promise.all([
-    db`
-      SELECT t.bot,
-             b.start_balance,
-             SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
-             MAX(t.at) AS closed_at
-        FROM trades t
-        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
-       WHERE t.status = 'filled'
-         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
-       GROUP BY t.bot, b.start_balance, t.event_slug, t.title, t.outcome
-      HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
-         AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
-       ORDER BY t.bot, MAX(t.at)
-    `,
-    db`
-      SELECT t.bot, COALESCE(SUM(t.usd), 0) AS staked
-        FROM trades t
-        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
-       WHERE t.status = 'filled'
-         AND t.side = 'BUY'
-         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
-       GROUP BY t.bot
-    `,
-  ]);
+  const [closeRows, stakeRows] = sinceDay
+    ? await Promise.all([
+        db`
+          SELECT t.bot,
+                 b.start_balance,
+                 SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
+                 MAX(t.at) AS closed_at
+            FROM trades t
+            JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+           WHERE t.status = 'filled'
+             AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+           GROUP BY t.bot, b.start_balance, t.event_slug, t.title, t.outcome
+          HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+             AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+             AND (MAX(t.at) AT TIME ZONE 'Asia/Tokyo')::date >= ${sinceDay}::date
+           ORDER BY t.bot, MAX(t.at)
+        `,
+        db`
+          SELECT t.bot, COALESCE(SUM(t.usd), 0) AS staked
+            FROM trades t
+            JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+           WHERE t.status = 'filled'
+             AND t.side = 'BUY'
+             AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+             AND (t.at AT TIME ZONE 'Asia/Tokyo')::date >= ${sinceDay}::date
+           GROUP BY t.bot
+        `,
+      ])
+    : await Promise.all([
+        db`
+          SELECT t.bot,
+                 b.start_balance,
+                 SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
+                 MAX(t.at) AS closed_at
+            FROM trades t
+            JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+           WHERE t.status = 'filled'
+             AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+           GROUP BY t.bot, b.start_balance, t.event_slug, t.title, t.outcome
+          HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+             AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+           ORDER BY t.bot, MAX(t.at)
+        `,
+        db`
+          SELECT t.bot, COALESCE(SUM(t.usd), 0) AS staked
+            FROM trades t
+            JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+           WHERE t.status = 'filled'
+             AND t.side = 'BUY'
+             AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+           GROUP BY t.bot
+        `,
+      ]);
   const closes = closeRows as unknown as Array<{
     bot: number;
     start_balance: number;
@@ -290,6 +320,9 @@ export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
     closed_at: string;
   }>;
   const stakes = stakeRows as unknown as Array<{ bot: number; staked: number }>;
+
+  /** Windowed curves start at 0; full-run starts at bankroll. */
+  const bankrollBase = sinceDay == null;
 
   const out = new Map<number, ClosedRecord>();
   let cur: number | null = null;
@@ -313,7 +346,7 @@ export async function getClosedRecords(): Promise<Map<number, ClosedRecord>> {
       wins = 0;
       losses = 0;
       const start = Number(r.start_balance);
-      equity = Number.isFinite(start) && start > 0 ? start : 0;
+      equity = bankrollBase && Number.isFinite(start) && start > 0 ? start : 0;
       peak = equity;
       dd = 0;
     }

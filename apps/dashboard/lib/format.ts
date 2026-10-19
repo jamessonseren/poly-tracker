@@ -1,4 +1,7 @@
 /** Shared formatting. Money and percentages appear on every page, so they get one definition. */
+import type { PnlRange } from './range';
+
+export type { PnlRange } from './range';
 
 export const money = (v: number): string =>
   `${v < 0 ? '−' : ''}$${Math.abs(v).toFixed(2)}`;
@@ -232,8 +235,6 @@ export function fillDailySpan(
   }
   return out;
 }
-
-export type PnlRange = '7d' | '30d' | 'all';
 
 /** Take the last N calendar days of a filled series; `all` returns the series as-is. */
 export function slicePnlRange(

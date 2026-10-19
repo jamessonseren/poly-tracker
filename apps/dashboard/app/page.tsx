@@ -1,13 +1,6 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import {
-  emptyClosedRecord,
-  getBots,
-  getClosedRecords,
-  getDaily,
-  type ClosedRecord,
-  type DailyRow,
-} from '@/lib/db';
+import { getBots, getClosedRecords, getDaily, type DailyRow } from '@/lib/db';
 import {
   ago,
   calendarDay,
@@ -15,7 +8,6 @@ import {
   fillDailySpan,
   maxDdLabel,
   money,
-  pct,
   recordLabel,
   roiLabel,
   roiPct,
@@ -25,10 +17,13 @@ import {
   winRateLabel,
 } from '@/lib/format';
 import { filterBots, modeLabel, parseMode, type BotMode } from '@/lib/mode';
+import { buildPeriodStats, emptyPeriodStats, sumPeriodRealized, type PeriodStats } from '@/lib/period';
+import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay, type PnlRange } from '@/lib/range';
 import { BotPnlGrid } from './bot-pnl-grid';
 import { FeedBadge, ModeBadge } from './live-badge';
 import { ModeFilter } from './mode-filter';
 import { PnlChartSection } from './pnl-chart-section';
+import { RangeFilter } from './range-filter';
 import { SlotLabel } from './slot-label';
 
 export const dynamic = 'force-dynamic';
@@ -37,17 +32,27 @@ export const revalidate = 0;
 export default async function Overview({
   searchParams,
 }: {
-  searchParams: Promise<{ mode?: string }>;
+  searchParams: Promise<{ mode?: string; range?: string }>;
 }) {
-  const mode = parseMode((await searchParams).mode);
+  const sp = await searchParams;
+  const mode = parseMode(sp.mode);
+  const range = parseRange(sp.range);
+  const sinceDay = rangeStartDay(range);
 
   let bots: Awaited<ReturnType<typeof getBots>> = [];
   let daily: DailyRow[] = [];
-  let records = new Map<number, ClosedRecord>();
+  let stats = new Map<number, PeriodStats>();
   let error: string | null = null;
 
   try {
-    [bots, daily, records] = await Promise.all([getBots(), getDaily(null), getClosedRecords()]);
+    const [botRows, dailyRows, records] = await Promise.all([
+      getBots(),
+      getDaily(null),
+      getClosedRecords(sinceDay),
+    ]);
+    bots = botRows;
+    daily = dailyRows;
+    stats = buildPeriodStats(bots, daily, records, range);
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
@@ -96,9 +101,9 @@ export default async function Overview({
   const today: [string, number] | undefined =
     bots.length > 0 ? [todayKey, byDay.get(todayKey) ?? 0] : undefined;
 
-  const live = bots.filter((b) => b.paper === false);
-  const paper = bots.filter((b) => b.paper === true);
-  const sum = (rows: typeof bots, k: 'equity' | 'total_pnl' | 'realized' | 'unrealized') =>
+  const live = filterBots(bots, 'live');
+  const paper = filterBots(bots, 'paper');
+  const sumBook = (rows: typeof bots, k: 'equity' | 'unrealized') =>
     rows.reduce((s, b) => s + Number(b[k]), 0);
 
   const todayByBot = new Map<number, number>();
@@ -106,6 +111,7 @@ export default async function Overview({
 
   const updated = bots.reduce((a, b) => (a > b.updated_at ? a : b.updated_at), bots[0]!.updated_at);
   const feed = feedHealth(updated);
+  const stamp = `${modeLabel(mode)} · ${rangeLabel(range)}`;
 
   return (
     <>
@@ -120,31 +126,45 @@ export default async function Overview({
             {ago(updated)}
           </p>
         </div>
-        <Suspense fallback={null}>
-          <ModeFilter mode={mode} />
-        </Suspense>
+        <div className="page-head-filters">
+          <Suspense fallback={null}>
+            <RangeFilter range={range} />
+          </Suspense>
+          <Suspense fallback={null}>
+            <ModeFilter mode={mode} />
+          </Suspense>
+        </div>
       </div>
 
-      <SummaryTiles mode={mode} filtered={filtered} live={live} paper={paper} today={today} sum={sum} />
+      <SummaryTiles
+        mode={mode}
+        range={range}
+        filtered={filtered}
+        live={live}
+        paper={paper}
+        today={today}
+        stats={stats}
+        sumBook={sumBook}
+      />
 
       <section className="card">
         <div className="card-head">
           <h2>Bot P&amp;L</h2>
           <span className="spacer" />
-          <span className="stamp">{modeLabel(mode)}</span>
+          <span className="stamp">{stamp}</span>
         </div>
         <div style={{ padding: '14px 17px 17px' }}>
-          <BotPnlGrid bots={filtered} records={records} />
+          <BotPnlGrid bots={filtered} stats={stats} range={range} />
         </div>
       </section>
 
-      <PnlChartSection days={days} stampPrefix={modeLabel(mode)} />
+      <PnlChartSection days={days} range={range} stampPrefix={modeLabel(mode)} />
 
       <section className="card">
         <div className="card-head">
           <h2>Bots</h2>
           <span className="spacer" />
-          <span className="stamp">{modeLabel(mode)}</span>
+          <span className="stamp">{stamp}</span>
         </div>
         <div className="scroll">
           <table>
@@ -157,7 +177,7 @@ export default async function Overview({
                 <th className="r" title="Realised / dollars put into markets (filled buys)">
                   ROI
                 </th>
-                <th className="r" title="Worst peak-to-trough on start + cumulative realised">
+                <th className="r" title="Worst peak-to-trough on realised path in this window">
                   Max DD
                 </th>
                 <th className="r">Run</th>
@@ -178,18 +198,20 @@ export default async function Overview({
                 </tr>
               ) : (
                 filtered.map((b) => {
-                  const realized = Number(b.realized);
                   const start = Number(b.start_balance);
-                  const rec = records.get(b.bot) ?? emptyClosedRecord();
-                  const staked = Number(rec.staked) || 0;
+                  const s = stats.get(b.bot) ?? emptyPeriodStats();
+                  const realized = s.realized;
+                  const staked = s.staked;
                   const roi = roiPct(realized, staked);
                   const t = todayByBot.get(b.bot) ?? 0;
                   const pending = Array.isArray(b.deferred) ? b.deferred.length : 0;
-                  const mdd = Number(rec.maxDrawdown) || 0;
+                  const mdd = s.maxDrawdown;
+                  const botHref =
+                    range === DEFAULT_PNL_RANGE ? `/bots/${b.bot}` : `/bots/${b.bot}?range=${range}`;
                   return (
                     <tr key={b.bot}>
                       <td>
-                        <Link href={`/bots/${b.bot}`}><SlotLabel slot={b.bot} label={b.label} /></Link>{' '}
+                        <Link href={botHref}><SlotLabel slot={b.bot} label={b.label} /></Link>{' '}
                         <span className={`pill ${b.enabled ? 'on' : 'off'}`}>{b.enabled ? 'on' : 'off'}</span>
                       </td>
                       <td>
@@ -206,20 +228,20 @@ export default async function Overview({
                       </td>
                       <td
                         className={`n ${mdd > 0.005 ? 'down' : ''}`}
-                        title="Worst peak-to-trough on start + cumulative realised"
+                        title="Worst peak-to-trough on realised path in this window"
                       >
                         {maxDdLabel(mdd, start)}
                       </td>
                       <td className="n">{runningDaysLabel(b.run_started_at)}</td>
-                      <td className="n" title={recordLabel(rec.wins, rec.losses)}>
-                        {winRateLabel(rec.wins, rec.losses)}
-                        <span className="cell-sub">{recordLabel(rec.wins, rec.losses)}</span>
+                      <td className="n" title={recordLabel(s.wins, s.losses)}>
+                        {winRateLabel(s.wins, s.losses)}
+                        <span className="cell-sub">{recordLabel(s.wins, s.losses)}</span>
                       </td>
                       <td className={`n ${tone(t)}`}>{signed(t)}</td>
                       <td className="n">{b.open_positions}</td>
                       <td className="n">{pending === 0 ? '—' : pending}</td>
                       <td className={`n faint ${tone(Number(b.unrealized))}`}>{signed(Number(b.unrealized))}</td>
-                      <td className={`n faint ${tone(Number(b.total_pnl))}`} title="Realised + unrealised">
+                      <td className={`n faint ${tone(Number(b.total_pnl))}`} title="Realised + unrealised (current book)">
                         {signed(Number(b.total_pnl))}
                       </td>
                     </tr>
@@ -242,36 +264,43 @@ function aggregateDaily(rows: DailyRow[]): Map<string, number> {
 
 function SummaryTiles({
   mode,
+  range,
   filtered,
   live,
   paper,
   today,
-  sum,
+  stats,
+  sumBook,
 }: {
   mode: BotMode;
+  range: PnlRange;
   filtered: Awaited<ReturnType<typeof getBots>>;
   live: Awaited<ReturnType<typeof getBots>>;
   paper: Awaited<ReturnType<typeof getBots>>;
   today: [string, number] | undefined;
-  sum: (rows: Awaited<ReturnType<typeof getBots>>, k: 'equity' | 'total_pnl' | 'realized' | 'unrealized') => number;
+  stats: Map<number, PeriodStats>;
+  sumBook: (rows: Awaited<ReturnType<typeof getBots>>, k: 'equity' | 'unrealized') => number;
 }) {
+  const window = rangeLabel(range);
   if (mode === 'all') {
+    const liveR = sumPeriodRealized(stats, live);
+    const paperR = sumPeriodRealized(stats, paper);
     return (
       <div className="tiles">
         <Tile
           k="Live realised"
-          v={signed(sum(live, 'realized'))}
-          t={tone(sum(live, 'realized'))}
-          s={`open ${signed(sum(live, 'unrealized'))} · ${money(sum(live, 'equity'))}`}
+          v={signed(liveR)}
+          t={tone(liveR)}
+          s={`${window} · open ${signed(sumBook(live, 'unrealized'))}`}
         />
         <Tile
           k="Paper realised"
-          v={signed(sum(paper, 'realized'))}
-          t={tone(sum(paper, 'realized'))}
-          s={`open ${signed(sum(paper, 'unrealized'))} · ${money(sum(paper, 'equity'))}`}
+          v={signed(paperR)}
+          t={tone(paperR)}
+          s={`${window} · open ${signed(sumBook(paper, 'unrealized'))}`}
         />
         <Tile k="Today" v={today ? signed(today[1]) : '—'} t={tone(today?.[1] ?? 0)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
-        <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />
+        <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sumBook(filtered, 'unrealized'))} unrealised`} />
         <Tile
           k="Pending"
           v={String(filtered.reduce((s, b) => s + (Array.isArray(b.deferred) ? b.deferred.length : 0), 0))}
@@ -282,18 +311,19 @@ function SummaryTiles({
     );
   }
 
+  const periodR = sumPeriodRealized(stats, filtered);
   const todayFiltered = today?.[1] ?? 0;
   return (
     <div className="tiles">
       <Tile
         k="Realised"
-        v={signed(sum(filtered, 'realized'))}
-        t={tone(sum(filtered, 'realized'))}
-        s={`open ${signed(sum(filtered, 'unrealized'))} · ${modeLabel(mode)}`}
+        v={signed(periodR)}
+        t={tone(periodR)}
+        s={`${window} · open ${signed(sumBook(filtered, 'unrealized'))}`}
       />
-      <Tile k="Equity" v={money(sum(filtered, 'equity'))} t="flat" s={`${filtered.length} bot(s)`} />
+      <Tile k="Equity" v={money(sumBook(filtered, 'equity'))} t="flat" s={`${filtered.length} bot(s)`} />
       <Tile k="Today" v={today ? signed(todayFiltered) : '—'} t={tone(todayFiltered)} s={today ? `realised · ${today[0]}` : 'no closes today'} />
-      <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sum(filtered, 'unrealized'))} unrealised`} />
+      <Tile k="Open positions" v={String(filtered.reduce((s, b) => s + Number(b.open_positions), 0))} t="flat" s={`${signed(sumBook(filtered, 'unrealized'))} unrealised`} />
       <Tile
         k="Pending"
         v={String(filtered.reduce((s, b) => s + (Array.isArray(b.deferred) ? b.deferred.length : 0), 0))}

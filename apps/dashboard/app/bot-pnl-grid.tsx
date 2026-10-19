@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import type { BotRow, ClosedRecord } from '@/lib/db';
-import { emptyClosedRecord } from '@/lib/db';
+import type { BotRow } from '@/lib/db';
+import type { PeriodStats } from '@/lib/period';
+import { emptyPeriodStats } from '@/lib/period';
 import {
   maxDdLabel,
   money,
@@ -13,31 +14,45 @@ import {
   winRateLabel,
   winRatePct,
 } from '@/lib/format';
+import type { PnlRange } from '@/lib/range';
+import { DEFAULT_PNL_RANGE } from '@/lib/range';
 import { ModeBadge } from './live-badge';
 import { SlotLabel } from './slot-label';
 
-/** One card per bot — realised P&L first; traded ROI / max DD secondary. */
-export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<number, ClosedRecord> }) {
+/** One card per bot — period realised first; ROI / max DD / live book secondary. */
+export function BotPnlGrid({
+  bots,
+  stats,
+  range,
+}: {
+  bots: BotRow[];
+  stats: Map<number, PeriodStats>;
+  range: PnlRange;
+}) {
   if (bots.length === 0) {
     return <p className="empty-inline">No bots in this filter.</p>;
   }
 
-  const sorted = [...bots].sort((a, b) => Number(b.realized) - Number(a.realized));
+  const sorted = [...bots].sort(
+    (a, b) => (stats.get(b.bot)?.realized ?? 0) - (stats.get(a.bot)?.realized ?? 0),
+  );
+
+  const rangeQuery = range === DEFAULT_PNL_RANGE ? '' : `?range=${range}`;
 
   return (
     <div className="bot-pnl-grid">
       {sorted.map((b) => {
-        const realized = Number(b.realized);
         const start = Number(b.start_balance);
         const unrealized = Number(b.unrealized);
-        const rec = records.get(b.bot) ?? emptyClosedRecord();
-        const staked = Number(rec.staked) || 0;
+        const s = stats.get(b.bot) ?? emptyPeriodStats();
+        const realized = s.realized;
+        const staked = s.staked;
         const roi = roiPct(realized, staked);
-        const mdd = Number(rec.maxDrawdown) || 0;
+        const mdd = s.maxDrawdown;
         return (
           <Link
             key={b.bot}
-            href={`/bots/${b.bot}`}
+            href={`/bots/${b.bot}${rangeQuery}`}
             className={`bot-pnl-card${b.paper ? '' : ' is-live'}`}
           >
             <div className="bot-pnl-head">
@@ -55,17 +70,17 @@ export function BotPnlGrid({ bots, records }: { bots: BotRow[]; records: Map<num
               </span>
               <span
                 className={mdd > 0.005 ? 'down' : ''}
-                title="Worst peak-to-trough on start + cumulative realised"
+                title="Worst peak-to-trough on realised path in this window"
               >
                 MDD {maxDdLabel(mdd, start)}
               </span>
-              <span className="bot-pnl-open" title="Mark-to-market on open positions">
+              <span className="bot-pnl-open" title="Mark-to-market on open positions (current)">
                 open {signed(unrealized)}
               </span>
               <span>{money(Number(b.equity))} equity</span>
               <span>{runningDaysLabel(b.run_started_at)} run</span>
-              <span title={recordLabel(rec.wins, rec.losses)}>
-                {winRatePct(rec.wins, rec.losses) === null ? 'no closes' : `${winRateLabel(rec.wins, rec.losses)} win`}
+              <span title={recordLabel(s.wins, s.losses)}>
+                {winRatePct(s.wins, s.losses) === null ? 'no closes' : `${winRateLabel(s.wins, s.losses)} win`}
               </span>
             </div>
           </Link>

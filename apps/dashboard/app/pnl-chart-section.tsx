@@ -9,24 +9,20 @@ const VIEWS: { id: PnlChartVariant; label: string }[] = [
   { id: 'daily', label: 'Daily' },
 ];
 
-const RANGES: { id: PnlRange; label: string }[] = [
-  { id: '7d', label: '7d' },
-  { id: '30d', label: '30d' },
-  { id: 'all', label: 'All' },
-];
-
 export function PnlChartSection({
   days,
+  range,
   stampPrefix,
   title = 'P&L chart',
 }: {
   /** Full available daily series (already gap-filled from first activity → today). */
   days: Array<[string, number]>;
+  /** Page-level performance window (same as KPI range). */
+  range: PnlRange;
   stampPrefix?: string;
   title?: string;
 }) {
   const [view, setView] = useState<PnlChartVariant>('cumulative');
-  const [range, setRange] = useState<PnlRange>('30d');
 
   const sliced = useMemo(() => slicePnlRange(days, range), [days, range]);
   const stamp = [stampPrefix, pnlRangeStamp(range, sliced.length)].filter(Boolean).join(' · ');
@@ -36,21 +32,6 @@ export function PnlChartSection({
       <div className="card-head">
         <h2>{title}</h2>
         <span className="spacer" />
-        <div className="mode-filter" role="tablist" aria-label="Chart range">
-          {RANGES.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              className="mode-filter-btn"
-              data-active={range === r.id ? 'true' : undefined}
-              role="tab"
-              aria-selected={range === r.id}
-              onClick={() => setRange(r.id)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
         <div className="mode-filter" role="tablist" aria-label="Chart view">
           {VIEWS.map((v) => (
             <button

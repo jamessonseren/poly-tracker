@@ -175,6 +175,13 @@ a:hover {
   margin-bottom: 0;
 }
 
+.page-head-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 .mode-filter {
   display: inline-flex;
   gap: 4px;

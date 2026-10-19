@@ -1,0 +1,4478 @@
+{
+  "generatedAt": "2026-10-19T06:50:15.585Z",
+  "days": 30,
+  "slipCents": 1,
+  "maxBuyPrice": 0.9,
+  "pregameOnly": false,
+  "deferMs": 0,
+  "maxSlipCents": 5,
+  "wallets": {
+    "0xbf13934a1fec7d3211fc15c138d84ac2a691b91a": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 3989,
+          "resolved": 3824,
+          "perMonth": 4060.9521250226308,
+          "winRate": 0.49032426778242677,
+          "roi": {
+            "0": 0.1492998623034289,
+            "1": 0.10108670317009909,
+            "2": 0.06120343064974958,
+            "3": 0.026525794148473003,
+            "5": -0.032475652828968894
+          },
+          "ci": [
+            0.0477815751395366,
+            0.15900411745590298
+          ],
+          "breakeven": 3.850815132727803,
+          "medPrice": 0.4097547475,
+          "meanPrice": 0.4393070433513918,
+          "highPriceShare": 0.007019303083479569,
+          "takerShare": 1,
+          "inPlayShare": 0.12358987214840812,
+          "meanBurstImpact": 0,
+          "drawdown": 35.92305087393399,
+          "longestLossStreak": 10,
+          "topTradeShare": 0.013898789405851108,
+          "monthlyProfit": 410.5082620501458,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 842,
+              "win": 0.13064133016627077,
+              "roi": 0.04365801811215348
+            },
+            {
+              "band": "20-40¢",
+              "n": 849,
+              "win": 0.37220259128386335,
+              "roi": 0.25206270254535335
+            },
+            {
+              "band": "40-60¢",
+              "n": 931,
+              "win": 0.5209452201933404,
+              "roi": 0.07192622242469576
+            },
+            {
+              "band": "60-80¢",
+              "n": 797,
+              "win": 0.7377666248431619,
+              "roi": 0.04432689504677531
+            },
+            {
+              "band": "80-90¢",
+              "n": 377,
+              "win": 0.9257294429708223,
+              "roi": 0.08443524963135161
+            },
+            {
+              "band": "≥90¢",
+              "n": 28,
+              "win": 0.9642857142857143,
+              "roi": 0.05965463108320239
+            }
+          ],
+          "firstHalfRoi": 0.06700935833261625,
+          "secondHalfRoi": 0.13516404800758205
+        },
+        {
+          "minUsd": 100,
+          "entries": 690,
+          "resolved": 688,
+          "perMonth": 702.4459679783444,
+          "winRate": 0.5668604651162791,
+          "roi": {
+            "0": 0.04382254242280946,
+            "1": 0.021876848792113587,
+            "2": 0.001001473645424639,
+            "3": -0.018892630106038817,
+            "5": -0.0560410222418837
+          },
+          "ci": [
+            -0.057842635854573936,
+            0.10113673085537508
+          ],
+          "breakeven": 2.049220285289266,
+          "medPrice": 0.5639719185000001,
+          "meanPrice": 0.5356932061849272,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.17681159420289855,
+          "meanBurstImpact": 0,
+          "drawdown": 37.287314399248956,
+          "longestLossStreak": 8,
+          "topTradeShare": 0.01326597795707044,
+          "monthlyProfit": 15.367304226092102,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 23,
+              "win": 0.08695652173913043,
+              "roi": -0.5612578223890093
+            },
+            {
+              "band": "20-40¢",
+              "n": 169,
+              "win": 0.33727810650887574,
+              "roi": 0.0841386068973213
+            },
+            {
+              "band": "40-60¢",
+              "n": 197,
+              "win": 0.49746192893401014,
+              "roi": -0.047007706253798034
+            },
+            {
+              "band": "60-80¢",
+              "n": 255,
+              "win": 0.7607843137254902,
+              "roi": 0.08164246544994931
+            },
+            {
+              "band": "80-90¢",
+              "n": 44,
+              "win": 0.8863636363636364,
+              "roi": 0.049601517284890886
+            }
+          ],
+          "firstHalfRoi": 0.12961125265636894,
+          "secondHalfRoi": -0.08585755507214182
+        },
+        {
+          "minUsd": 250,
+          "entries": 81,
+          "resolved": 81,
+          "perMonth": 82.46104841484912,
+          "winRate": 0.5061728395061729,
+          "roi": {
+            "0": -0.03891342378382532,
+            "1": -0.05964638682195539,
+            "2": -0.07931598159988264,
+            "3": -0.09801876744530919,
+            "5": -0.13284722926234932
+          },
+          "ci": [
+            -0.2890077399081051,
+            0.17843596771390952
+          ],
+          "breakeven": 0,
+          "medPrice": 0.5398276614,
+          "meanPrice": 0.5206592514234568,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.19753086419753085,
+          "meanBurstImpact": 0,
+          "drawdown": 17.67531055440911,
+          "longestLossStreak": 5,
+          "topTradeShare": 0.11197869786790482,
+          "monthlyProfit": -4.918503591496082,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1,
+              "win": 1,
+              "roi": 3.9381388116795106
+            },
+            {
+              "band": "20-40¢",
+              "n": 16,
+              "win": 0.1875,
+              "roi": -0.361228627027251
+            },
+            {
+              "band": "40-60¢",
+              "n": 36,
+              "win": 0.4444444444444444,
+              "roi": -0.16526562396963612
+            },
+            {
+              "band": "60-80¢",
+              "n": 27,
+              "win": 0.7407407407407407,
+              "roi": 0.10314107920057163
+            },
+            {
+              "band": "80-90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.17491521266958454
+            }
+          ],
+          "firstHalfRoi": 0.15119682825124509,
+          "secondHalfRoi": -0.2653470844543461
+        },
+        {
+          "minUsd": 500,
+          "entries": 5,
+          "resolved": 5,
+          "perMonth": 5.090188173756118,
+          "winRate": 0.6,
+          "roi": {
+            "0": 0.019494239567684347,
+            "1": 0.0022226201499558227,
+            "2": -0.014466383466438203,
+            "3": -0.030602076934081523,
+            "5": -0.061321161400716216
+          },
+          "ci": [
+            -0.7184169372617717,
+            0.7228621775616834
+          ],
+          "breakeven": 1.131227697169379,
+          "medPrice": 0.5278689406,
+          "meanPrice": 0.5197079702,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 2,
+          "longestLossStreak": 2,
+          "topTradeShare": 0.44001581284530444,
+          "monthlyProfit": 0.01131355480205718,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 3,
+              "win": 0.6666666666666666,
+              "roi": 0.20106592901954579
+            },
+            {
+              "band": "60-80¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.40791531369114153
+            }
+          ],
+          "firstHalfRoi": 0.8015988935293187,
+          "secondHalfRoi": -0.5306948954362861
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.5710704437202306,
+        "medHoldHours": 25.225833333333334
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 9.999999999999998,
+        "mean": 9.7,
+        "n": 5
+      },
+      "truncated": false,
+      "fills": 15172,
+      "spanDays": 29.900662766203705,
+      "firstFillAt": 1789809064000,
+      "lastFillAt": 1792390304000,
+      "defer": {}
+    },
+    "0x8fbd7cf5f806f563080864694415829f7229a959": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 3114,
+          "resolved": 3114,
+          "perMonth": 3659.99760677935,
+          "winRate": 0.5218368657675017,
+          "roi": {
+            "0": 0.256333752168081,
+            "1": 0.21216662422629698,
+            "2": 0.17247992341596932,
+            "3": 0.13641048150009585,
+            "5": 0.07282078470395403
+          },
+          "ci": [
+            0.15508188588276417,
+            0.2718401635986953
+          ],
+          "breakeven": 7.723363552122464,
+          "medPrice": 0.4,
+          "meanPrice": 0.4424189724232796,
+          "highPriceShare": 0,
+          "takerShare": 0.6570327552986512,
+          "inPlayShare": 0.224791265253693,
+          "meanBurstImpact": 0,
+          "drawdown": 22.584790681537143,
+          "longestLossStreak": 11,
+          "topTradeShare": 0.007287883133604249,
+          "monthlyProfit": 776.5293369067006,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 539,
+              "win": 0.22448979591836735,
+              "roi": 0.5201808430957695
+            },
+            {
+              "band": "20-40¢",
+              "n": 952,
+              "win": 0.35189075630252103,
+              "roi": 0.1860400423230329
+            },
+            {
+              "band": "40-60¢",
+              "n": 703,
+              "win": 0.5647226173541963,
+              "roi": 0.11688522663514285
+            },
+            {
+              "band": "60-80¢",
+              "n": 674,
+              "win": 0.8011869436201781,
+              "roi": 0.1370330142904802
+            },
+            {
+              "band": "80-90¢",
+              "n": 246,
+              "win": 0.943089430894309,
+              "roi": 0.11653946001728697
+            }
+          ],
+          "firstHalfRoi": 0.18124193265364252,
+          "secondHalfRoi": 0.2430913157989515
+        },
+        {
+          "minUsd": 100,
+          "entries": 253,
+          "resolved": 253,
+          "perMonth": 297.36011384559265,
+          "winRate": 0.6442687747035574,
+          "roi": {
+            "0": 0.1435829177507085,
+            "1": 0.12022841581344226,
+            "2": 0.09807140676503519,
+            "3": 0.0769916820837931,
+            "5": 0.03767733311095112
+          },
+          "ci": [
+            -0.0023375941478566945,
+            0.25703965615557195
+          ],
+          "breakeven": 7.095425453394455,
+          "medPrice": 0.62,
+          "meanPrice": 0.5741877251454547,
+          "highPriceShare": 0,
+          "takerShare": 0.8972332015810277,
+          "inPlayShare": 0.22134387351778656,
+          "meanBurstImpact": -0.00032533505335968245,
+          "drawdown": 14.228160358197997,
+          "longestLossStreak": 9,
+          "topTradeShare": 0.05019276264336421,
+          "monthlyProfit": 35.751135413760444,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 6,
+              "win": 0.16666666666666666,
+              "roi": 0.17401691856574417
+            },
+            {
+              "band": "20-40¢",
+              "n": 37,
+              "win": 0.35135135135135137,
+              "roi": 0.1471120626286249
+            },
+            {
+              "band": "40-60¢",
+              "n": 75,
+              "win": 0.6,
+              "roi": 0.16607991431908886
+            },
+            {
+              "band": "60-80¢",
+              "n": 124,
+              "win": 0.7580645161290323,
+              "roi": 0.08567118977401048
+            },
+            {
+              "band": "80-90¢",
+              "n": 11,
+              "win": 0.9090909090909091,
+              "roi": 0.07739275147621315
+            }
+          ],
+          "firstHalfRoi": 0.1825669985650407,
+          "secondHalfRoi": 0.05838068804413985
+        },
+        {
+          "minUsd": 250,
+          "entries": 8,
+          "resolved": 8,
+          "perMonth": 9.40269134689621,
+          "winRate": 0.375,
+          "roi": {
+            "0": -0.42947264119599626,
+            "1": -0.4380951186175549,
+            "2": -0.4464587013929938,
+            "3": -0.45457497076020326,
+            "5": -0.4701085150178102
+          },
+          "ci": [
+            -0.830269164592891,
+            0.11210285848998727
+          ],
+          "breakeven": 0,
+          "medPrice": 0.6744707816,
+          "meanPrice": 0.6176323013625,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.5,
+          "meanBurstImpact": 0,
+          "drawdown": 3.9562628663965347,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.4587162499939763,
+          "monthlyProfit": -4.119273180942752,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 2,
+              "win": 0.5,
+              "roi": -0.15705477482670327
+            },
+            {
+              "band": "60-80¢",
+              "n": 5,
+              "win": 0.4,
+              "roi": -0.43813027985740655
+            }
+          ],
+          "firstHalfRoi": -0.2976628498217581,
+          "secondHalfRoi": -0.5785273874133516
+        },
+        {
+          "minUsd": 500,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.34446227929373996,
+        "medHoldHours": 41.05180555555555
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 0,
+        "mean": 0,
+        "n": 0
+      },
+      "truncated": false,
+      "fills": 14723,
+      "spanDays": 25.89896775462963,
+      "firstFillAt": 1790154821000,
+      "lastFillAt": 1791978130000,
+      "defer": {}
+    },
+    "0x95d381e71dba6f1c3199fd9bc040383d6fae6eff": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 2201,
+          "resolved": 2105,
+          "perMonth": 2233.287562758132,
+          "winRate": 0.5938242280285035,
+          "roi": {
+            "0": 0.08164445512633868,
+            "1": 0.05512325642833419,
+            "2": 0.030722790231836487,
+            "3": 0.008038330167171672,
+            "5": -0.03321042098686604
+          },
+          "ci": [
+            0.004529199639980074,
+            0.10501703931540725
+          ],
+          "breakeven": 3.371031283427328,
+          "medPrice": 0.568237623,
+          "meanPrice": 0.5547060510857782,
+          "highPriceShare": 0.019536574284416176,
+          "takerShare": 0.6815084052703316,
+          "inPlayShare": 0.5642889595638346,
+          "meanBurstImpact": 0,
+          "drawdown": 31.484392546574725,
+          "longestLossStreak": 6,
+          "topTradeShare": 0.016133996676966154,
+          "monthlyProfit": 123.10608300012599,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 183,
+              "win": 0.14207650273224043,
+              "roi": -0.007052261329692226
+            },
+            {
+              "band": "20-40¢",
+              "n": 382,
+              "win": 0.36649214659685864,
+              "roi": 0.1421371666741262
+            },
+            {
+              "band": "40-60¢",
+              "n": 556,
+              "win": 0.5251798561151079,
+              "roi": 0.044666810418795784
+            },
+            {
+              "band": "60-80¢",
+              "n": 557,
+              "win": 0.7271095152603232,
+              "roi": 0.030336190322567014
+            },
+            {
+              "band": "80-90¢",
+              "n": 384,
+              "win": 0.9088541666666666,
+              "roi": 0.05869368378827867
+            },
+            {
+              "band": "≥90¢",
+              "n": 43,
+              "win": 0.8837209302325582,
+              "roi": -0.02887809864554063
+            }
+          ],
+          "firstHalfRoi": 0.08438738389851838,
+          "secondHalfRoi": 0.025886920152328807
+        },
+        {
+          "minUsd": 100,
+          "entries": 679,
+          "resolved": 638,
+          "perMonth": 688.9605884201598,
+          "winRate": 0.6849529780564263,
+          "roi": {
+            "0": 0.04119191046050037,
+            "1": 0.024401363911788827,
+            "2": 0.008190535850809222,
+            "3": -0.007472775020347702,
+            "5": -0.03727320635036005
+          },
+          "ci": [
+            -0.0354117692834648,
+            0.08715774382292811
+          ],
+          "breakeven": 2.518672079509088,
+          "medPrice": 0.6831089779,
+          "meanPrice": 0.6551406386848305,
+          "highPriceShare": 0.01914580265095729,
+          "takerShare": 0.7304860088365243,
+          "inPlayShare": 0.6362297496318114,
+          "meanBurstImpact": 0.00003709735154639162,
+          "drawdown": 13.292048334633972,
+          "longestLossStreak": 6,
+          "topTradeShare": 0.010284630683846689,
+          "monthlyProfit": 16.81157803892048,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 2,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "20-40¢",
+              "n": 54,
+              "win": 0.3148148148148148,
+              "roi": -0.11761802072268217
+            },
+            {
+              "band": "40-60¢",
+              "n": 176,
+              "win": 0.5568181818181818,
+              "roi": 0.08183483715555627
+            },
+            {
+              "band": "60-80¢",
+              "n": 236,
+              "win": 0.7203389830508474,
+              "roi": 0.011738149466214907
+            },
+            {
+              "band": "80-90¢",
+              "n": 157,
+              "win": 0.8980891719745223,
+              "roi": 0.04877959613649319
+            },
+            {
+              "band": "≥90¢",
+              "n": 13,
+              "win": 0.8461538461538461,
+              "roi": -0.0701606086221472
+            }
+          ],
+          "firstHalfRoi": 0.022703177087869994,
+          "secondHalfRoi": 0.026099550735707733
+        },
+        {
+          "minUsd": 250,
+          "entries": 29,
+          "resolved": 25,
+          "perMonth": 29.425415411170302,
+          "winRate": 0.8,
+          "roi": {
+            "0": 0.06519360276654593,
+            "1": 0.050893103757556624,
+            "2": 0.03698054215889992,
+            "3": 0.02343994582638759,
+            "5": -0.002584863039016154
+          },
+          "ci": [
+            -0.17262374642687767,
+            0.2546891282559147
+          ],
+          "breakeven": 4.796593989772191,
+          "medPrice": 0.7380574832,
+          "meanPrice": 0.7217884039379309,
+          "highPriceShare": 0,
+          "takerShare": 0.9310344827586207,
+          "inPlayShare": 0.4482758620689655,
+          "meanBurstImpact": 0,
+          "drawdown": 1.557840211258343,
+          "longestLossStreak": 1,
+          "topTradeShare": 0.1388407617099144,
+          "monthlyProfit": 1.4975507196298958,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 3,
+              "win": 0.6666666666666666,
+              "roi": 0.18093066133803215
+            },
+            {
+              "band": "60-80¢",
+              "n": 11,
+              "win": 0.7272727272727273,
+              "roi": 0.0023414001617962517
+            },
+            {
+              "band": "80-90¢",
+              "n": 10,
+              "win": 1,
+              "roi": 0.17037802081450598
+            }
+          ],
+          "firstHalfRoi": 0.07385117167737942,
+          "secondHalfRoi": 0.029701041062335544
+        },
+        {
+          "minUsd": 500,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.6023702492848386,
+        "medHoldHours": 16.702222222222222
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 0,
+        "mean": 0,
+        "n": 0
+      },
+      "truncated": false,
+      "fills": 10098,
+      "spanDays": 29.999916319444445,
+      "firstFillAt": 1789800507000,
+      "lastFillAt": 1792391867000,
+      "defer": {}
+    },
+    "0x331bf91c132af9d921e1908ca0979363fc47193f": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 393,
+          "resolved": 374,
+          "perMonth": 398.764,
+          "winRate": 0.23796791443850268,
+          "roi": {
+            "0": 0.11854608375131069,
+            "1": -0.09757124937739052,
+            "2": -0.20000393089029342,
+            "3": -0.26707530749246455,
+            "5": -0.3562906807840618
+          },
+          "ci": [
+            -0.4054397116597837,
+            0.2999921758097549
+          ],
+          "breakeven": 0.42160652610618854,
+          "medPrice": 0.06,
+          "meanPrice": 0.201061909635878,
+          "highPriceShare": 0.005089058524173028,
+          "takerShare": 0.5674300254452926,
+          "inPlayShare": 0.6870229007633588,
+          "meanBurstImpact": 0,
+          "drawdown": 109.59223185451842,
+          "longestLossStreak": 20,
+          "topTradeShare": 0.19907282675684854,
+          "monthlyProfit": -38.90790168672576,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 269,
+              "win": 0.05204460966542751,
+              "roi": -0.25876759913482933
+            },
+            {
+              "band": "20-40¢",
+              "n": 35,
+              "win": 0.42857142857142855,
+              "roi": 0.34444376705529567
+            },
+            {
+              "band": "40-60¢",
+              "n": 23,
+              "win": 0.8260869565217391,
+              "roi": 0.6036213352144049
+            },
+            {
+              "band": "60-80¢",
+              "n": 32,
+              "win": 0.84375,
+              "roi": 0.19450866159205318
+            },
+            {
+              "band": "80-90¢",
+              "n": 13,
+              "win": 0.9230769230769231,
+              "roi": 0.05814884419311446
+            },
+            {
+              "band": "≥90¢",
+              "n": 2,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": -0.03788492840489429,
+          "secondHalfRoi": -0.15725757034988674
+        },
+        {
+          "minUsd": 100,
+          "entries": 62,
+          "resolved": 53,
+          "perMonth": 62.90933333333334,
+          "winRate": 0.7358490566037735,
+          "roi": {
+            "0": 0.4614869232966926,
+            "1": 0.42564474925482604,
+            "2": 0.3919957028192128,
+            "3": 0.3603011838806111,
+            "5": 0.30200369848927294
+          },
+          "ci": [
+            0.11117734584676647,
+            0.7513325991202372
+          ],
+          "breakeven": 20.85840184574863,
+          "medPrice": 0.57971517165,
+          "meanPrice": 0.5668015587903228,
+          "highPriceShare": 0.016129032258064516,
+          "takerShare": 0.8548387096774194,
+          "inPlayShare": 0.4032258064516129,
+          "meanBurstImpact": 0.001617708806451613,
+          "drawdown": 3,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.13090227397871537,
+          "monthlyProfit": 26.77702741245494,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 5,
+              "win": 0.2,
+              "roi": 0.1571357423367054
+            },
+            {
+              "band": "20-40¢",
+              "n": 12,
+              "win": 0.6666666666666666,
+              "roi": 1.0088054678265312
+            },
+            {
+              "band": "40-60¢",
+              "n": 12,
+              "win": 0.8333333333333334,
+              "roi": 0.6668365167912033
+            },
+            {
+              "band": "60-80¢",
+              "n": 14,
+              "win": 0.7857142857142857,
+              "roi": 0.10301118706897458
+            },
+            {
+              "band": "80-90¢",
+              "n": 9,
+              "win": 0.8888888888888888,
+              "roi": 0.013859051726965296
+            },
+            {
+              "band": "≥90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": 0.12239208702243967,
+          "secondHalfRoi": 0.7176658314045312
+        },
+        {
+          "minUsd": 250,
+          "entries": 18,
+          "resolved": 14,
+          "perMonth": 18.264,
+          "winRate": 0.7857142857142857,
+          "roi": {
+            "0": 0.11187873927202456,
+            "1": 0.09508870417676253,
+            "2": 0.07884505132097228,
+            "3": 0.06311909655058731,
+            "5": 0.033115995469461014
+          },
+          "ci": [
+            -0.2681091597732394,
+            0.4349847960799819
+          ],
+          "breakeven": 7.3587969929121755,
+          "medPrice": 0.8088863364500001,
+          "meanPrice": 0.7328350587833333,
+          "highPriceShare": 0.05555555555555555,
+          "takerShare": 0.7777777777777778,
+          "inPlayShare": 0.2777777777777778,
+          "meanBurstImpact": 0.0005030605222222219,
+          "drawdown": 3,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.33447362156631877,
+          "monthlyProfit": 1.7367000930843908,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 1,
+              "roi": 1.4486861502836579
+            },
+            {
+              "band": "40-60¢",
+              "n": 2,
+              "win": 0.5,
+              "roi": -0.09363317672602878
+            },
+            {
+              "band": "60-80¢",
+              "n": 4,
+              "win": 0.75,
+              "roi": 0.07297459334024242
+            },
+            {
+              "band": "80-90¢",
+              "n": 6,
+              "win": 0.8333333333333334,
+              "roi": -0.053496235103165556
+            },
+            {
+              "band": "≥90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": -0.15906490381315602,
+          "secondHalfRoi": 0.3492423121666811
+        },
+        {
+          "minUsd": 500,
+          "entries": 2,
+          "resolved": 1,
+          "perMonth": 2.029333333333333,
+          "winRate": 1,
+          "roi": {
+            "0": 0.13636363636363646,
+            "1": 0.12359550561797761,
+            "2": 0.11111111111111116,
+            "3": 0.09890109890109877,
+            "5": 0.07526881720430101
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 24.999999999977263,
+          "medPrice": 0.61847963715,
+          "meanPrice": 0.61847963715,
+          "highPriceShare": 0,
+          "takerShare": 0.5,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0.004527544699999997,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 1,
+          "monthlyProfit": 0.2508164794007492,
+          "byPrice": [
+            {
+              "band": "80-90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.12359550561797761
+            }
+          ],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0.12359550561797761
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.2158273381294964,
+        "medHoldHours": 3.931111111111111
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 14.499999999999998,
+        "mean": 14.499999999999998,
+        "n": 2
+      },
+      "truncated": false,
+      "fills": 3762,
+      "spanDays": 30,
+      "firstFillAt": 1789800481000,
+      "lastFillAt": 1792375214000,
+      "defer": {}
+    },
+    "0x6297b93ea37ff92a57fd636410f3b71ebf74517e": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 219,
+          "resolved": 217,
+          "perMonth": 222.60238618659713,
+          "winRate": 0.11059907834101383,
+          "roi": {
+            "0": 0.4206786273297027,
+            "1": 0.1328222398625899,
+            "2": -0.03626365527138231,
+            "3": -0.15160460219717015,
+            "5": -0.30385029137818825
+          },
+          "ci": [
+            -0.40701689548384035,
+            0.7485504272005421
+          ],
+          "breakeven": 1.7468902140535647,
+          "medPrice": 0.05,
+          "meanPrice": 0.08421188318949772,
+          "highPriceShare": 0,
+          "takerShare": 0.4337899543378995,
+          "inPlayShare": 0.8036529680365296,
+          "meanBurstImpact": 0,
+          "drawdown": 86.2307174819719,
+          "longestLossStreak": 47,
+          "topTradeShare": 0.1457622383321094,
+          "monthlyProfit": 29.566547532061072,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 193,
+              "win": 0.07253886010362694,
+              "roi": 0.09581170269495114
+            },
+            {
+              "band": "20-40¢",
+              "n": 21,
+              "win": 0.38095238095238093,
+              "roi": 0.4931104799114981
+            },
+            {
+              "band": "40-60¢",
+              "n": 2,
+              "win": 0.5,
+              "roi": -0.07407407407407418
+            },
+            {
+              "band": "80-90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.12359550006312325
+            }
+          ],
+          "firstHalfRoi": 0.4177164226985021,
+          "secondHalfRoi": -0.14945823487391033
+        },
+        {
+          "minUsd": 100,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 250,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 500,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.22272727272727272,
+        "medHoldHours": 6.754722222222222
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 0,
+        "mean": 0,
+        "n": 0
+      },
+      "truncated": false,
+      "fills": 1148,
+      "spanDays": 29.94738787037037,
+      "firstFillAt": 1789805049000,
+      "lastFillAt": 1792379711000,
+      "defer": {}
+    },
+    "0xb40e89677d59665d5188541ad860450a6e2a7cc9": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 9384,
+          "resolved": 9208,
+          "perMonth": 9521.632000000001,
+          "winRate": 0.4915291051259774,
+          "roi": {
+            "0": -0.003318069899393109,
+            "1": -0.038579300930206256,
+            "2": -0.0684600498449853,
+            "3": -0.09482905727070147,
+            "5": -0.14037388649328275
+          },
+          "ci": [
+            -0.06917464477947435,
+            -0.008930797059052874
+          ],
+          "breakeven": 0,
+          "medPrice": 0.48,
+          "meanPrice": 0.4828423185696842,
+          "highPriceShare": 0.019927536231884056,
+          "takerShare": 0.2317774936061381,
+          "inPlayShare": 0.4157075873827792,
+          "meanBurstImpact": 0,
+          "drawdown": 376.3122579379568,
+          "longestLossStreak": 18,
+          "topTradeShare": 0.007738525990415509,
+          "monthlyProfit": -367.3379062746817,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1706,
+              "win": 0.0984759671746776,
+              "roi": -0.17924900439673475
+            },
+            {
+              "band": "20-40¢",
+              "n": 1943,
+              "win": 0.305712815234174,
+              "roi": -0.01638500965728624
+            },
+            {
+              "band": "40-60¢",
+              "n": 2048,
+              "win": 0.4951171875,
+              "roi": -0.015912195906186935
+            },
+            {
+              "band": "60-80¢",
+              "n": 1925,
+              "win": 0.6987012987012987,
+              "roi": -0.00921123137824513
+            },
+            {
+              "band": "80-90¢",
+              "n": 1401,
+              "win": 0.8772305496074233,
+              "roi": 0.017351803363310412
+            },
+            {
+              "band": "≥90¢",
+              "n": 185,
+              "win": 0.9513513513513514,
+              "roi": 0.04544104544104514
+            }
+          ],
+          "firstHalfRoi": -0.05027103468563109,
+          "secondHalfRoi": -0.02688756717478117
+        },
+        {
+          "minUsd": 100,
+          "entries": 253,
+          "resolved": 246,
+          "perMonth": 256.71066666666667,
+          "winRate": 0.6910569105691057,
+          "roi": {
+            "0": -0.011660416842373992,
+            "1": -0.026889411064718236,
+            "2": -0.0415985010297216,
+            "3": -0.05581765362350114,
+            "5": -0.0828934500281603
+          },
+          "ci": [
+            -0.11903212011191265,
+            0.06943335266813024
+          ],
+          "breakeven": 0,
+          "medPrice": 0.73,
+          "meanPrice": 0.6832618634905138,
+          "highPriceShare": 0.07114624505928854,
+          "takerShare": 0.43478260869565216,
+          "inPlayShare": 0.47035573122529645,
+          "meanBurstImpact": -0.004588933441897231,
+          "drawdown": 12.15595426345059,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.037060183588718355,
+          "monthlyProfit": -6.902798640697862,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 4,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "20-40¢",
+              "n": 23,
+              "win": 0.21739130434782608,
+              "roi": -0.3152086547526941
+            },
+            {
+              "band": "40-60¢",
+              "n": 43,
+              "win": 0.6046511627906976,
+              "roi": 0.17530839918438265
+            },
+            {
+              "band": "60-80¢",
+              "n": 85,
+              "win": 0.6823529411764706,
+              "roi": -0.053042932154876224
+            },
+            {
+              "band": "80-90¢",
+              "n": 73,
+              "win": 0.8904109589041096,
+              "roi": 0.027711978400133154
+            },
+            {
+              "band": "≥90¢",
+              "n": 18,
+              "win": 0.8888888888888888,
+              "roi": -0.023199023199023314
+            }
+          ],
+          "firstHalfRoi": 0.015515921029814552,
+          "secondHalfRoi": -0.06929474315925103
+        },
+        {
+          "minUsd": 250,
+          "entries": 61,
+          "resolved": 56,
+          "perMonth": 61.894666666666666,
+          "winRate": 0.6964285714285714,
+          "roi": {
+            "0": -0.04810467764558414,
+            "1": -0.0615820087732102,
+            "2": -0.07465955966779739,
+            "3": -0.08735610180011626,
+            "5": -0.11167515088191371
+          },
+          "ci": [
+            -0.2367687299129168,
+            0.10890829332436229
+          ],
+          "breakeven": 0,
+          "medPrice": 0.77,
+          "meanPrice": 0.6841516623934427,
+          "highPriceShare": 0.06557377049180328,
+          "takerShare": 0.3442622950819672,
+          "inPlayShare": 0.29508196721311475,
+          "meanBurstImpact": -0.003770491826229506,
+          "drawdown": 4.3652038382177425,
+          "longestLossStreak": 4,
+          "topTradeShare": 0.10190471949616942,
+          "monthlyProfit": -3.8115979056815874,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "20-40¢",
+              "n": 6,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 6,
+              "win": 0.6666666666666666,
+              "roi": 0.4359284867898485
+            },
+            {
+              "band": "60-80¢",
+              "n": 19,
+              "win": 0.8947368421052632,
+              "roi": 0.2164920221408215
+            },
+            {
+              "band": "80-90¢",
+              "n": 20,
+              "win": 0.75,
+              "roi": -0.12371075647088836
+            },
+            {
+              "band": "≥90¢",
+              "n": 4,
+              "win": 0.75,
+              "roi": -0.17582417582417592
+            }
+          ],
+          "firstHalfRoi": -0.0728162872428724,
+          "secondHalfRoi": -0.05034773030354801
+        },
+        {
+          "minUsd": 500,
+          "entries": 23,
+          "resolved": 18,
+          "perMonth": 23.337333333333337,
+          "winRate": 0.6111111111111112,
+          "roi": {
+            "0": -0.15016841623909766,
+            "1": -0.16225361768285665,
+            "2": -0.1739854748762576,
+            "3": -0.1853799711193172,
+            "5": -0.20721592057218927
+          },
+          "ci": [
+            -0.47271534659164705,
+            0.1569814083514067
+          ],
+          "breakeven": 0,
+          "medPrice": 0.701,
+          "meanPrice": 0.5944891915999998,
+          "highPriceShare": 0,
+          "takerShare": 0.21739130434782608,
+          "inPlayShare": 0.08695652173913043,
+          "meanBurstImpact": -0.022956525286956523,
+          "drawdown": 4.127756301092358,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.265559657470836,
+          "monthlyProfit": -3.786566760404054,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 3,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 3,
+              "win": 0.3333333333333333,
+              "roi": -0.30555555671296303
+            },
+            {
+              "band": "60-80¢",
+              "n": 5,
+              "win": 1,
+              "roi": 0.4157017032216374
+            },
+            {
+              "band": "80-90¢",
+              "n": 6,
+              "win": 0.8333333333333334,
+              "roi": -0.013734494043452875
+            }
+          ],
+          "firstHalfRoi": -0.15856480015304658,
+          "secondHalfRoi": -0.16594243521266672
+        },
+        {
+          "minUsd": 1000,
+          "entries": 10,
+          "resolved": 5,
+          "perMonth": 10.146666666666667,
+          "winRate": 1,
+          "roi": {
+            "0": 0.40236317253182785,
+            "1": 0.38267110348622174,
+            "2": 0.3635321813259583,
+            "3": 0.3449231247721162,
+            "5": 0.3092079089945758
+          },
+          "ci": [
+            0.23243016998223434,
+            0.5329120369902093
+          ],
+          "breakeven": 24.999999999977263,
+          "medPrice": 0.7300000003,
+          "meanPrice": 0.64774898008,
+          "highPriceShare": 0,
+          "takerShare": 0.5,
+          "inPlayShare": 0,
+          "meanBurstImpact": -0.0035762508100000007,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0.320328982367763,
+          "monthlyProfit": 3.8828361300401966,
+          "byPrice": [
+            {
+              "band": "60-80¢",
+              "n": 3,
+              "win": 1,
+              "roi": 0.5121684813310263
+            },
+            {
+              "band": "80-90¢",
+              "n": 2,
+              "win": 1,
+              "roi": 0.1884250367190149
+            }
+          ],
+          "firstHalfRoi": 0.1884250367190149,
+          "secondHalfRoi": 0.5121684813310263
+        },
+        {
+          "minUsd": 2000,
+          "entries": 6,
+          "resolved": 2,
+          "perMonth": 6.088000000000001,
+          "winRate": 1,
+          "roi": {
+            "0": 0.44769772243887507,
+            "1": 0.4264531428405496,
+            "2": 0.4058386017535215,
+            "3": 0.38582588803501683,
+            "5": 0.34750141501818743
+          },
+          "ci": [
+            0.18623962040332143,
+            0.6666666652777777
+          ],
+          "breakeven": 24.999999999977263,
+          "medPrice": 0.7764690836,
+          "meanPrice": 0.66569552805,
+          "highPriceShare": 0,
+          "takerShare": 0.6666666666666666,
+          "inPlayShare": 0,
+          "meanBurstImpact": -0.0026270846833333313,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0.781641167933711,
+          "monthlyProfit": 2.5962467336132664,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.6666666652777777
+            },
+            {
+              "band": "80-90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.18623962040332143
+            }
+          ],
+          "firstHalfRoi": 0.18623962040332143,
+          "secondHalfRoi": 0.6666666652777777
+        },
+        {
+          "minUsd": 5000,
+          "entries": 2,
+          "resolved": 0,
+          "perMonth": 2.029333333333333,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0.55527646535,
+          "meanPrice": 0.55527646535,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.000508646998982706,
+        "medHoldHours": 0.9558333333333333
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": -0.20000000000000018,
+        "mean": 0.8260869565217382,
+        "n": 23
+      },
+      "truncated": false,
+      "fills": 84150,
+      "spanDays": 30,
+      "firstFillAt": 1789800481000,
+      "lastFillAt": 1792392501000,
+      "defer": {}
+    },
+    "0x6011655c4afb76f36dd1b08a137a1ba73466b31e": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 94,
+          "resolved": 93,
+          "perMonth": 95.4710006419793,
+          "winRate": 0.978494623655914,
+          "roi": {
+            "0": 0.20046475062044947,
+            "1": 0.1856826336554099,
+            "2": 0.17126752908189086,
+            "3": 0.15720558681622995,
+            "5": 0.13008929157978577
+          },
+          "ci": [
+            0.13750703765048108,
+            0.23024179953338456
+          ],
+          "breakeven": 22.996148319157328,
+          "medPrice": 0.85062298285,
+          "meanPrice": 0.8232577637148933,
+          "highPriceShare": 0.02127659574468085,
+          "takerShare": 1,
+          "inPlayShare": 0.9787234042553191,
+          "meanBurstImpact": 0,
+          "drawdown": 1,
+          "longestLossStreak": 1,
+          "topTradeShare": 0.049862992197790175,
+          "monthlyProfit": 17.727306836920047,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 4,
+              "win": 1,
+              "roi": 0.8195238452409317
+            },
+            {
+              "band": "60-80¢",
+              "n": 18,
+              "win": 0.8888888888888888,
+              "roi": 0.17011862103738248
+            },
+            {
+              "band": "80-90¢",
+              "n": 69,
+              "win": 1,
+              "roi": 0.15551379960165673
+            },
+            {
+              "band": "≥90¢",
+              "n": 2,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": 0.2449083872967734,
+          "secondHalfRoi": 0.12771700243194786
+        },
+        {
+          "minUsd": 100,
+          "entries": 71,
+          "resolved": 70,
+          "perMonth": 72.11107495298437,
+          "winRate": 0.9714285714285714,
+          "roi": {
+            "0": 0.17184044886377747,
+            "1": 0.15776930903121952,
+            "2": 0.14403491746871358,
+            "3": 0.13062521282219472,
+            "5": 0.10473446194795526
+          },
+          "ci": [
+            0.10276892593326327,
+            0.20396503986457226
+          ],
+          "breakeven": 16.789394080751663,
+          "medPrice": 0.8515171409,
+          "meanPrice": 0.8314732745577464,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.971830985915493,
+          "meanBurstImpact": 0.0012087145056338035,
+          "drawdown": 1.239041498861777,
+          "longestLossStreak": 1,
+          "topTradeShare": 0.05249351617826496,
+          "monthlyProfit": 11.376914468830824,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.6847176366810104
+            },
+            {
+              "band": "60-80¢",
+              "n": 16,
+              "win": 0.875,
+              "roi": 0.15150689538006956
+            },
+            {
+              "band": "80-90¢",
+              "n": 53,
+              "win": 1,
+              "roi": 0.14971742772496693
+            }
+          ],
+          "firstHalfRoi": 0.20317176969421782,
+          "secondHalfRoi": 0.11236684836822133
+        },
+        {
+          "minUsd": 250,
+          "entries": 54,
+          "resolved": 54,
+          "perMonth": 54.84504292198811,
+          "winRate": 0.9629629629629629,
+          "roi": {
+            "0": 0.15858770129807276,
+            "1": 0.14469963345065434,
+            "2": 0.13114376829605254,
+            "3": 0.11790819426855889,
+            "5": 0.09235308950135769
+          },
+          "ci": [
+            0.07272666524321245,
+            0.20135219376254734
+          ],
+          "breakeven": 14.64379906387876,
+          "medPrice": 0.85370629545,
+          "meanPrice": 0.8319532642888889,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.9814814814814815,
+          "meanBurstImpact": 0.00158923573888889,
+          "drawdown": 1.4795341292422162,
+          "longestLossStreak": 1,
+          "topTradeShare": 0.06977103850756587,
+          "monthlyProfit": 7.936057607397084,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.6847176366810104
+            },
+            {
+              "band": "60-80¢",
+              "n": 11,
+              "win": 0.8181818181818182,
+              "roi": 0.08553356298326578
+            },
+            {
+              "band": "80-90¢",
+              "n": 42,
+              "win": 1,
+              "roi": 0.1473379375437714
+            }
+          ],
+          "firstHalfRoi": 0.20147175371842851,
+          "secondHalfRoi": 0.0879275131828801
+        },
+        {
+          "minUsd": 500,
+          "entries": 26,
+          "resolved": 26,
+          "perMonth": 26.406872517994273,
+          "winRate": 0.9230769230769231,
+          "roi": {
+            "0": 0.15199729810256765,
+            "1": 0.13761994826722748,
+            "2": 0.1236020175466291,
+            "3": 0.10992998825209571,
+            "5": 0.08357292377432565
+          },
+          "ci": [
+            -0.016983860299421893,
+            0.2566967589340798
+          ],
+          "breakeven": 12.339091218655085,
+          "medPrice": 0.8202637430499999,
+          "meanPrice": 0.8016327438961539,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.9615384615384616,
+          "meanBurstImpact": 0.003300720380769233,
+          "drawdown": 1.729280568958302,
+          "longestLossStreak": 1,
+          "topTradeShare": 0.12275064032093522,
+          "monthlyProfit": 3.634112429825643,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.6847176366810104
+            },
+            {
+              "band": "60-80¢",
+              "n": 9,
+              "win": 0.7777777777777778,
+              "roi": 0.04259469276391904
+            },
+            {
+              "band": "80-90¢",
+              "n": 16,
+              "win": 1,
+              "roi": 0.1568780489619769
+            }
+          ],
+          "firstHalfRoi": 0.24922422007817938,
+          "secondHalfRoi": 0.026015676456275443
+        },
+        {
+          "minUsd": 1000,
+          "entries": 7,
+          "resolved": 7,
+          "perMonth": 7.109542600998458,
+          "winRate": 0.8571428571428571,
+          "roi": {
+            "0": 0.08482878276986917,
+            "1": 0.07092055420869871,
+            "2": 0.057374728225139525,
+            "3": 0.044176884050736866,
+            "5": 0.018771299804242
+          },
+          "ci": [
+            -0.32698263792834087,
+            0.377008119558584
+          ],
+          "breakeven": 6.5447882755506726,
+          "medPrice": 0.8146424589,
+          "meanPrice": 0.7846987095857143,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.8571428571428571,
+          "meanBurstImpact": 0,
+          "drawdown": 1,
+          "longestLossStreak": 1,
+          "topTradeShare": 0.4575631910283778,
+          "monthlyProfit": 0.504212701433164,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.6847176366810104
+            },
+            {
+              "band": "60-80¢",
+              "n": 2,
+              "win": 0.5,
+              "roi": -0.3808416981327879
+            },
+            {
+              "band": "80-90¢",
+              "n": 4,
+              "win": 1,
+              "roi": 0.1433524097613641
+            }
+          ],
+          "firstHalfRoi": 0.34758076534990706,
+          "secondHalfRoi": -0.13657460414720757
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.9950678175092479,
+        "medHoldHours": 0.0016666666666666668
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 61.224999999999994,
+        "mean": 60.97115384615385,
+        "n": 26
+      },
+      "truncated": false,
+      "fills": 1905,
+      "spanDays": 29.970985752314814,
+      "firstFillAt": 1789803099000,
+      "lastFillAt": 1792378842000,
+      "defer": {}
+    },
+    "0x13f995ad154da3e078ac2a1dd923bf2b265dd352": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 35,
+          "resolved": 35,
+          "perMonth": 35.70341366569474,
+          "winRate": 0.2571428571428571,
+          "roi": {
+            "0": 75.85643275116573,
+            "1": 12.05229564693756,
+            "2": 6.719310781141107,
+            "3": 4.585668010407121,
+            "5": 2.6633288006656204
+          },
+          "ci": [
+            3.193609782672842,
+            22.480780225201375
+          ],
+          "breakeven": 22.132244922886457,
+          "medPrice": 0.008,
+          "meanPrice": 0.02612415127428572,
+          "highPriceShare": 0,
+          "takerShare": 0.7714285714285715,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 5,
+          "longestLossStreak": 5,
+          "topTradeShare": 0.2007659627855359,
+          "monthlyProfit": 430.3080971038637,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 34,
+              "win": 0.23529411764705882,
+              "roi": 12.32525280342124
+            },
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 1,
+              "roi": 2.771752326492458
+            }
+          ],
+          "firstHalfRoi": 19.053475935828878,
+          "secondHalfRoi": 5.440069818540206
+        },
+        {
+          "minUsd": 100,
+          "entries": 4,
+          "resolved": 4,
+          "perMonth": 4.080390133222256,
+          "winRate": 0.25,
+          "roi": {
+            "0": -0.6875,
+            "1": -0.691358024691358,
+            "2": -0.6951219512195121,
+            "3": -0.6987951807228916,
+            "5": -0.7058823529411765
+          },
+          "ci": [
+            -1,
+            -0.07407407407407413
+          ],
+          "breakeven": 0,
+          "medPrice": 0.07,
+          "meanPrice": 0.24300000000000002,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 3,
+          "longestLossStreak": 3,
+          "topTradeShare": 1,
+          "monthlyProfit": -2.821010462474646,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 3,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "80-90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.23456790123456783
+            }
+          ],
+          "firstHalfRoi": -1,
+          "secondHalfRoi": -0.3827160493827161
+        },
+        {
+          "minUsd": 250,
+          "entries": 1,
+          "resolved": 1,
+          "perMonth": 1.020097533305564,
+          "winRate": 1,
+          "roi": {
+            "0": 0.25,
+            "1": 0.23456790123456783,
+            "2": 0.2195121951219512,
+            "3": 0.20481927710843362,
+            "5": 0.17647058823529393
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 24.999999999977263,
+          "medPrice": 0.8,
+          "meanPrice": 0.8,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 1,
+          "monthlyProfit": 0.2392821374420458,
+          "byPrice": [
+            {
+              "band": "80-90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.23456790123456783
+            }
+          ],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0.23456790123456783
+        },
+        {
+          "minUsd": 500,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.2,
+        "medHoldHours": 2.6319444444444446
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 0,
+        "mean": 0,
+        "n": 0
+      },
+      "truncated": false,
+      "fills": 518,
+      "spanDays": 29.840283900462964,
+      "firstFillAt": 1789814392000,
+      "lastFillAt": 1790252236000,
+      "defer": {}
+    },
+    "0x9c95da0c1ec3394330998296582c2739cfa752db": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 648,
+          "resolved": 648,
+          "perMonth": 657.9441064786847,
+          "winRate": 0.3765432098765432,
+          "roi": {
+            "0": 0.39235865008124193,
+            "1": 0.31636078697591735,
+            "2": 0.25138369427994306,
+            "3": 0.19471258752012005,
+            "5": 0.09961087905171823
+          },
+          "ci": [
+            0.14619159498590334,
+            0.5021782931331964
+          ],
+          "breakeven": 7.638382588243076,
+          "medPrice": 0.245,
+          "meanPrice": 0.28677799246851865,
+          "highPriceShare": 0,
+          "takerShare": 0.9058641975308642,
+          "inPlayShare": 0.13425925925925927,
+          "meanBurstImpact": 0,
+          "drawdown": 26.18122718122717,
+          "longestLossStreak": 16,
+          "topTradeShare": 0.025725157010926883,
+          "monthlyProfit": 208.14771531176345,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 245,
+              "win": 0.17959183673469387,
+              "roi": 0.4021035588744984
+            },
+            {
+              "band": "20-40¢",
+              "n": 261,
+              "win": 0.3831417624521073,
+              "roi": 0.29241726315290195
+            },
+            {
+              "band": "40-60¢",
+              "n": 82,
+              "win": 0.5975609756097561,
+              "roi": 0.22004739334660256
+            },
+            {
+              "band": "60-80¢",
+              "n": 58,
+              "win": 0.8448275862068966,
+              "roi": 0.20142416738913277
+            },
+            {
+              "band": "80-90¢",
+              "n": 2,
+              "win": 1,
+              "roi": 0.2195121951219512
+            }
+          ],
+          "firstHalfRoi": 0.3107138516391463,
+          "secondHalfRoi": 0.32200772231268865
+        },
+        {
+          "minUsd": 100,
+          "entries": 8,
+          "resolved": 8,
+          "perMonth": 8.122766746650429,
+          "winRate": 0.25,
+          "roi": {
+            "0": -0.34677419354838707,
+            "1": -0.3642769607843137,
+            "2": -0.3808275058275058,
+            "3": -0.39650388457269703,
+            "5": -0.4255050505050505
+          },
+          "ci": [
+            -1,
+            0.4169730392156863
+          ],
+          "breakeven": 0,
+          "medPrice": 0.29000000000000004,
+          "meanPrice": 0.2875,
+          "highPriceShare": 0,
+          "takerShare": 0.75,
+          "inPlayShare": 0.125,
+          "meanBurstImpact": 0.0355783598125,
+          "drawdown": 5.03921568627451,
+          "longestLossStreak": 4,
+          "topTradeShare": 0.6886417791898332,
+          "monthlyProfit": -2.9589367836297056,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "20-40¢",
+              "n": 6,
+              "win": 0.16666666666666666,
+              "roi": -0.4791666666666667
+            },
+            {
+              "band": "40-60¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.9607843137254901
+            }
+          ],
+          "firstHalfRoi": -0.5098039215686274,
+          "secondHalfRoi": -0.21875
+        },
+        {
+          "minUsd": 250,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 500,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.2006172839506173,
+        "medHoldHours": 43.744166666666665
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 0,
+        "mean": 0,
+        "n": 0
+      },
+      "truncated": false,
+      "fills": 2957,
+      "spanDays": 29.979932650462963,
+      "firstFillAt": 1789802328000,
+      "lastFillAt": 1790153777000,
+      "defer": {}
+    },
+    "0x9506e646497107cabf2d5b941a8e6a60d0db1c4f": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 1230,
+          "resolved": 1225,
+          "perMonth": 1248.3542958300293,
+          "winRate": 0.506938775510204,
+          "roi": {
+            "0": 0.06274611072537736,
+            "1": 0.018939495206836496,
+            "2": -0.013870808132360612,
+            "3": -0.041599292472595056,
+            "5": -0.08864247305999942
+          },
+          "ci": [
+            -0.06607459172871614,
+            0.11440867412160888
+          ],
+          "breakeven": 1.5521228928491837,
+          "medPrice": 0.49835288315000004,
+          "meanPrice": 0.4876349282810571,
+          "highPriceShare": 0.0024390243902439024,
+          "takerShare": 1,
+          "inPlayShare": 0.9959349593495935,
+          "meanBurstImpact": 0,
+          "drawdown": 69.43737311932912,
+          "longestLossStreak": 21,
+          "topTradeShare": 0.055887610646623294,
+          "monthlyProfit": 23.643200202306588,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 131,
+              "win": 0.11450381679389313,
+              "roi": 0.024761824493628452
+            },
+            {
+              "band": "20-40¢",
+              "n": 349,
+              "win": 0.31805157593123207,
+              "roi": 0.027896092258203588
+            },
+            {
+              "band": "40-60¢",
+              "n": 308,
+              "win": 0.5097402597402597,
+              "roi": -0.01904618257371347
+            },
+            {
+              "band": "60-80¢",
+              "n": 321,
+              "win": 0.719626168224299,
+              "roi": 0.020051439923045766
+            },
+            {
+              "band": "80-90¢",
+              "n": 113,
+              "win": 0.9203539823008849,
+              "roi": 0.0827819039141518
+            },
+            {
+              "band": "≥90¢",
+              "n": 3,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": 0.047024505182743495,
+          "secondHalfRoi": -0.009099699092111318
+        },
+        {
+          "minUsd": 100,
+          "entries": 766,
+          "resolved": 766,
+          "perMonth": 777.430398866506,
+          "winRate": 0.5822454308093995,
+          "roi": {
+            "0": 0.01819131288240776,
+            "1": -0.001625786464909459,
+            "2": -0.02057248394721814,
+            "3": -0.03871298185701624,
+            "5": -0.07279870813276584
+          },
+          "ci": [
+            -0.07092276474721826,
+            0.0655159847371638
+          ],
+          "breakeven": 0.916227135940062,
+          "medPrice": 0.5892953097,
+          "meanPrice": 0.5703257555195824,
+          "highPriceShare": 0.0013054830287206266,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 38.83664465654561,
+          "longestLossStreak": 15,
+          "topTradeShare": 0.011856538298510248,
+          "monthlyProfit": -1.2639358198863275,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 8,
+              "win": 0.125,
+              "roi": -0.4025841641604124
+            },
+            {
+              "band": "20-40¢",
+              "n": 156,
+              "win": 0.3269230769230769,
+              "roi": 0.00938091263586355
+            },
+            {
+              "band": "40-60¢",
+              "n": 245,
+              "win": 0.5020408163265306,
+              "roi": -0.026318046513934355
+            },
+            {
+              "band": "60-80¢",
+              "n": 268,
+              "win": 0.7201492537313433,
+              "roi": 0.017741917073452063
+            },
+            {
+              "band": "80-90¢",
+              "n": 88,
+              "win": 0.875,
+              "roi": 0.02393278444654094
+            },
+            {
+              "band": "≥90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": 0.07200937541373927,
+          "secondHalfRoi": -0.07526094834355822
+        },
+        {
+          "minUsd": 250,
+          "entries": 387,
+          "resolved": 387,
+          "perMonth": 392.77488820017993,
+          "winRate": 0.6304909560723514,
+          "roi": {
+            "0": -0.004866420036043876,
+            "1": -0.0213913399603498,
+            "2": -0.03732838008830026,
+            "3": -0.05271187257981285,
+            "5": -0.08194100907570234
+          },
+          "ci": [
+            -0.10546832864503114,
+            0.06528541538461873
+          ],
+          "breakeven": 0,
+          "medPrice": 0.6396953967,
+          "meanPrice": 0.6286413063963824,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 19.265162214682196,
+          "longestLossStreak": 6,
+          "topTradeShare": 0.0249652822512091,
+          "monthlyProfit": -8.401981161378433,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 28,
+              "win": 0.2857142857142857,
+              "roi": -0.17889474440681102
+            },
+            {
+              "band": "40-60¢",
+              "n": 133,
+              "win": 0.5112781954887218,
+              "roi": -0.026026039126217034
+            },
+            {
+              "band": "60-80¢",
+              "n": 173,
+              "win": 0.6994219653179191,
+              "roi": -0.009704708303155004
+            },
+            {
+              "band": "80-90¢",
+              "n": 53,
+              "win": 0.8867924528301887,
+              "roi": 0.035301547527698464
+            }
+          ],
+          "firstHalfRoi": -0.0469338623347635,
+          "secondHalfRoi": 0.004019519927597851
+        },
+        {
+          "minUsd": 500,
+          "entries": 140,
+          "resolved": 140,
+          "perMonth": 142.08910684244233,
+          "winRate": 0.7142857142857143,
+          "roi": {
+            "0": 0.06698640306381717,
+            "1": 0.050091414928022666,
+            "2": 0.033790706614813974,
+            "3": 0.018047395034321383,
+            "5": -0.011896691762129338
+          },
+          "ci": [
+            -0.07442536151319251,
+            0.17131494678112413
+          ],
+          "breakeven": 4.189554947856777,
+          "medPrice": 0.6948200353,
+          "meanPrice": 0.6754919808442853,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 10.022371429438971,
+          "longestLossStreak": 4,
+          "topTradeShare": 0.07154140348062102,
+          "monthlyProfit": 7.117444407596923,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 5,
+              "win": 0.4,
+              "roi": 0.36429774460918385
+            },
+            {
+              "band": "40-60¢",
+              "n": 34,
+              "win": 0.5294117647058824,
+              "roi": -0.015802146123072153
+            },
+            {
+              "band": "60-80¢",
+              "n": 73,
+              "win": 0.7534246575342466,
+              "roi": 0.06159701476409766
+            },
+            {
+              "band": "80-90¢",
+              "n": 28,
+              "win": 0.8928571428571429,
+              "roi": 0.044000009188663605
+            }
+          ],
+          "firstHalfRoi": 0.013121920215525763,
+          "secondHalfRoi": 0.08706090964051956
+        },
+        {
+          "minUsd": 1000,
+          "entries": 50,
+          "resolved": 50,
+          "perMonth": 50.746109586586556,
+          "winRate": 0.72,
+          "roi": {
+            "0": 0.052162397644763894,
+            "1": 0.03634738194324996,
+            "2": 0.02102450848988846,
+            "3": 0.006169900387743761,
+            "5": -0.022222138421577275
+          },
+          "ci": [
+            -0.15757169549103542,
+            0.21832816032077887
+          ],
+          "breakeven": 3.42451415499454,
+          "medPrice": 0.677605317,
+          "meanPrice": 0.6771361787179998,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 3.589228189816295,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.08752101320809116,
+          "monthlyProfit": 1.84448822727768,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 2,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 9,
+              "win": 0.4444444444444444,
+              "roi": -0.05638553572738579
+            },
+            {
+              "band": "60-80¢",
+              "n": 29,
+              "win": 0.7586206896551724,
+              "roi": 0.08807441051310391
+            },
+            {
+              "band": "80-90¢",
+              "n": 10,
+              "win": 1,
+              "roi": 0.17706810138289558
+            }
+          ],
+          "firstHalfRoi": 0.03542013013498061,
+          "secondHalfRoi": 0.03727463375151927
+        },
+        {
+          "minUsd": 2000,
+          "entries": 14,
+          "resolved": 14,
+          "perMonth": 14.208910684244236,
+          "winRate": 0.7142857142857143,
+          "roi": {
+            "0": 0.04865650578088251,
+            "1": 0.032681416067051536,
+            "2": 0.017217377104841707,
+            "3": 0.0022384676638882123,
+            "5": -0.026358572670802376
+          },
+          "ci": [
+            -0.3270988308923206,
+            0.39788218048178053
+          ],
+          "breakeven": 3.1521780318371384,
+          "medPrice": 0.71363136285,
+          "meanPrice": 0.6923051586857142,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 2,
+          "longestLossStreak": 2,
+          "topTradeShare": 0.31056417307254075,
+          "monthlyProfit": 0.4643673219313598,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 3,
+              "win": 0.3333333333333333,
+              "roi": -0.2052159434433293
+            },
+            {
+              "band": "60-80¢",
+              "n": 9,
+              "win": 0.7777777777777778,
+              "roi": 0.07904372767102087
+            },
+            {
+              "band": "80-90¢",
+              "n": 2,
+              "win": 1,
+              "roi": 0.1808970531147608
+            }
+          ],
+          "firstHalfRoi": -0.08326821586314893,
+          "secondHalfRoi": 0.148631047997252
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0,
+        "medHoldHours": 0
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 4.999999999999999,
+        "mean": 5.9766666666666675,
+        "n": 60
+      },
+      "truncated": false,
+      "fills": 2152,
+      "spanDays": 29.99244695601852,
+      "firstFillAt": 1789801248000,
+      "lastFillAt": 1792321296000,
+      "defer": {}
+    },
+    "0x5bae7577f470244ce8e678d20693eee2b8ffed25": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 2752,
+          "resolved": 2615,
+          "perMonth": 2853.840643510401,
+          "winRate": 0.47839388145315487,
+          "roi": {
+            "0": 0.13269073079081628,
+            "1": 0.09397828204477501,
+            "2": 0.05989675820474924,
+            "3": 0.02903608967955009,
+            "5": -0.02558202897915965
+          },
+          "ci": [
+            0.03736887091508081,
+            0.1559366576699033
+          ],
+          "breakeven": 4.025306121934591,
+          "medPrice": 0.41,
+          "meanPrice": 0.4417554677482194,
+          "highPriceShare": 0.002180232558139535,
+          "takerShare": 0.8706395348837209,
+          "inPlayShare": 0.14716569767441862,
+          "meanBurstImpact": 0,
+          "drawdown": 67.22438702193914,
+          "longestLossStreak": 22,
+          "topTradeShare": 0.016890902030118785,
+          "monthlyProfit": 268.1990409066627,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 393,
+              "win": 0.18829516539440203,
+              "roi": 0.2006462113616011
+            },
+            {
+              "band": "20-40¢",
+              "n": 880,
+              "win": 0.32954545454545453,
+              "roi": 0.11362616705274076
+            },
+            {
+              "band": "40-60¢",
+              "n": 605,
+              "win": 0.5239669421487604,
+              "roi": 0.047263770775967634
+            },
+            {
+              "band": "60-80¢",
+              "n": 547,
+              "win": 0.7404021937842779,
+              "roi": 0.06591403407420161
+            },
+            {
+              "band": "80-90¢",
+              "n": 185,
+              "win": 0.8702702702702703,
+              "roi": 0.015475984442772138
+            },
+            {
+              "band": "≥90¢",
+              "n": 5,
+              "win": 0.8,
+              "roi": -0.12087912087912098
+            }
+          ],
+          "firstHalfRoi": 0.07121110424119977,
+          "secondHalfRoi": 0.11672805374911216
+        },
+        {
+          "minUsd": 100,
+          "entries": 276,
+          "resolved": 242,
+          "perMonth": 286.21366918926987,
+          "winRate": 0.6735537190082644,
+          "roi": {
+            "0": 0.08833958769578987,
+            "1": 0.0696429293488736,
+            "2": 0.0516391803448818,
+            "3": 0.03428645412880424,
+            "5": 0.0013843962599999282
+          },
+          "ci": [
+            -0.031467591444901695,
+            0.1760070906638459
+          ],
+          "breakeven": 5.0872863876293195,
+          "medPrice": 0.64591798895,
+          "meanPrice": 0.6270822204278986,
+          "highPriceShare": 0.007246376811594203,
+          "takerShare": 0.9891304347826086,
+          "inPlayShare": 0.15217391304347827,
+          "meanBurstImpact": 0.00009516728043478315,
+          "drawdown": 10.04665156986498,
+          "longestLossStreak": 6,
+          "topTradeShare": 0.02866966912804532,
+          "monthlyProfit": 19.9327583420302,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "20-40¢",
+              "n": 25,
+              "win": 0.36,
+              "roi": 0.06256344545229593
+            },
+            {
+              "band": "40-60¢",
+              "n": 71,
+              "win": 0.5915492957746479,
+              "roi": 0.12807555323818076
+            },
+            {
+              "band": "60-80¢",
+              "n": 105,
+              "win": 0.7714285714285715,
+              "roi": 0.10532541362748893
+            },
+            {
+              "band": "80-90¢",
+              "n": 39,
+              "win": 0.7692307692307693,
+              "roi": -0.10158797547636553
+            },
+            {
+              "band": "≥90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": 0.10265092821931726,
+          "secondHalfRoi": 0.03663493047842993
+        },
+        {
+          "minUsd": 250,
+          "entries": 48,
+          "resolved": 35,
+          "perMonth": 49.77629029378607,
+          "winRate": 0.7714285714285715,
+          "roi": {
+            "0": 0.2090331725847125,
+            "1": 0.18980593457413164,
+            "2": 0.1711988446066794,
+            "3": 0.15318151505289088,
+            "5": 0.1188044556505761
+          },
+          "ci": [
+            -0.03697695375382857,
+            0.4150366296332521
+          ],
+          "breakeven": 13.000418006117798,
+          "medPrice": 0.6712755683,
+          "meanPrice": 0.6677470238020833,
+          "highPriceShare": 0.020833333333333332,
+          "takerShare": 1,
+          "inPlayShare": 0.14583333333333334,
+          "meanBurstImpact": 0.0005995435145833341,
+          "drawdown": 2,
+          "longestLossStreak": 2,
+          "topTradeShare": 0.08016775204839637,
+          "monthlyProfit": 9.447835298845343,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 12,
+              "win": 0.8333333333333334,
+              "roi": 0.5199210330774434
+            },
+            {
+              "band": "60-80¢",
+              "n": 16,
+              "win": 0.8125,
+              "roi": 0.16495219042221942
+            },
+            {
+              "band": "80-90¢",
+              "n": 6,
+              "win": 0.6666666666666666,
+              "roi": -0.20584662226503722
+            }
+          ],
+          "firstHalfRoi": 0.2558897328834373,
+          "secondHalfRoi": 0.12739345839312077
+        },
+        {
+          "minUsd": 500,
+          "entries": 1,
+          "resolved": 1,
+          "perMonth": 1.0370060477872096,
+          "winRate": 1,
+          "roi": {
+            "0": 0.3513513513513513,
+            "1": 0.33333333333333326,
+            "2": 0.3157894736842106,
+            "3": 0.2987012987012987,
+            "5": 0.26582278481012644
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 24.999999999977263,
+          "medPrice": 0.74,
+          "meanPrice": 0.74,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 1,
+          "monthlyProfit": 0.34566868259573647,
+          "byPrice": [
+            {
+              "band": "60-80¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.33333333333333326
+            }
+          ],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0.33333333333333326
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.2907801418439716,
+        "medHoldHours": 30.12388888888889
+      },
+      "leagueMix": "other 100% · wta 0% · dota2 0% · nhl 0%",
+      "drift": {
+        "median": -0.5000000000000004,
+        "mean": -0.5000000000000004,
+        "n": 1
+      },
+      "truncated": false,
+      "fills": 7931,
+      "spanDays": 29.353734305555555,
+      "firstFillAt": 1789856439000,
+      "lastFillAt": 1792391628000,
+      "defer": {}
+    },
+    "0xbcad299aa03f5d60bde26a6da6416e25bbb1d6da": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 69,
+          "resolved": 69,
+          "perMonth": 72.33506540700351,
+          "winRate": 0.6376811594202898,
+          "roi": {
+            "0": 1.2494210068527098,
+            "1": 0.9346737092102205,
+            "2": 0.7524234422211654,
+            "3": 0.626908849808939,
+            "5": 0.45568530077473635
+          },
+          "ci": [
+            0.10637775501520107,
+            2.1106839043023418
+          ],
+          "breakeven": 18.09004699171055,
+          "medPrice": 0.56,
+          "meanPrice": 0.5069806874028987,
+          "highPriceShare": 0.014492753623188406,
+          "takerShare": 0.5507246376811594,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 6.419614370925235,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.36129662725689704,
+          "monthlyProfit": 67.60968388992788,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 16,
+              "win": 0.3125,
+              "roi": 3.104662698412698
+            },
+            {
+              "band": "20-40¢",
+              "n": 8,
+              "win": 0.625,
+              "roi": 1.3430834568880115
+            },
+            {
+              "band": "40-60¢",
+              "n": 15,
+              "win": 0.6666666666666666,
+              "roi": 0.24648573189797318
+            },
+            {
+              "band": "60-80¢",
+              "n": 17,
+              "win": 0.7647058823529411,
+              "roi": 0.04766473461417271
+            },
+            {
+              "band": "80-90¢",
+              "n": 12,
+              "win": 0.8333333333333334,
+              "roi": -0.04443937166780713
+            },
+            {
+              "band": "≥90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.09890109890109877
+            }
+          ],
+          "firstHalfRoi": 0.5190671250683082,
+          "secondHalfRoi": 1.338405819519507
+        },
+        {
+          "minUsd": 100,
+          "entries": 22,
+          "resolved": 22,
+          "perMonth": 23.063354187740252,
+          "winRate": 0.8181818181818182,
+          "roi": {
+            "0": 2.386625275539111,
+            "1": 1.6117259438841067,
+            "2": 1.216282823216566,
+            "3": 0.9729240731036742,
+            "5": 0.6825513667542968
+          },
+          "ci": [
+            -0.049067142909138335,
+            4.658194907956888
+          ],
+          "breakeven": 24.999999999977263,
+          "medPrice": 0.79,
+          "meanPrice": 0.7060459196090909,
+          "highPriceShare": 0,
+          "takerShare": 0.7727272727272727,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0.03280609319545454,
+          "drawdown": 2,
+          "longestLossStreak": 2,
+          "topTradeShare": 0.8195032395838286,
+          "monthlyProfit": 37.17180629736912,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1,
+              "win": 1,
+              "roi": 32.33593486969056
+            },
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 1,
+              "roi": 1.6315789473684212
+            },
+            {
+              "band": "40-60¢",
+              "n": 4,
+              "win": 1,
+              "roi": 0.8278156576294062
+            },
+            {
+              "band": "60-80¢",
+              "n": 6,
+              "win": 0.5,
+              "roi": -0.36098127428879784
+            },
+            {
+              "band": "80-90¢",
+              "n": 10,
+              "win": 0.9,
+              "roi": 0.034508196360652964
+            }
+          ],
+          "firstHalfRoi": 0.08312198700609073,
+          "secondHalfRoi": 3.140329900762123
+        },
+        {
+          "minUsd": 250,
+          "entries": 6,
+          "resolved": 6,
+          "perMonth": 6.290005687565523,
+          "winRate": 0.6666666666666666,
+          "roi": {
+            "0": -0.04764753108840458,
+            "1": -0.061561627685416696,
+            "2": -0.0750590718038946,
+            "3": -0.08815902306344488,
+            "5": -0.11323718945119683
+          },
+          "ci": [
+            -0.5881150213428559,
+            0.46499176597202246
+          ],
+          "breakeven": 0,
+          "medPrice": 0.78428805025,
+          "meanPrice": 0.7402107978000001,
+          "highPriceShare": 0,
+          "takerShare": 0.5,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0.009198020616666655,
+          "drawdown": 1.1227309201066469,
+          "longestLossStreak": 1,
+          "topTradeShare": 0.5379938760254077,
+          "monthlyProfit": -0.38722298827706214,
+          "byPrice": [
+            {
+              "band": "40-60¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.8772690798933531
+            },
+            {
+              "band": "60-80¢",
+              "n": 3,
+              "win": 0.6666666666666666,
+              "roi": -0.16040224908014036
+            },
+            {
+              "band": "80-90¢",
+              "n": 2,
+              "win": 0.5,
+              "roi": -0.3827160493827161
+            }
+          ],
+          "firstHalfRoi": 0.2511203846647156,
+          "secondHalfRoi": -0.37424364003554894
+        },
+        {
+          "minUsd": 500,
+          "entries": 2,
+          "resolved": 2,
+          "perMonth": 2.096668562521841,
+          "winRate": 0.5,
+          "roi": {
+            "0": -0.3738855950147484,
+            "1": -0.3816290146458515,
+            "2": -0.38918324185791453,
+            "3": -0.3965551266826577,
+            "5": -0.41077765482036466
+          },
+          "ci": [
+            -1,
+            0.23674197070829694
+          ],
+          "breakeven": 0,
+          "medPrice": 0.77428805025,
+          "meanPrice": 0.77428805025,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0.025000000000000022,
+          "drawdown": 1,
+          "longestLossStreak": 1,
+          "topTradeShare": 1,
+          "monthlyProfit": -0.8001495575541441,
+          "byPrice": [
+            {
+              "band": "60-80¢",
+              "n": 2,
+              "win": 0.5,
+              "roi": -0.3816290146458515
+            }
+          ],
+          "firstHalfRoi": 0.23674197070829694,
+          "secondHalfRoi": -1
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.9418604651162791,
+        "medHoldHours": 0.6363888888888889
+      },
+      "leagueMix": "other 100%",
+      "drift": {
+        "median": 16.500000000000004,
+        "mean": 16.500000000000004,
+        "n": 2
+      },
+      "truncated": false,
+      "fills": 966,
+      "spanDays": 29.036539722222223,
+      "firstFillAt": 1789883845000,
+      "lastFillAt": 1790827304000,
+      "defer": {}
+    }
+  }
+}
