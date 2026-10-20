@@ -186,3 +186,54 @@ export function getTargetStats(address: string): Promise<TargetStats> {
 }
 
 export const futureNewsUrl = (address: string): string => `https://future.news/address/${address}`;
+
+/** One operator day of the target: realised P&L and dollars traded. */
+export type TargetDay = [day: string, realized: number, volume: number];
+
+const JST_OFFSET_MS = 9 * 3_600_000;
+const jstDay = (ms: number): string => new Date(ms + JST_OFFSET_MS).toISOString().slice(0, 10);
+
+/**
+ * The target's daily realised P&L and volume, cut on JST days so it lines up
+ * with the bot's own daily series (which the bot keys in its operator zone).
+ *
+ * The last month comes from the hourly series, so its days are exact. Older
+ * days only exist as 00:00 UTC snapshots, so before that each day is cut nine
+ * hours late - close enough for a shape, not for a single day's figure.
+ */
+async function loadJstSeries(address: string): Promise<TargetDay[]> {
+  const [hourlyBody, daily] = await Promise.all([
+    getJson<{ data?: { points?: PnlPoint[] } }>(`${DATA_API}/v2/user-pnl?user=${address}&interval=1m&fidelity=1h`),
+    pnlSeries(address),
+  ]);
+  const hourly = [...(hourlyBody?.data?.points ?? [])].sort((a, b) => a.timestamp - b.timestamp);
+  if (daily.length === 0 && hourly.length === 0) return [];
+
+  const hourlyFrom = hourly.length > 0 ? hourly[0]!.timestamp * 1000 : Infinity;
+  const value = (ms: number): PnlPoint | null => (ms >= hourlyFrom ? at(hourly, ms) : at(daily, ms));
+  const first = (daily[0] ?? hourly[0])!.timestamp * 1000;
+  const now = Date.now();
+
+  const out: TargetDay[] = [];
+  // JST midnight of the first day, as a UTC instant.
+  let start = Date.parse(`${jstDay(first)}T00:00:00Z`) - JST_OFFSET_MS;
+  for (; start <= now; start += 86_400_000) {
+    const open = value(start);
+    const close = value(Math.min(start + 86_400_000, now));
+    if (!close) continue;
+    out.push([jstDay(start), n(close.realized_pnl) - n(open?.realized_pnl), n(close.volume) - n(open?.volume)]);
+  }
+  return out;
+}
+
+const seriesCache = new Map<string, { at: number; p: Promise<TargetDay[]> }>();
+
+export function getTargetJstSeries(address: string): Promise<TargetDay[]> {
+  const key = address.toLowerCase();
+  const hit = seriesCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.p;
+  const p = loadJstSeries(key);
+  seriesCache.set(key, { at: Date.now(), p });
+  p.catch(() => seriesCache.delete(key));
+  return p;
+}

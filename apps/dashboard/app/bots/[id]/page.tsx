@@ -138,7 +138,20 @@ export default async function BotPage({
         />
       </div>
 
-      <PnlChartSection days={days} range={range} title="P&L history" />
+      <PnlChartSection
+        days={days}
+        range={range}
+        title="P&L history"
+        compare={
+          bot.wallets[0]
+            ? {
+                address: bot.wallets[0],
+                label: shortAddress(bot.wallets[0]),
+                spent: daily.map((d) => [d.day, Number(d.spent)] as [string, number]),
+              }
+            : undefined
+        }
+      />
 
       <section className="card">
         <div className="card-head">
