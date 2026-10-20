@@ -41,7 +41,8 @@ Slots come in blocks of 20, one category and one chain feed each (`SLOT_RANGES` 
 - Polymarket charges takers `shares × rate × p × (1 − p)`. The rate comes from the market's Gamma `feeSchedule`: 5% on esports match, weather and most sports markets as of 2026-10.
 - Paper fills pay this fee out of the shares bought (`takerFee` in `polymarket.ts`). Any new simulation, screener or backtest must charge it too. A fee-free result overstates ROI by `rate × (1 − p)` of stake.
 - `analyze-targets.ts` does not charge fees yet. Treat its ROIs as pre-fee.
-- Paper results from before 2026-10-19 are fee-free and must not be compared directly with later ones.
+- Paper fills from before 2026-10-19 08:30 UTC were simulated fee-free, then restated with each market's fee by `scripts/backfill-fees.ts` (backfilled rows say "fee $x (backfilled)"). The whole paper ledger is now net of fees. Text trade logs in `apps/bot/logs/` were not rewritten.
+- A one-off rewrite of the ledger must stop the bot, back up `data/poly-bot.db*`, run in one transaction, clear `copy_book` (rebuilt on the next start) and set `dashboard_resync_before` so the dashboard re-receives the whole history.
 
 ## Before calling a change done
 

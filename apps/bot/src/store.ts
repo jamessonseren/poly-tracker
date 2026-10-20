@@ -506,6 +506,10 @@ export class Store {
     this.db.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(key, value);
   }
 
+  deleteMeta(key: string): void {
+    this.db.prepare('DELETE FROM meta WHERE k = ?').run(key);
+  }
+
   // ── copy trading ──────────────────────────────────────────────────────
 
   /** Has this outcome ever been entered? Re-entry is permanently refused. */
@@ -931,6 +935,18 @@ export class Store {
            FROM copy_positions ORDER BY created_at DESC LIMIT ?`,
       )
       .all(limit) as ReturnType<Store['recentCopies']>;
+  }
+
+  /** Rows older than `beforeId`, newest first - one page of a history re-send. */
+  copiesBefore(beforeId: number, limit: number): ReturnType<Store['recentCopies']> {
+    return this.db
+      .prepare(
+        `SELECT id, bot, token_id AS tokenId, outcome, title, event_slug AS eventSlug,
+                source_wallet AS sourceWallet, side, fill_price AS fillPrice, usd, shares,
+                paper, status, detail, created_at AS createdAt, fee
+           FROM copy_positions WHERE id < ? ORDER BY id DESC LIMIT ?`,
+      )
+      .all(beforeId, limit) as ReturnType<Store['recentCopies']>;
   }
 
   /**

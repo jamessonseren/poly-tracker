@@ -24,6 +24,13 @@ const log = logger('dashboard');
 const DAILY_WINDOW_DAYS = 365;
 /** Recent trades carried with each snapshot. The dashboard dedupes on key. */
 const RECENT_TRADES = 120;
+/**
+ * Meta key holding a copy_positions id: every row below it is still to be
+ * re-sent. Set by whatever rewrote the ledger; absent in normal running.
+ */
+export const RESYNC_CURSOR_KEY = 'dashboard_resync_before';
+/** Older rows carried per push while a resync runs. */
+const RESYNC_CHUNK = 400;
 const REQUEST_TIMEOUT_MS = 15_000;
 
 export interface DashboardBot {
@@ -113,6 +120,8 @@ function dayKey(ms: number): string {
 export class DashboardReporter {
   private lastSentAt = 0;
   private failures = 0;
+  /** Where the resync cursor moves once this push lands; 'done' clears it. */
+  private pendingCursor: string | null = null;
 
   constructor(
     private readonly cfg: Config,
@@ -189,7 +198,21 @@ export class DashboardReporter {
     }
 
     const labels = new Map(this.runner.roster.map((b) => [b.cfg.id, b.cfg.label]));
-    const trades = this.store.recentCopies(RECENT_TRADES).map((t) => ({
+    // A ledger rewrite (e.g. the fee backfill) leaves the dashboard holding the
+    // old figures for every trade older than the recent window. It sets a
+    // cursor, and each push carries one more chunk of older rows - upserted by
+    // key - until the whole history has been re-sent.
+    const cursor = this.store.getMeta(RESYNC_CURSOR_KEY);
+    let chunk: ReturnType<Store['recentCopies']> = [];
+    this.pendingCursor = null;
+    if (cursor !== undefined) {
+      chunk = this.store.copiesBefore(Number(cursor), RESYNC_CHUNK);
+      this.pendingCursor = chunk.length > 0 ? String(Math.min(...chunk.map((t) => t.id))) : 'done';
+    }
+    const rows = new Map(this.store.recentCopies(RECENT_TRADES).map((t) => [t.id, t]));
+    // Only configured slots: the ingest prunes every other bot's trades anyway.
+    for (const t of chunk) if (labels.has(t.bot)) rows.set(t.id, t);
+    const trades = [...rows.values()].map((t) => ({
       key: `${t.id}`,
       at: t.createdAt,
       bot: t.bot,
@@ -240,6 +263,13 @@ export class DashboardReporter {
       if (this.failures > 0) {
         log.info(`dashboard reachable again after ${this.failures} failed push(es)`);
         this.failures = 0;
+      }
+      // Advanced only after the dashboard has accepted the chunk.
+      if (this.pendingCursor === 'done') {
+        this.store.deleteMeta(RESYNC_CURSOR_KEY);
+        log.info('dashboard trade history resync complete');
+      } else if (this.pendingCursor !== null) {
+        this.store.setMeta(RESYNC_CURSOR_KEY, this.pendingCursor);
       }
       log.debug(`pushed ${snapshot.bots.length} bot(s) to the dashboard`);
     } catch (err) {
