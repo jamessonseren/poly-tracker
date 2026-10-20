@@ -76,6 +76,7 @@ function TargetCard({
         <span className="stamp">{s ? `Polymarket · read ${ago(s.fetchedAt)}` : 'Polymarket unreachable'}</span>
       </div>
       <div className="target-body">
+        <div className="target-main">
         <div className="target-id">
           <div className="target-avatar" aria-hidden="true">
             {name.replace(/^0x/, '').charAt(0).toUpperCase()}
@@ -148,8 +149,11 @@ function TargetCard({
             </div>
           ))}
         </div>
+        </div>
 
-        <Calendar daily={s?.daily ?? new Map()} month={month} monthHref={monthHref} />
+        <div className="target-side">
+          <Calendar daily={s?.daily ?? new Map()} month={month} monthHref={monthHref} />
+        </div>
       </div>
     </section>
   );

@@ -138,10 +138,6 @@ export default async function BotPage({
         />
       </div>
 
-      <Suspense fallback={<TargetSkeleton count={bot.wallets.length} />}>
-        <TargetInfo wallets={bot.wallets} month={targetMonth} monthHref={monthHref} />
-      </Suspense>
-
       <PnlChartSection days={days} range={range} title="P&L history" />
 
       <section className="card">
@@ -300,6 +296,10 @@ export default async function BotPage({
           </dl>
         </div>
       </section>
+
+      <Suspense fallback={<TargetSkeleton count={bot.wallets.length} />}>
+        <TargetInfo wallets={bot.wallets} month={targetMonth} monthHref={monthHref} />
+      </Suspense>
 
       <section className="card">
         <div className="card-head">

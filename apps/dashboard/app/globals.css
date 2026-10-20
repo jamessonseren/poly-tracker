@@ -1255,11 +1255,30 @@ h1 .slot-badge {
 }
 
 /* ── target info (bot page): the copied wallet, live from Polymarket ──── */
+/* Wallet and figures on the left half, the calendar on the right half. */
 .target-body {
   padding: 16px 17px 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px 24px;
+  align-items: start;
+}
+
+.target-main {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+.target-side {
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .target-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .target-id {
