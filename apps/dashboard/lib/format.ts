@@ -12,6 +12,18 @@ export const signed = (v: number): string => {
   return `${n >= 0 ? '+' : '−'}$${Math.abs(n).toFixed(2)}`;
 };
 
+/**
+ * $47.7K, +$2.57K, −$83.9 - for a copied wallet's figures, which run to five
+ * and six digits where ours run to cents.
+ */
+export function compactUsd(v: number, withSign = false): string {
+  const a = Math.abs(v);
+  const body =
+    a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(a >= 1e5 ? 0 : a >= 1e4 ? 1 : 2)}K` : a.toFixed(a >= 100 ? 0 : 1);
+  const sign = v < 0 ? '−' : withSign ? '+' : '';
+  return `${sign}$${body}`;
+}
+
 export const pct = (v: number, digits = 1): string =>
   `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(digits)}%`;
 

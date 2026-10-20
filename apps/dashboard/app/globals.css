@@ -1253,3 +1253,275 @@ h1 .slot-badge {
   font-size: 13px;
   vertical-align: 3px;
 }
+
+/* ── target info (bot page): the copied wallet, live from Polymarket ──── */
+.target-body {
+  padding: 16px 17px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.target-id {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.target-avatar {
+  flex-shrink: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, #7c6cf2 0%, #a78bfa 100%);
+  color: #fff;
+  font-size: 22px;
+  font-weight: 700;
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 4px rgba(167, 139, 250, 0.35);
+}
+
+.target-id-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.target-name {
+  font-size: 18px;
+  font-weight: 680;
+  color: var(--ink);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.target-name:hover {
+  color: var(--link);
+}
+
+.target-name .ext {
+  font-size: 13px;
+  color: var(--faint);
+}
+
+.target-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.target-meta a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.target-meta a:hover {
+  color: var(--link);
+}
+
+.target-addr {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.copy-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.copy-btn:hover {
+  color: var(--ink);
+  background: var(--raised-hover);
+}
+
+.target-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tgt-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(167, 139, 250, 0.3);
+  background: rgba(167, 139, 250, 0.12);
+  color: #c4b5fd;
+}
+
+.target-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 16px 24px;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+
+.target-stat .k,
+.target-period .k {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+
+.target-stat .v {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.target-stat .s,
+.target-period .s {
+  font-size: 11.5px;
+  color: var(--faint);
+  margin-top: 3px;
+}
+
+.target-periods {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.target-period {
+  padding: 11px 13px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.target-period .v {
+  font-size: 17px;
+  font-weight: 650;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.target-cal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.target-cal-head .spacer {
+  flex: 1;
+}
+
+.cal-month {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.cal-tz {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.cal-nav,
+.cal-today {
+  color: var(--muted);
+  text-decoration: none;
+  padding: 2px 7px;
+  border-radius: 5px;
+}
+
+.cal-nav:hover,
+.cal-today:hover {
+  color: var(--ink);
+  background: var(--raised-hover);
+}
+
+.cal-nav.disabled {
+  opacity: 0.3;
+}
+
+.cal-total {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.target-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cal-wd {
+  font-size: 11px;
+  color: var(--faint);
+  text-align: center;
+  padding-bottom: 2px;
+}
+
+.cal-cell {
+  position: relative;
+  min-height: 44px;
+  border-radius: 6px;
+  border: 1px solid var(--rule-soft);
+  background: var(--raised);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cal-cell.blank {
+  background: transparent;
+  border-color: transparent;
+}
+
+.cal-cell.empty {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.cal-day {
+  position: absolute;
+  top: 3px;
+  left: 6px;
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.cal-v {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+  padding-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .target-periods {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cal-cell {
+    min-height: 38px;
+  }
+
+  .cal-v {
+    font-size: 9.5px;
+  }
+}

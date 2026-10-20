@@ -29,6 +29,7 @@ import { PnlChartSection } from '../../pnl-chart-section';
 import { RangeFilter } from '../../range-filter';
 import { TradeTable } from '../../trade-table';
 import { SlotLabel } from '../../slot-label';
+import { parseMonth, TargetInfo, TargetSkeleton } from './target-info';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -38,10 +39,12 @@ export default async function BotPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ range?: string }>;
+  searchParams: Promise<{ range?: string; tm?: string }>;
 }) {
   const { id } = await params;
-  const range = parseRange((await searchParams).range);
+  const sp = await searchParams;
+  const range = parseRange(sp.range);
+  const targetMonth = parseMonth(sp.tm);
   const sinceDay = rangeStartDay(range);
   const botId = Number(id);
   if (!Number.isInteger(botId)) notFound();
@@ -68,6 +71,12 @@ export default async function BotPage({
   const entries = periodDaily.reduce((n, d) => n + Number(d.entries), 0);
   const window = rangeLabel(range);
   const overviewHref = range === DEFAULT_PNL_RANGE ? '/' : `/?range=${range}`;
+  const monthHref = (tm: string): string => {
+    const q = new URLSearchParams();
+    if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
+    q.set('tm', tm);
+    return `/bots/${bot.bot}?${q.toString()}`;
+  };
 
   return (
     <>
@@ -128,6 +137,10 @@ export default async function BotPage({
           s={isoDay(bot.run_started_at) ? `since ${isoDay(bot.run_started_at)}` : 'unknown start'}
         />
       </div>
+
+      <Suspense fallback={<TargetSkeleton count={bot.wallets.length} />}>
+        <TargetInfo wallets={bot.wallets} month={targetMonth} monthHref={monthHref} />
+      </Suspense>
 
       <PnlChartSection days={days} range={range} title="P&L history" />
 
