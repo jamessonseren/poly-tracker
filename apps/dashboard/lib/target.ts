@@ -26,14 +26,23 @@ export interface TargetStats {
   name: string | null;
   createdAt: string | null;
   takerTier: string | null;
+  /** Open positions at current prices (`/value` - which counts no cash). */
+  positionsValue: number | null;
+  /** Collateral sitting in the wallet, read on-chain. */
+  cash: number | null;
+  /** Positions + cash. A wallet holding only cash reads $0 on `/value` alone. */
   value: number | null;
   lastActiveMs: number | null;
   periods: { day: PeriodPnl | null; week: PeriodPnl | null; month: PeriodPnl | null; all: PeriodPnl | null };
-  /** Last 30 days, from the daily P&L series. */
-  last30: { realized: number; fees: number; rewards: number; volume: number; trades: number } | null;
+  /** Last 30 days, from the daily P&L series. Realised is net of fees. */
+  last30: { realized: number; fees: number; volume: number; trades: number } | null;
+  /** Payouts from the activity feed: liquidity rewards, and maker rebates apart. */
+  rewards: { last30: number; today: number; rebates30: number } | null;
   winRate: { wins: number; losses: number; sample: number } | null;
-  /** UTC day (YYYY-MM-DD) → realised P&L that day. */
+  /** UTC day (YYYY-MM-DD) → realised P&L that day, net of fees. */
   daily: Map<string, number>;
+  /** UTC day → taker fees paid that day (already inside `daily`). */
+  dailyFees: Map<string, number>;
   fetchedAt: number;
 }
 
@@ -88,9 +97,17 @@ function at(points: PnlPoint[], ms: number): PnlPoint | null {
 
 const n = (v: unknown): number => Number(v) || 0;
 
-function summarize(points: PnlPoint[]): Pick<TargetStats, 'last30' | 'daily'> {
+/**
+ * Daily and 30-day figures from the cumulative series.
+ *
+ * `realized_pnl` is already net of fees: Polymarket books it as trade P&L plus
+ * `fees_paid` (a negative running total) less the change in open positions.
+ * Fees are reported beside it for the record, never subtracted again.
+ */
+function summarize(points: PnlPoint[]): Pick<TargetStats, 'last30' | 'daily' | 'dailyFees'> {
   const daily = new Map<string, number>();
-  if (points.length === 0) return { last30: null, daily };
+  const dailyFees = new Map<string, number>();
+  if (points.length === 0) return { last30: null, daily, dailyFees };
 
   const last = points[points.length - 1]!;
   const firstDay = Date.UTC(
@@ -104,22 +121,72 @@ function summarize(points: PnlPoint[]): Pick<TargetStats, 'last30' | 'daily'> {
     const open = at(points, day);
     const close = at(points, day + 86_400_000);
     if (!close) continue;
-    daily.set(new Date(day).toISOString().slice(0, 10), n(close.realized_pnl) - n(open?.realized_pnl));
+    const key = new Date(day).toISOString().slice(0, 10);
+    daily.set(key, n(close.realized_pnl) - n(open?.realized_pnl));
+    // fees_paid accumulates as a negative number.
+    dailyFees.set(key, -(n(close.fees_paid) - n(open?.fees_paid)));
   }
 
   const base = at(points, last.timestamp * 1000 - 30 * 86_400_000) ?? points[0]!;
-  const rewards = (p: PnlPoint) => n(p.maker_rebate) + n(p.taker_rebate) + n(p.reward_income);
   return {
     daily,
+    dailyFees,
     last30: {
       realized: n(last.realized_pnl) - n(base.realized_pnl),
-      // fees_paid accumulates as a negative number.
       fees: -(n(last.fees_paid) - n(base.fees_paid)),
-      rewards: rewards(last) - rewards(base),
       volume: n(last.volume) - n(base.volume),
       trades: n(last.trade_count) - n(base.trade_count),
     },
   };
+}
+
+/**
+ * Liquidity rewards and maker rebates, as paid into the wallet.
+ *
+ * Not from the P&L series: its reward fields read 0 for wallets the activity
+ * feed shows being paid, and the activity figure is the one Polymarket and
+ * future.news display.
+ */
+async function rewardPayouts(address: string): Promise<TargetStats['rewards']> {
+  const [rewards, rebates] = await Promise.all(
+    ['REWARD', 'MAKER_REBATE'].map((type) =>
+      getJson<Array<{ timestamp: number; usdcSize: number }>>(`${DATA_API}/activity?user=${address}&type=${type}&limit=500`),
+    ),
+  );
+  if (rewards === null && rebates === null) return null;
+  const since = Date.now() - 30 * 86_400_000;
+  const todayStart = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  const sum = (rows: Array<{ timestamp: number; usdcSize: number }> | null, from: number) =>
+    (rows ?? []).filter((r) => r.timestamp * 1000 >= from).reduce((a, r) => a + n(r.usdcSize), 0);
+  return { last30: sum(rewards, since), today: sum(rewards, todayStart), rebates30: sum(rebates, since) };
+}
+
+/** Polymarket's collateral: pUSD since the CLOB V2 migration, USDC.e before it. */
+const COLLATERAL_TOKENS = ['0xc011a7e12a19f7b1f670d46f03b03f3342e82dfb', '0x2791bca1f2de4661ed88a30c99a7a9449aa84174'];
+const RPC_URL = process.env.POLYGON_RPC_URL || 'https://polygon-bor-rpc.publicnode.com';
+
+/** Cash in the wallet: `balanceOf` on each collateral token, 6 decimals. */
+async function cashBalance(address: string): Promise<number | null> {
+  const data = `0x70a08231${address.slice(2).padStart(64, '0')}`;
+  const balances = await Promise.all(
+    COLLATERAL_TOKENS.map(async (to) => {
+      try {
+        const res = await fetch(RPC_URL, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to, data }, 'latest'] }),
+          cache: 'no-store',
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        const body = (await res.json()) as { result?: string };
+        return body.result && body.result !== '0x' ? Number(BigInt(body.result)) / 1e6 : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (balances.every((b) => b === null)) return null;
+  return balances.reduce<number>((a, b) => a + (b ?? 0), 0);
 }
 
 async function winRate(address: string): Promise<TargetStats['winRate']> {
@@ -143,7 +210,7 @@ async function winRate(address: string): Promise<TargetStats['winRate']> {
 }
 
 async function load(address: string): Promise<TargetStats> {
-  const [day, week, month, all, value, activity, profile, points, win] = await Promise.all([
+  const [day, week, month, all, value, activity, profile, points, win, cash, rewards] = await Promise.all([
     period(address, 'DAY'),
     period(address, 'WEEK'),
     period(address, 'MONTH'),
@@ -155,15 +222,21 @@ async function load(address: string): Promise<TargetStats> {
     ),
     pnlSeries(address),
     winRate(address),
+    cashBalance(address),
+    rewardPayouts(address),
   ]);
+  const positionsValue = value?.[0] ? n(value[0].value) : null;
   return {
     address,
     name: profile?.name || profile?.pseudonym || null,
     createdAt: profile?.createdAt ?? null,
     takerTier: profile?.takerTierName ?? null,
-    value: value?.[0] ? n(value[0].value) : null,
+    positionsValue,
+    cash,
+    value: positionsValue === null && cash === null ? null : (positionsValue ?? 0) + (cash ?? 0),
     lastActiveMs: activity?.[0]?.timestamp ? activity[0].timestamp * 1000 : null,
     periods: { day, week, month, all },
+    rewards,
     winRate: win,
     ...summarize(points),
     fetchedAt: Date.now(),

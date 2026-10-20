@@ -3,7 +3,8 @@ import { ago, compactUsd, shortAddress, tone } from '@/lib/format';
 import { futureNewsUrl, getTargetStats, type PeriodPnl, type TargetStats } from '@/lib/target';
 import { CopyAddress } from './copy-address';
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** Sunday first, as future.news lays its calendar out. */
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** `YYYY-MM` for the calendar, defaulting to the current UTC month. */
 export function parseMonth(value: string | undefined): string {
@@ -106,7 +107,16 @@ function TargetCard({
         </div>
 
         <div className="target-stats">
-          <Stat k="Total value" v={s?.value !== null && s?.value !== undefined ? compactUsd(s.value) : '—'} />
+          <Stat
+            k="Total value"
+            v={s?.value !== null && s?.value !== undefined ? compactUsd(s.value) : '—'}
+            sub={
+              s
+                ? `positions ${s.positionsValue === null ? '—' : compactUsd(s.positionsValue)} + cash ${s.cash === null ? '—' : compactUsd(s.cash)}`
+                : undefined
+            }
+          />
+          <Stat k="Cash bal (pUSD)" v={s?.cash !== null && s?.cash !== undefined ? compactUsd(s.cash) : '—'} sub="read on-chain" />
           <Stat
             k="Last active"
             v={s?.lastActiveMs ? ago(s.lastActiveMs) : '—'}
@@ -123,14 +133,18 @@ function TargetCard({
             k="30D realized PnL"
             v={l30 ? compactUsd(l30.realized, true) : '—'}
             t={l30 ? tone(l30.realized) : 'flat'}
-            sub={l30 ? `${l30.volume > 0 ? pctText(l30.realized / l30.volume) : '—'} · fee ${compactUsd(l30.fees)} · ${l30.trades.toLocaleString()} trades` : undefined}
+            sub={l30 ? `net of ${compactUsd(l30.fees)} fees · ${l30.volume > 0 ? pctText(l30.realized / l30.volume) : '—'} of volume · ${l30.trades.toLocaleString()} trades` : undefined}
           />
           <Stat
             k="Win rate"
             v={s?.winRate && s.winRate.sample > 0 ? `${Math.round((100 * s.winRate.wins) / s.winRate.sample)}%` : '—'}
             sub={s?.winRate ? `${s.winRate.wins}W / ${s.winRate.losses}L · last ${s.winRate.sample} closed` : undefined}
           />
-          <Stat k="30D rewards" v={l30 ? compactUsd(l30.rewards) : '—'} sub="rebates + liquidity rewards" />
+          <Stat
+            k="30D rewards"
+            v={s?.rewards ? compactUsd(s.rewards.last30) : '—'}
+            sub={s?.rewards ? `today ${compactUsd(s.rewards.today)} · maker rebates ${compactUsd(s.rewards.rebates30)}` : undefined}
+          />
         </div>
 
         <div className="target-periods">
@@ -152,7 +166,7 @@ function TargetCard({
         </div>
 
         <div className="target-side">
-          <Calendar daily={s?.daily ?? new Map()} month={month} monthHref={monthHref} />
+          <Calendar daily={s?.daily ?? new Map()} fees={s?.dailyFees ?? new Map()} month={month} monthHref={monthHref} />
         </div>
       </div>
     </section>
@@ -172,20 +186,22 @@ function Stat({ k, v, sub, t = 'flat' }: { k: string; v: string; sub?: string; t
 const pctText = (r: number): string => `${r >= 0 ? '+' : '−'}${Math.abs(r * 100).toFixed(2)}%`;
 const ofVolume = (p: PeriodPnl): string => (p.vol > 0 ? pctText(p.pnl / p.vol) : '—');
 
-/** One month of daily realised P&L, Monday first, in UTC like the source. */
+/** One month of daily realised P&L net of fees, Sunday first, in UTC like the source. */
 function Calendar({
   daily,
+  fees,
   month,
   monthHref,
 }: {
   daily: Map<string, number>;
+  fees: Map<string, number>;
   month: string;
   monthHref: (month: string) => string;
 }) {
   const [y, m] = month.split('-').map(Number) as [number, number];
   const first = new Date(Date.UTC(y, m - 1, 1));
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const lead = (first.getUTCDay() + 6) % 7;
+  const lead = first.getUTCDay();
   const today = new Date().toISOString().slice(0, 10);
   const thisMonth = today.slice(0, 7);
 
@@ -221,6 +237,7 @@ function Calendar({
           </Link>
         )}
         <span className="spacer" />
+        <span className="cal-tz">net of fees</span>
         <span className={`cal-total ${tone(total)}`}>{compactUsd(total, true)} this month</span>
       </div>
       <div className="target-cal-grid">
@@ -240,19 +257,20 @@ function Calendar({
               </div>
             );
           }
-          // Shade by size against the month's biggest day, so one month reads
-          // at a glance whatever the wallet's scale.
-          const strength = 0.1 + 0.55 * Math.min(1, Math.abs(c.v) / peak);
+          // A light tint scaled by size against the month's biggest day, so
+          // the green/red figure on top stays readable on every cell.
+          const strength = 0.06 + 0.26 * Math.min(1, Math.abs(c.v) / peak);
           const rgb = c.v >= 0 ? '52, 211, 153' : '248, 113, 113';
+          const fee = fees.get(iso) ?? 0;
           return (
             <div
               key={i}
-              className={`cal-cell ${tone(c.v)}`}
-              style={{ background: `rgba(${rgb}, ${strength.toFixed(2)})`, borderColor: `rgba(${rgb}, 0.35)` }}
-              title={`${iso}: ${compactUsd(c.v, true)}`}
+              className={`cal-cell ${tone(c.v)}${iso === today ? ' is-today' : ''}`}
+              style={{ background: `rgba(${rgb}, ${strength.toFixed(2)})`, borderColor: `rgba(${rgb}, 0.3)` }}
+              title={`${iso}: ${compactUsd(c.v, true)} realised, net of ${compactUsd(fee)} fees`}
             >
               <span className="cal-day">{c.day}</span>
-              <span className="cal-v">{compactUsd(c.v, true)}</span>
+              <span className={`cal-v ${tone(c.v)}`}>{compactUsd(c.v, true)}</span>
             </div>
           );
         })}

@@ -1531,6 +1531,19 @@ h1 .slot-badge {
   padding-top: 8px;
 }
 
+/* Gains green, losses red - the figure carries the sign, not just the tint. */
+.cal-v.up {
+  color: #6ee7b7;
+}
+
+.cal-v.down {
+  color: #fca5a5;
+}
+
+.cal-cell.is-today {
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
 @media (max-width: 640px) {
   .target-periods {
     grid-template-columns: repeat(2, minmax(0, 1fr));
