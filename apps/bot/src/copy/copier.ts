@@ -219,6 +219,8 @@ export interface MarketMeta {
   isWeather: boolean;
   /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
   gameStartMs: number;
+  /** Unix ms the market is scheduled to end; 0 or absent = unknown, never blocked. */
+  endMs?: number;
   /** Taker fee schedule, charged on paper fills. Absent = no fee. */
   takerFeeRate?: number;
   takerFeeExponent?: number;
@@ -569,6 +571,16 @@ export class Copier {
         reason: this.bot.scope
           ? `outside its SCOPE=${formatCopyScope(this.bot.scope)}`
           : `outside MARKET_SCOPE=${this.cfg.marketScope}`,
+        signal,
+        latencyMs,
+      };
+    }
+    if (this.bot.maxDaysToEnd > 0 && market.endMs && market.endMs - Date.now() > this.bot.maxDaysToEnd * 86_400_000) {
+      return {
+        action: 'skipped',
+        reason:
+          `market ends in ${((market.endMs - Date.now()) / 86_400_000).toFixed(0)} days, ` +
+          `beyond its MAX_DAYS_TO_END (${this.bot.maxDaysToEnd})`,
         signal,
         latencyMs,
       };

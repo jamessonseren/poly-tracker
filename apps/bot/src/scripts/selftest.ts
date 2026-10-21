@@ -69,6 +69,7 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     maxBuyPrice: 0.95,
     targets: new Map(),
     maxUsdPerOutcome: 0,
+    maxDaysToEnd: 0,
     polynode: false,
     signatureType: 3,
     ...over,
@@ -595,7 +596,7 @@ console.log('\nCopy entry gates');
 
 // ── 1a-v-b. LIVE P&L: dedicated = on-chain, shared = attributed ─────────
 //
-// Alone on a funder → real account cash + on-chain baseline.
+// Alone on a funder → real account cash; P&L from its own trades, so deposits are not profit.
 // Sharing a funder → PAPER_START_BALANCE + realised − open cost per bot.
 
 console.log('\nlive ledger: dedicated vs shared account');
@@ -640,11 +641,13 @@ console.log('\nlive ledger: dedicated vs shared account');
     const snapDed = await dedicated.snapshot();
     check('dedicated live reports on-chain cash', Math.abs(snapDed.balance - 25) < 1e-9, `got ${snapDed.balance}`);
     check('dedicated baseline recorded on first look', s.getMeta('live_start_balance_2') === '25');
-    check('dedicated total P&L vs on-chain start', Math.abs(snapDed.totalPnl - 0) < 1e-9, `got ${snapDed.totalPnl}`);
+    check('dedicated total P&L is its own trades', Math.abs(snapDed.totalPnl - 2) < 1e-9, `got ${snapDed.totalPnl}`);
 
+    // A $15 deposit: cash moves, P&L does not (slot 100 showed +$11 on $5 of buys).
     onChain = 40;
     const grown = await dedicated.snapshot();
-    check('dedicated gain shows as P&L', Math.abs(grown.totalPnl - 15) < 1e-9, `got ${grown.totalPnl}`);
+    check('a deposit is not P&L', Math.abs(grown.totalPnl - 2) < 1e-9, `got ${grown.totalPnl}`);
+    check('the start follows the money put in', Math.abs(grown.startBalance - 38) < 1e-9, `got ${grown.startBalance}`);
     check('dedicated baseline is not rewritten', s.getMeta('live_start_balance_2') === '25');
 
     onChain = null;
@@ -1284,6 +1287,18 @@ console.log('\nportfolio bots and the feed race');
     const other = await daily.handle(sig(WALLET_B, 'p4'), 0);
     check("a target's daily limit stops that target", over.action === 'skipped' && over.reason.includes("this target's daily limit"), over.reason);
     check('and not the others', other.action === 'filled', other.reason);
+
+    // MAX_DAYS_TO_END: a 38-day outright is skipped, a same-day match is not,
+    // and a market with no end date is never blocked by it.
+    const dayBot = testBot({ id: 45, wallets: [WALLET_A], dailySpendLimitUsd: 1000, maxDaysToEnd: 3 });
+    const withEnd = (endMs: number | undefined) =>
+      new Copier({ ...cfg, marketScope: 'all' }, dayBot, s, new PaperLedger(s, 45, 1000, true), async () => ({ ...meta, endMs }), async () => ({ ok: true, detail: 'ok' }));
+    const outright = await withEnd(Date.now() + 38.7 * 86_400_000).handle(sig(WALLET_A, 'd1'), 0);
+    check('MAX_DAYS_TO_END skips a 38-day outright', outright.action === 'skipped' && outright.reason.includes('MAX_DAYS_TO_END (3)'), outright.reason);
+    const match = await withEnd(Date.now() + 0.3 * 86_400_000).handle(sig(WALLET_A, 'd2'), 0);
+    check('and copies a same-day match', match.action === 'filled', match.reason);
+    const unknown = await withEnd(undefined).handle(sig(WALLET_A, 'd3'), 0);
+    check('an unknown end date is not blocked', unknown.action === 'filled', unknown.reason);
   } finally {
     globalThis.fetch = realFetch;
     s.close();

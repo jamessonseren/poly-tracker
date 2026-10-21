@@ -151,6 +151,14 @@ export interface CopyBotConfig {
    * target is still copied up to it, and a capped copy is logged, never silent.
    */
   maxUsdPerOutcome: number;
+  /**
+   * Skip markets scheduled to end more than this many days away. 0 = no limit.
+   * Measured 2026-10-21 on 150 markets the live targets bought: every match
+   * market ended within 0.3 days of the entry; the "win Worlds 2026" outrights
+   * 6918 started buying ended 38.7 days out - cash locked for five weeks on a
+   * kind of bet none of its 1,442 graded positions was.
+   */
+  maxDaysToEnd: number;
   /** Detect through polynode (pending trades) as well as the chain. On for the live block. */
   polynode: boolean;
   sizeUsd: number;
@@ -791,6 +799,7 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     rpcUrl,
     targets,
     maxUsdPerOutcome: pnum('MAX_USD_PER_OUTCOME', 0, 0, 1_000_000),
+    maxDaysToEnd: pnum('MAX_DAYS_TO_END', 0, 0, 3650),
     polynode: isLiveSlot(id) || pflag('POLYNODE', false),
     sizeUsd: pnum('SIZE_USD', 1, 0.1, 100_000),
     sizeMode: pchoice('SIZE_MODE', 'usd' as CopySizeMode, ['usd', 'share']),

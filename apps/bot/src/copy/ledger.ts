@@ -233,13 +233,22 @@ export class PaperLedger {
 
     const equity = balance + marketValue;
 
+    // A dedicated account's cash moves with deposits and withdrawals too, so
+    // equity minus a one-time baseline counted them as trading: slot 100's
+    // $6.05 baseline plus a ~$10 top-up showed +$11 P&L on $5 of buys
+    // (2026-10-21). Its P&L is its own trades, as for paper; the "start" is
+    // whatever capital that leaves - the money put in, net.
+    const dedicated = !this.paper && !this.sharedAccount && !!this.collateral;
+    const totalPnl = dedicated ? realized + unrealized : equity - start;
+    if (dedicated) start = equity - totalPnl;
+
     return {
       balance,
       equity,
       realized,
       unrealized,
       openPositions: open.length,
-      totalPnl: equity - start,
+      totalPnl,
       startBalance: start,
     };
   }

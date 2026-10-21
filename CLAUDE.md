@@ -44,6 +44,7 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 
 - One live bot (one funder) follows several targets. Each target's gates are set on its own line, `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9` (any subset); unset fields use the bot's values. Read through `gatesFor()`; the wallet must be in the bot's `WALLETS`.
 - Copy every target's signals. Never skip a signal because another target holds the same outcome or the opposite side: that drops expected value the paper grade counted and breaks per-target attribution. Each target gets its own entry per outcome (`copy_entered.source_wallet`) and its own P&L (`targetBreakdown`). `COPY<N>_MAX_USD_PER_OUTCOME` is an optional concentration rail, off (0) by default.
+- Live bots set `COPY<N>_MAX_DAYS_TO_END=3`: graded match markets end within 0.3 days of entry, while season outrights (e.g. "win Worlds 2026", 38.7 days) lock cash for weeks on a kind of bet the target was never graded on.
 - Consensus bots keep one bot-wide entry per outcome (`source_wallet = ''`). A legacy '' row blocks every target on that outcome.
 - Live slots take fills from polynode (pending, ~3 s before the block) when `POLYNODE_API_KEY` is set, and always from the chain feed too. `FeedRace` lets whichever feed reports a (tx, wallet) first own it, so a fill is copied once. `POLYNODE_MODE=shadow` (default) acts on the chain only and logs the hourly race (lead, side mismatches, misses); switch to `primary` only after the race shows zero side mismatches.
 
