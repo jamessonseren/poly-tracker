@@ -5,6 +5,7 @@ import { getMeta } from '@/lib/db';
 import { ago, feedHealth } from '@/lib/format';
 import { FeedBadge } from './live-badge';
 import { PushToggle } from './push-toggle';
+import { RefreshTimer } from './refresh-timer';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -57,6 +58,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/wallets">Wallets</Link>
             </nav>
             <span className="spacer" />
+            <RefreshTimer />
             <FeedBadge state={feed.state} label={feed.label} detail={detail} />
             <PushToggle />
           </div>
