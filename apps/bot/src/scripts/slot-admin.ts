@@ -18,6 +18,7 @@
  * under an old slot number are pruned on the next push.
  */
 import Database from 'better-sqlite3';
+import { MAX_COPY_BOTS } from '../config.js';
 import { RESYNC_CURSOR_KEY } from '../dashboard.js';
 
 const [command, spec] = process.argv.slice(2);
@@ -51,8 +52,8 @@ const describe = (slot: number): string =>
 
 function parseSlots(s: string | undefined): number[] {
   const out = (s ?? '').split(',').map((x) => Number(x.trim()));
-  if (out.length === 0 || out.some((n) => !Number.isInteger(n) || n < 1 || n > 99)) {
-    throw new Error(`slots must be a comma list of 1..99, got "${s}"`);
+  if (out.length === 0 || out.some((n) => !Number.isInteger(n) || n < 1 || n > MAX_COPY_BOTS)) {
+    throw new Error(`slots must be a comma list of 1..${MAX_COPY_BOTS}, got "${s}"`);
   }
   return out;
 }

@@ -166,7 +166,12 @@ export class Store {
         outcome       TEXT    NOT NULL,
         paper         INTEGER NOT NULL DEFAULT 1,
         entered_at    INTEGER NOT NULL,
-        PRIMARY KEY (bot, token_id, paper)
+        -- The target the entry copied. A mirror bot following several targets
+        -- enters an outcome once PER TARGET: two targets backing the same
+        -- outcome are two copies, each on its own target's book. '' = a claim
+        -- for every target (consensus bots, and rows from before the column).
+        source_wallet TEXT    NOT NULL DEFAULT '',
+        PRIMARY KEY (bot, token_id, paper, source_wallet)
       );
 
       -- What the COPIED wallet holds of each outcome, accumulated from the
@@ -282,6 +287,7 @@ export class Store {
     this.migrateCopyToBots();
     this.migrateEventScope();
     this.migrateEventWeather();
+    this.migrateEnteredSource();
     this.migrateEnteredPaper();
     this.migrateBook();
     this.migrateUnconfirmedStatus();
@@ -426,6 +432,37 @@ export class Store {
     })();
   }
 
+  /**
+   * Key entry claims by target as well as by outcome.
+   *
+   * sqlite cannot change a primary key in place, so the table is rebuilt.
+   * Existing claims keep source '' - a claim for every target - so nothing a
+   * bot has already entered becomes enterable again.
+   */
+  private migrateEnteredSource(): void {
+    const cols = this.db.prepare('PRAGMA table_info(copy_entered)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'source_wallet')) return;
+    log.warn('keying entry claims by target as well as outcome');
+    this.db.transaction(() => {
+      this.db.exec(`
+        ALTER TABLE copy_entered RENAME TO copy_entered_old;
+        CREATE TABLE copy_entered (
+          bot           INTEGER NOT NULL,
+          token_id      TEXT    NOT NULL,
+          condition_id  TEXT    NOT NULL,
+          outcome       TEXT    NOT NULL,
+          paper         INTEGER NOT NULL DEFAULT 1,
+          entered_at    INTEGER NOT NULL,
+          source_wallet TEXT    NOT NULL DEFAULT '',
+          PRIMARY KEY (bot, token_id, paper, source_wallet)
+        );
+        INSERT INTO copy_entered (bot, token_id, condition_id, outcome, paper, entered_at, source_wallet)
+          SELECT bot, token_id, condition_id, outcome, paper, entered_at, '' FROM copy_entered_old;
+        DROP TABLE copy_entered_old;
+      `);
+    })();
+  }
+
   /** The same again for `is_weather`: cached rows never stored the tags it needs. */
   private migrateEventWeather(): void {
     const cols = this.db.prepare('PRAGMA table_info(event_cache)').all() as Array<{ name: string }>;
@@ -513,11 +550,21 @@ export class Store {
   // ── copy trading ──────────────────────────────────────────────────────
 
   /** Has this outcome ever been entered? Re-entry is permanently refused. */
-  hasEnteredBefore(bot: number, tokenId: string, paper: boolean): boolean {
+  /**
+   * Has this bot entered the outcome for this target - or for every target?
+   *
+   * `sourceWallet` '' asks about the bot as a whole (consensus bots enter an
+   * outcome once, whoever voted). A target's own claim never blocks another
+   * target; a '' claim blocks all of them.
+   */
+  hasEnteredBefore(bot: number, tokenId: string, paper: boolean, sourceWallet = ''): boolean {
     return (
       this.db
-        .prepare('SELECT 1 FROM copy_entered WHERE bot = ? AND token_id = ? AND paper = ?')
-        .get(bot, tokenId, paper ? 1 : 0) !== undefined
+        .prepare(
+          `SELECT 1 FROM copy_entered WHERE bot = ? AND token_id = ? AND paper = ?
+             AND (source_wallet = ? OR source_wallet = '')`,
+        )
+        .get(bot, tokenId, paper ? 1 : 0, sourceWallet.toLowerCase()) !== undefined
     );
   }
 
@@ -525,23 +572,68 @@ export class Store {
    * Claim an outcome for a copy, returning false if it was already claimed.
    *
    * The insert IS the claim, so two signals arriving in the same tick cannot
-   * both pass the check and open two positions in one market.
+   * both pass the check and open two positions in one market. Per target: a
+   * second target backing the same outcome gets its own claim.
    */
-  claimEntry(bot: number, tokenId: string, conditionId: string, outcome: string, paper: boolean): boolean {
+  claimEntry(
+    bot: number,
+    tokenId: string,
+    conditionId: string,
+    outcome: string,
+    paper: boolean,
+    sourceWallet = '',
+  ): boolean {
+    const p = paper ? 1 : 0;
+    const w = sourceWallet.toLowerCase();
     const res = this.db
       .prepare(
-        'INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, paper, entered_at)' +
-          ' VALUES (?, ?, ?, ?, ?, ?)',
+        `INSERT OR IGNORE INTO copy_entered (bot, token_id, condition_id, outcome, paper, entered_at, source_wallet)
+         SELECT ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (SELECT 1 FROM copy_entered WHERE bot = ? AND token_id = ? AND paper = ? AND source_wallet = '')`,
       )
-      .run(bot, tokenId, conditionId, outcome, paper ? 1 : 0, Date.now());
+      .run(bot, tokenId, conditionId, outcome, p, Date.now(), w, bot, tokenId, p);
     return res.changes > 0;
   }
 
   /** Undo a claim when the order never actually went through. */
-  releaseEntry(bot: number, tokenId: string, paper: boolean): void {
+  releaseEntry(bot: number, tokenId: string, paper: boolean, sourceWallet = ''): void {
     this.db
-      .prepare('DELETE FROM copy_entered WHERE bot = ? AND token_id = ? AND paper = ?')
-      .run(bot, tokenId, paper ? 1 : 0);
+      .prepare('DELETE FROM copy_entered WHERE bot = ? AND token_id = ? AND paper = ? AND source_wallet = ?')
+      .run(bot, tokenId, paper ? 1 : 0, sourceWallet.toLowerCase());
+  }
+
+  /**
+   * One bot's results split by the target each entry copied.
+   *
+   * Every BUY row carries its source wallet, and a settled outcome pays the
+   * same price per share whichever target bought it, so each target's lots
+   * are scored exactly even when several targets held the same outcome.
+   * Settlement is the only close a hold-to-resolution bot books; a manual or
+   * mirrored sell is not attributed here.
+   */
+  targetBreakdown(
+    bot: number,
+    paper: boolean,
+  ): Array<{ wallet: string; entries: number; staked: number; closed: number; wins: number; realized: number; open: number }> {
+    const p = paper ? 1 : 0;
+    return this.db
+      .prepare(
+        `SELECT b.source_wallet AS wallet,
+                COUNT(*) AS entries,
+                COALESCE(SUM(b.usd), 0) AS staked,
+                COALESCE(SUM(CASE WHEN s.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS closed,
+                COALESCE(SUM(CASE WHEN s.price IS NOT NULL AND b.shares * s.price > b.usd THEN 1 ELSE 0 END), 0) AS wins,
+                COALESCE(SUM(CASE WHEN s.price IS NOT NULL THEN b.shares * s.price - b.usd ELSE 0 END), 0) AS realized,
+                COALESCE(SUM(CASE WHEN s.price IS NULL THEN 1 ELSE 0 END), 0) AS open
+           FROM copy_positions b
+           LEFT JOIN (SELECT token_id, MAX(fill_price) AS price FROM copy_positions
+                       WHERE bot = ? AND paper = ? AND side = 'SELL' AND status = 'filled' AND source_wallet = 'resolution'
+                       GROUP BY token_id) s ON s.token_id = b.token_id
+          WHERE b.bot = ? AND b.paper = ? AND b.side = 'BUY' AND b.status = 'filled'
+          GROUP BY b.source_wallet
+          ORDER BY realized DESC`,
+      )
+      .all(bot, p, bot, p) as ReturnType<Store['targetBreakdown']>;
   }
 
   recordCopy(row: {
@@ -629,16 +721,20 @@ export class Store {
    * BUY only: sell rows carry their proceeds in the same column, and counting
    * those as spending would let a round trip burn the daily budget twice.
    */
-  spentToday(bot: number, paper: boolean): number {
+  /** Dollars spent on entries today - by the whole bot, or one of its targets. */
+  spentToday(bot: number, paper: boolean, sourceWallet?: string): number {
     const row = this.db
       .prepare(
         "SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions" +
-          " WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ? AND created_at >= ?",
+          " WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ? AND created_at >= ?" +
+          (sourceWallet ? ' AND source_wallet = ?' : ''),
       )
       // Scoped to the book, so simulated spending cannot eat a real daily
       // limit on the day a bot is promoted - and midnight is the operator's,
       // not the host's.
-      .get(bot, paper ? 1 : 0, startOfDayMs()) as { usd: number };
+      .get(...[bot, paper ? 1 : 0, startOfDayMs(), ...(sourceWallet ? [sourceWallet.toLowerCase()] : [])]) as {
+      usd: number;
+    };
     return row?.usd ?? 0;
   }
 
@@ -897,15 +993,21 @@ export class Store {
   }
 
   /** Mark an unconfirmed row as a true miss and release its entry claim. */
-  failUnconfirmed(id: number, detail: string): { bot: number; tokenId: string; paper: boolean } | null {
+  failUnconfirmed(
+    id: number,
+    detail: string,
+  ): { bot: number; tokenId: string; paper: boolean; sourceWallet: string } | null {
     const row = this.db
-      .prepare(`SELECT bot, token_id AS tokenId, paper FROM copy_positions WHERE id = ? AND status = 'unconfirmed'`)
-      .get(id) as { bot: number; tokenId: string; paper: number } | undefined;
+      .prepare(
+        `SELECT bot, token_id AS tokenId, paper, source_wallet AS sourceWallet
+           FROM copy_positions WHERE id = ? AND status = 'unconfirmed'`,
+      )
+      .get(id) as { bot: number; tokenId: string; paper: number; sourceWallet: string } | undefined;
     if (!row) return null;
     this.db
       .prepare(`UPDATE copy_positions SET status = 'failed', detail = ?, usd = 0, shares = 0, fill_price = 0 WHERE id = ?`)
       .run(detail, id);
-    return { bot: row.bot, tokenId: row.tokenId, paper: row.paper === 1 };
+    return { bot: row.bot, tokenId: row.tokenId, paper: row.paper === 1, sourceWallet: row.sourceWallet };
   }
 
   /** The latest copy rows across every bot, newest first. For the dashboard. */

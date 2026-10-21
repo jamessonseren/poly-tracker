@@ -4,6 +4,7 @@ import {
   type CopySizeMode,
   copyScopeOf,
   formatCopyScope,
+  gatesFor,
   inCopyScope,
 } from '../config.js';
 import { logger } from '../logger.js';
@@ -423,7 +424,7 @@ export class Copier {
 
     // Floor the order a little under the book so a tick of movement between
     // quoting and signing does not reject the exit outright.
-    const minPrice = Math.max(0.001, quote.avgPrice - this.bot.maxSlippageCents / 100);
+    const minPrice = Math.max(0.001, quote.avgPrice - gatesFor(this.bot, signal.wallet).maxSlippageCents / 100);
     const result = await this.sellOrder(signal.tokenId, sellShares, minPrice);
     if (!result.ok) {
       this.recordExit(signal, position, 0, 0, sellShares, false, 'failed', undefined, result.detail);
@@ -517,10 +518,12 @@ export class Copier {
       return this.exit(signal, latencyMs, sourceHeld);
     }
 
-    if (signal.price > this.bot.maxBuyPrice) {
+    // This target's own gates where the bot has per-target settings.
+    const gates = gatesFor(this.bot, signal.wallet);
+    if (signal.price > gates.maxBuyPrice) {
       return {
         action: 'skipped',
-        reason: `their price ${cents(signal.price)} is above MAX_BUY_PRICE ${cents(this.bot.maxBuyPrice)}`,
+        reason: `their price ${cents(signal.price)} is above MAX_BUY_PRICE ${cents(gates.maxBuyPrice)}`,
         signal,
         latencyMs,
       };
@@ -531,12 +534,12 @@ export class Copier {
     // so a large order split across the book - or built up over several
     // minutes - still qualifies on whichever fill crosses the threshold.
     const committed = this.recentSize.add(signal.wallet, signal.tokenId, signal.usd);
-    if (this.bot.minCopyUsd > 0 && committed < this.bot.minCopyUsd) {
+    if (gates.minCopyUsd > 0 && committed < gates.minCopyUsd) {
       return {
         action: 'skipped',
         reason:
           `they committed $${committed.toFixed(2)} in ${Math.round(this.bot.minCopyWindowMs / 60_000)}m, ` +
-          `below its MIN_COPY_USD ($${this.bot.minCopyUsd})`,
+          `below its MIN_COPY_USD (${gates.minCopyUsd})`,
         signal,
         latencyMs,
       };
@@ -725,8 +728,14 @@ export class Copier {
    * and by deferred flushes that cleared gates hours earlier.
    */
   private async placeBuy(signal: CopySignal, market: MarketMeta, latencyMs: number): Promise<CopyDecision> {
+    const gates = gatesFor(this.bot, signal.wallet);
+    // One entry per outcome PER TARGET: a second target backing the same
+    // outcome is its own copy on its own book. A consensus bot enters once,
+    // whoever voted.
+    const entryKey = this.bot.mode === 'consensus' ? '' : signal.wallet;
+
     // Cheap checks before the claim, so a rejected signal leaves no trace.
-    if (this.store.hasEnteredBefore(this.bot.id, signal.tokenId, this.bot.paper)) {
+    if (this.store.hasEnteredBefore(this.bot.id, signal.tokenId, this.bot.paper, entryKey)) {
       return { action: 'skipped', reason: 'already entered this outcome once (re-entry disabled)', signal, latencyMs };
     }
     const open = this.store.openCopyPositions(this.bot.id, this.bot.paper);
@@ -735,13 +744,13 @@ export class Copier {
     }
     // Cap the order at their price plus the allowance, never at the raw book -
     // otherwise a thin book fills us far above the signal we are copying.
-    const maxPrice = Math.min(signal.price + this.bot.maxSlippageCents / 100, this.bot.maxBuyPrice);
+    const maxPrice = Math.min(signal.price + gates.maxSlippageCents / 100, gates.maxBuyPrice);
 
     // Which instrument this entry is, and what it can cost. Known HERE, before
     // the daily limit and the bankroll are checked, because in `share` mode the
     // cost is not the configured size.
     const limits = await fetchMarketLimits(market.conditionId);
-    const plan = planEntry(this.bot.sizeUsd, this.bot.sizeMode, maxPrice, limits);
+    const plan = planEntry(gates.sizeUsd, this.bot.sizeMode, maxPrice, limits);
     const budget = plan.cost;
 
     const spent = this.store.spentToday(this.bot.id, this.bot.paper);
@@ -750,10 +759,36 @@ export class Copier {
         action: 'skipped',
         reason:
           `daily limit reached ($${spent.toFixed(2)} of $${this.bot.dailySpendLimitUsd}` +
-          `${budget > this.bot.sizeUsd ? `, this entry needs $${budget.toFixed(2)}` : ''})`,
+          `${budget > gates.sizeUsd ? `, this entry needs ${budget.toFixed(2)}` : ''})`,
         signal,
         latencyMs,
       };
+    }
+
+    if (gates.targetDailyLimitUsd > 0) {
+      const spentByTarget = this.store.spentToday(this.bot.id, this.bot.paper, signal.wallet);
+      if (spentByTarget + budget > gates.targetDailyLimitUsd) {
+        return {
+          action: 'skipped',
+          reason: `this target's daily limit reached (${spentByTarget.toFixed(2)} of ${gates.targetDailyLimitUsd})`,
+          signal,
+          latencyMs,
+        };
+      }
+    }
+
+    // Several targets on one outcome are each copied - up to this rail, which
+    // is off unless set, and says so when it bites.
+    if (this.bot.maxUsdPerOutcome > 0) {
+      const held = this.store.findOpenPosition(this.bot.id, signal.tokenId, this.bot.paper)?.cost ?? 0;
+      if (held + budget > this.bot.maxUsdPerOutcome + 1e-9) {
+        return {
+          action: 'skipped',
+          reason: `capped: ${held.toFixed(2)} already on this outcome (MAX_USD_PER_OUTCOME ${this.bot.maxUsdPerOutcome})`,
+          signal,
+          latencyMs,
+        };
+      }
     }
 
     // The bankroll is a real constraint in BOTH books. A paper run that keeps
@@ -786,18 +821,18 @@ export class Copier {
     }
 
     const slipCents = (quote.avgPrice - signal.price) * 100;
-    if (slipCents > this.bot.maxSlippageCents) {
+    if (slipCents > gates.maxSlippageCents) {
       return {
         action: 'skipped',
         reason:
           `book moved ${slipCents.toFixed(1)}¢ past their ${cents(signal.price)} ` +
-          `(limit ${this.bot.maxSlippageCents}¢)`,
+          `(limit ${gates.maxSlippageCents}¢)`,
         signal,
         fillPrice: quote.avgPrice,
         latencyMs,
       };
     }
-    if (quote.avgPrice > this.bot.maxBuyPrice) {
+    if (quote.avgPrice > gates.maxBuyPrice) {
       return {
         action: 'skipped',
         reason: `book price ${cents(quote.avgPrice)} is above MAX_BUY_PRICE`,
@@ -856,7 +891,7 @@ export class Copier {
 
     // Claim the outcome. The insert is atomic, so two signals racing in the
     // same tick cannot both proceed and double the position.
-    if (!this.store.claimEntry(this.bot.id, signal.tokenId, market.conditionId, market.outcome, this.bot.paper)) {
+    if (!this.store.claimEntry(this.bot.id, signal.tokenId, market.conditionId, market.outcome, this.bot.paper, entryKey)) {
       return { action: 'skipped', reason: 'another signal claimed this outcome first', signal, latencyMs };
     }
 
@@ -933,7 +968,7 @@ export class Copier {
       // A delayed accept may still fill on the exchange; keep the entry claim
       // until reconciliation confirms a miss.
       if (!pending) {
-        this.store.releaseEntry(this.bot.id, signal.tokenId, this.bot.paper);
+        this.store.releaseEntry(this.bot.id, signal.tokenId, this.bot.paper, entryKey);
       }
       this.store.recordCopy({
         bot: this.bot.id,

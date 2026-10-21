@@ -84,6 +84,31 @@ export function formatCopyScope(scope: CopyScope): string {
   return scope === 'all' ? 'all' : scope.join(',');
 }
 
+/** One target's own gates inside a bot. Unset fields fall back to the bot's. */
+export interface TargetSettings {
+  minCopyUsd?: number;
+  maxSlippageCents?: number;
+  sizeUsd?: number;
+  maxBuyPrice?: number;
+  /** This target's own daily spend limit, inside the bot's. */
+  dailySpendLimitUsd?: number;
+}
+
+/** The gates that apply to one signal: the target's overrides over the bot's values. */
+export function gatesFor(
+  bot: CopyBotConfig,
+  wallet: string,
+): { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number; targetDailyLimitUsd: number } {
+  const t = bot.targets.get(wallet.toLowerCase()) ?? {};
+  return {
+    minCopyUsd: t.minCopyUsd ?? bot.minCopyUsd,
+    maxSlippageCents: t.maxSlippageCents ?? bot.maxSlippageCents,
+    sizeUsd: t.sizeUsd ?? bot.sizeUsd,
+    maxBuyPrice: t.maxBuyPrice ?? bot.maxBuyPrice,
+    targetDailyLimitUsd: t.dailySpendLimitUsd ?? 0,
+  };
+}
+
 /** One independent copy bot. Configured as `COPY<N>_*` in the environment. */
 export interface CopyBotConfig {
   /** 1-based slot from `COPY<N>_*`. Also its key in the database. */
@@ -112,6 +137,22 @@ export interface CopyBotConfig {
    * category's feed - an outage or a rate limit there blinds only its own bots.
    */
   rpcUrl?: string;
+  /**
+   * Per-target overrides of the bot's gates, from `COPY<N>_TARGET_<wallet>`.
+   *
+   * A portfolio bot follows several targets whose best settings differ - one
+   * survives 1¢ of slippage, another 6¢ - and one set of gates for all of them
+   * mis-copies most. A target without a line uses the bot's own values.
+   */
+  targets: Map<string, TargetSettings>;
+  /**
+   * Most dollars this bot puts on one outcome across all its targets. 0 = no
+   * limit. A rail for when several targets pile onto the same result - every
+   * target is still copied up to it, and a capped copy is logged, never silent.
+   */
+  maxUsdPerOutcome: number;
+  /** Detect through polynode (pending trades) as well as the chain. On for the live block. */
+  polynode: boolean;
   sizeUsd: number;
   /**
    * What `sizeUsd` means when the market's minimum gets in the way.
@@ -297,6 +338,20 @@ export interface Config {
    */
   limitFillWaitMs: number;
   polygonRpcUrl: string;
+  /**
+   * polynode streams Polymarket fills from pending transactions, ~3s before
+   * they are in a block. Unset = the chain alone. Bots with `polynode` (the
+   * live block) are watched on it as well as on the chain; a fill reported by
+   * both is copied once.
+   */
+  polynodeApiKey?: string;
+  /**
+   * shadow  = connect and log how much earlier each fill arrived, act on the
+   *           chain alone (the default: the mapping is checked before money
+   *           depends on it);
+   * primary = act on whichever feed reports a fill first.
+   */
+  polynodeMode: 'shadow' | 'primary';
   /** Telegram user ids allowed to run commands. Empty = commands disabled. */
   telegramAdminIds: Set<number>;
   /**
@@ -475,7 +530,7 @@ function parseCopyWallets(tracked: string[], key = 'COPY_WALLETS'): string[] {
  * signal behind them. Spread bots across distinct wallets rather than stacking
  * variants of one.
  */
-const MAX_COPY_BOTS = 99;
+export const MAX_COPY_BOTS = 110;
 
 /**
  * The slot layout: each block of slots is one category on its own chain feed,
@@ -486,18 +541,27 @@ const MAX_COPY_BOTS = 99;
  * block whose URL is unset runs on POLYGON_RPC_URL, so its bots can start
  * before their socket exists. Slots 1-50 keep following MARKET_SCOPE, which is
  * what every bot there was built and graded under.
+ *
+ * 100-110 is not a market category but the LIVE block: real-money portfolio
+ * bots, each following several already-proven targets with per-target
+ * settings, detected through polynode first and the chain as fallback. Their
+ * scope is whatever their targets trade - set COPY<N>_SCOPE.
  */
 export const SLOT_RANGES = [
   { first: 1, last: 50, category: 'esports', rpcKey: 'POLYGON_RPC_URL', scope: undefined },
   { first: 51, last: 70, category: 'weather', rpcKey: 'POLYGON_RPC_URL_2', scope: ['weather'] },
   { first: 71, last: 99, category: 'sports', rpcKey: 'POLYGON_RPC_URL_3', scope: ['sports'] },
+  { first: 100, last: 110, category: 'live', rpcKey: 'POLYGON_RPC_URL', scope: undefined },
 ] as const satisfies ReadonlyArray<{
   first: number;
   last: number;
-  category: MarketCategory;
+  category: MarketCategory | 'live';
   rpcKey: string;
   scope: CopyScope | undefined;
 }>;
+
+/** Slots whose bots are detected through polynode first (see SLOT_RANGES). */
+export const isLiveSlot = (id: number): boolean => id >= 100 && id <= 110;
 
 export function slotRange(id: number): (typeof SLOT_RANGES)[number] {
   return SLOT_RANGES.find((r) => id >= r.first && id <= r.last) ?? SLOT_RANGES[0];
@@ -549,6 +613,46 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  * floor is 0 and every dust fill qualifies.
  */
 const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
+
+const TARGET_FIELDS: Record<string, { key: keyof TargetSettings; min: number; max: number }> = {
+  min: { key: 'minCopyUsd', min: 0, max: 1_000_000 },
+  slip: { key: 'maxSlippageCents', min: 0, max: 100 },
+  size: { key: 'sizeUsd', min: 0.1, max: 100_000 },
+  maxbuy: { key: 'maxBuyPrice', min: 0.01, max: 1 },
+  daily: { key: 'dailySpendLimitUsd', min: 0, max: 1_000_000 },
+};
+
+/**
+ * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9`.
+ *
+ * The address in the key must be one of the bot's wallets: an override for a
+ * wallet it does not follow is a typo that would otherwise silently do nothing.
+ */
+function parseTargets(id: number, wallets: string[]): Map<string, TargetSettings> {
+  const out = new Map<string, TargetSettings>();
+  const prefix = `COPY${id}_TARGET_`;
+  for (const [key, value] of Object.entries(process.env)) {
+    if (!key.toUpperCase().startsWith(prefix) || value === undefined || value.trim() === '') continue;
+    const wallet = key.slice(prefix.length).toLowerCase();
+    if (!ADDRESS_RE.test(wallet)) throw new ConfigError(`${key}: "${wallet}" is not a wallet address`);
+    if (!wallets.includes(wallet)) {
+      throw new ConfigError(`${key}: ${wallet} is not in COPY${id}_WALLETS - add it there or drop the line`);
+    }
+    const settings: TargetSettings = {};
+    for (const part of list(value.split('#')[0] ?? '')) {
+      const [name, raw] = part.split(':').map((s) => s.trim());
+      const field = TARGET_FIELDS[(name ?? '').toLowerCase()];
+      const n = Number(raw);
+      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}`);
+      if (!Number.isFinite(n) || n < field.min || n > field.max) {
+        throw new ConfigError(`${key}: ${name} must be between ${field.min} and ${field.max}, got "${raw}"`);
+      }
+      settings[field.key] = n;
+    }
+    out.set(wallet, settings);
+  }
+  return out;
+}
 
 /**
  * `COPY<N>_SCOPE`: `all`, or a comma list of categories. `both` is accepted as
@@ -655,7 +759,7 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
   const range = slotRange(id);
   const scopeRaw = pick('SCOPE');
   const scope = scopeRaw === undefined ? range.scope : parseCopyScope(`${prefix || 'COPY_'}SCOPE`, scopeRaw);
-  if (scope !== undefined && scope !== 'all' && !scope.includes(range.category)) {
+  if (range.category !== 'live' && scope !== undefined && scope !== 'all' && !scope.includes(range.category)) {
     console.warn(
       `WARN  [config] slot ${id} is in the ${range.category} block (${range.first}-${range.last}) ` +
         `but is scoped to ${formatCopyScope(scope)}`,
@@ -668,6 +772,13 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     throw new ConfigError(`${prefix || 'COPY_'}RPC_URL must be a ws(s):// or http(s):// URL, got "${rpcUrl}"`);
   }
 
+  const targets = prefix ? parseTargets(id, wallets) : new Map<string, TargetSettings>();
+  const paperRaw = pchoice('PAPER', 'true', ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off']);
+  // Only 'false' makes a bot live, as below - real money is never a fallback.
+  if (paperRaw === 'false' && !isLiveSlot(id)) {
+    console.warn(`WARN  [config] slot ${id} is LIVE but outside the live block (100-110) - move it with slot-admin`);
+  }
+
   return {
     id,
     label: pick('LABEL') ?? (prefix ? `copy${id}` : 'copy'),
@@ -677,6 +788,9 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     scope,
     maxBuyPrice: pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
     rpcUrl,
+    targets,
+    maxUsdPerOutcome: pnum('MAX_USD_PER_OUTCOME', 0, 0, 1_000_000),
+    polynode: isLiveSlot(id) || pflag('POLYNODE', false),
     sizeUsd: pnum('SIZE_USD', 1, 0.1, 100_000),
     sizeMode: pchoice('SIZE_MODE', 'usd' as CopySizeMode, ['usd', 'share']),
     minCopyUsd: pnum('MIN_COPY_USD', 0, 0, 1_000_000),
@@ -690,7 +804,7 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     deferMaxPending: pnum('DEFER_MAX_PENDING', 8, 1, 100),
     // Defaults to paper, and stays paper unless a bot says otherwise. Real
     // money is never the fallback for a missing value.
-    paper: pchoice('PAPER', 'true', ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off']) !== 'false',
+    paper: paperRaw !== 'false',
     paperStartBalance: pnum('PAPER_START_BALANCE', 100, 1, 1_000_000),
     consensusCount,
     consensusWindowMs: pnum('CONSENSUS_WINDOW_MS', 1_800_000, 60_000, 24 * 3_600_000),
@@ -810,6 +924,8 @@ export function loadConfig(): Config {
     copySignatureType: num('COPY_SIGNATURE_TYPE', 3, 0, 3),
     limitFillWaitMs: num('COPY_LIMIT_FILL_WAIT_MS', 5_000, 500, 60_000),
     polygonRpcUrl: str('POLYGON_RPC_URL', 'https://polygon-bor-rpc.publicnode.com'),
+    polynodeApiKey: raw('POLYNODE_API_KEY'),
+    polynodeMode: choice('POLYNODE_MODE', 'shadow', ['shadow', 'primary']),
     telegramAdminIds: parseAdminIds(),
     telegramAllowChannelCommands: bool('TELEGRAM_ALLOW_CHANNEL_COMMANDS', true),
 

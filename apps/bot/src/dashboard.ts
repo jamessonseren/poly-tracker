@@ -83,6 +83,11 @@ export interface DashboardBot {
     readyAt: number;
     gameStartMs: number;
   }>;
+  /**
+   * Results split by copied target - one row per wallet that has entries.
+   * A portfolio bot follows several; its total hides which ones earn.
+   */
+  targets: Array<{ wallet: string; entries: number; staked: number; closed: number; wins: number; realized: number; open: number }>;
   /** Local-day buckets, oldest first. */
   daily: Array<{ day: string; realized: number; entries: number; spent: number }>;
 }
@@ -188,6 +193,7 @@ export class DashboardReporter {
           gameStartMs: kickoffs[i] ?? 0,
         })),
         deferred: bot.copier.listDeferred(),
+        targets: this.store.targetBreakdown(bot.cfg.id, bot.cfg.paper),
         // Dense calendar window so stopped / empty days ingest as 0, not gaps.
         daily: Array.from({ length: DAILY_WINDOW_DAYS }, (_, i) => {
           const day = dayKey(since + i * 86_400_000);

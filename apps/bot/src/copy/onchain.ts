@@ -78,6 +78,15 @@ export interface CopySignal {
   logIndex: number;
   /** Unix ms the watcher saw it, for measuring end-to-end latency. */
   seenAt: number;
+  /**
+   * Unix ms of the block the fill landed in, when the RPC sends it (Alchemy
+   * does). With `seenAt` it splits copy delay into chain-to-us and our own.
+   */
+  blockTimeMs?: number;
+  /** Which feed reported it. Absent = the chain. */
+  feed?: 'chain' | 'polynode';
+  /** polynode: the order this fill belongs to - its per-fill dedupe key. */
+  orderHash?: string;
 }
 
 /** Health of the chain subscription, for the operator-facing warning. */
@@ -117,6 +126,7 @@ export function toSignal(
   txHash: string,
   blockNumber: bigint,
   logIndex = 0,
+  blockTimeMs?: number,
 ): CopySignal | null {
   const maker = (args.maker ?? '').toLowerCase();
   const taker = (args.taker ?? '').toLowerCase();
@@ -147,7 +157,20 @@ export function toSignal(
     blockNumber,
     logIndex,
     seenAt: Date.now(),
+    blockTimeMs,
   };
+}
+
+/** A log's block timestamp as unix ms - viem may hand it over as bigint or hex. */
+function blockTimeOf(entry: { blockTimestamp?: unknown }): number | undefined {
+  const t = entry.blockTimestamp;
+  if (t === undefined || t === null) return undefined;
+  try {
+    const sec = typeof t === 'bigint' ? Number(t) : Number(BigInt(String(t)));
+    return sec > 0 ? sec * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -299,6 +322,7 @@ export class OnChainWatcher {
               entry.transactionHash ?? '',
               entry.blockNumber ?? 0n,
               entry.logIndex ?? 0,
+              blockTimeOf(entry as { blockTimestamp?: unknown }),
             );
             if (signal) this.onSignal(signal);
           }

@@ -5,7 +5,7 @@ Follow these rules in every change. If a request conflicts with them, say so bef
 
 ## Bot slots
 
-Copy bots are configured as `COPY<N>_*` in `apps/bot/.env`, slots 1–99 (`MAX_COPY_BOTS`).
+Copy bots are configured as `COPY<N>_*` in `apps/bot/.env`, slots 1–110 (`MAX_COPY_BOTS`).
 Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `apps/bot/src/config.ts`):
 
 | Slots | Category | Chain feed | Default scope |
@@ -13,14 +13,16 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 | 1–50 | esports | `POLYGON_RPC_URL` | follows `MARKET_SCOPE` (currently `both`) |
 | 51–70 | weather | `POLYGON_RPC_URL_2` | `weather` |
 | 71–99 | sports | `POLYGON_RPC_URL_3` | `sports` |
+| 100–110 | live | polynode, with `POLYGON_RPC_URL` as fallback | follows `MARKET_SCOPE` |
 
-- Add a new bot in its category's block: esports from 1, weather from 51, sports from 71. Take the lowest free slot in the block.
+- Add a new bot in its category's block: esports from 1, weather from 51, sports from 71, live from 100. Take the lowest free slot in the block.
+- Real-money bots live in 100–110 and paper bots never do. A bot set `COPY<N>_PAPER=false` outside 100–110 runs but logs a warning; graduating a paper bot means a new live slot (or `slot-admin.ts move`), not flipping its flag in place.
 - Bot labels carry a generation prefix (`7th-`, `8th-`, ...) for the screening round that produced them, then discipline, wallet name and the wallet's first 4 hex characters, e.g. `8th-cs2-web3boss-149a`.
 - The slot number is the bot's key in the database: its paper book follows the number, not the label. A slot with history is reused only after it is archived in `docs/SLOT-HISTORY.md` and cleared with `scripts/slot-admin.ts clean`; a bot changes number only with `scripts/slot-admin.ts move`, which carries its book. Both need the bot stopped and the database backed up, and both make the dashboard re-receive its trade history.
 - The block sets defaults only. `COPY<N>_SCOPE` and `COPY<N>_RPC_URL` override it. A scope outside the block's category logs a warning but runs.
 - A block whose URL is unset runs on `POLYGON_RPC_URL`, with a startup warning.
 - A new category gets its own block (carved from 71–99 or beyond `MAX_COPY_BOTS`) with its own `POLYGON_RPC_URL_<n>`. Extend `SLOT_RANGES`, `MAX_COPY_BOTS`, this table, `.env.example` and the dashboard's `apps/dashboard/lib/category.ts` together.
-- The dashboard derives a bot's ES / SP / WE badge and its `?cat=` filter from the slot number alone (`lib/category.ts`), not from the bot's scope. A bot outside its category's block is mislabelled there, which is another reason to keep to the blocks.
+- The dashboard derives a bot's ES / SP / WE / LV badge and its `?cat=` filter from the slot number alone (`lib/category.ts`), not from the bot's scope. A bot outside its category's block is mislabelled there, which is another reason to keep to the blocks.
 
 ## Configuration
 
@@ -37,6 +39,13 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 - Weather markets carry a Gamma `gameStartTime` equal to local midnight of the measured day. Every weather bot must set `COPY<N>_DEFER_UNTIL_START_MS=0`; otherwise the shared defer holds day-ahead entries until just before midnight.
 - Weather fills are $1–5, so weather bots set `COPY<N>_MIN_COPY_USD=0` rather than inherit the shared floor.
 - Adding a field to `EventInfo` needs an `event_cache` migration (see `migrateEventWeather` in `store.ts`) that expires cached rows, because the cache does not store the tags.
+
+## Live portfolio bots
+
+- One live bot (one funder) follows several targets. Each target's gates are set on its own line, `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9` (any subset); unset fields use the bot's values. Read through `gatesFor()`; the wallet must be in the bot's `WALLETS`.
+- Copy every target's signals. Never skip a signal because another target holds the same outcome or the opposite side: that drops expected value the paper grade counted and breaks per-target attribution. Each target gets its own entry per outcome (`copy_entered.source_wallet`) and its own P&L (`targetBreakdown`). `COPY<N>_MAX_USD_PER_OUTCOME` is an optional concentration rail, off (0) by default.
+- Consensus bots keep one bot-wide entry per outcome (`source_wallet = ''`). A legacy '' row blocks every target on that outcome.
+- Live slots take fills from polynode (pending, ~3 s before the block) when `POLYNODE_API_KEY` is set, and always from the chain feed too. `FeedRace` lets whichever feed reports a (tx, wallet) first own it, so a fill is copied once. `POLYNODE_MODE=shadow` (default) acts on the chain only and logs the hourly race (lead, side mismatches, misses); switch to `primary` only after the race shows zero side mismatches.
 
 ## Fees and simulation
 

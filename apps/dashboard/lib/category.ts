@@ -1,16 +1,17 @@
 /**
  * A bot's market category, from its slot number.
  *
- * Mirrors SLOT_RANGES in apps/bot/src/config.ts: slots come in blocks of 20,
+ * Mirrors SLOT_RANGES in apps/bot/src/config.ts: slots come in blocks,
  * one category each. Derived here rather than sent with the snapshot, so the
  * ingest payload and the database are unchanged and every page - including
  * history for bots no longer configured - labels a slot the same way.
  */
-export type BotCategory = 'esports' | 'weather' | 'sports';
+export type BotCategory = 'esports' | 'weather' | 'sports' | 'live';
 
 export type CategoryFilter = 'all' | BotCategory;
 
 const RANGES: { first: number; last: number; category: BotCategory }[] = [
+  { first: 100, last: 110, category: 'live' },
   { first: 1, last: 50, category: 'esports' },
   { first: 51, last: 70, category: 'weather' },
   { first: 71, last: 99, category: 'sports' },
@@ -21,10 +22,11 @@ export const CATEGORY_SHORT: Record<BotCategory, string> = {
   esports: 'ES',
   sports: 'SP',
   weather: 'WE',
+  live: 'LV',
 };
 
 /** Order the filter buttons appear in. */
-export const CATEGORIES: BotCategory[] = ['esports', 'sports', 'weather'];
+export const CATEGORIES: BotCategory[] = ['esports', 'sports', 'weather', 'live'];
 
 /** null for a slot outside every block, which then gets no badge. */
 export function categoryOf(slot: number): BotCategory | null {

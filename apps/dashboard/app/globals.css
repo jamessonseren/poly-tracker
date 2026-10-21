@@ -1235,6 +1235,12 @@ tbody tr.wa-row-a td:first-child {
   border-color: rgba(96, 165, 250, 0.3);
 }
 
+.cat-live {
+  color: #fcd34d;
+  background: rgba(251, 191, 36, 0.14);
+  border-color: rgba(251, 191, 36, 0.32);
+}
+
 .cat-weather {
   color: #67e8f9;
   background: rgba(34, 211, 238, 0.12);

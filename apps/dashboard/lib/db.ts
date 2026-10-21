@@ -94,6 +94,7 @@ export function ensureSchema(): Promise<void> {
       )`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS run_started_at TIMESTAMPTZ`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS deferred JSONB NOT NULL DEFAULT '[]'`;
+    await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS targets JSONB NOT NULL DEFAULT '[]'`;
     await db`ALTER TABLE trades ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION NOT NULL DEFAULT 0`;
   })();
   return schemaReady;
@@ -123,6 +124,8 @@ export interface BotRow {
   live_cash: number | null;
   positions: PositionRow[];
   deferred: DeferredRow[];
+  /** Results per copied target (portfolio bots). */
+  targets: TargetRow[];
   updated_at: string;
 }
 
@@ -151,6 +154,16 @@ export interface DeferredRow {
   queuedAt: number;
   readyAt: number;
   gameStartMs: number;
+}
+
+export interface TargetRow {
+  wallet: string;
+  entries: number;
+  staked: number;
+  closed: number;
+  wins: number;
+  realized: number;
+  open: number;
 }
 
 export interface DailyRow {
@@ -190,7 +203,8 @@ export async function getBots(): Promise<BotRow[]> {
            b.balance, b.equity, b.start_balance, b.realized, b.unrealized,
            b.total_pnl, b.open_positions,
            COALESCE(b.run_started_at, t.started) AS run_started_at,
-           b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred, b.updated_at
+           b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred,
+           COALESCE(b.targets, '[]'::jsonb) AS targets, b.updated_at
       FROM bot_state b
       LEFT JOIN (
         SELECT bot, MIN(at) AS started
@@ -211,7 +225,8 @@ export async function getBot(id: number): Promise<BotRow | null> {
            b.balance, b.equity, b.start_balance, b.realized, b.unrealized,
            b.total_pnl, b.open_positions,
            COALESCE(b.run_started_at, t.started) AS run_started_at,
-           b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred, b.updated_at
+           b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred,
+           COALESCE(b.targets, '[]'::jsonb) AS targets, b.updated_at
       FROM bot_state b
       LEFT JOIN (
         SELECT bot, MIN(at) AS started
@@ -424,6 +439,7 @@ function normalizeBot(row: BotRow): BotRow {
     wallets: Array.isArray(row.wallets) ? row.wallets : [],
     positions: Array.isArray(row.positions) ? row.positions : [],
     deferred: Array.isArray(row.deferred) ? row.deferred : [],
+    targets: Array.isArray(row.targets) ? row.targets : [],
   };
 }
 

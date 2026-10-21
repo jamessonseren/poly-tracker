@@ -13,7 +13,7 @@ import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } f
 import { mapLimit } from '../concurrency.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
-import { type Config, slotRange } from '../config.js';
+import { type Config, gatesFor, isLiveSlot, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { takerFee } from '../polymarket.js';
@@ -31,6 +31,8 @@ import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
+import { decisionTiming } from '../copy/runner.js';
+import { FeedRace, fromPolynodeFill } from '../copy/polynode.js';
 import { fitTelegramHtml, splitTelegramMessage } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -65,6 +67,9 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     consensusWindowMs: 1_800_000,
     consensusScope: 'token',
     maxBuyPrice: 0.95,
+    targets: new Map(),
+    maxUsdPerOutcome: 0,
+    polynode: false,
     signatureType: 3,
     ...over,
   };
@@ -105,6 +110,7 @@ const cfg: Config = {
   copySignatureType: 1,
   limitFillWaitMs: 5_000,
   polygonRpcUrl: 'https://polygon-bor-rpc.publicnode.com',
+  polynodeMode: 'shadow',
   telegramAdminIds: new Set<number>([1]),
   telegramAllowChannelCommands: true,
   pollIntervalMs: 10_000,
@@ -441,6 +447,12 @@ console.log('\nOn-chain signal decoding');
 
   check('an unrelated wallet yields no signal', toSignal(filled, WALLET_A, '0xtx', 1n) === null);
   check('zero-size fills are rejected', toSignal({ ...filled, takerAmountFilled: 0n }, MAKER, '0xtx', 1n) === null);
+
+  // Copy timing: our processing, then the delay since their block.
+  const timed = toSignal(filled, MAKER, '0xtx', 1n, 0, 1_000_000)!;
+  timed.seenAt = 1_000_400;
+  check('timing shows processing and time since block', decisionTiming(timed, 200) === '200ms after detection · 0.6s after block', decisionTiming(timed, 200));
+  check('timing without a block time shows processing only', decisionTiming({ ...timed, blockTimeMs: undefined }, 5) === '5ms after detection');
 
   // The maker/taker role has to reach the copier, not be consumed here: it is
   // what TAKER_ONLY gates on, and the two are not the same trade to copy.
@@ -1187,6 +1199,125 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
     s.close();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// ── 1a-v. Portfolio bots: per-target gates, per-target entries, feed race ──
+//
+// A live portfolio bot follows several targets with different best settings,
+// copies every target's signals (two targets on one outcome = two copies, each
+// on its own target's book), and takes each fill from whichever feed - polynode
+// or the chain - reports it first, exactly once.
+
+console.log('\nportfolio bots and the feed race');
+{
+  check('slot 100 is the live block', slotRange(100).category === 'live' && isLiveSlot(100) && isLiveSlot(110));
+  check('slot 99 is not live', !isLiveSlot(99) && slotRange(99).category === 'sports');
+
+  // gatesFor: a target's overrides over the bot's values.
+  const pbot = testBot({
+    wallets: [WALLET_A, WALLET_B],
+    minCopyUsd: 50,
+    maxSlippageCents: 5,
+    sizeUsd: 1,
+    targets: new Map([[WALLET_A, { minCopyUsd: 100, maxSlippageCents: 1, dailySpendLimitUsd: 2 }]]),
+  });
+  const gA = gatesFor(pbot, WALLET_A);
+  const gB = gatesFor(pbot, WALLET_B);
+  check('target override wins', gA.minCopyUsd === 100 && gA.maxSlippageCents === 1 && gA.targetDailyLimitUsd === 2);
+  check('target without a line uses the bot', gB.minCopyUsd === 50 && gB.maxSlippageCents === 5 && gB.targetDailyLimitUsd === 0);
+  check('unset field falls back to the bot', gA.sizeUsd === 1);
+
+  // Store: claims per target, legacy '' claims block every target.
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-portfolio-'));
+  const s = new Store(join(dir, 'p.db'));
+  const realFetch = globalThis.fetch;
+  // A 50c book with plenty of depth, so every buy fills at 0 slip.
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes('/book?')) {
+      return new Response(JSON.stringify({ asks: [{ price: '0.5', size: '10000' }], bids: [{ price: '0.5', size: '10000' }] }));
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    check('target A claims an outcome', s.claimEntry(40, 'tokX', '0xc', 'X', true, WALLET_A));
+    check('target B claims the same outcome too', s.claimEntry(40, 'tokX', '0xc', 'X', true, WALLET_B));
+    check('target A cannot claim it twice', !s.claimEntry(40, 'tokX', '0xc', 'X', true, WALLET_A));
+    check('entered-before is per target', s.hasEnteredBefore(40, 'tokX', true, WALLET_A) && !s.hasEnteredBefore(40, 'tokY', true, WALLET_A));
+    check('a bot-wide claim blocks every target', s.claimEntry(41, 'tokZ', '0xc', 'Z', true, '') && !s.claimEntry(41, 'tokZ', '0xc', 'Z', true, WALLET_A));
+    s.releaseEntry(40, 'tokX', true, WALLET_A);
+    check('releasing frees only that target', !s.hasEnteredBefore(40, 'tokX', true, WALLET_A) && s.hasEnteredBefore(40, 'tokX', true, WALLET_B));
+
+    const meta = {
+      conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e',
+      isEsports: true, isSport: false, isWeather: false, gameStartMs: 0,
+    };
+    const sig = (wallet: string, tokenId: string, usd = 200): CopySignal => ({
+      wallet, side: 'BUY', tokenId, shares: usd / 0.5, usd, price: 0.5, isMaker: false,
+      txHash: `0x${Math.random().toString(16).slice(2)}`, blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+    });
+    const mk = (botOver: Partial<import('../config.js').CopyBotConfig>) => {
+      const b = testBot({ id: 42, wallets: [WALLET_A, WALLET_B], dailySpendLimitUsd: 1000, ...botOver });
+      return new Copier({ ...cfg, marketScope: 'all' }, b, s, new PaperLedger(s, b.id, 1000, true), async () => meta, async () => ({ ok: true, detail: 'ok' }));
+    };
+
+    const c = mk({ targets: new Map([[WALLET_A, { minCopyUsd: 500 }]]) });
+    const smallA = await c.handle(sig(WALLET_A, 'p1', 200), 0);
+    check("target A's own MIN_COPY_USD gates it", smallA.action === 'skipped' && smallA.reason.includes('MIN_COPY_USD (500)'), smallA.reason);
+    const smallB = await c.handle(sig(WALLET_B, 'p1', 200), 0);
+    check('target B is copied under the bot default', smallB.action === 'filled', smallB.reason);
+    const bigA = await c.handle(sig(WALLET_A, 'p1', 600), 0);
+    check('target A on the same outcome is its own copy', bigA.action === 'filled', bigA.reason);
+    const rows = s.targetBreakdown(42, true);
+    check('each copy is booked to its own target', rows.length === 2 && rows.every((r) => r.entries === 1), JSON.stringify(rows));
+
+    const capped = mk({ id: 43, maxUsdPerOutcome: 1 } as never);
+    const first = await capped.handle(sig(WALLET_A, 'p2'), 0);
+    const second = await capped.handle(sig(WALLET_B, 'p2'), 0);
+    check('MAX_USD_PER_OUTCOME lets the first copy in', first.action === 'filled', first.reason);
+    check('and caps the second, saying so', second.action === 'skipped' && second.reason.startsWith('capped:'), second.reason);
+
+    const daily = mk({ id: 44, targets: new Map([[WALLET_A, { dailySpendLimitUsd: 1 }]]) } as never);
+    await daily.handle(sig(WALLET_A, 'p3'), 0);
+    const over = await daily.handle(sig(WALLET_A, 'p4'), 0);
+    const other = await daily.handle(sig(WALLET_B, 'p4'), 0);
+    check("a target's daily limit stops that target", over.action === 'skipped' && over.reason.includes("this target's daily limit"), over.reason);
+    check('and not the others', other.action === 'filled', other.reason);
+  } finally {
+    globalThis.fetch = realFetch;
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // polynode fill → signal.
+  const wallets = new Set([WALLET_A]);
+  const takerFill = fromPolynodeFill(
+    { user: WALLET_A, taker: WALLET_A, side: 'BUY', price: 0.42, shares_normalized: 10, token_id: '123', tx_hash: '0xT', order_hash: '0xO' },
+    wallets,
+  );
+  check('polynode taker fill maps to a BUY signal', !!takerFill && takerFill.side === 'BUY' && !takerFill.isMaker && Math.abs(takerFill.usd - 4.2) < 1e-9 && takerFill.feed === 'polynode');
+  const makerFill = fromPolynodeFill(
+    { user: WALLET_A, taker: WALLET_B, side: 'SELL', price: 0.6, shares: 5_000_000, token_id: '9', tx_hash: '0xU' },
+    wallets,
+  );
+  check('polynode maker fill keeps its side and raw shares', !!makerFill && makerFill.side === 'SELL' && makerFill.isMaker && makerFill.shares === 5);
+  check('a fill by another wallet is not ours', fromPolynodeFill({ user: WALLET_B, side: 'BUY', price: 0.5, shares: 1e6, token_id: '1', tx_hash: '0x1' }, wallets) === null);
+
+  // Feed race: first feed owns the fill; the other feed's reports are dropped.
+  const race = new FeedRace();
+  const base = (feed: 'chain' | 'polynode', seenAt: number): CopySignal => ({
+    wallet: WALLET_A, side: 'BUY', tokenId: '123', shares: 1, usd: 0.5, price: 0.5, isMaker: false,
+    txHash: '0xRACE', blockNumber: 1n, logIndex: 0, seenAt, feed,
+  });
+  check('polynode first owns the fill', race.claim('polynode', base('polynode', 1_000), 1_000));
+  check("the chain's later report is dropped", !race.claim('chain', base('chain', 4_000), 4_000));
+  check('and so is its next log of the same tx', !race.claim('chain', { ...base('chain', 4_001), logIndex: 1 }, 4_001));
+  const drained = race.drain();
+  check('the lead is measured (3s)', drained.matched === 1 && drained.medianLeadMs === 3_000 && drained.sideMismatch === 0, JSON.stringify(drained));
+  const race2 = new FeedRace();
+  check('chain first owns the fill', race2.claim('chain', { ...base('chain', 1_000), txHash: '0xR2' }, 1_000));
+  check('more chain logs of it still act', race2.claim('chain', { ...base('chain', 1_001), txHash: '0xR2', logIndex: 3 }, 1_001));
+  check("polynode's late report is dropped", !race2.claim('polynode', { ...base('polynode', 2_000), txHash: '0xR2' }, 2_000));
 }
 
 // ── 1a-w. Paper fills pay the market's taker fee ────────────────────────

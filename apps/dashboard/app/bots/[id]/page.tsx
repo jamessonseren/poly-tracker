@@ -282,6 +282,53 @@ export default async function BotPage({
         )}
       </section>
 
+      {bot.targets.length > 1 && (
+        <section className="card">
+          <div className="card-head">
+            <h2>Results by target ({bot.targets.length})</h2>
+            <span className="spacer" />
+            <span className="stamp">each copy belongs to the target it copied · settled positions</span>
+          </div>
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Target</th>
+                  <th className="r">Entries</th>
+                  <th className="r">Open</th>
+                  <th className="r">Staked</th>
+                  <th className="r">Win rate</th>
+                  <th className="r">Realised</th>
+                  <th className="r">ROI</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bot.targets.map((t) => {
+                  const staked = Number(t.staked);
+                  const realized = Number(t.realized);
+                  const closedStake = staked * (Number(t.closed) / Math.max(1, Number(t.entries)));
+                  return (
+                    <tr key={t.wallet}>
+                      <td>
+                        <a href={`https://future.news/address/${t.wallet}`} target="_blank" rel="noreferrer" className="mono">
+                          {shortAddress(t.wallet)}
+                        </a>
+                      </td>
+                      <td className="n">{t.entries}</td>
+                      <td className="n">{t.open}</td>
+                      <td className="n">{money(staked)}</td>
+                      <td className="n">{winRateLabel(Number(t.wins), Number(t.closed) - Number(t.wins))}</td>
+                      <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
+                      <td className={`n ${tone(realized)}`}>{roiLabel(realized, closedStake)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <div className="card-head">
           <h2>Configuration</h2>

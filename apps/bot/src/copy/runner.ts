@@ -21,6 +21,7 @@ import {
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
+import { FeedRace, PolynodeWatcher } from './polynode.js';
 
 const log = logger('copy');
 
@@ -57,6 +58,18 @@ const truncate = (t: string, max: number): string => (t.length > max ? `${t.slic
  * inside the block.
  */
 const pre = (rows: string[]): string => `<pre>${rows.join('\n')}</pre>`;
+
+/**
+ * "12ms after detection · 0.6s after block": our own processing, then the whole
+ * delay since their fill landed on chain. Block timestamps are whole seconds,
+ * so the second figure is accurate to about ±1s; a deferred entry shows hours.
+ */
+export function decisionTiming(signal: CopySignal, latencyMs: number | undefined): string {
+  const own = `${latencyMs ?? 0}ms after detection`;
+  if (!signal.blockTimeMs) return own;
+  const sinceBlock = (signal.seenAt + (latencyMs ?? 0) - signal.blockTimeMs) / 1000;
+  return `${own} · ${sinceBlock < 120 ? `${sinceBlock.toFixed(1)}s` : `${(sinceBlock / 60).toFixed(0)}m`} after block`;
+}
 
 /**
  * Owns the copy module: the chain watcher, the decision engine, and reporting.
@@ -102,6 +115,14 @@ const redactRpc = (url: string): string => url.replace(/\/v2\/.+$/, '/v2/…');
 
 export class CopyRunner {
   private readonly feeds: ChainFeed[];
+  /** Pending-fill feed for bots with `polynode` (the live block). Null when not configured. */
+  private readonly polynode: PolynodeWatcher | null;
+  /** Wallets watched on polynode - only their chain reports join the race. */
+  private readonly polynodeWallets: Set<string>;
+  /** Which feed reported each fill first, and by how much. */
+  private readonly race = new FeedRace();
+  private lastPolynodeHealthy = true;
+  private lastRaceReportAt = Date.now();
   private readonly bots: BotRuntime[];
   /** Per-bot order placer (shared instance when bots share credentials). */
   private readonly placers = new Map<number, OrderPlacer>();
@@ -218,9 +239,43 @@ export class CopyRunner {
     }
     this.feeds = [...walletsByUrl].map(([url, wallets]) => ({
       url,
-      watcher: new OnChainWatcher(url, [...wallets], (signal) => this.enqueue(signal)),
+      watcher: new OnChainWatcher(url, [...wallets], (signal) => this.onChainSignal(signal)),
       lastHealthy: true,
     }));
+
+    const pnWallets = this.polynodeWalletsOf(cfg);
+    this.polynodeWallets = new Set(pnWallets);
+    this.polynode =
+      cfg.polynodeApiKey && pnWallets.length > 0
+        ? new PolynodeWatcher(cfg.polynodeApiKey, pnWallets, (signal) => this.onPolynodeSignal(signal))
+        : null;
+    if (!cfg.polynodeApiKey && pnWallets.length > 0) {
+      log.warn('POLYNODE_API_KEY is not set - live-block bots are detected on the chain alone');
+    }
+  }
+
+  /** Construct-time half of the polynode wiring; called from the constructor. */
+  private polynodeWalletsOf(cfg: Config): string[] {
+    return [...new Set(cfg.copyBots.filter((b) => b.polynode).flatMap((b) => b.wallets.map((w) => w.toLowerCase())))];
+  }
+
+  /**
+   * A chain report. Wallets also watched on polynode race it: in primary mode
+   * a fill polynode already reported is dropped here; in shadow mode the
+   * chain always acts and the race is only measured.
+   */
+  private onChainSignal(signal: CopySignal): void {
+    if (this.polynode && this.polynodeWallets.has(signal.wallet.toLowerCase())) {
+      const owns = this.race.claim('chain', signal);
+      if (this.cfg.polynodeMode === 'primary' && !owns) return;
+    }
+    this.enqueue(signal);
+  }
+
+  /** A polynode report: acted on only in primary mode, and only if it is first. */
+  private onPolynodeSignal(signal: CopySignal): void {
+    const owns = this.race.claim('polynode', signal);
+    if (this.cfg.polynodeMode === 'primary' && owns) this.enqueue(signal);
   }
 
   private feedUrl(bot: CopyBotConfig): string {
@@ -278,6 +333,13 @@ export class CopyRunner {
     if (this.bots.length === 0) {
       log.warn('no copy bots configured - set COPY1_WALLETS (or COPY_WALLETS) to enable copying');
       return;
+    }
+    if (this.polynode && !this.polynode.isRunning) {
+      this.polynode.start();
+      log.info(
+        `polynode ${this.cfg.polynodeMode} · ${this.polynode.walletCount} wallet(s)` +
+          (this.cfg.polynodeMode === 'shadow' ? ' - measured only, the chain acts' : ' - first feed to report a fill acts'),
+      );
     }
     const idle = this.feeds.filter((f) => !f.watcher.isRunning);
     if (idle.length === 0) return;
@@ -375,6 +437,7 @@ export class CopyRunner {
 
   stop(): void {
     for (const feed of this.feeds) feed.watcher.stop();
+    this.polynode?.stop();
     log.info('copy module stopped');
   }
 
@@ -411,7 +474,11 @@ export class CopyRunner {
     // again in the copied wallet's book. Claimed for the module rather than per
     // bot: the fill is one real-world event, and the source book it updates is
     // shared - what differs between bots is only what they DO about it.
-    if (signal.txHash && !this.store.claimFill(signal.txHash, signal.logIndex)) {
+    // polynode fills carry no log index (they are pending); their order hash
+    // is the per-fill key, kept apart from the chain's so neither shadows the
+    // other - which feed acts at all was settled by the race on arrival.
+    const fillKey = signal.feed === 'polynode' ? `pn:${signal.txHash}:${signal.orderHash ?? signal.tokenId}` : signal.txHash;
+    if (signal.txHash && !this.store.claimFill(fillKey, signal.feed === 'polynode' ? 0 : signal.logIndex)) {
       log.debug(`duplicate fill ${signal.txHash.slice(0, 12)}…#${signal.logIndex} ignored`);
       return;
     }
@@ -468,7 +535,7 @@ export class CopyRunner {
 
     log.info(
       `[${bot.cfg.label}] ${decision.action.toUpperCase()} ${label} ${signal.side} · $${decision.usd?.toFixed(2) ?? '0'} · ` +
-        `${decision.reason} · ${decision.latencyMs}ms after block`,
+        `${decision.reason} · ${decisionTiming(signal, decision.latencyMs)}`,
     );
 
     // Reporting only, and deliberately off the critical section.
@@ -824,7 +891,11 @@ export class CopyRunner {
 
       const released = this.store.failUnconfirmed(row.id, result.detail);
       if (released) {
-        this.store.releaseEntry(released.bot, released.tokenId, released.paper);
+        // Release exactly the claim this order made: the target's own, or the
+        // bot-wide '' claim of a consensus bot. Releasing both is harmless -
+        // only one of them exists.
+        this.store.releaseEntry(released.bot, released.tokenId, released.paper, released.sourceWallet);
+        this.store.releaseEntry(released.bot, released.tokenId, released.paper, '');
         log.info(`[bot ${row.bot}] unconfirmed order ${row.orderId.slice(0, 12)}… -> failed: ${result.detail}`);
       }
     }
@@ -909,6 +980,33 @@ export class CopyRunner {
   }
 
   /**
+   * polynode up/down to the channel, and an hourly race summary to the log:
+   * how many fills both feeds saw, how much earlier polynode was, and any
+   * disagreement on side or outcome - the check before primary mode.
+   */
+  private async reportPolynode(): Promise<void> {
+    if (!this.polynode) return;
+    const h = this.polynode.health();
+    if (h.connected !== this.lastPolynodeHealthy) {
+      this.lastPolynodeHealthy = h.connected;
+      await this.notifier.send(
+        h.connected
+          ? '✅ <b>POLYNODE BACK</b> — pending-fill feed reconnected.'
+          : '📡 <b>POLYNODE DOWN</b> — the chain feed is still copying; fills arrive ~3s later until it reconnects.',
+      );
+    }
+    if (Date.now() - this.lastRaceReportAt >= 3_600_000) {
+      this.lastRaceReportAt = Date.now();
+      const r = this.race.drain();
+      log.info(
+        `feed race (${this.cfg.polynodeMode}): ${r.matched} fill(s) on both · polynode earlier by ` +
+          `median ${(r.medianLeadMs / 1000).toFixed(1)}s, p90 ${(r.p90LeadMs / 1000).toFixed(1)}s · ` +
+          `side/outcome mismatches ${r.sideMismatch} · polynode-only ${r.polynodeOnly} · chain-only ${r.chainOnly}`,
+      );
+    }
+  }
+
+  /**
    * Tell the channel when the chain feed dies, and when it comes back.
    *
    * A blind copy module is indistinguishable from a quiet one: no positions, no
@@ -918,6 +1016,7 @@ export class CopyRunner {
    */
   private async reportHealth(): Promise<void> {
     if (!this.modules.copy) return;
+    await this.reportPolynode();
     for (const feed of this.feeds) {
       const h = feed.watcher.health();
       if (h.healthy === feed.lastHealthy) continue;
