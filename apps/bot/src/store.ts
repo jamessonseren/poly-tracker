@@ -908,6 +908,24 @@ export class Store {
     return `run_started_${bot}_${paper ? 'paper' : 'live'}`;
   }
 
+  /**
+   * Whether this bot made another live buy of the token within `windowMs` of
+   * `at`, filled or still unconfirmed - when it did, the account's trades on
+   * that token cannot be attributed to one order.
+   */
+  hasLiveBuyNear(bot: number, tokenId: string, at: number, windowMs: number, excludeId: number): boolean {
+    return (
+      this.db
+        .prepare(
+          `SELECT 1 FROM copy_positions
+            WHERE bot = ? AND token_id = ? AND paper = 0 AND side = 'BUY' AND id <> ?
+              AND status IN ('filled', 'unconfirmed') AND created_at BETWEEN ? AND ?
+            LIMIT 1`,
+        )
+        .get(bot, tokenId, excludeId, at - windowMs, at + windowMs) !== undefined
+    );
+  }
+
   /** Live orders accepted as delayed but not yet confirmed. Newest first. */
   listUnconfirmed(maxAgeMs = 24 * 60 * 60_000): Array<{
     id: number;

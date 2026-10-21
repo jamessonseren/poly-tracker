@@ -31,7 +31,7 @@ import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
-import { decisionTiming } from '../copy/runner.js';
+import { decisionTiming, settleFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, fromPolynodeFill } from '../copy/polynode.js';
 import { fitTelegramHtml, splitTelegramMessage } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
@@ -1198,6 +1198,53 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
     // ── COPY<N>_MAX_BUY_PRICE ───────────────────────────────────────────
     check('bot MAX_BUY_PRICE=0.9 rejects a 92c buy', blocked(await build({ maxBuyPrice: 0.9 }).handle(sig({ price: 0.92 }), 0), 'MAX_BUY_PRICE'));
     check('bot MAX_BUY_PRICE=0.95 passes a 92c buy', !blocked(await build({ maxBuyPrice: 0.95 }).handle(sig({ price: 0.92 }), 0), 'MAX_BUY_PRICE'));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-u. An unreadable delayed order is settled from the account's trades ──
+//
+// Polymarket holds in-play orders ("delayed") and forgets ones that expire
+// unmatched, so getOrder never answers for them. The account's own buys of the
+// token in the two minutes after the order decide it instead.
+
+console.log('\nunreadable delayed orders: settled from the account');
+{
+  const at = 1_800_000_000_000;
+  const trade = (over: Partial<{ asset: string; side: 'BUY' | 'SELL'; size: number; price: number; timestamp: number }>) => ({
+    asset: 'tokD', side: 'BUY' as const, size: 1, price: 0.5, timestamp: Math.floor(at / 1000) + 3, ...over,
+  });
+  check('no trade on the account = nothing filled', settleFromAccountTrades({ tokenId: 'tokD', createdAt: at }, []).filled === false);
+  const got = settleFromAccountTrades({ tokenId: 'tokD', createdAt: at }, [trade({ size: 1, price: 0.68 }), trade({ size: 0.45, price: 0.7 })]);
+  check(
+    "the account's buys right after the order are the fill",
+    got.filled && Math.abs(got.shares - 1.45) < 1e-9 && Math.abs(got.usd - (0.68 + 0.315)) < 1e-9,
+    JSON.stringify(got),
+  );
+  const unrelated = settleFromAccountTrades({ tokenId: 'tokD', createdAt: at }, [
+    trade({ asset: 'other' }),
+    trade({ side: 'SELL' }),
+    trade({ timestamp: Math.floor(at / 1000) + 600 }),
+    trade({ timestamp: Math.floor(at / 1000) - 60 }),
+  ]);
+  check('other tokens, sells and buys outside the window do not count', unrelated.filled === false);
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-recon-'));
+  const s = new Store(join(dir, 'r.db'));
+  try {
+    const row = (status: string, orderId: string) =>
+      s.recordCopy({
+        bot: 100, tokenId: 'tokD', conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e',
+        sourceWallet: WALLET_A, side: 'BUY', sourcePrice: 0.68, fillPrice: 0.69,
+        usd: 1, shares: 0, paper: false, status, orderId,
+      });
+    row('unconfirmed', '0xaaa');
+    const [only] = s.listUnconfirmed();
+    check('a lone unreadable order can be attributed', !!only && !s.hasLiveBuyNear(100, 'tokD', only.createdAt, 120_000, only.id));
+    row('filled', '0xbbb');
+    check('a second live buy of the token nearby makes it ambiguous', !!only && s.hasLiveBuyNear(100, 'tokD', only.createdAt, 120_000, only.id));
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });

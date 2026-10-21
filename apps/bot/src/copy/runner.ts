@@ -72,6 +72,41 @@ export function decisionTiming(signal: CopySignal, latencyMs: number | undefined
 }
 
 /**
+ * How long an unreadable order waits before the account's own trades decide it.
+ * The data-api indexes trades ~2.5 minutes late, so sooner would read "no trade"
+ * for a fill that simply has not appeared yet.
+ */
+export const ACCOUNT_CHECK_AFTER_MS = 5 * 60_000;
+/** A delayed order matches within seconds of being placed, or not at all. */
+const ACCOUNT_MATCH_WINDOW_MS = 120_000;
+
+/**
+ * What the account's trade history says about a buy the exchange will not describe.
+ *
+ * Polymarket holds orders on in-play markets ("delayed") and, once one expires
+ * unmatched, getOrder stops returning it - so a miss was left "unconfirmed" for
+ * the 24h retry window, holding the entry claim on an outcome that was never
+ * bought (slot 100, order 0x0aa5c8df48…, 2026-10-21). The account's own buys of
+ * that token right after the order are the ground truth either way.
+ */
+export function settleFromAccountTrades(
+  order: { tokenId: string; createdAt: number },
+  trades: Pick<RawTrade, 'asset' | 'side' | 'size' | 'price' | 'timestamp'>[],
+): { filled: false } | { filled: true; shares: number; price: number; usd: number } {
+  const ours = trades.filter(
+    (t) =>
+      t.asset === order.tokenId &&
+      t.side === 'BUY' &&
+      t.timestamp * 1000 >= order.createdAt - 5_000 &&
+      t.timestamp * 1000 <= order.createdAt + ACCOUNT_MATCH_WINDOW_MS,
+  );
+  const shares = ours.reduce((sum, t) => sum + t.size, 0);
+  if (!(shares > 0)) return { filled: false };
+  const usd = ours.reduce((sum, t) => sum + t.size * t.price, 0);
+  return { filled: true, shares, price: usd / shares, usd };
+}
+
+/**
  * Owns the copy module: the chain watcher, the decision engine, and reporting.
  *
  * Kept separate from the alert tracker so either can be switched off without
@@ -891,16 +926,48 @@ export class CopyRunner {
         continue;
       }
 
-      if (result.unconfirmed) continue;
+      let detail = result.detail;
+      if (result.unconfirmed) {
+        if (Date.now() - row.createdAt < ACCOUNT_CHECK_AFTER_MS) continue;
+        // Another live buy of the same token in the same window would make the
+        // account's trades unattributable - leave that one for a human.
+        if (this.store.hasLiveBuyNear(row.bot, row.tokenId, row.createdAt, ACCOUNT_MATCH_WINDOW_MS, row.id)) continue;
+        const funder = this.find(row.bot)?.cfg.funder;
+        if (!funder) continue;
+        let account: ReturnType<typeof settleFromAccountTrades>;
+        try {
+          account = settleFromAccountTrades(row, await fetchTrades(funder, 100));
+        } catch (err) {
+          log.warn(`account-trade check failed for order ${row.orderId.slice(0, 12)}…`, err);
+          continue;
+        }
+        if (account.filled) {
+          if (
+            this.store.confirmUnconfirmed(row.id, {
+              fillPrice: account.price,
+              usd: account.usd,
+              shares: account.shares,
+              detail: `filled ${account.shares.toFixed(2)} sh per the account's trades (order unreadable on the exchange)`,
+            })
+          ) {
+            log.info(
+              `[bot ${row.bot}] reconciled ${row.outcome} from account trades · ` +
+                `${account.shares.toFixed(2)} sh @ ${(account.price * 100).toFixed(1)}¢`,
+            );
+          }
+          continue;
+        }
+        detail = 'order unreadable and the account bought nothing on it - the delayed order expired unmatched';
+      }
 
-      const released = this.store.failUnconfirmed(row.id, result.detail);
+      const released = this.store.failUnconfirmed(row.id, detail);
       if (released) {
         // Release exactly the claim this order made: the target's own, or the
         // bot-wide '' claim of a consensus bot. Releasing both is harmless -
         // only one of them exists.
         this.store.releaseEntry(released.bot, released.tokenId, released.paper, released.sourceWallet);
         this.store.releaseEntry(released.bot, released.tokenId, released.paper, '');
-        log.info(`[bot ${row.bot}] unconfirmed order ${row.orderId.slice(0, 12)}… -> failed: ${result.detail}`);
+        log.info(`[bot ${row.bot}] unconfirmed order ${row.orderId.slice(0, 12)}… -> failed: ${detail}`);
       }
     }
   }
