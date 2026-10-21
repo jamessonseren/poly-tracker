@@ -569,12 +569,12 @@ console.log('\nCopy entry gates');
     check('slot 59 is two keycaps', slotEmoji(59) === '5️⃣9️⃣');
 
     // Slot blocks: category and chain feed by slot number.
-    check('slot 20 is the esports block on POLYGON_RPC_URL', slotRange(20).category === 'esports' && slotRange(20).rpcKey === 'POLYGON_RPC_URL');
-    check('slots 1-20 follow MARKET_SCOPE', slotRange(1).scope === undefined);
-    check('slot 21 is the weather block on POLYGON_RPC_URL_2', slotRange(21).category === 'weather' && slotRange(21).rpcKey === 'POLYGON_RPC_URL_2');
-    check('slot 40 defaults to weather scope', JSON.stringify(slotRange(40).scope) === '["weather"]');
-    check('slot 41 is the sports block on POLYGON_RPC_URL_3', slotRange(41).category === 'sports' && slotRange(41).rpcKey === 'POLYGON_RPC_URL_3');
-    check('slot 60 defaults to sports scope', JSON.stringify(slotRange(60).scope) === '["sports"]');
+    check('slot 50 is the esports block on POLYGON_RPC_URL', slotRange(50).category === 'esports' && slotRange(50).rpcKey === 'POLYGON_RPC_URL');
+    check('slots 1-50 follow MARKET_SCOPE', slotRange(1).scope === undefined && slotRange(21).scope === undefined);
+    check('slot 51 is the weather block on POLYGON_RPC_URL_2', slotRange(51).category === 'weather' && slotRange(51).rpcKey === 'POLYGON_RPC_URL_2');
+    check('slot 70 defaults to weather scope', JSON.stringify(slotRange(70).scope) === '["weather"]');
+    check('slot 71 is the sports block on POLYGON_RPC_URL_3', slotRange(71).category === 'sports' && slotRange(71).rpcKey === 'POLYGON_RPC_URL_3');
+    check('slot 99 defaults to sports scope', JSON.stringify(slotRange(99).scope) === '["sports"]');
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });

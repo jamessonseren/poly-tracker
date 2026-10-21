@@ -475,22 +475,22 @@ function parseCopyWallets(tracked: string[], key = 'COPY_WALLETS'): string[] {
  * signal behind them. Spread bots across distinct wallets rather than stacking
  * variants of one.
  */
-const MAX_COPY_BOTS = 60;
+const MAX_COPY_BOTS = 99;
 
 /**
- * The slot layout: each block of twenty slots is one category on its own
- * chain feed, so a category's traffic or outage stays inside its block.
+ * The slot layout: each block of slots is one category on its own chain feed,
+ * so a category's traffic or outage stays inside its block.
  *
  * Defaults only. A bot's own `COPY<N>_SCOPE` / `COPY<N>_RPC_URL` still wins,
  * and a scope outside its block's category is warned about, not refused. A
  * block whose URL is unset runs on POLYGON_RPC_URL, so its bots can start
- * before their socket exists. Slots 1-20 keep following MARKET_SCOPE, which is
+ * before their socket exists. Slots 1-50 keep following MARKET_SCOPE, which is
  * what every bot there was built and graded under.
  */
 export const SLOT_RANGES = [
-  { first: 1, last: 20, category: 'esports', rpcKey: 'POLYGON_RPC_URL', scope: undefined },
-  { first: 21, last: 40, category: 'weather', rpcKey: 'POLYGON_RPC_URL_2', scope: ['weather'] },
-  { first: 41, last: 60, category: 'sports', rpcKey: 'POLYGON_RPC_URL_3', scope: ['sports'] },
+  { first: 1, last: 50, category: 'esports', rpcKey: 'POLYGON_RPC_URL', scope: undefined },
+  { first: 51, last: 70, category: 'weather', rpcKey: 'POLYGON_RPC_URL_2', scope: ['weather'] },
+  { first: 71, last: 99, category: 'sports', rpcKey: 'POLYGON_RPC_URL_3', scope: ['sports'] },
 ] as const satisfies ReadonlyArray<{
   first: number;
   last: number;

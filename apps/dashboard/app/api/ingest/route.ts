@@ -175,7 +175,10 @@ export async function POST(req: Request): Promise<NextResponse> {
         ${t.usd}, ${t.shares}, ${t.sourceWallet ?? ''}, ${t.detail ?? ''}, ${Number(t.fee) || 0})
       ON CONFLICT (key) DO UPDATE SET
         status = EXCLUDED.status, price = EXCLUDED.price, usd = EXCLUDED.usd,
-        shares = EXCLUDED.shares, detail = EXCLUDED.detail, fee = EXCLUDED.fee`,
+        shares = EXCLUDED.shares, detail = EXCLUDED.detail, fee = EXCLUDED.fee,
+        -- A slot renumbered on the bot (slot-admin move) re-sends its rows
+        -- under the new number; without these they stay filed under the old.
+        bot = EXCLUDED.bot, label = EXCLUDED.label`,
     ),
   );
 

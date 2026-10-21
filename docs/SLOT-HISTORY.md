@@ -1,0 +1,33 @@
+# Slot history
+
+What each slot held before it was cleaned or renumbered. The database rows are deleted by
+`scripts/slot-admin.ts clean`, so this file is the only record of a cleaned slot. Per-bot text trade
+logs stay in `apps/bot/logs/<label>-paper.log` / `-real.log` (or `.bak`).
+
+## Cleaned 2026-10-21
+
+Results are as booked by the bot, paper books net of the taker fee (backfilled 2026-10-19).
+
+| Slot | Label | Mode | Wallet(s) copied | Active | Positions | Wins | Staked | Realised P&L | ROI | Why retired |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2 | consensus3-fast | paper · consensus 3 | `0x292f242d62653d674ffbb5a0782f035069067fc2`, `0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23`, `0xb589734f08a5b12a7b6f30b782a5deeace3f91e3` | to 2026-09-24 | 0 | — | — | $0.00 | — | Never reached agreement after 09-24; voter `0x292f` stopped trading 09-06, the other two graded reject |
+| 3 | solo-b58 | **LIVE** (funder `0xB2b6…8e17`, now slot 1's account) | `0xb589734f08a5b12a7b6f30b782a5deeace3f91e3` | 2026-08-20 → 09-07 | 129 | 60 | $147.56 | **−$7.32** | −5.0% | Lost money live; account ran down to $0.18. 3 orders from 09-01 never confirmed |
+| 8 | solo-258 | paper | `0x258c8a3ab3f9dd5c1e3bb05f54a9187247b77c23` (also `0x82398835fe16616214d928ba87127e28fc1cd9a3` in early rows) | 2026-08-20 → 09-11 | 36 | 18 | $36 | −$0.90 | −2.5% | Flat; wallet graded reject |
+| 14 | 4th-lol-f23c | paper | `0xf23c5bc7b547867eb6532920144562718aa49f81` | 2026-08-27 → 09-11 | 152 | 79 | $152 | −$12.47 | −8.2% | Losing |
+| 16 | 5th-lol-tarot-10ef | paper | `0x10ef48324b3ebc06d9137794c70285e8e37a7d7b` | 2026-08-31 → 09-11 | 394 | 197 | $394 | −$35.51 | −9.0% | Losing; model said +0.4% for its live weeks |
+| 17 | 5th-lol-johnb-3186 | paper | `0x31864feb9d25dee93728c6225ba891530967e9ca` | 2026-08-31 → 09-11 | 125 | 63 | $125 | −$10.16 | −8.1% | Losing |
+
+## Renumbered 2026-10-21
+
+The slot ranges changed to 1–50 esports, 51–70 weather, 71–99 sports. The weather bots moved with their
+books (`slot-admin.ts move`):
+
+| Old slot | New slot | Label | Wallet |
+|---|---|---|---|
+| 21 | 51 | wx1-badatmath-a959 | `0x8fbd7cf5f806f563080864694415829f7229a959` |
+| 22 | 52 | wx1-bilberry-b91a | `0xbf13934a1fec7d3211fc15c138d84ac2a691b91a` |
+| 23 | 53 | wx1-outofmemory-ed25 | `0x5bae7577f470244ce8e678d20693eee2b8ffed25` |
+
+## Reassigned 2026-10-21 (8th generation, from `docs/esports-top500-2026-10-20-report.md`)
+
+Slots 2, 3, 8, 14, 16, 17 and 24–27 now hold the ten grade-A wallets of the top-500 esports screen.

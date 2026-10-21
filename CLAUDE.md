@@ -5,20 +5,21 @@ Follow these rules in every change. If a request conflicts with them, say so bef
 
 ## Bot slots
 
-Copy bots are configured as `COPY<N>_*` in `apps/bot/.env`, slots 1–60 (`MAX_COPY_BOTS`).
-Slots come in blocks of 20, one category and one chain feed each (`SLOT_RANGES` in `apps/bot/src/config.ts`):
+Copy bots are configured as `COPY<N>_*` in `apps/bot/.env`, slots 1–99 (`MAX_COPY_BOTS`).
+Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `apps/bot/src/config.ts`):
 
 | Slots | Category | Chain feed | Default scope |
 |---|---|---|---|
-| 1–20 | esports | `POLYGON_RPC_URL` | follows `MARKET_SCOPE` (currently `both`) |
-| 21–40 | weather | `POLYGON_RPC_URL_2` | `weather` |
-| 41–60 | sports | `POLYGON_RPC_URL_3` | `sports` |
+| 1–50 | esports | `POLYGON_RPC_URL` | follows `MARKET_SCOPE` (currently `both`) |
+| 51–70 | weather | `POLYGON_RPC_URL_2` | `weather` |
+| 71–99 | sports | `POLYGON_RPC_URL_3` | `sports` |
 
-- Add a new bot in its category's block: esports from 1, weather from 21, sports from 41. Take the lowest free slot in the block.
-- Never reuse or renumber a slot that has history. The slot number is the bot's key in the database, and its paper book follows the number, not the label.
+- Add a new bot in its category's block: esports from 1, weather from 51, sports from 71. Take the lowest free slot in the block.
+- Bot labels carry a generation prefix (`7th-`, `8th-`, ...) for the screening round that produced them, then discipline, wallet name and the wallet's first 4 hex characters, e.g. `8th-cs2-web3boss-149a`.
+- The slot number is the bot's key in the database: its paper book follows the number, not the label. A slot with history is reused only after it is archived in `docs/SLOT-HISTORY.md` and cleared with `scripts/slot-admin.ts clean`; a bot changes number only with `scripts/slot-admin.ts move`, which carries its book. Both need the bot stopped and the database backed up, and both make the dashboard re-receive its trade history.
 - The block sets defaults only. `COPY<N>_SCOPE` and `COPY<N>_RPC_URL` override it. A scope outside the block's category logs a warning but runs.
 - A block whose URL is unset runs on `POLYGON_RPC_URL`, with a startup warning.
-- A new category gets a new block of 20 (61–80, ...) with its own `POLYGON_RPC_URL_<n>`. Extend `SLOT_RANGES`, `MAX_COPY_BOTS`, this table, `.env.example` and the dashboard's `apps/dashboard/lib/category.ts` together.
+- A new category gets its own block (carved from 71–99 or beyond `MAX_COPY_BOTS`) with its own `POLYGON_RPC_URL_<n>`. Extend `SLOT_RANGES`, `MAX_COPY_BOTS`, this table, `.env.example` and the dashboard's `apps/dashboard/lib/category.ts` together.
 - The dashboard derives a bot's ES / SP / WE badge and its `?cat=` filter from the slot number alone (`lib/category.ts`), not from the bot's scope. A bot outside its category's block is mislabelled there, which is another reason to keep to the blocks.
 
 ## Configuration

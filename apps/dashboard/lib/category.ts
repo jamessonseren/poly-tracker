@@ -11,9 +11,9 @@ export type BotCategory = 'esports' | 'weather' | 'sports';
 export type CategoryFilter = 'all' | BotCategory;
 
 const RANGES: { first: number; last: number; category: BotCategory }[] = [
-  { first: 1, last: 20, category: 'esports' },
-  { first: 21, last: 40, category: 'weather' },
-  { first: 41, last: 60, category: 'sports' },
+  { first: 1, last: 50, category: 'esports' },
+  { first: 51, last: 70, category: 'weather' },
+  { first: 71, last: 99, category: 'sports' },
 ];
 
 /** Badge and filter text, also the `?cat=` value in lowercase. */
