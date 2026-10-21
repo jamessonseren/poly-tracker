@@ -47,7 +47,7 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 - Consensus bots keep one bot-wide entry per outcome (`source_wallet = ''`). A legacy '' row blocks every target on that outcome.
 - Live slots take fills from polynode (pending, ~3 s before the block) when `POLYNODE_API_KEY` is set, and always from the chain feed too. `FeedRace` lets whichever feed reports a (tx, wallet) first own it, so a fill is copied once. `POLYNODE_MODE=shadow` (default) acts on the chain only and logs the hourly race (lead, side mismatches, misses); switch to `primary` only after the race shows zero side mismatches.
 
-- The project uses exactly ONE polynode connection: the bot's single , which subscribes every live-block wallet on one socket. A new live bot adds its wallets to that subscription, never a second socket. Anything that would open another connection - a second watcher, a script or probe run while the bot is up, another process - needs the user's explicit OK first, with the reason.
+- The project uses exactly ONE polynode connection: the bot's single `PolynodeWatcher`, which subscribes every live-block wallet on one socket. A new live bot adds its wallets to that subscription, never a second socket. Anything that would open another connection - a second watcher, a script or probe run while the bot is up, another process - needs the user's explicit OK first, with the reason.
 
 ## Fees and simulation
 
