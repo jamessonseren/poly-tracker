@@ -1212,6 +1212,7 @@ console.log('\nportfolio bots and the feed race');
 {
   check('slot 100 is the live block', slotRange(100).category === 'live' && isLiveSlot(100) && isLiveSlot(110));
   check('slot 99 is not live', !isLiveSlot(99) && slotRange(99).category === 'sports');
+  check('the live block has its own chain feed', slotRange(100).rpcKey === 'POLYGON_RPC_URL_4' && slotRange(110).rpcKey === 'POLYGON_RPC_URL_4');
 
   // gatesFor: a target's overrides over the bot's values.
   const pbot = testBot({
@@ -1292,7 +1293,8 @@ console.log('\nportfolio bots and the feed race');
   // polynode fill → signal.
   const wallets = new Set([WALLET_A]);
   const takerFill = fromPolynodeFill(
-    { user: WALLET_A, taker: WALLET_A, side: 'BUY', price: 0.42, shares_normalized: 10, token_id: '123', tx_hash: '0xT', order_hash: '0xO' },
+    // polynode names the exchange as taker on a wallet's own taker fill (measured 2026-10-21).
+    { user: WALLET_A, taker: '0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e', side: 'BUY', price: 0.42, shares_normalized: 10, token_id: '123', tx_hash: '0xT', order_hash: '0xO' },
     wallets,
   );
   check('polynode taker fill maps to a BUY signal', !!takerFill && takerFill.side === 'BUY' && !takerFill.isMaker && Math.abs(takerFill.usd - 4.2) < 1e-9 && takerFill.feed === 'polynode');
@@ -1301,6 +1303,7 @@ console.log('\nportfolio bots and the feed race');
     wallets,
   );
   check('polynode maker fill keeps its side and raw shares', !!makerFill && makerFill.side === 'SELL' && makerFill.isMaker && makerFill.shares === 5);
+  check('a neg-risk taker fill is a taker fill too', fromPolynodeFill({ user: WALLET_A, taker: '0xc5d563a36ae78145c45a50134d48a1215220f80a', side: 'BUY', price: 0.5, shares: 1e6, token_id: '1', tx_hash: '0x2' }, wallets)?.isMaker === false);
   check('a fill by another wallet is not ours', fromPolynodeFill({ user: WALLET_B, side: 'BUY', price: 0.5, shares: 1e6, token_id: '1', tx_hash: '0x1' }, wallets) === null);
 
   // Feed race: first feed owns the fill; the other feed's reports are dropped.

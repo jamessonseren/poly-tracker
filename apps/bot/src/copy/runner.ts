@@ -122,6 +122,9 @@ export class CopyRunner {
   /** Which feed reported each fill first, and by how much. */
   private readonly race = new FeedRace();
   private lastPolynodeHealthy = true;
+  /** When polynode was started: a socket still opening is not reported DOWN. */
+  private polynodeStartedAt = 0;
+  private polynodeOffNotified = false;
   private lastRaceReportAt = Date.now();
   private readonly bots: BotRuntime[];
   /** Per-bot order placer (shared instance when bots share credentials). */
@@ -336,6 +339,7 @@ export class CopyRunner {
     }
     if (this.polynode && !this.polynode.isRunning) {
       this.polynode.start();
+      this.polynodeStartedAt = Date.now();
       log.info(
         `polynode ${this.cfg.polynodeMode} · ${this.polynode.walletCount} wallet(s)` +
           (this.cfg.polynodeMode === 'shadow' ? ' - measured only, the chain acts' : ' - first feed to report a fill acts'),
@@ -985,14 +989,26 @@ export class CopyRunner {
    * disagreement on side or outcome - the check before primary mode.
    */
   private async reportPolynode(): Promise<void> {
-    if (!this.polynode) return;
+    if (!this.polynode) {
+      // Live bots without a key still copy, ~3s later, from the chain - say so
+      // once on the channel, not only in a log line nobody reads.
+      if (this.polynodeWallets.size > 0 && !this.polynodeOffNotified) {
+        this.polynodeOffNotified = true;
+        await this.notifier.send(
+          '📡 <b>POLYNODE OFF</b> — POLYNODE_API_KEY is not set; live bots copy from the Alchemy chain feed (~3s later).',
+        );
+      }
+      return;
+    }
     const h = this.polynode.health();
+    // The first 30s are the socket opening; a refused key shows up after that.
+    if (!h.connected && Date.now() - this.polynodeStartedAt < 30_000) return;
     if (h.connected !== this.lastPolynodeHealthy) {
       this.lastPolynodeHealthy = h.connected;
       await this.notifier.send(
         h.connected
           ? '✅ <b>POLYNODE BACK</b> — pending-fill feed reconnected.'
-          : '📡 <b>POLYNODE DOWN</b> — the chain feed is still copying; fills arrive ~3s later until it reconnects.',
+          : '📡 <b>POLYNODE DOWN</b> — live bots fall back to the Alchemy chain feed; fills arrive ~3s later until it reconnects.',
       );
     }
     if (Date.now() - this.lastRaceReportAt >= 3_600_000) {

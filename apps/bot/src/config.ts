@@ -544,14 +544,15 @@ export const MAX_COPY_BOTS = 110;
  *
  * 100-110 is not a market category but the LIVE block: real-money portfolio
  * bots, each following several already-proven targets with per-target
- * settings, detected through polynode first and the chain as fallback. Their
+ * settings, detected through polynode first and their own chain feed
+ * (POLYGON_RPC_URL_4) as fallback, so a paper block's traffic never slows them. Their
  * scope is whatever their targets trade - set COPY<N>_SCOPE.
  */
 export const SLOT_RANGES = [
   { first: 1, last: 50, category: 'esports', rpcKey: 'POLYGON_RPC_URL', scope: undefined },
   { first: 51, last: 70, category: 'weather', rpcKey: 'POLYGON_RPC_URL_2', scope: ['weather'] },
   { first: 71, last: 99, category: 'sports', rpcKey: 'POLYGON_RPC_URL_3', scope: ['sports'] },
-  { first: 100, last: 110, category: 'live', rpcKey: 'POLYGON_RPC_URL', scope: undefined },
+  { first: 100, last: 110, category: 'live', rpcKey: 'POLYGON_RPC_URL_4', scope: undefined },
 ] as const satisfies ReadonlyArray<{
   first: number;
   last: number;

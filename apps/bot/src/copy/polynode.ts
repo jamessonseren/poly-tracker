@@ -28,12 +28,28 @@ export interface PolynodeFill {
 }
 
 /**
+ * What polynode puts in `taker` on a wallet's OWN taker fill: the exchange that
+ * matched it, never the wallet. Measured 2026-10-21 on 340 live transactions -
+ * 216 named the CTF Exchange, 124 the Neg Risk CTF Exchange, and no fill had
+ * taker === user. The venue's newer exchange/adapter are listed too, in case
+ * polynode starts naming those.
+ */
+const EXCHANGE_TAKERS = new Set([
+  '0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e',
+  '0xc5d563a36ae78145c45a50134d48a1215220f80a',
+  '0xe111180000d2663c0091e4f400237545b87b996b',
+  '0xe2222d279d744050d28e00520010520000310f59',
+  '0xd91e80cf2e7be2e162c6513ced06f1dd0da35296',
+]);
+
+/**
  * A polynode fill as the copier's signal - or null when it is not one of ours.
  *
  * `user` is the wallet whose order this fill is, `side` its side. A wallet that
- * crossed the spread appears once for its own order (user === taker) with the
- * order's whole size, where the chain shows one log per maker it matched; a
- * wallet whose resting order was hit appears as a maker (user !== taker).
+ * crossed the spread appears once for its own order (taker = an exchange
+ * contract) with the order's whole size, where the chain shows one log per
+ * maker it matched; a wallet whose resting order was hit appears as a maker,
+ * with `taker` naming the wallet that hit it.
  *
  * Exported for the selftest: like `toSignal`, it is pure and a wrong mapping
  * here copies the wrong direction with real money.
@@ -46,6 +62,7 @@ export function fromPolynodeFill(data: PolynodeFill, wallets: Set<string>): Copy
   const shares =
     data.shares_normalized !== undefined ? Number(data.shares_normalized) : Number(data.shares ?? 0) / 1_000_000;
   if (!side || !(price > 0) || !(price < 1) || !(shares > 0) || !data.token_id || !data.tx_hash) return null;
+  const taker = (data.taker ?? '').toLowerCase();
   return {
     wallet,
     side,
@@ -53,7 +70,7 @@ export function fromPolynodeFill(data: PolynodeFill, wallets: Set<string>): Copy
     shares,
     usd: price * shares,
     price,
-    isMaker: !!data.taker && data.taker.toLowerCase() !== wallet,
+    isMaker: taker !== '' && taker !== wallet && !EXCHANGE_TAKERS.has(taker),
     txHash: data.tx_hash.toLowerCase(),
     blockNumber: BigInt(data.block_number ?? 0),
     logIndex: data.log_index ?? -1,
