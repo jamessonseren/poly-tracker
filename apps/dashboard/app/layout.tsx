@@ -5,7 +5,7 @@ import { getMeta } from '@/lib/db';
 import { ago, feedHealth } from '@/lib/format';
 import { FeedBadge } from './live-badge';
 import { PushToggle } from './push-toggle';
-import { RefreshTimer } from './refresh-timer';
+import { RefreshTimer, type SettleSchedule } from './refresh-timer';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -24,10 +24,12 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   let feed = feedHealth(null);
   let detail: string | undefined;
+  let settle: SettleSchedule | null = null;
   try {
-    const snap = await getMeta<{ at: number }>('last_snapshot');
+    const snap = await getMeta<{ at: number; settle?: SettleSchedule | null }>('last_snapshot');
     feed = feedHealth(snap?.at ?? null);
     if (snap?.at) detail = `last push ${ago(snap.at)}`;
+    settle = snap?.settle ?? null;
   } catch {
     // DB down — leave offline; page body will explain.
   }
@@ -58,7 +60,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/wallets">Wallets</Link>
             </nav>
             <span className="spacer" />
-            <RefreshTimer />
+            <RefreshTimer settle={settle} serverNow={Date.now()} />
             <FeedBadge state={feed.state} label={feed.label} detail={detail} />
             <PushToggle />
           </div>

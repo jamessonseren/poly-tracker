@@ -95,6 +95,8 @@ export interface DashboardBot {
 export interface DashboardSnapshot {
   at: number;
   timezone: string;
+  /** The settlement sweep's schedule - what the header ring counts down to. */
+  settle: { lastAt: number; nextAt: number; intervalMs: number };
   bots: DashboardBot[];
   trades: Array<{
     key: string;
@@ -237,7 +239,7 @@ export class DashboardReporter {
       detail: t.detail ?? '',
     }));
 
-    return { at: Date.now(), timezone: this.cfg.timezone, bots, trades };
+    return { at: Date.now(), timezone: this.cfg.timezone, settle: this.runner.settleSchedule, bots, trades };
   }
 
   /**

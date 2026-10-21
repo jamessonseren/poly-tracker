@@ -27,6 +27,8 @@ const log = logger('copy');
 
 /** How often unconfirmed live orders are read back from the exchange. */
 const RECONCILE_INTERVAL_MS = 60_000;
+/** A timer tick may find up to this much less than the settle interval elapsed and still sweep. */
+const SETTLE_SLACK_MS = 30_000;
 /**
  * How often live open positions are checked against the funder's real holdings.
  * Manual sells on Polymarket leave a phantom book row until this catches them.
@@ -172,6 +174,8 @@ export class CopyRunner {
   private queue: Promise<void> = Promise.resolve();
   private lastMarkAt = 0;
   private lastSettleAt = 0;
+  /** When the sweep timer next runs maintain(); set by its owner once a sweep is done. */
+  private nextSweepAt = 0;
   private lastReconcileAt = 0;
   private lastHoldingsSyncAt = 0;
 
@@ -331,6 +335,22 @@ export class CopyRunner {
   /** Every configured bot, for status and per-bot commands. */
   get roster(): BotRuntime[] {
     return this.bots;
+  }
+
+  /** Record when the sweep timer fires next - called after each sweep finishes. */
+  noteNextSweep(at: number): void {
+    this.nextSweepAt = at;
+  }
+
+  /**
+   * The settlement sweep's schedule, for the dashboard's countdown ring.
+   *
+   * `nextAt` only moves forward once a sweep has finished and its results are
+   * in the book, so a dashboard that sees a past `nextAt` knows the sweep is
+   * still running and keeps waiting for the push that follows it.
+   */
+  get settleSchedule(): { lastAt: number; nextAt: number; intervalMs: number } {
+    return { lastAt: this.lastSettleAt, nextAt: this.nextSweepAt, intervalMs: this.cfg.copySettleIntervalMs };
   }
 
   find(id: number): BotRuntime | undefined {
@@ -709,7 +729,11 @@ export class CopyRunner {
     const syncedBots = dueHoldings ? await this.syncManualExits() : new Set<number>();
     if (dueHoldings) this.lastHoldingsSyncAt = Date.now();
 
-    const due = force || Date.now() - this.lastSettleAt >= this.cfg.copySettleIntervalMs;
+    // Slack, because lastSettleAt is stamped only after the health, reconcile
+    // and holdings steps above have awaited the network: a timer firing every
+    // interval then always found a few seconds LESS than the interval elapsed,
+    // and the sweep ran on every other tick - every 10 minutes, not 5.
+    const due = force || Date.now() - this.lastSettleAt >= this.cfg.copySettleIntervalMs - SETTLE_SLACK_MS;
     if (due) this.lastSettleAt = Date.now();
     const dueForMark = Date.now() - this.lastMarkAt >= MARK_INTERVAL_MS;
     if (dueForMark) this.lastMarkAt = Date.now();

@@ -206,6 +206,15 @@ a:hover {
   animation: refresh-spin 0.9s linear infinite;
 }
 
+/* The bot's sweep is long overdue: it is probably not running. */
+.refresh-timer[data-stalled='true'] {
+  color: var(--warn);
+}
+
+.refresh-timer[data-stalled='true'] .arc {
+  stroke: var(--warn);
+}
+
 @keyframes refresh-spin {
   from {
     transform: rotate(-90deg);

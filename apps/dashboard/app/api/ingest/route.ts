@@ -43,6 +43,8 @@ interface IncomingTrade {
 }
 interface Incoming {
   at: number; timezone: string; bots: IncomingBot[]; trades: IncomingTrade[];
+  /** The bot's settlement sweep schedule; absent from bots older than 2026-10-22. */
+  settle?: { lastAt: number; nextAt: number; intervalMs: number };
 }
 
 /**
@@ -186,7 +188,7 @@ export async function POST(req: Request): Promise<NextResponse> {
   );
 
   await db`
-    INSERT INTO meta (k, v) VALUES ('last_snapshot', ${JSON.stringify({ at: body.at, timezone: body.timezone, bots: body.bots.length })})
+    INSERT INTO meta (k, v) VALUES ('last_snapshot', ${JSON.stringify({ at: body.at, timezone: body.timezone, bots: body.bots.length, settle: body.settle ?? null })})
     ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
 
   // Notifications must never make ingest fail - a snapshot that was stored is

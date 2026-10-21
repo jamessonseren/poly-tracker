@@ -158,15 +158,21 @@ async function main(): Promise<void> {
     void copyRunner.maintain(true).catch((err) => log.warn('startup maintenance failed', err));
   }
 
-  // Ticks faster than the settlement sweep so the mark line and the collapsed
-  // skip lines stay current; maintain() paces the gamma requests itself on
-  // COPY_SETTLE_INTERVAL_MS.
-  const markTimer = setInterval(
-    () => {
-      if (modules.copy) void copyRunner.maintain().catch(() => undefined);
-    },
-    5 * 60_000,
-  );
+  // One tick per settlement sweep (COPY_SETTLE_INTERVAL_MS, 5 min); the hourly
+  // mark line rides the same ticks. Once a sweep is done its results go to the
+  // dashboard at once, and the next tick's time with them - the header ring
+  // counts down to it, so the page refreshes right after positions settle
+  // instead of up to a whole DASHBOARD_INTERVAL_MS later.
+  const sweepMs = cfg.copySettleIntervalMs;
+  copyRunner.noteNextSweep(Date.now() + sweepMs);
+  const markTimer = setInterval(() => {
+    const tick = Date.now();
+    const sweep = modules.copy ? copyRunner.maintain().catch(() => undefined) : Promise.resolve();
+    void sweep.then(() => {
+      copyRunner.noteNextSweep(tick + sweepMs);
+      return dashboard.push(true);
+    });
+  }, sweepMs);
   markTimer.unref();
 
   // Its own timer rather than riding the mark tick: the dashboard is worth

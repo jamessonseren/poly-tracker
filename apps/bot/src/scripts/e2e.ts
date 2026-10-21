@@ -234,6 +234,15 @@ check(
   !t0 || tradeFields.every((k) => k in t0),
   t0 ? tradeFields.filter((k) => !(k in t0)).join(', ') : 'no trades',
 );
+// The header ring counts down to the bot's settlement sweep, so the schedule
+// rides every snapshot and moves only when the timer's owner says so.
+runner.noteNextSweep(1_900_000_000_000);
+const timed = await (reporter as any).build(); // eslint-disable-line @typescript-eslint/no-explicit-any
+check(
+  'the snapshot carries the settlement schedule',
+  timed.settle?.nextAt === 1_900_000_000_000 && timed.settle?.intervalMs === cfg.copySettleIntervalMs && typeof timed.settle?.lastAt === 'number',
+  JSON.stringify(timed.settle),
+);
 check('the payload is JSON-serialisable', (() => { try { JSON.stringify(payload); return true; } catch { return false; } })());
 
 // ── 6. shutdown ──────────────────────────────────────────────────────────
