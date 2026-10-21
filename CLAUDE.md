@@ -26,6 +26,7 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 
 - Every per-bot setting is read through `pick()` in `readBot`: `COPY<N>_KEY`, then the shared `COPY_KEY`, then (for keys in `LEGACY_SHARED_KEYS`) the bare name.
 - Every new setting is documented in `apps/bot/.env.example` in the same change.
+- A wallet removed from `TARGET_WALLETS` must also leave `ALERT_MUTED_WALLETS` (otherwise the bot refuses to start) and `WALLET_ALIASES`. After any `.env` edit, load the config (`loadConfig()` via tsx) before restarting, so a config error never becomes a crash loop.
 - Paper is the default. A missing or malformed value must never turn a bot live.
 - `MARKET_SCOPE` and `MAX_BUY_PRICE` without a prefix still govern the alert channel. A bot's own scope or price cap does not change alerts.
 - Never print an RPC URL unredacted. Alchemy URLs carry the key in the path, so use `redactRpc` in logs and Telegram.
@@ -42,6 +43,8 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 - Polymarket charges takers `shares × rate × p × (1 − p)`. The rate comes from the market's Gamma `feeSchedule`: 5% on esports match, weather and most sports markets as of 2026-10.
 - Paper fills pay this fee out of the shares bought (`takerFee` in `polymarket.ts`). Any new simulation, screener or backtest must charge it too. A fee-free result overstates ROI by `rate × (1 − p)` of stake.
 - `analyze-targets.ts` charges a 5% taker fee by default (`--fee=0.03` for NFL/CFB, `--fee=0` reproduces grades from before 2026-10-20, which were pre-fee).
+- Grade targets and set their gates on MEASURED copy slippage, never a flat assumption: `analyze-targets.ts <wallets> --copy-slip --max-slip=99 --defer=900000` prices each entry at the first buy-equivalent taker trade ≥2 s after the target's fill (calibrated against the bots' real paper fills: medians within ~0.5¢) and sweeps `MAX_SLIPPAGE_CENTS`. Set each bot's `MIN_COPY_USD` and `MAX_SLIPPAGE_CENTS` to the smallest cap keeping ≥90% of the best expected monthly profit.
+- Paper bots run with `MAX_OPEN_POSITIONS=1000` (no cap) and a bankroll/daily limit that never binds, so the paper result measures the whole strategy. Live bots keep a cap at about 2× the target's normal peak of open positions, as an emergency rail.
 - Wallet discovery: `scripts/esports-leaderboard.ts` reads the Polymarket leaderboard to any depth (future.news shows only 100) and adds CLV, win rate, held-to-resolution, resolution win rate and prediction score. A wallet's losses must come from its settled-but-unredeemed `/positions` as well as `/closed-positions` - the closed list hides unredeemed losers.
 - Paper fills from before 2026-10-19 08:30 UTC were simulated fee-free, then restated with each market's fee by `scripts/backfill-fees.ts` (backfilled rows say "fee $x (backfilled)"). The whole paper ledger is now net of fees. Text trade logs in `apps/bot/logs/` were not rewritten.
 - A one-off rewrite of the ledger must stop the bot, back up `data/poly-bot.db*`, run in one transaction, clear `copy_book` (rebuilt on the next start) and set `dashboard_resync_before` so the dashboard re-receives the whole history.

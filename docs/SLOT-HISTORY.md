@@ -43,3 +43,13 @@ minutes (no trades) as duplicates. Their screened settings went to the existing 
 
 Slot 9's and slot 13's paper books mix results from before and after these changes; judge the new settings
 on trades from 2026-10-21 on.
+
+## Removed 2026-10-21 (after the measured-copy-slippage screen, `screening-2026-10-21-copyslip-esports.json`)
+
+| Slot | Label | Wallet | Active | Positions (closed) | Wins | Realised P&L (paper, net of fees) | Why removed |
+|---|---|---|---|---|---|---|---|
+| 15 | 4th-lol-01e6 | `0x01e6e3c5cfe50943e7721398054cb1e22032e7e0` | 2026-09-24 → 10-21 | 128 (115) | 67 | +$4.33 | No edge at measured slippage: best +1.0% (95% −6%…+8%) |
+| 20 | 4th-loldota-d3b0-defer | `0xd3b034d7bfb2473fb252d0414646d9786bac329e` | 2026-09-25 → 10-20 | 90 (90) | 57 | +$8.48 | Identical settings to slot 10 (same wallet), which keeps running |
+| 24 | 8th-cs2-drhouz-b0ae | `0xb0ae4dd96ec168cdcaf8954dede7572e47569e66` | added 10-21, no trades | 0 | — | — | Not copyable: measured copy slippage median 9.2¢, p90 28¢ (buys 80–90¢ favourites in thin books); no slippage cap gives a profitable, frequent copy |
+
+Wallets `0x01e6…` and `0xb0ae…` were also removed from `TARGET_WALLETS`.

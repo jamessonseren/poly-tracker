@@ -1,0 +1,4387 @@
+{
+  "generatedAt": "2026-10-21T06:53:29.116Z",
+  "days": 30,
+  "slipCents": 1,
+  "maxBuyPrice": 0.9,
+  "pregameOnly": false,
+  "deferMs": 0,
+  "maxSlipCents": 99,
+  "wallets": {
+    "0x8fbd7cf5f806f563080864694415829f7229a959": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 3114,
+          "resolved": 3114,
+          "perMonth": 3397.1773854589624,
+          "winRate": 0.5218368657675017,
+          "roi": {
+            "0": 0.2196089078480517,
+            "1": 0.17765013630335666,
+            "2": 0.13994777053354604,
+            "3": 0.10568180071346653,
+            "5": 0.04527158875713163
+          },
+          "ci": [
+            0.12448812774239804,
+            0.23415416558910615
+          ],
+          "breakeven": 6.724381174012706,
+          "medPrice": 0.4,
+          "meanPrice": 0.4424189724232796,
+          "highPriceShare": 0,
+          "takerShare": 0.6570327552986512,
+          "inPlayShare": 0.224791265253693,
+          "meanBurstImpact": 0,
+          "drawdown": 23.355551147460297,
+          "longestLossStreak": 11,
+          "topTradeShare": 0.007287883133604217,
+          "monthlyProfit": 603.5090255734655,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 539,
+              "win": 0.22448979591836735,
+              "roi": 0.4553962907368993
+            },
+            {
+              "band": "20-40¢",
+              "n": 952,
+              "win": 0.35189075630252103,
+              "roi": 0.14433257802200747
+            },
+            {
+              "band": "40-60¢",
+              "n": 703,
+              "win": 0.5647226173541963,
+              "roi": 0.08927709617109579
+            },
+            {
+              "band": "60-80¢",
+              "n": 674,
+              "win": 0.8011869436201781,
+              "roi": 0.12024071075696509
+            },
+            {
+              "band": "80-90¢",
+              "n": 246,
+              "win": 0.943089430894309,
+              "roi": 0.10786695856113819
+            }
+          ],
+          "firstHalfRoi": 0.14661785785782666,
+          "secondHalfRoi": 0.20868241474888838
+        },
+        {
+          "minUsd": 100,
+          "entries": 253,
+          "resolved": 253,
+          "perMonth": 276.00702585777697,
+          "winRate": 0.6442687747035574,
+          "roi": {
+            "0": 0.11861721059835097,
+            "1": 0.09643043375794799,
+            "2": 0.07538127516196128,
+            "3": 0.05535553671478134,
+            "5": 0.018006905190581436
+          },
+          "ci": [
+            -0.023042420465793054,
+            0.22068539694213743
+          ],
+          "breakeven": 6.031205607064294,
+          "medPrice": 0.62,
+          "meanPrice": 0.5741877251454547,
+          "highPriceShare": 0,
+          "takerShare": 0.8972332015810277,
+          "inPlayShare": 0.22134387351778656,
+          "meanBurstImpact": -0.00032533505335968245,
+          "drawdown": 14.766752340288098,
+          "longestLossStreak": 9,
+          "topTradeShare": 0.050192762643364204,
+          "monthlyProfit": 26.615477223706602,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 6,
+              "win": 0.16666666666666666,
+              "roi": 0.12364940597079037
+            },
+            {
+              "band": "20-40¢",
+              "n": 37,
+              "win": 0.35135135135135137,
+              "roi": 0.10732402706476123
+            },
+            {
+              "band": "40-60¢",
+              "n": 75,
+              "win": 0.6,
+              "roi": 0.13777591860313448
+            },
+            {
+              "band": "60-80¢",
+              "n": 124,
+              "win": 0.7580645161290323,
+              "roi": 0.06929085609176153
+            },
+            {
+              "band": "80-90¢",
+              "n": 11,
+              "win": 0.9090909090909091,
+              "roi": 0.06897765935694795
+            }
+          ],
+          "firstHalfRoi": 0.15518468038282046,
+          "secondHalfRoi": 0.03813881899626357
+        },
+        {
+          "minUsd": 250,
+          "entries": 8,
+          "resolved": 8,
+          "perMonth": 8.727494888783461,
+          "winRate": 0.375,
+          "roi": {
+            "0": -0.43924900913619647,
+            "1": -0.4474403626866772,
+            "2": -0.4553857663233441,
+            "3": -0.46309622222219315,
+            "5": -0.4778530892669196
+          },
+          "ci": [
+            -0.8325057063632465,
+            0.07728563634589913
+          ],
+          "breakeven": 0,
+          "medPrice": 0.6744707816,
+          "meanPrice": 0.6176323013625,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.5,
+          "meanBurstImpact": 0,
+          "drawdown": 4.008449723076708,
+          "longestLossStreak": 3,
+          "topTradeShare": 0.4587162499939763,
+          "monthlyProfit": -3.9050334783833933,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 2,
+              "win": 0.5,
+              "roi": -0.1742020360853681
+            },
+            {
+              "band": "60-80¢",
+              "n": 5,
+              "win": 0.4,
+              "roi": -0.4462237658645362
+            }
+          ],
+          "firstHalfRoi": -0.3077797073306702,
+          "secondHalfRoi": -0.5871010180426841
+        },
+        {
+          "minUsd": 500,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.34446227929373996,
+        "medHoldHours": 41.05180555555555
+      },
+      "leagueMix": "other 100%",
+      "drift": null,
+      "copySlip": {
+        "latencyS": 2,
+        "measured": 1579,
+        "coverage": 0.5070648683365446,
+        "p25": 1.9999999999999991,
+        "p50": 3.9999853599999966,
+        "p75": 6.000000000000005,
+        "p90": 9.999993470000001,
+        "sweeps": {
+          "0": [
+            {
+              "cap": 1,
+              "filled": 146,
+              "perMonth": 159.27678172029815,
+              "resolved": 146,
+              "roi": 0.21108527193763754,
+              "ci": [
+                -0.0563446345571172,
+                0.5224751163016698
+              ],
+              "monthlyProfit": 33.62098278278087,
+              "winRate": 0.4863013698630137
+            },
+            {
+              "cap": 2,
+              "filled": 401,
+              "perMonth": 437.465681300271,
+              "resolved": 401,
+              "roi": 0.1257137617798727,
+              "ci": [
+                -0.020638928013244462,
+                0.26933990785678313
+              ],
+              "monthlyProfit": 54.99545644585198,
+              "winRate": 0.4837905236907731
+            },
+            {
+              "cap": 3,
+              "filled": 703,
+              "perMonth": 766.9286133518467,
+              "resolved": 703,
+              "roi": 0.11191930757297634,
+              "ci": [
+                0.00226970204304963,
+                0.22520833056274547
+              ],
+              "monthlyProfit": 85.83411936424159,
+              "winRate": 0.47368421052631576
+            },
+            {
+              "cap": 4,
+              "filled": 2400,
+              "perMonth": 2618.2484666350383,
+              "resolved": 2400,
+              "roi": 0.0946868272059489,
+              "ci": [
+                0.037284084766889755,
+                0.14984813268512842
+              ],
+              "monthlyProfit": 247.91364014251252,
+              "winRate": 0.5033333333333333
+            },
+            {
+              "cap": 5,
+              "filled": 2546,
+              "perMonth": 2777.5252483553363,
+              "resolved": 2546,
+              "roi": 0.08627099214705285,
+              "ci": [
+                0.030338696793775172,
+                0.14097548053538442
+              ],
+              "monthlyProfit": 239.61985888910422,
+              "winRate": 0.502356637863315
+            },
+            {
+              "cap": 6,
+              "filled": 2695,
+              "perMonth": 2940.0748406589287,
+              "resolved": 2695,
+              "roi": 0.0838720661490445,
+              "ci": [
+                0.027938842250849315,
+                0.13671229220782577
+              ],
+              "monthlyProfit": 246.59015151888713,
+              "winRate": 0.5035250463821892
+            },
+            {
+              "cap": 8,
+              "filled": 2847,
+              "perMonth": 3105.8972435458145,
+              "resolved": 2847,
+              "roi": 0.076179079538515,
+              "ci": [
+                0.025504222677442196,
+                0.1251845814003525
+              ],
+              "monthlyProfit": 236.60439315453107,
+              "winRate": 0.504039339655778
+            },
+            {
+              "cap": 10,
+              "filled": 2940,
+              "perMonth": 3207.3543716279223,
+              "resolved": 2940,
+              "roi": 0.07725595496242749,
+              "ci": [
+                0.029128976328143784,
+                0.12921150014522198
+              ],
+              "monthlyProfit": 247.78722488303168,
+              "winRate": 0.508843537414966
+            },
+            {
+              "cap": 15,
+              "filled": 3007,
+              "perMonth": 3280.4471413214833,
+              "resolved": 3007,
+              "roi": 0.07553007917700236,
+              "ci": [
+                0.02783093349690362,
+                0.1275432787510226
+              ],
+              "monthlyProfit": 247.77243231998267,
+              "winRate": 0.5114732291320253
+            },
+            {
+              "cap": 25,
+              "filled": 3034,
+              "perMonth": 3309.9024365711275,
+              "resolved": 3034,
+              "roi": 0.07271270458398901,
+              "ci": [
+                0.024648436242237875,
+                0.12102989885587162
+              ],
+              "monthlyProfit": 240.67195807222183,
+              "winRate": 0.5115359261700725
+            }
+          ],
+          "100": [
+            {
+              "cap": 1,
+              "filled": 18,
+              "perMonth": 19.63686349976279,
+              "resolved": 18,
+              "roi": 0.1877451371134286,
+              "ci": [
+                -0.3970761601913704,
+                0.8386324522091682
+              ],
+              "monthlyProfit": 3.6867256302406464,
+              "winRate": 0.5555555555555556
+            },
+            {
+              "cap": 2,
+              "filled": 38,
+              "perMonth": 41.455600721721446,
+              "resolved": 38,
+              "roi": 0.02512780232085274,
+              "ci": [
+                -0.30797350186195055,
+                0.3998652180432989
+              ],
+              "monthlyProfit": 1.0416881400276168,
+              "winRate": 0.5526315789473685
+            },
+            {
+              "cap": 3,
+              "filled": 47,
+              "perMonth": 51.27403247160284,
+              "resolved": 47,
+              "roi": 0.060785378777616625,
+              "ci": [
+                -0.22122792754514864,
+                0.3675382799488347
+              ],
+              "monthlyProfit": 3.1167114852421927,
+              "winRate": 0.5957446808510638
+            },
+            {
+              "cap": 4,
+              "filled": 59,
+              "perMonth": 64.36527480477802,
+              "resolved": 59,
+              "roi": 0.08220314433671934,
+              "ci": [
+                -0.18417083696015332,
+                0.3635192605120204
+              ],
+              "monthlyProfit": 5.291027975049773,
+              "winRate": 0.6271186440677966
+            },
+            {
+              "cap": 5,
+              "filled": 77,
+              "perMonth": 84.00213830454081,
+              "resolved": 77,
+              "roi": 0.028751721601736335,
+              "ci": [
+                -0.19359426647806174,
+                0.26307876114609346
+              ],
+              "monthlyProfit": 2.415206094482709,
+              "winRate": 0.5974025974025974
+            },
+            {
+              "cap": 6,
+              "filled": 170,
+              "perMonth": 185.45926638664855,
+              "resolved": 170,
+              "roi": 0.07244116470917404,
+              "ci": [
+                -0.06310305908765457,
+                0.21642792519700238
+              ],
+              "monthlyProfit": 13.434885263157792,
+              "winRate": 0.6411764705882353
+            },
+            {
+              "cap": 8,
+              "filled": 212,
+              "perMonth": 231.27861455276172,
+              "resolved": 212,
+              "roi": 0.04801108662828117,
+              "ci": [
+                -0.07212411590605487,
+                0.17102853002072446
+              ],
+              "monthlyProfit": 11.103937598561494,
+              "winRate": 0.6415094339622641
+            },
+            {
+              "cap": 10,
+              "filled": 229,
+              "perMonth": 249.8245411914266,
+              "resolved": 229,
+              "roi": 0.0292604222461583,
+              "ci": [
+                -0.08460370548173377,
+                0.15394432406617872
+              ],
+              "monthlyProfit": 7.309971562713909,
+              "winRate": 0.6375545851528385
+            },
+            {
+              "cap": 15,
+              "filled": 243,
+              "perMonth": 265.09765724679767,
+              "resolved": 243,
+              "roi": 0.018585980547200922,
+              "ci": [
+                -0.09578769702831828,
+                0.1248946872187705
+              ],
+              "monthlyProfit": 4.927099900697519,
+              "winRate": 0.6378600823045267
+            },
+            {
+              "cap": 25,
+              "filled": 246,
+              "perMonth": 268.37046783009146,
+              "resolved": 246,
+              "roi": 0.01645143775462253,
+              "ci": [
+                -0.0973858761516882,
+                0.12315819604843105
+              ],
+              "monthlyProfit": 4.415080046685678,
+              "winRate": 0.6382113821138211
+            }
+          ],
+          "250": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 1,
+              "perMonth": 1.0909368610979326,
+              "resolved": 1,
+              "roi": -1,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": -1.0909368610979326,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 6,
+              "perMonth": 6.545621166587596,
+              "resolved": 6,
+              "roi": -0.5420285273882117,
+              "ci": [
+                -1,
+                -0.054646168465734
+              ],
+              "monthlyProfit": -3.547913401766583,
+              "winRate": 0.3333333333333333
+            },
+            {
+              "cap": 15,
+              "filled": 8,
+              "perMonth": 8.727494888783461,
+              "resolved": 8,
+              "roi": -0.5105655131882176,
+              "ci": [
+                -1,
+                -0.03588536388640609
+              ],
+              "monthlyProfit": -4.4559579067392745,
+              "winRate": 0.375
+            },
+            {
+              "cap": 25,
+              "filled": 8,
+              "perMonth": 8.727494888783461,
+              "resolved": 8,
+              "roi": -0.5105655131882176,
+              "ci": [
+                -0.8540441176470588,
+                -0.03588536388640609
+              ],
+              "monthlyProfit": -4.4559579067392745,
+              "winRate": 0.375
+            }
+          ],
+          "500": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "1000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "2000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "5000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "10000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ]
+        },
+        "best": {
+          "minUsd": 0,
+          "row": {
+            "cap": 4,
+            "filled": 2400,
+            "perMonth": 2618.2484666350383,
+            "resolved": 2400,
+            "roi": 0.0946868272059489,
+            "ci": [
+              0.037284084766889755,
+              0.14984813268512842
+            ],
+            "monthlyProfit": 247.91364014251252,
+            "winRate": 0.5033333333333333
+          }
+        }
+      },
+      "truncated": false,
+      "fills": 14723,
+      "spanDays": 27.90262304398148,
+      "firstFillAt": 1790154821000,
+      "lastFillAt": 1791978130000,
+      "defer": {}
+    },
+    "0xbf13934a1fec7d3211fc15c138d84ac2a691b91a": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 3989,
+          "resolved": 3924,
+          "perMonth": 4047.5053333333335,
+          "winRate": 0.48980632008154945,
+          "roi": {
+            "0": 0.12553895502416665,
+            "1": 0.07864834276187056,
+            "2": 0.03988947547039043,
+            "3": 0.006240874647783957,
+            "5": -0.050883412573968355
+          },
+          "ci": [
+            0.02894743571158935,
+            0.13088609844228236
+          ],
+          "breakeven": 3.199492265343906,
+          "medPrice": 0.4097547475,
+          "meanPrice": 0.4393070433513918,
+          "highPriceShare": 0.007019303083479569,
+          "takerShare": 1,
+          "inPlayShare": 0.12684883429430935,
+          "meanBurstImpact": 0,
+          "drawdown": 44.389724253000935,
+          "longestLossStreak": 10,
+          "topTradeShare": 0.01334636466742356,
+          "monthlyProfit": 318.3295867864992,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 864,
+              "win": 0.13310185185185186,
+              "roi": 0.02709638572335374
+            },
+            {
+              "band": "20-40¢",
+              "n": 883,
+              "win": 0.3714609286523216,
+              "roi": 0.20802243190053313
+            },
+            {
+              "band": "40-60¢",
+              "n": 959,
+              "win": 0.5234619395203337,
+              "roi": 0.04863360397215436
+            },
+            {
+              "band": "60-80¢",
+              "n": 808,
+              "win": 0.7376237623762376,
+              "roi": 0.029260690047254817
+            },
+            {
+              "band": "80-90¢",
+              "n": 382,
+              "win": 0.9267015706806283,
+              "roi": 0.0777537576181687
+            },
+            {
+              "band": "≥90¢",
+              "n": 28,
+              "win": 0.9642857142857143,
+              "roi": 0.054886185243327994
+            }
+          ],
+          "firstHalfRoi": 0.030539747014744954,
+          "secondHalfRoi": 0.12675693850899616
+        },
+        {
+          "minUsd": 100,
+          "entries": 690,
+          "resolved": 689,
+          "perMonth": 700.12,
+          "winRate": 0.5674891146589259,
+          "roi": {
+            "0": 0.023441676850550496,
+            "1": 0.002457046990287125,
+            "2": -0.017501261158141906,
+            "3": -0.03651877394686934,
+            "5": -0.07202337715973972
+          },
+          "ci": [
+            -0.0745584957049394,
+            0.08004848172696609
+          ],
+          "breakeven": 1.1204746894463824,
+          "medPrice": 0.5639719185000001,
+          "meanPrice": 0.5356932061849272,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.17681159420289855,
+          "meanBurstImpact": 0,
+          "drawdown": 42.4036870201975,
+          "longestLossStreak": 8,
+          "topTradeShare": 0.013164424779261068,
+          "monthlyProfit": 1.720227738839822,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 23,
+              "win": 0.08695652173913043,
+              "roi": -0.5788471051826023
+            },
+            {
+              "band": "20-40¢",
+              "n": 170,
+              "win": 0.3411764705882353,
+              "roi": 0.06001559025380776
+            },
+            {
+              "band": "40-60¢",
+              "n": 197,
+              "win": 0.49746192893401014,
+              "roi": -0.06978422449440766
+            },
+            {
+              "band": "60-80¢",
+              "n": 255,
+              "win": 0.7607843137254902,
+              "roi": 0.06559955786372638
+            },
+            {
+              "band": "80-90¢",
+              "n": 44,
+              "win": 0.8863636363636364,
+              "roi": 0.041439623238828174
+            }
+          ],
+          "firstHalfRoi": 0.10481673653517846,
+          "secondHalfRoi": -0.0996059478023002
+        },
+        {
+          "minUsd": 250,
+          "entries": 81,
+          "resolved": 81,
+          "perMonth": 82.188,
+          "winRate": 0.5061728395061729,
+          "roi": {
+            "0": -0.061659110619325434,
+            "1": -0.081355425505549,
+            "2": -0.1000415405445799,
+            "3": -0.11780918709773516,
+            "5": -0.15089622582392317
+          },
+          "ci": [
+            -0.2969165728528001,
+            0.15809873556218054
+          ],
+          "breakeven": 0,
+          "medPrice": 0.5398276614,
+          "meanPrice": 0.5206592514234568,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0.19753086419753085,
+          "meanBurstImpact": 0,
+          "drawdown": 18.49154502668865,
+          "longestLossStreak": 5,
+          "topTradeShare": 0.11197869786790485,
+          "monthlyProfit": -6.6864397114500616,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1,
+              "win": 1,
+              "roi": 3.7412318710955352
+            },
+            {
+              "band": "20-40¢",
+              "n": 16,
+              "win": 0.1875,
+              "roi": -0.38379219567588846
+            },
+            {
+              "band": "40-60¢",
+              "n": 36,
+              "win": 0.4444444444444444,
+              "roi": -0.18478012054893214
+            },
+            {
+              "band": "60-80¢",
+              "n": 27,
+              "win": 0.7407407407407407,
+              "roi": 0.08502106227758006
+            },
+            {
+              "band": "80-90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.16616945203610545
+            }
+          ],
+          "firstHalfRoi": 0.12238698683868279,
+          "secondHalfRoi": -0.2801285107194336
+        },
+        {
+          "minUsd": 500,
+          "entries": 5,
+          "resolved": 5,
+          "perMonth": 5.073333333333333,
+          "winRate": 0.6,
+          "roi": {
+            "0": -0.0014804724106999068,
+            "1": -0.01788851085754204,
+            "2": -0.033743064293116284,
+            "3": -0.04907197308737747,
+            "5": -0.07825510333068042
+          },
+          "ci": [
+            -0.7224960903986831,
+            0.686719068683599
+          ],
+          "breakeven": 0,
+          "medPrice": 0.5278689406,
+          "meanPrice": 0.5197079702,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 2,
+          "longestLossStreak": 2,
+          "topTradeShare": 0.44001581284530444,
+          "monthlyProfit": -0.09075437841726329,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 3,
+              "win": 0.6666666666666666,
+              "roi": 0.17434596590190177
+            },
+            {
+              "band": "60-80¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.3875195480065845
+            }
+          ],
+          "firstHalfRoi": 0.7615189488528527,
+          "secondHalfRoi": -0.5374934839978052
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.5710704437202306,
+        "medHoldHours": 25.225833333333334
+      },
+      "leagueMix": "other 100%",
+      "drift": null,
+      "copySlip": {
+        "latencyS": 2,
+        "measured": 2972,
+        "coverage": 0.7450488844321885,
+        "p25": 0.4979694300000004,
+        "p50": 1.6666666699999944,
+        "p75": 3.999995859999994,
+        "p90": 6.891304349999993,
+        "sweeps": {
+          "0": [
+            {
+              "cap": 1,
+              "filled": 1043,
+              "perMonth": 1058.2973333333334,
+              "resolved": 1014,
+              "roi": 0.06266656436425595,
+              "ci": [
+                -0.019473984183153083,
+                0.14945463957905933
+              ],
+              "monthlyProfit": 66.31985795585378,
+              "winRate": 0.5779092702169625
+            },
+            {
+              "cap": 2,
+              "filled": 2693,
+              "perMonth": 2732.4973333333332,
+              "resolved": 2633,
+              "roi": 0.05959504545336595,
+              "ci": [
+                -0.001012429809013538,
+                0.12018301551295807
+              ],
+              "monthlyProfit": 162.84330278120123,
+              "winRate": 0.49753133308013675
+            },
+            {
+              "cap": 3,
+              "filled": 3027,
+              "perMonth": 3071.396,
+              "resolved": 2963,
+              "roi": 0.05174566184269289,
+              "ci": [
+                -0.0069983405000973425,
+                0.10979987162981811
+              ],
+              "monthlyProfit": 158.93141880099958,
+              "winRate": 0.48801889976375296
+            },
+            {
+              "cap": 4,
+              "filled": 3286,
+              "perMonth": 3334.1946666666668,
+              "resolved": 3221,
+              "roi": 0.05077726488636076,
+              "ci": [
+                -0.005241827713472616,
+                0.10870033377399907
+              ],
+              "monthlyProfit": 169.30128577202464,
+              "winRate": 0.48525302701024525
+            },
+            {
+              "cap": 5,
+              "filled": 3430,
+              "perMonth": 3480.306666666667,
+              "resolved": 3365,
+              "roi": 0.046232070603293256,
+              "ci": [
+                -0.0069476517310154496,
+                0.10349765688332459
+              ],
+              "monthlyProfit": 160.90178353444554,
+              "winRate": 0.48202080237741457
+            },
+            {
+              "cap": 6,
+              "filled": 3575,
+              "perMonth": 3627.433333333334,
+              "resolved": 3510,
+              "roi": 0.04368156752788353,
+              "ci": [
+                -0.010190678805676407,
+                0.09654486900730146
+              ],
+              "monthlyProfit": 158.4519741028957,
+              "winRate": 0.4811965811965812
+            },
+            {
+              "cap": 8,
+              "filled": 3733,
+              "perMonth": 3787.750666666667,
+              "resolved": 3668,
+              "roi": 0.04486397251518627,
+              "ci": [
+                -0.004194135684754363,
+                0.09974025718734651
+              ],
+              "monthlyProfit": 169.93354180371182,
+              "winRate": 0.48336968375136313
+            },
+            {
+              "cap": 10,
+              "filled": 3822,
+              "perMonth": 3878.0560000000005,
+              "resolved": 3757,
+              "roi": 0.040780164559136016,
+              "ci": [
+                -0.007484314243329765,
+                0.09259360512232191
+              ],
+              "monthlyProfit": 158.1477618495448,
+              "winRate": 0.4852275751929731
+            },
+            {
+              "cap": 15,
+              "filled": 3887,
+              "perMonth": 3944.0093333333334,
+              "resolved": 3822,
+              "roi": 0.034223506655974324,
+              "ci": [
+                -0.015525596419759579,
+                0.08216032299362375
+              ],
+              "monthlyProfit": 134.97782967055818,
+              "winRate": 0.4835164835164835
+            },
+            {
+              "cap": 25,
+              "filled": 3917,
+              "perMonth": 3974.4493333333335,
+              "resolved": 3852,
+              "roi": 0.03131688080167028,
+              "ci": [
+                -0.015900984467092018,
+                0.0811986862572456
+              ],
+              "monthlyProfit": 124.4673560242779,
+              "winRate": 0.48260643821391486
+            }
+          ],
+          "100": [
+            {
+              "cap": 1,
+              "filled": 137,
+              "perMonth": 139.00933333333333,
+              "resolved": 137,
+              "roi": 0.05470182712736897,
+              "ci": [
+                -0.11363888317414093,
+                0.22722817579496404
+              ],
+              "monthlyProfit": 7.604064521090809,
+              "winRate": 0.6058394160583942
+            },
+            {
+              "cap": 2,
+              "filled": 233,
+              "perMonth": 236.41733333333335,
+              "resolved": 233,
+              "roi": 0.012529376518511302,
+              "ci": [
+                -0.107934359944912,
+                0.13495046773510855
+              ],
+              "monthlyProfit": 2.9621617848357262,
+              "winRate": 0.5965665236051502
+            },
+            {
+              "cap": 3,
+              "filled": 441,
+              "perMonth": 447.468,
+              "resolved": 440,
+              "roi": 0.056161054884117746,
+              "ci": [
+                -0.036755540832458,
+                0.15411128192998463
+              ],
+              "monthlyProfit": 25.130274906886402,
+              "winRate": 0.5909090909090909
+            },
+            {
+              "cap": 4,
+              "filled": 500,
+              "perMonth": 507.33333333333337,
+              "resolved": 499,
+              "roi": 0.04253592602875016,
+              "ci": [
+                -0.04654256501314412,
+                0.13513889884533925
+              ],
+              "monthlyProfit": 21.579893138585913,
+              "winRate": 0.591182364729459
+            },
+            {
+              "cap": 5,
+              "filled": 538,
+              "perMonth": 545.8906666666667,
+              "resolved": 537,
+              "roi": 0.011296183079455185,
+              "ci": [
+                -0.07954336119130104,
+                0.09421298132760253
+              ],
+              "monthlyProfit": 6.166480912032511,
+              "winRate": 0.5772811918063314
+            },
+            {
+              "cap": 6,
+              "filled": 565,
+              "perMonth": 573.2866666666666,
+              "resolved": 564,
+              "roi": 0.007340337043543856,
+              "ci": [
+                -0.07404801155195438,
+                0.08952639880849468
+              ],
+              "monthlyProfit": 4.208117355903112,
+              "winRate": 0.5780141843971631
+            },
+            {
+              "cap": 8,
+              "filled": 618,
+              "perMonth": 627.0640000000001,
+              "resolved": 617,
+              "roi": 0.0033715826872366774,
+              "ci": [
+                -0.07592057325083891,
+                0.08171969344450292
+              ],
+              "monthlyProfit": 2.1141981261893803,
+              "winRate": 0.5769854132901134
+            },
+            {
+              "cap": 10,
+              "filled": 653,
+              "perMonth": 662.5773333333333,
+              "resolved": 652,
+              "roi": -0.015756963374480487,
+              "ci": [
+                -0.09244370183381477,
+                0.062350188646468414
+              ],
+              "monthlyProfit": -10.440206774094282,
+              "winRate": 0.5720858895705522
+            },
+            {
+              "cap": 15,
+              "filled": 677,
+              "perMonth": 686.9293333333334,
+              "resolved": 676,
+              "roi": -0.02333922232608808,
+              "ci": [
+                -0.09760536125301607,
+                0.051134305053639216
+              ],
+              "monthlyProfit": -16.032396432978135,
+              "winRate": 0.5695266272189349
+            },
+            {
+              "cap": 25,
+              "filled": 684,
+              "perMonth": 694.032,
+              "resolved": 683,
+              "roi": -0.0316277330904658,
+              "ci": [
+                -0.10426362668413493,
+                0.042540198098801336
+              ],
+              "monthlyProfit": -21.95065885224216,
+              "winRate": 0.5651537335285505
+            }
+          ],
+          "250": [
+            {
+              "cap": 1,
+              "filled": 19,
+              "perMonth": 19.278666666666666,
+              "resolved": 19,
+              "roi": -0.30086433948780106,
+              "ci": [
+                -0.7289473641274236,
+                0.18385711818417727
+              ],
+              "monthlyProfit": -5.800263312872154,
+              "winRate": 0.3684210526315789
+            },
+            {
+              "cap": 2,
+              "filled": 30,
+              "perMonth": 30.44,
+              "resolved": 30,
+              "roi": -0.21988198662248176,
+              "ci": [
+                -0.5427418291025179,
+                0.1304148434332125
+              ],
+              "monthlyProfit": -6.693207672788345,
+              "winRate": 0.43333333333333335
+            },
+            {
+              "cap": 3,
+              "filled": 53,
+              "perMonth": 53.77733333333333,
+              "resolved": 53,
+              "roi": -0.09803200601646862,
+              "ci": [
+                -0.3878068730103205,
+                0.20831309045828417
+              ],
+              "monthlyProfit": -5.271899864882972,
+              "winRate": 0.49056603773584906
+            },
+            {
+              "cap": 4,
+              "filled": 61,
+              "perMonth": 61.894666666666666,
+              "resolved": 61,
+              "roi": -0.11224230790550807,
+              "ci": [
+                -0.3703746186884862,
+                0.1651005508575739
+              ],
+              "monthlyProfit": -6.947200233708787,
+              "winRate": 0.4918032786885246
+            },
+            {
+              "cap": 5,
+              "filled": 65,
+              "perMonth": 65.95333333333333,
+              "resolved": 65,
+              "roi": -0.14133248139554722,
+              "ci": [
+                -0.38568167066403564,
+                0.11685545727512858
+              ],
+              "monthlyProfit": -9.321348256307658,
+              "winRate": 0.47692307692307695
+            },
+            {
+              "cap": 6,
+              "filled": 68,
+              "perMonth": 68.99733333333333,
+              "resolved": 68,
+              "roi": -0.1303537053162972,
+              "ci": [
+                -0.3732225748730452,
+                0.1260677588334811
+              ],
+              "monthlyProfit": -8.994058056943663,
+              "winRate": 0.4852941176470588
+            },
+            {
+              "cap": 8,
+              "filled": 72,
+              "perMonth": 73.056,
+              "resolved": 72,
+              "roi": -0.10774539875047627,
+              "ci": [
+                -0.3155236347551344,
+                0.14093571195008364
+              ],
+              "monthlyProfit": -7.8714478511147945,
+              "winRate": 0.5
+            },
+            {
+              "cap": 10,
+              "filled": 78,
+              "perMonth": 79.144,
+              "resolved": 78,
+              "roi": -0.14101481721886627,
+              "ci": [
+                -0.35283002696846477,
+                0.08187711470406367
+              ],
+              "monthlyProfit": -11.160476693969953,
+              "winRate": 0.48717948717948717
+            },
+            {
+              "cap": 15,
+              "filled": 81,
+              "perMonth": 82.188,
+              "resolved": 81,
+              "roi": -0.11782939818905967,
+              "ci": [
+                -0.3203103606969124,
+                0.10240085240684266
+              ],
+              "monthlyProfit": -9.684162578362436,
+              "winRate": 0.5061728395061729
+            },
+            {
+              "cap": 25,
+              "filled": 81,
+              "perMonth": 82.188,
+              "resolved": 81,
+              "roi": -0.11782939818905967,
+              "ci": [
+                -0.3394729335599943,
+                0.10444664210003596
+              ],
+              "monthlyProfit": -9.684162578362436,
+              "winRate": 0.5061728395061729
+            }
+          ],
+          "500": [
+            {
+              "cap": 1,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.5115384615384615,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.5190410256410256,
+              "winRate": 1
+            },
+            {
+              "cap": 2,
+              "filled": 2,
+              "perMonth": 2.029333333333333,
+              "resolved": 2,
+              "roi": 0.6603988603988603,
+              "ci": [
+                0.5115384615384615,
+                0.8092592592592591
+              ],
+              "monthlyProfit": 1.3401694207027537,
+              "winRate": 1
+            },
+            {
+              "cap": 3,
+              "filled": 2,
+              "perMonth": 2.029333333333333,
+              "resolved": 2,
+              "roi": 0.6603988603988603,
+              "ci": [
+                0.5115384615384615,
+                0.8092592592592591
+              ],
+              "monthlyProfit": 1.3401694207027537,
+              "winRate": 1
+            },
+            {
+              "cap": 4,
+              "filled": 2,
+              "perMonth": 2.029333333333333,
+              "resolved": 2,
+              "roi": 0.6603988603988603,
+              "ci": [
+                0.5115384615384615,
+                0.8092592592592591
+              ],
+              "monthlyProfit": 1.3401694207027537,
+              "winRate": 1
+            },
+            {
+              "cap": 5,
+              "filled": 3,
+              "perMonth": 3.0440000000000005,
+              "resolved": 3,
+              "roi": 0.1069325735992402,
+              "ci": [
+                -1,
+                0.809259259259259
+              ],
+              "monthlyProfit": 0.32550275403608725,
+              "winRate": 0.6666666666666666
+            },
+            {
+              "cap": 6,
+              "filled": 3,
+              "perMonth": 3.0440000000000005,
+              "resolved": 3,
+              "roi": 0.1069325735992402,
+              "ci": [
+                -1,
+                0.809259259259259
+              ],
+              "monthlyProfit": 0.32550275403608725,
+              "winRate": 0.6666666666666666
+            },
+            {
+              "cap": 8,
+              "filled": 4,
+              "perMonth": 4.058666666666666,
+              "resolved": 4,
+              "roi": 0.20819685732084292,
+              "ci": [
+                -0.6220025728785872,
+                0.7348290598290597
+              ],
+              "monthlyProfit": 0.8450016449128611,
+              "winRate": 0.75
+            },
+            {
+              "cap": 10,
+              "filled": 5,
+              "perMonth": 5.073333333333333,
+              "resolved": 5,
+              "roi": -0.03344251414332566,
+              "ci": [
+                -0.6976923076923077,
+                0.6307170300162184
+              ],
+              "monthlyProfit": -0.16966502175380552,
+              "winRate": 0.6
+            },
+            {
+              "cap": 15,
+              "filled": 5,
+              "perMonth": 5.073333333333333,
+              "resolved": 5,
+              "roi": -0.03344251414332566,
+              "ci": [
+                -0.6976923076923077,
+                0.6308072794056564
+              ],
+              "monthlyProfit": -0.16966502175380552,
+              "winRate": 0.6
+            },
+            {
+              "cap": 25,
+              "filled": 5,
+              "perMonth": 5.073333333333333,
+              "resolved": 5,
+              "roi": -0.03344251414332566,
+              "ci": [
+                -0.6976923076923077,
+                0.6308072794056564
+              ],
+              "monthlyProfit": -0.16966502175380552,
+              "winRate": 0.6
+            }
+          ],
+          "1000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "2000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "5000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "10000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ]
+        },
+        "best": {
+          "minUsd": 0,
+          "row": {
+            "cap": 8,
+            "filled": 3733,
+            "perMonth": 3787.750666666667,
+            "resolved": 3668,
+            "roi": 0.04486397251518627,
+            "ci": [
+              -0.004194135684754363,
+              0.09974025718734651
+            ],
+            "monthlyProfit": 169.93354180371182,
+            "winRate": 0.48336968375136313
+          }
+        }
+      },
+      "truncated": false,
+      "fills": 15172,
+      "spanDays": 30,
+      "firstFillAt": 1789809064000,
+      "lastFillAt": 1792390304000,
+      "defer": {}
+    },
+    "0x5bae7577f470244ce8e678d20693eee2b8ffed25": {
+      "rows": [
+        {
+          "minUsd": 0,
+          "entries": 2752,
+          "resolved": 2710,
+          "perMonth": 2792.362666666667,
+          "winRate": 0.4789667896678967,
+          "roi": {
+            "0": 0.0949527048767758,
+            "1": 0.05871524473615599,
+            "2": 0.026763670548672663,
+            "3": -0.0021985114733334963,
+            "5": -0.05351372136491378
+          },
+          "ci": [
+            0.002133393950195392,
+            0.12186063105994784
+          ],
+          "breakeven": 2.920928013872981,
+          "medPrice": 0.41,
+          "meanPrice": 0.4417554677482194,
+          "highPriceShare": 0.002180232558139535,
+          "takerShare": 0.8706395348837209,
+          "inPlayShare": 0.15007267441860464,
+          "meanBurstImpact": 0,
+          "drawdown": 71.20094826171113,
+          "longestLossStreak": 22,
+          "topTradeShare": 0.016440948028983066,
+          "monthlyProfit": 163.9542573654385,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 399,
+              "win": 0.18796992481203006,
+              "roi": 0.1460878215278986
+            },
+            {
+              "band": "20-40¢",
+              "n": 902,
+              "win": 0.3303769401330377,
+              "roi": 0.07352346502135791
+            },
+            {
+              "band": "40-60¢",
+              "n": 637,
+              "win": 0.5196232339089482,
+              "roi": 0.013836306328517773
+            },
+            {
+              "band": "60-80¢",
+              "n": 577,
+              "win": 0.7348353552859619,
+              "roi": 0.04161208992980834
+            },
+            {
+              "band": "80-90¢",
+              "n": 189,
+              "win": 0.873015873015873,
+              "roi": 0.011732400822967209
+            },
+            {
+              "band": "≥90¢",
+              "n": 6,
+              "win": 0.8333333333333334,
+              "roi": -0.08836996336996346
+            }
+          ],
+          "firstHalfRoi": 0.04159331123868398,
+          "secondHalfRoi": 0.07583717823362787
+        },
+        {
+          "minUsd": 100,
+          "entries": 276,
+          "resolved": 264,
+          "perMonth": 280.048,
+          "winRate": 0.6515151515151515,
+          "roi": {
+            "0": 0.02531047969760939,
+            "1": 0.008399055199484924,
+            "2": -0.00789116655071148,
+            "3": -0.023597422731850098,
+            "5": -0.053391207559414955
+          },
+          "ci": [
+            -0.08857669541148103,
+            0.10562976160666661
+          ],
+          "breakeven": 1.510973152335282,
+          "medPrice": 0.64591798895,
+          "meanPrice": 0.6270822204278986,
+          "highPriceShare": 0.007246376811594203,
+          "takerShare": 0.9891304347826086,
+          "inPlayShare": 0.17391304347826086,
+          "meanBurstImpact": 0.00009516728043478315,
+          "drawdown": 19.350853771076014,
+          "longestLossStreak": 6,
+          "topTradeShare": 0.027709186564595638,
+          "monthlyProfit": 2.352138610505354,
+          "byPrice": [
+            {
+              "band": "<20¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "20-40¢",
+              "n": 25,
+              "win": 0.36,
+              "roi": 0.027435273179681162
+            },
+            {
+              "band": "40-60¢",
+              "n": 78,
+              "win": 0.5512820512820513,
+              "roi": 0.02534647212562011
+            },
+            {
+              "band": "60-80¢",
+              "n": 118,
+              "win": 0.7372881355932204,
+              "roi": 0.037519187715490614
+            },
+            {
+              "band": "80-90¢",
+              "n": 40,
+              "win": 0.775,
+              "roi": -0.10151830802415907
+            },
+            {
+              "band": "≥90¢",
+              "n": 2,
+              "win": 1,
+              "roi": 0.09395604395604384
+            }
+          ],
+          "firstHalfRoi": 0.09722093154356014,
+          "secondHalfRoi": -0.08042282114459032
+        },
+        {
+          "minUsd": 250,
+          "entries": 48,
+          "resolved": 40,
+          "perMonth": 48.70400000000001,
+          "winRate": 0.75,
+          "roi": {
+            "0": 0.13813958495104117,
+            "1": 0.12087171613799448,
+            "2": 0.10415386461194927,
+            "3": 0.08795938378219073,
+            "5": 0.05704251631972475
+          },
+          "ci": [
+            -0.10201121114176577,
+            0.3301633368438202
+          ],
+          "breakeven": 9.037042170393761,
+          "medPrice": 0.6712755683,
+          "meanPrice": 0.6677470238020833,
+          "highPriceShare": 0.020833333333333332,
+          "takerShare": 1,
+          "inPlayShare": 0.16666666666666666,
+          "meanBurstImpact": 0.0005995435145833341,
+          "drawdown": 2.867642093421675,
+          "longestLossStreak": 2,
+          "topTradeShare": 0.07517541403968085,
+          "monthlyProfit": 5.886936062784884,
+          "byPrice": [
+            {
+              "band": "20-40¢",
+              "n": 1,
+              "win": 0,
+              "roi": -1
+            },
+            {
+              "band": "40-60¢",
+              "n": 13,
+              "win": 0.7692307692307693,
+              "roi": 0.3713153674679118
+            },
+            {
+              "band": "60-80¢",
+              "n": 19,
+              "win": 0.7894736842105263,
+              "roi": 0.11511255638903128
+            },
+            {
+              "band": "80-90¢",
+              "n": 6,
+              "win": 0.6666666666666666,
+              "roi": -0.212220957818452
+            },
+            {
+              "band": "≥90¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.09395604395604384
+            }
+          ],
+          "firstHalfRoi": 0.24375546529957343,
+          "secondHalfRoi": -0.002012033023584492
+        },
+        {
+          "minUsd": 500,
+          "entries": 1,
+          "resolved": 1,
+          "perMonth": 1.0146666666666666,
+          "winRate": 1,
+          "roi": {
+            "0": 0.3337837837837838,
+            "1": 0.31666666666666665,
+            "2": 0.30000000000000004,
+            "3": 0.2837662337662339,
+            "5": 0.25253164556962027
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 24.999999999977263,
+          "medPrice": 0.74,
+          "meanPrice": 0.74,
+          "highPriceShare": 0,
+          "takerShare": 1,
+          "inPlayShare": 1,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 1,
+          "monthlyProfit": 0.3213111111111111,
+          "byPrice": [
+            {
+              "band": "60-80¢",
+              "n": 1,
+              "win": 1,
+              "roi": 0.31666666666666665
+            }
+          ],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0.31666666666666665
+        },
+        {
+          "minUsd": 1000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 2000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 5000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        },
+        {
+          "minUsd": 10000,
+          "entries": 0,
+          "resolved": 0,
+          "perMonth": 0,
+          "winRate": 0,
+          "roi": {
+            "0": 0,
+            "1": 0,
+            "2": 0,
+            "3": 0,
+            "5": 0
+          },
+          "ci": [
+            0,
+            0
+          ],
+          "breakeven": 0,
+          "medPrice": 0,
+          "meanPrice": 0,
+          "highPriceShare": 0,
+          "takerShare": 0,
+          "inPlayShare": 0,
+          "meanBurstImpact": 0,
+          "drawdown": 0,
+          "longestLossStreak": 0,
+          "topTradeShare": 0,
+          "monthlyProfit": 0,
+          "byPrice": [],
+          "firstHalfRoi": 0,
+          "secondHalfRoi": 0
+        }
+      ],
+      "exits": {
+        "soldShare": 0.2907801418439716,
+        "medHoldHours": 30.12388888888889
+      },
+      "leagueMix": "other 100% · wta 0% · dota2 0% · nhl 0%",
+      "drift": null,
+      "copySlip": {
+        "latencyS": 2,
+        "measured": 1813,
+        "coverage": 0.6587936046511628,
+        "p25": 0,
+        "p50": 1.6128083999999987,
+        "p75": 3.9999977299999987,
+        "p90": 6.8496014400000025,
+        "sweeps": {
+          "0": [
+            {
+              "cap": 1,
+              "filled": 742,
+              "perMonth": 752.8826666666668,
+              "resolved": 734,
+              "roi": 0.2252877942547824,
+              "ci": [
+                0.012116748788681703,
+                0.5656185472886832
+              ],
+              "monthlyProfit": 169.61527530599193,
+              "winRate": 0.48092643051771117
+            },
+            {
+              "cap": 2,
+              "filled": 1977,
+              "perMonth": 2005.9960000000003,
+              "resolved": 1951,
+              "roi": 0.09551132654370922,
+              "ci": [
+                -0.0016593038743084052,
+                0.22414876253067187
+              ],
+              "monthlyProfit": 191.59533900137455,
+              "winRate": 0.45976422347514095
+            },
+            {
+              "cap": 3,
+              "filled": 2182,
+              "perMonth": 2214.0026666666668,
+              "resolved": 2154,
+              "roi": 0.08460198868981754,
+              "ci": [
+                -0.010663779985585799,
+                0.2083715917947814
+              ],
+              "monthlyProfit": 187.3090285645592,
+              "winRate": 0.46007428040854226
+            },
+            {
+              "cap": 4,
+              "filled": 2324,
+              "perMonth": 2358.0853333333334,
+              "resolved": 2291,
+              "roi": 0.07097768017354233,
+              "ci": [
+                -0.017343236922137684,
+                0.18122374618282214
+              ],
+              "monthlyProfit": 167.37142661125432,
+              "winRate": 0.45744216499345264
+            },
+            {
+              "cap": 5,
+              "filled": 2438,
+              "perMonth": 2473.7573333333335,
+              "resolved": 2403,
+              "roi": 0.07338354314618878,
+              "ci": [
+                -0.007318134258848346,
+                0.18363623874357096
+              ],
+              "monthlyProfit": 181.5330780038676,
+              "winRate": 0.4631710362047441
+            },
+            {
+              "cap": 6,
+              "filled": 2519,
+              "perMonth": 2555.9453333333336,
+              "resolved": 2480,
+              "roi": 0.07276318714606224,
+              "ci": [
+                -0.00803607766152039,
+                0.1771835170154956
+              ],
+              "monthlyProfit": 185.9787286244378,
+              "winRate": 0.4653225806451613
+            },
+            {
+              "cap": 8,
+              "filled": 2622,
+              "perMonth": 2660.456,
+              "resolved": 2582,
+              "roi": 0.06694410980817228,
+              "ci": [
+                -0.014350496942877591,
+                0.1701064548526234
+              ],
+              "monthlyProfit": 178.1018586038108,
+              "winRate": 0.46901626646010847
+            },
+            {
+              "cap": 10,
+              "filled": 2662,
+              "perMonth": 2701.0426666666667,
+              "resolved": 2622,
+              "roi": 0.0648360615382821,
+              "ci": [
+                -0.009949875830209226,
+                0.16587088386057394
+              ],
+              "monthlyProfit": 175.12496855352558,
+              "winRate": 0.47063310450038137
+            },
+            {
+              "cap": 15,
+              "filled": 2694,
+              "perMonth": 2733.512,
+              "resolved": 2654,
+              "roi": 0.06253049570707066,
+              "ci": [
+                -0.01640453194986334,
+                0.15476249627689265
+              ],
+              "monthlyProfit": 170.92786038122614,
+              "winRate": 0.4717407686510927
+            },
+            {
+              "cap": 25,
+              "filled": 2709,
+              "perMonth": 2748.732,
+              "resolved": 2668,
+              "roi": 0.06040597291166399,
+              "ci": [
+                -0.018095854786652415,
+                0.15483092820138195
+              ],
+              "monthlyProfit": 166.03983073342397,
+              "winRate": 0.4715142428785607
+            }
+          ],
+          "100": [
+            {
+              "cap": 1,
+              "filled": 68,
+              "perMonth": 68.99733333333333,
+              "resolved": 67,
+              "roi": 0.05262307575087379,
+              "ci": [
+                -0.132184729083826,
+                0.2323455867423903
+              ],
+              "monthlyProfit": 3.630851898608289,
+              "winRate": 0.6865671641791045
+            },
+            {
+              "cap": 2,
+              "filled": 89,
+              "perMonth": 90.30533333333334,
+              "resolved": 87,
+              "roi": 0.07977600628240744,
+              "ci": [
+                -0.08503769759790222,
+                0.2380016816156279
+              ],
+              "monthlyProfit": 7.204198839334898,
+              "winRate": 0.7011494252873564
+            },
+            {
+              "cap": 3,
+              "filled": 172,
+              "perMonth": 174.52266666666668,
+              "resolved": 166,
+              "roi": 0.032287831603251244,
+              "ci": [
+                -0.09517677758906312,
+                0.15560868752742435
+              ],
+              "monthlyProfit": 5.6349584722836825,
+              "winRate": 0.6566265060240963
+            },
+            {
+              "cap": 4,
+              "filled": 187,
+              "perMonth": 189.74266666666668,
+              "resolved": 180,
+              "roi": 0.01395180307410137,
+              "ci": [
+                -0.11040681716261788,
+                0.1338605318577941
+              ],
+              "monthlyProfit": 2.6472523200881914,
+              "winRate": 0.65
+            },
+            {
+              "cap": 5,
+              "filled": 215,
+              "perMonth": 218.15333333333336,
+              "resolved": 207,
+              "roi": 0.010343911898766937,
+              "ci": [
+                -0.10324722745952328,
+                0.12167713326440782
+              ],
+              "monthlyProfit": 2.2565588604223366,
+              "winRate": 0.6521739130434783
+            },
+            {
+              "cap": 6,
+              "filled": 230,
+              "perMonth": 233.37333333333336,
+              "resolved": 220,
+              "roi": -0.0062659347119422,
+              "ci": [
+                -0.11205559105598262,
+                0.1025564544878325
+              ],
+              "monthlyProfit": -1.4623020701749914,
+              "winRate": 0.6409090909090909
+            },
+            {
+              "cap": 8,
+              "filled": 250,
+              "perMonth": 253.66666666666669,
+              "resolved": 239,
+              "roi": -0.016094178603789974,
+              "ci": [
+                -0.11940098957042868,
+                0.08490246632049875
+              ],
+              "monthlyProfit": -4.08255663916139,
+              "winRate": 0.6401673640167364
+            },
+            {
+              "cap": 10,
+              "filled": 254,
+              "perMonth": 257.72533333333337,
+              "resolved": 243,
+              "roi": -0.02143378130466163,
+              "ci": [
+                -0.11886122547778065,
+                0.07892314828475368
+              ],
+              "monthlyProfit": -5.524028431337688,
+              "winRate": 0.6378600823045267
+            },
+            {
+              "cap": 15,
+              "filled": 259,
+              "perMonth": 262.7986666666667,
+              "resolved": 248,
+              "roi": -0.018768688828165417,
+              "ci": [
+                -0.11788935732895045,
+                0.08090913814500371
+              ],
+              "monthlyProfit": -4.932386399123434,
+              "winRate": 0.6411290322580645
+            },
+            {
+              "cap": 25,
+              "filled": 264,
+              "perMonth": 267.872,
+              "resolved": 253,
+              "roi": -0.023579694963299324,
+              "ci": [
+                -0.11998684016745922,
+                0.08084274415035338
+              ],
+              "monthlyProfit": -6.316340049208917,
+              "winRate": 0.6403162055335968
+            }
+          ],
+          "250": [
+            {
+              "cap": 1,
+              "filled": 14,
+              "perMonth": 14.205333333333334,
+              "resolved": 13,
+              "roi": 0.03209305854670374,
+              "ci": [
+                -0.3881843070522985,
+                0.40324395177663885
+              ],
+              "monthlyProfit": 0.4558925943421089,
+              "winRate": 0.6923076923076923
+            },
+            {
+              "cap": 2,
+              "filled": 28,
+              "perMonth": 28.410666666666668,
+              "resolved": 24,
+              "roi": 0.0911071473234993,
+              "ci": [
+                -0.20332539216098255,
+                0.3697317826041446
+              ],
+              "monthlyProfit": 2.588414793558831,
+              "winRate": 0.7083333333333334
+            },
+            {
+              "cap": 3,
+              "filled": 28,
+              "perMonth": 28.410666666666668,
+              "resolved": 24,
+              "roi": 0.0911071473234993,
+              "ci": [
+                -0.20772178792871218,
+                0.37730722535721267
+              ],
+              "monthlyProfit": 2.588414793558831,
+              "winRate": 0.7083333333333334
+            },
+            {
+              "cap": 4,
+              "filled": 30,
+              "perMonth": 30.44,
+              "resolved": 26,
+              "roi": 0.060561527106848805,
+              "ci": [
+                -0.23402580946568044,
+                0.32599682900206217
+              ],
+              "monthlyProfit": 1.8434928851324777,
+              "winRate": 0.6923076923076923
+            },
+            {
+              "cap": 5,
+              "filled": 36,
+              "perMonth": 36.528,
+              "resolved": 31,
+              "roi": 0.12727198605028753,
+              "ci": [
+                -0.12552077593451388,
+                0.3676392694987276
+              ],
+              "monthlyProfit": 4.648991106444902,
+              "winRate": 0.7419354838709677
+            },
+            {
+              "cap": 6,
+              "filled": 39,
+              "perMonth": 39.572,
+              "resolved": 33,
+              "roi": 0.16026279873962151,
+              "ci": [
+                -0.08910015920395409,
+                0.37859394001695595
+              ],
+              "monthlyProfit": 6.341919471724303,
+              "winRate": 0.7575757575757576
+            },
+            {
+              "cap": 8,
+              "filled": 43,
+              "perMonth": 43.63066666666667,
+              "resolved": 36,
+              "roi": 0.09754199955656216,
+              "ci": [
+                -0.12373291128628588,
+                0.32569415627058235
+              ],
+              "monthlyProfit": 4.255822468652512,
+              "winRate": 0.7222222222222222
+            },
+            {
+              "cap": 10,
+              "filled": 44,
+              "perMonth": 44.64533333333333,
+              "resolved": 37,
+              "roi": 0.09775858215112954,
+              "ci": [
+                -0.13218479744806524,
+                0.3247518039046375
+              ],
+              "monthlyProfit": 4.3644644863312285,
+              "winRate": 0.7297297297297297
+            },
+            {
+              "cap": 15,
+              "filled": 44,
+              "perMonth": 44.64533333333333,
+              "resolved": 37,
+              "roi": 0.09775858215112954,
+              "ci": [
+                -0.13963008726160933,
+                0.3124115392420721
+              ],
+              "monthlyProfit": 4.3644644863312285,
+              "winRate": 0.7297297297297297
+            },
+            {
+              "cap": 25,
+              "filled": 44,
+              "perMonth": 44.64533333333333,
+              "resolved": 37,
+              "roi": 0.09775858215112954,
+              "ci": [
+                -0.13608102045529696,
+                0.30856025523620295
+              ],
+              "monthlyProfit": 4.3644644863312285,
+              "winRate": 0.7297297297297297
+            }
+          ],
+          "500": [
+            {
+              "cap": 1,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 2,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 3,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 4,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 5,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 6,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 8,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 10,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 15,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            },
+            {
+              "cap": 25,
+              "filled": 1,
+              "perMonth": 1.0146666666666666,
+              "resolved": 1,
+              "roi": 0.35136986337023846,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0.35652328803300193,
+              "winRate": 1
+            }
+          ],
+          "1000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "2000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "5000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ],
+          "10000": [
+            {
+              "cap": 1,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 2,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 3,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 4,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 5,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 6,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 8,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 10,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 15,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            },
+            {
+              "cap": 25,
+              "filled": 0,
+              "perMonth": 0,
+              "resolved": 0,
+              "roi": 0,
+              "ci": [
+                0,
+                0
+              ],
+              "monthlyProfit": 0,
+              "winRate": 0
+            }
+          ]
+        },
+        "best": {
+          "minUsd": 0,
+          "row": {
+            "cap": 2,
+            "filled": 1977,
+            "perMonth": 2005.9960000000003,
+            "resolved": 1951,
+            "roi": 0.09551132654370922,
+            "ci": [
+              -0.0016593038743084052,
+              0.22414876253067187
+            ],
+            "monthlyProfit": 191.59533900137455,
+            "winRate": 0.45976422347514095
+          }
+        }
+      },
+      "truncated": false,
+      "fills": 7931,
+      "spanDays": 30,
+      "firstFillAt": 1789856439000,
+      "lastFillAt": 1792391628000,
+      "defer": {}
+    }
+  }
+}

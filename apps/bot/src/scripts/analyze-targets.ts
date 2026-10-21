@@ -36,6 +36,8 @@
  *   npx tsx src/scripts/analyze-targets.ts 0xaaa --pregame --defer=900000 --max-slip=5 --max-price=0.9
  *   npx tsx src/scripts/analyze-targets.ts --drift        (measures adverse drift, slow)
  *   npx tsx src/scripts/analyze-targets.ts 0xaaa --fee=0  (grades as before fees were modelled)
+ *   npx tsx src/scripts/analyze-targets.ts 0xaaa --copy-slip --max-slip=99 --defer=900000
+ *                                                         (measured copy price per entry + best slippage cap)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -70,6 +72,19 @@ const DUST_SHARES = 1;
  * --fee=0 reproduces grades made before fees were modelled.
  */
 const FEE_RATE = Number(flag('fee') ?? 0.05);
+/**
+ * Measure each entry's real copy price instead of assuming SLIP_CENTS: the
+ * first buy-equivalent taker trade on that outcome at least --latency seconds
+ * after their fill (the earliest block a copier can land in), within
+ * --slip-window seconds. Then sweep MAX_SLIPPAGE_CENTS for the cap that
+ * maximises expected profit. Run with --max-slip=99 so deferred entries reach
+ * the sweep rather than being cut at the default cap first.
+ */
+const COPY_SLIP = argv.includes('--copy-slip');
+const LATENCY_S = Number(flag('latency') ?? 2);
+const SLIP_WINDOW_S = Number(flag('slip-window') ?? 60);
+/** MAX_SLIPPAGE_CENTS values swept when --copy-slip is on. */
+const CAP_GRID = [1, 2, 3, 4, 5, 6, 8, 10, 15, 25];
 const CACHE_DIR = flag('cache') ?? join(process.cwd(), '.analyze-cache');
 const OUT = flag('out') ?? join(process.cwd(), 'target-analysis.json');
 
@@ -224,6 +239,8 @@ interface Entry {
   signalPrice: number;
   /** Unix ms the copier would actually buy, when it deferred to near kickoff. */
   deferAt: number;
+  /** --copy-slip: measured cents a copier would pay over their price. null = no trade to measure. */
+  copySlip?: number | null;
 }
 
 // ── history ───────────────────────────────────────────────────────────────
@@ -882,6 +899,122 @@ async function measureDrift(entries: Entry[], sampleSize = 60): Promise<{ median
   return { median: median(clean) * 100, mean: mean(clean) * 100, n: clean.length };
 }
 
+// ── measured copy slippage (optional) ────────────────────────────────────
+
+interface MarketTrade {
+  asset: string;
+  side: 'BUY' | 'SELL';
+  price: number;
+  timestamp: number;
+}
+
+/**
+ * What a copier landing `LATENCY_S` seconds after their fill would have paid.
+ *
+ * No endpoint serves a historical order book, but the trades after their fill
+ * show the prices other takers actually got. A taker BUY of this outcome paid
+ * its ask; a taker SELL of the opposite outcome hit a bid there, which is the
+ * same order seen from the other side - an ask on this outcome at 1 − p. The
+ * first such trade at or after the copier's earliest block is the copy price.
+ *
+ * Calibrated against the bots' own paper fills, which are real book prices at
+ * real latency - see docs for the comparison.
+ */
+async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): Promise<void> {
+  const immediate = entries.filter((e) => !e.deferAt && e.copySlip === undefined);
+  await pool(immediate, 8, async (e) => {
+    const ts = Math.floor(e.at / 1000);
+    const key = `cslip-${e.conditionId}-${ts}-${LATENCY_S}-${SLIP_WINDOW_S}`;
+    let trades = cacheRead<MarketTrade[]>(key);
+    if (!trades) {
+      try {
+        const qs = new URLSearchParams({
+          market: e.conditionId,
+          takerOnly: 'true',
+          limit: '200',
+          start: String(ts),
+          end: String(ts + LATENCY_S + SLIP_WINDOW_S),
+        });
+        const rows = await getJson<MarketTrade[]>(`${DATA_API}/trades?${qs}`);
+        trades = (Array.isArray(rows) ? rows : []).map((r) => ({
+          asset: r.asset,
+          side: r.side,
+          price: Number(r.price),
+          timestamp: r.timestamp,
+        }));
+        cacheWrite(key, trades);
+      } catch {
+        e.copySlip = null;
+        return;
+      }
+    }
+    const opposite = Object.keys(markets.get(e.conditionId)?.settle ?? {}).find((t) => t !== e.tokenId);
+    const ask = trades
+      .filter((t) => t.timestamp >= ts + LATENCY_S)
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .map((t) =>
+        t.asset === e.tokenId && t.side === 'BUY'
+          ? t.price
+          : opposite && t.asset === opposite && t.side === 'SELL'
+            ? 1 - t.price
+            : null,
+      )
+      .find((p): p is number => p !== null && p > 0 && p < 1);
+    e.copySlip = ask === undefined ? null : (ask - e.signalPrice) * 100;
+  });
+}
+
+interface CapRow {
+  cap: number;
+  filled: number;
+  perMonth: number;
+  resolved: number;
+  roi: number;
+  ci: [number, number];
+  monthlyProfit: number;
+  winRate: number;
+}
+
+/**
+ * Sweep MAX_SLIPPAGE_CENTS against each entry's own copy price.
+ *
+ * An entry whose measured slip exceeds the cap is skipped, as the copier skips
+ * it; the rest are bought at their measured price (a negative slip - the price
+ * fell back - is a cheaper fill). Deferred entries carry the move to their
+ * kickoff-time price. An entry with nothing to measure takes the wallet's
+ * median, so a quiet market is neither free nor excluded.
+ */
+function capSweep(entries: Entry[], markets: Map<string, Market>, spanDays: number): { rows: CapRow[]; slips: number[] } {
+  const measured = entries.filter((e) => !e.deferAt && typeof e.copySlip === 'number').map((e) => e.copySlip as number);
+  const fallback = median(measured);
+  const slipOf = (e: Entry): number =>
+    e.deferAt ? (e.price - e.signalPrice) * 100 : typeof e.copySlip === 'number' ? e.copySlip : fallback;
+  const rows = CAP_GRID.map((cap) => {
+    const filled = entries.filter((e) => {
+      const s = slipOf(e);
+      return s <= cap && e.signalPrice + s / 100 <= MAX_BUY_PRICE;
+    });
+    const gs = gradedSet(filled, markets);
+    const profits = gs.map((g) => {
+      const cost = Math.min(0.995, Math.max(0.001, g.entry.signalPrice + slipOf(g.entry) / 100));
+      return (g.settle / cost) * (1 - FEE_RATE * (1 - cost)) - 1;
+    });
+    const perMonth = (filled.length / spanDays) * 30.44;
+    const roi = mean(profits);
+    return {
+      cap,
+      filled: filled.length,
+      perMonth,
+      resolved: gs.length,
+      roi,
+      ci: bootstrapCI(profits),
+      monthlyProfit: roi * perMonth,
+      winRate: gs.length ? gs.filter((g) => g.settle > 0.5).length / gs.length : 0,
+    };
+  });
+  return { rows, slips: measured };
+}
+
 // ── exit behaviour ────────────────────────────────────────────────────────
 
 /**
@@ -1058,6 +1191,44 @@ async function main(): Promise<void> {
       .map(([l, n]) => `${l} ${Math.round((n / Math.max(1, baseline.length)) * 100)}%`)
       .join(' · ');
 
+    let copySlip: Record<string, unknown> | null = null;
+    if (COPY_SLIP) {
+      process.stdout.write(`  measuring copy slippage for ${wallet.slice(0, 10)}…`);
+      const sweeps = new Map<number, ReturnType<typeof capSweep>>();
+      for (const minUsd of MIN_USD_GRID) {
+        const entries = simulated.get(minUsd) as Entry[];
+        await measureCopySlip(entries, markets);
+        sweeps.set(minUsd, capSweep(entries, markets, data.spanDays));
+      }
+      const all = (sweeps.get(0) as ReturnType<typeof capSweep>).slips;
+      const immediate = (simulated.get(0) as Entry[]).filter((e) => !e.deferAt).length;
+      const q = (p: number) => {
+        const s = [...all].sort((a, b) => a - b);
+        return s.length ? (s[Math.min(s.length - 1, Math.floor(p * s.length))] as number) : NaN;
+      };
+      // The (minimum size, cap) pair with the most expected profit that still
+      // trades often enough and has a resolved sample to stand on.
+      let best: { minUsd: number; row: CapRow } | null = null;
+      for (const [minUsd, sw] of sweeps) {
+        for (const row of sw.rows) {
+          if (row.perMonth < MIN_ENTRIES_PER_MONTH || row.resolved < 20) continue;
+          if (!best || row.monthlyProfit > best.row.monthlyProfit) best = { minUsd, row };
+        }
+      }
+      copySlip = {
+        latencyS: LATENCY_S,
+        measured: all.length,
+        coverage: immediate ? all.length / immediate : 0,
+        p25: q(0.25),
+        p50: q(0.5),
+        p75: q(0.75),
+        p90: q(0.9),
+        sweeps: Object.fromEntries([...sweeps].map(([m, sw]) => [m, sw.rows])),
+        best,
+      };
+      process.stdout.write(` median ${q(0.5).toFixed(1)}¢ · p75 ${q(0.75).toFixed(1)}¢ · p90 ${q(0.9).toFixed(1)}¢ (n=${all.length})\n`);
+    }
+
     let drift: { median: number; mean: number; n: number } | null = null;
     if (MEASURE_DRIFT) {
       process.stdout.write(`  measuring drift for ${wallet.slice(0, 10)}…`);
@@ -1142,12 +1313,32 @@ async function main(): Promise<void> {
           best.byPrice.map((b) => `${b.band} n=${b.n} ${pct(b.win)}w ${spct(b.roi)}`).join(' | '),
       );
     }
+    if (copySlip) {
+      const cb = copySlip.best as { minUsd: number; row: CapRow } | null;
+      console.log(
+        `  measured copy slip (${LATENCY_S}s): median ${(copySlip.p50 as number).toFixed(1)}¢ · p75 ${(copySlip.p75 as number).toFixed(1)}¢ · ` +
+          `p90 ${(copySlip.p90 as number).toFixed(1)}¢ · measured ${copySlip.measured} (${pct(copySlip.coverage as number)} of immediate entries)`,
+      );
+      if (cb) {
+        console.log(
+          `  BEST at measured slip: MIN_COPY_USD=${cb.minUsd} · MAX_SLIPPAGE_CENTS=${cb.row.cap} → ${cb.row.perMonth.toFixed(0)}/mo · ` +
+            `${spct(cb.row.roi)} ROI (${spct(cb.row.ci[0], 0)}..${spct(cb.row.ci[1], 0)}) · ${money(cb.row.monthlyProfit)}/mo`,
+        );
+        const sw = (copySlip.sweeps as Record<number, CapRow[]>)[cb.minUsd] ?? [];
+        console.log(
+          `  cap sweep @${cb.minUsd}: ` + sw.map((r) => `${r.cap}¢ ${r.perMonth.toFixed(0)}/mo ${spct(r.roi)}`).join(' | '),
+        );
+      } else {
+        console.log('  BEST at measured slip: none profitable with enough trades');
+      }
+    }
 
     (report.wallets as Record<string, unknown>)[wallet] = {
       rows,
       exits,
       leagueMix,
       drift,
+      copySlip,
       truncated: data.truncated,
       fills: data.fills.length,
       spanDays: data.spanDays,
