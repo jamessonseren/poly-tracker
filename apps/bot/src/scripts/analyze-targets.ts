@@ -35,6 +35,7 @@
  *   npx tsx src/scripts/analyze-targets.ts --days=90 --slip=2
  *   npx tsx src/scripts/analyze-targets.ts 0xaaa --pregame --defer=900000 --max-slip=5 --max-price=0.9
  *   npx tsx src/scripts/analyze-targets.ts --drift        (measures adverse drift, slow)
+ *   npx tsx src/scripts/analyze-targets.ts 0xaaa --fee=0  (grades as before fees were modelled)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -63,6 +64,12 @@ const DEFER_MS = Number(flag('defer') ?? 0);
 const MAX_SLIP_CENTS = Number(flag('max-slip') ?? 5);
 /** Mirrors the copier: a deferred entry is cancelled once they hold less than this. */
 const DUST_SHARES = 1;
+/**
+ * Taker fee rate charged on every simulated entry. 0.05 is the sports_fees_v3
+ * and weather_fees schedule (esports matches included); NFL/CFB games are 0.03.
+ * --fee=0 reproduces grades made before fees were modelled.
+ */
+const FEE_RATE = Number(flag('fee') ?? 0.05);
 const CACHE_DIR = flag('cache') ?? join(process.cwd(), '.analyze-cache');
 const OUT = flag('out') ?? join(process.cwd(), 'target-analysis.json');
 
@@ -637,11 +644,18 @@ function gradedSet(entries: Entry[], markets: Map<string, Market>): Graded[] {
   return out;
 }
 
-/** Profit on a $1 flat stake at `slipCents` of adverse fill. */
+/**
+ * Profit on a $1 flat stake at `slipCents` of adverse fill, after the taker fee.
+ *
+ * The fee comes out of the shares received - rate × (1 − p) of them - the way
+ * the copier books a paper fill and the exchange books a live one. Before it
+ * was charged here every grade read rate × (1 − p) of stake too good: ~2.5
+ * points at 50c on a 5% market.
+ */
 function profit(g: Graded, slipCents: number): number {
   // A copier can never buy above $1, and the book thins out near the cap.
   const price = Math.min(0.995, g.entry.price + slipCents / 100);
-  return g.settle / price - 1;
+  return (g.settle / price) * (1 - FEE_RATE * (1 - price)) - 1;
 }
 
 function mean(xs: number[]): number {
@@ -926,7 +940,7 @@ async function main(): Promise<void> {
   console.log(`\nTarget analysis — ${wallets.length} wallets · last ${DAYS} days`);
   console.log(
     `bot model: $1 flat · hold to resolution · MAX_BUY_PRICE=${MAX_BUY_PRICE} · ` +
-      `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢` +
+      `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢ · taker fee ${FEE_RATE * 100}%` +
       (PREGAME_ONLY ? ' · PREGAME_ONLY' : '') +
       (DEFER_MS > 0 ? ` · defer to ${DEFER_MS / 60_000}m before kickoff (max slip ${MAX_SLIP_CENTS}¢)` : '') +
       '\n',
