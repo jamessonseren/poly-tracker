@@ -30,4 +30,16 @@ books (`slot-admin.ts move`):
 
 ## Reassigned 2026-10-21 (8th generation, from `docs/esports-top500-2026-10-20-report.md`)
 
-Slots 2, 3, 8, 14, 16, 17 and 24–27 now hold the ten grade-A wallets of the top-500 esports screen.
+Slots 2, 3, 8, 14, 16, 17 and 24 hold the seven new grade-A wallets of the top-500 esports screen.
+
+Slots 25–27 were added the same day for the three grade-A wallets already being copied, then removed within
+minutes (no trades) as duplicates. Their screened settings went to the existing bots instead:
+
+| Removed slot | Wallet | Existing bot | Change applied to the existing bot |
+|---|---|---|---|
+| 25 | dsasdaas `0x1e52…eb43` | slot 4 (and live slot 1) | none - identical settings |
+| 26 | THEHIGHLIFE `0x8c0b…7aa5` | slot 9 | `MAX_SLIPPAGE_CENTS` 2 → 5 |
+| 27 | jizzbucket57 `0xc49f…9e05` | slot 13 | `MIN_COPY_USD` 0 → 1000, `MAX_SLIPPAGE_CENTS` 6 → 5, `MAX_OPEN_POSITIONS` 8 → 15 |
+
+Slot 9's and slot 13's paper books mix results from before and after these changes; judge the new settings
+on trades from 2026-10-21 on.
