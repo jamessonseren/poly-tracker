@@ -11,7 +11,8 @@
  * warning: a dashboard that is down, slow or misconfigured must not delay a
  * copy decision or crash the process. It is telemetry, not a dependency.
  */
-import type { Config } from './config.js';
+import { type Config, type CopyBotConfig, gatesFor } from './config.js';
+import { walletLabel } from './format.js';
 import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
@@ -84,12 +85,69 @@ export interface DashboardBot {
     gameStartMs: number;
   }>;
   /**
-   * Results split by copied target - one row per wallet that has entries.
-   * A portfolio bot follows several; its total hides which ones earn.
+   * One row per copied target: its effective gates and its results. A
+   * portfolio bot follows several with different settings; its total hides
+   * which ones earn, and its bot-level config hides what each is held to.
    */
-  targets: Array<{ wallet: string; entries: number; staked: number; closed: number; wins: number; realized: number; open: number }>;
+  targets: DashboardTarget[];
+  /** Bot-wide rails over and above the per-target gates. */
+  rails: { dailySpendLimitUsd: number; maxBuyPrice: number; maxDaysToEnd: number; maxUsdPerOutcome: number };
   /** Local-day buckets, oldest first. */
   daily: Array<{ day: string; realized: number; entries: number; spent: number }>;
+}
+
+type TargetResult = ReturnType<Store['targetBreakdown']>[number];
+
+export interface DashboardTarget extends TargetResult {
+  /** WALLET_ALIASES name, or the short address. */
+  name: string;
+  /**
+   * The gates this target is copied under, exactly as the copier applies them
+   * (`gatesFor`). Null for a wallet the bot no longer follows, whose past
+   * results are still shown.
+   */
+  gates: {
+    minCopyUsd: number;
+    maxSlippageCents: number;
+    sizeUsd: number;
+    maxBuyPrice: number;
+    /** 0 = no limit of its own, only the bot's. */
+    dailyLimitUsd: number;
+    /** True when a COPY<N>_TARGET_ line overrides the bot's defaults. */
+    custom: boolean;
+  } | null;
+}
+
+/**
+ * Every followed target - traded or not yet - with its gates, then any former
+ * target that still has results. Exported for the selftest: the page must show
+ * the settings the copier actually trades with, not the bot's defaults.
+ */
+export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: TargetResult[]): DashboardTarget[] {
+  const byWallet = new Map(results.map((r) => [r.wallet.toLowerCase(), r]));
+  const empty = { entries: 0, staked: 0, closed: 0, wins: 0, realized: 0, open: 0 };
+  const followed = bot.wallets.map((wallet): DashboardTarget => {
+    const g = gatesFor(bot, wallet);
+    return {
+      ...empty,
+      ...byWallet.get(wallet.toLowerCase()),
+      wallet,
+      name: walletLabel(wallet, cfg),
+      gates: {
+        minCopyUsd: g.minCopyUsd,
+        maxSlippageCents: g.maxSlippageCents,
+        sizeUsd: g.sizeUsd,
+        maxBuyPrice: g.maxBuyPrice,
+        dailyLimitUsd: g.targetDailyLimitUsd,
+        custom: bot.targets.has(wallet.toLowerCase()),
+      },
+    };
+  });
+  const followedSet = new Set(bot.wallets.map((w) => w.toLowerCase()));
+  const former = results
+    .filter((r) => !followedSet.has(r.wallet.toLowerCase()))
+    .map((r): DashboardTarget => ({ ...r, name: walletLabel(r.wallet, cfg), gates: null }));
+  return [...followed, ...former];
 }
 
 export interface DashboardSnapshot {
@@ -195,7 +253,13 @@ export class DashboardReporter {
           gameStartMs: kickoffs[i] ?? 0,
         })),
         deferred: bot.copier.listDeferred(),
-        targets: this.store.targetBreakdown(bot.cfg.id, bot.cfg.paper),
+        targets: portfolioTargets(this.cfg, bot.cfg, this.store.targetBreakdown(bot.cfg.id, bot.cfg.paper)),
+        rails: {
+          dailySpendLimitUsd: bot.cfg.dailySpendLimitUsd,
+          maxBuyPrice: bot.cfg.maxBuyPrice,
+          maxDaysToEnd: bot.cfg.maxDaysToEnd,
+          maxUsdPerOutcome: bot.cfg.maxUsdPerOutcome,
+        },
         // Dense calendar window so stopped / empty days ingest as 0, not gaps.
         daily: Array.from({ length: DAILY_WINDOW_DAYS }, (_, i) => {
           const day = dayKey(since + i * 86_400_000);

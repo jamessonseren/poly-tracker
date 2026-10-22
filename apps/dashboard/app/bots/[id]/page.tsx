@@ -61,6 +61,9 @@ export default async function BotPage({
   const s = stats.get(bot.bot) ?? emptyPeriodStats();
   const days = fillDailySpan(daily.map((d) => [d.day, Number(d.realized)] as [string, number]));
   const feed = feedHealth(bot.updated_at);
+  // Several targets, or one held to its own gates: the bot's single config line
+  // no longer says what each target is copied under.
+  const portfolio = bot.targets.length > 1 || bot.targets.some((t) => t.gates?.custom);
 
   const start = Number(bot.start_balance);
   const realized = s.realized;
@@ -282,21 +285,38 @@ export default async function BotPage({
         )}
       </section>
 
-      {bot.targets.length > 1 && (
+      {portfolio && (
         <section className="card">
           <div className="card-head">
-            <h2>Results by target ({bot.targets.length})</h2>
+            <h2>Portfolio ({bot.targets.filter((t) => t.gates !== null).length} targets)</h2>
             <span className="spacer" />
-            <span className="stamp">each copy belongs to the target it copied · settled positions</span>
+            <span className="stamp">each target is copied under its own gates · results are settled positions</span>
           </div>
           <div className="scroll">
-            <table>
+            <table className="portfolio">
               <thead>
+                <tr className="group">
+                  <th />
+                  <th colSpan={5}>Copy settings</th>
+                  <th colSpan={5}>Results</th>
+                </tr>
                 <tr>
                   <th>Target</th>
-                  <th className="r">Entries</th>
+                  <th className="r sep" title="Copied only once they commit at least this much on the outcome within the window">
+                    Min copy
+                  </th>
+                  <th className="r" title="Most we pay above their price, in cents">
+                    Slippage
+                  </th>
+                  <th className="r">Size</th>
+                  <th className="r" title="No buys above this price">
+                    Max buy
+                  </th>
+                  <th className="r" title="This target's own daily spend limit, inside the bot's">
+                    Daily cap
+                  </th>
+                  <th className="r sep">Entries</th>
                   <th className="r">Open</th>
-                  <th className="r">Staked</th>
                   <th className="r">Win rate</th>
                   <th className="r">Realised</th>
                   <th className="r">ROI</th>
@@ -307,16 +327,37 @@ export default async function BotPage({
                   const staked = Number(t.staked);
                   const realized = Number(t.realized);
                   const closedStake = staked * (Number(t.closed) / Math.max(1, Number(t.entries)));
+                  // undefined = a bot older than per-target gates; null = no longer followed.
+                  const g = t.gates ?? null;
+                  const former = t.gates === null;
                   return (
-                    <tr key={t.wallet}>
+                    <tr key={t.wallet} className={former ? 'former' : undefined}>
                       <td>
-                        <a href={`https://future.news/address/${t.wallet}`} target="_blank" rel="noreferrer" className="mono">
-                          {shortAddress(t.wallet)}
+                        <a href={`https://future.news/address/${t.wallet}`} target="_blank" rel="noreferrer" title={t.wallet}>
+                          {t.name ?? shortAddress(t.wallet)}
                         </a>
+                        {(former || g !== null) && (
+                          <span className="stamp">
+                            {' · '}
+                            {former ? 'no longer followed' : g?.custom ? 'own gates' : 'bot defaults'}
+                          </span>
+                        )}
                       </td>
-                      <td className="n">{t.entries}</td>
+                      {g ? (
+                        <>
+                          <td className="n sep">{g.minCopyUsd === 0 ? 'any' : money(g.minCopyUsd)}</td>
+                          <td className="n">{g.maxSlippageCents}¢</td>
+                          <td className="n">{money(g.sizeUsd)}</td>
+                          <td className="n">{Math.round(g.maxBuyPrice * 100)}¢</td>
+                          <td className="n">{g.dailyLimitUsd === 0 ? 'bot cap' : money(g.dailyLimitUsd)}</td>
+                        </>
+                      ) : (
+                        <td className="n muted sep" colSpan={5}>
+                          —
+                        </td>
+                      )}
+                      <td className="n sep">{t.entries}</td>
                       <td className="n">{t.open}</td>
-                      <td className="n">{money(staked)}</td>
                       <td className="n">{winRateLabel(Number(t.wins), Number(t.closed) - Number(t.wins))}</td>
                       <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
                       <td className={`n ${tone(realized)}`}>{roiLabel(realized, closedStake)}</td>
@@ -337,12 +378,24 @@ export default async function BotPage({
           <dl className="kv">
             <dt>Size per entry</dt>
             <dd>{money(Number(bot.size_usd))}</dd>
-            <dt>Min copy size</dt>
+            <dt>Min copy size{portfolio ? ' (default)' : ''}</dt>
             <dd>{Number(bot.min_copy_usd) === 0 ? 'no floor' : money(Number(bot.min_copy_usd))}</dd>
-            <dt>Max slippage</dt>
+            <dt>Max slippage{portfolio ? ' (default)' : ''}</dt>
             <dd>{Number(bot.max_slippage_cents)}¢</dd>
             <dt>Max open positions</dt>
             <dd>{bot.max_open_positions}</dd>
+            {bot.rails && (
+              <>
+                <dt>Daily spend limit</dt>
+                <dd>{money(bot.rails.dailySpendLimitUsd)}</dd>
+                <dt>Max buy price{portfolio ? ' (default)' : ''}</dt>
+                <dd>{Math.round(bot.rails.maxBuyPrice * 100)}¢</dd>
+                <dt>Max days to market end</dt>
+                <dd>{bot.rails.maxDaysToEnd === 0 ? 'no limit' : `${bot.rails.maxDaysToEnd} days`}</dd>
+                <dt>Max per outcome</dt>
+                <dd>{bot.rails.maxUsdPerOutcome === 0 ? 'no limit' : money(bot.rails.maxUsdPerOutcome)}</dd>
+              </>
+            )}
             <dt>Cash</dt>
             <dd>{money(Number(bot.balance))}</dd>
             {bot.live_cash !== null && (
@@ -352,7 +405,11 @@ export default async function BotPage({
               </>
             )}
             <dt>Following</dt>
-            <dd>{bot.wallets.map((w) => shortAddress(w)).join(', ') || '—'}</dd>
+            <dd>
+              {bot.wallets
+                .map((w) => bot.targets.find((t) => t.wallet.toLowerCase() === w.toLowerCase())?.name ?? shortAddress(w))
+                .join(', ') || '—'}
+            </dd>
           </dl>
         </div>
       </section>

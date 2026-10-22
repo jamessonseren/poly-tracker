@@ -33,6 +33,7 @@ import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { decisionTiming, settleFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, fromPolynodeFill } from '../copy/polynode.js';
+import { portfolioTargets } from '../dashboard.js';
 import { fitTelegramHtml, splitTelegramMessage } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -1277,6 +1278,20 @@ console.log('\nportfolio bots and the feed race');
   check('target override wins', gA.minCopyUsd === 100 && gA.maxSlippageCents === 1 && gA.targetDailyLimitUsd === 2);
   check('target without a line uses the bot', gB.minCopyUsd === 50 && gB.maxSlippageCents === 5 && gB.targetDailyLimitUsd === 0);
   check('unset field falls back to the bot', gA.sizeUsd === 1);
+
+  // The dashboard shows each target's gates as the copier applies them, every
+  // followed target even before its first copy, and a dropped target's results.
+  const rowsShown = portfolioTargets(cfg, pbot, [
+    { wallet: WALLET_A, entries: 3, staked: 3, closed: 2, wins: 1, realized: 0.4, open: 1 },
+    { wallet: WALLET_C, entries: 5, staked: 5, closed: 5, wins: 2, realized: -1, open: 0 },
+  ]);
+  const shownA = rowsShown.find((r) => r.wallet === WALLET_A);
+  const shownB = rowsShown.find((r) => r.wallet === WALLET_B);
+  const shownC = rowsShown.find((r) => r.wallet === WALLET_C);
+  check('a target line shows its own gates', shownA?.gates?.minCopyUsd === 100 && shownA.gates.maxSlippageCents === 1 && shownA.gates.dailyLimitUsd === 2 && shownA.gates.custom === true);
+  check("a target's results ride with its gates", shownA?.entries === 3 && shownA.name === 'Whale-A');
+  check('a target not yet traded is still listed, on the bot defaults', shownB?.entries === 0 && shownB.gates?.minCopyUsd === 50 && shownB.gates.custom === false);
+  check('a former target keeps its results, without gates', shownC?.gates === null && shownC.realized === -1);
 
   // Store: claims per target, legacy '' claims block every target.
   const dir = mkdtempSync(join(tmpdir(), 'polybot-portfolio-'));

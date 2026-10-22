@@ -572,6 +572,31 @@ th.r {
   text-align: right;
 }
 
+/* Portfolio table: "Copy settings" | "Results" header groups. */
+table.portfolio tr.group th {
+  text-align: center;
+  padding-top: 8px;
+  padding-bottom: 6px;
+  border-bottom: 0;
+}
+
+table.portfolio tr.group th + th {
+  border-left: 1px solid var(--rule);
+}
+
+table.portfolio .sep {
+  border-left: 1px solid var(--rule);
+}
+
+table.portfolio tr.former td {
+  color: var(--faint);
+}
+
+table.portfolio td.muted {
+  color: var(--faint);
+  text-align: center;
+}
+
 td.n {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;

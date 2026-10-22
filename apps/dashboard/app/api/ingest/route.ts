@@ -26,8 +26,10 @@ interface IncomingBot {
   runStartedAt: number | null;
   liveCash: number | null; positions: IncomingPosition[];
   deferred?: IncomingDeferred[];
-  /** Per-target results; absent from bots older than the column. */
+  /** Per-target gates and results; absent from bots older than the column. */
   targets?: unknown[];
+  /** Bot-wide rails; absent from bots older than 2026-10-22. */
+  rails?: unknown;
   daily: Array<{ day: string; realized: number; entries: number; spent: number }>;
 }
 interface IncomingDeferred {
@@ -104,7 +106,7 @@ export async function POST(req: Request): Promise<NextResponse> {
     botWrites.push(db`
       INSERT INTO bot_state (bot, label, paper, enabled, mode, wallets, size_usd, min_copy_usd,
         max_slippage_cents, max_open_positions, balance, equity, start_balance, realized,
-        unrealized, total_pnl, open_positions, run_started_at, live_cash, positions, deferred, targets, updated_at)
+        unrealized, total_pnl, open_positions, run_started_at, live_cash, positions, deferred, targets, rails, updated_at)
       VALUES (${b.id}, ${b.label}, ${b.paper}, ${b.enabled}, ${b.mode},
         ${JSON.stringify(b.wallets ?? [])}, ${b.sizeUsd}, ${b.minCopyUsd}, ${b.maxSlippageCents},
         ${b.maxOpenPositions}, ${b.balance}, ${b.equity}, ${b.startBalance}, ${b.realized},
@@ -112,7 +114,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         ${b.runStartedAt ? new Date(b.runStartedAt).toISOString() : null},
         ${b.liveCash},
         ${JSON.stringify(b.positions ?? [])},
-        ${JSON.stringify(b.deferred ?? [])}, ${JSON.stringify(b.targets ?? [])}, ${at})
+        ${JSON.stringify(b.deferred ?? [])}, ${JSON.stringify(b.targets ?? [])}, ${b.rails ? JSON.stringify(b.rails) : null}, ${at})
       ON CONFLICT (bot) DO UPDATE SET
         label = EXCLUDED.label, paper = EXCLUDED.paper, enabled = EXCLUDED.enabled,
         mode = EXCLUDED.mode, wallets = EXCLUDED.wallets, size_usd = EXCLUDED.size_usd,
@@ -125,6 +127,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         live_cash = EXCLUDED.live_cash, positions = EXCLUDED.positions,
         deferred = EXCLUDED.deferred,
         targets = EXCLUDED.targets,
+        rails = EXCLUDED.rails,
         updated_at = EXCLUDED.updated_at`);
 
     // Replace this bot's daily window rather than only upserting. After a paper

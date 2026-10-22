@@ -95,6 +95,7 @@ export function ensureSchema(): Promise<void> {
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS run_started_at TIMESTAMPTZ`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS deferred JSONB NOT NULL DEFAULT '[]'`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS targets JSONB NOT NULL DEFAULT '[]'`;
+    await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS rails JSONB`;
     await db`ALTER TABLE trades ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION NOT NULL DEFAULT 0`;
   })();
   return schemaReady;
@@ -124,8 +125,10 @@ export interface BotRow {
   live_cash: number | null;
   positions: PositionRow[];
   deferred: DeferredRow[];
-  /** Results per copied target (portfolio bots). */
+  /** Gates and results per copied target (portfolio bots). */
   targets: TargetRow[];
+  /** Bot-wide rails; null from bots older than the column. */
+  rails: BotRails | null;
   updated_at: string;
 }
 
@@ -158,12 +161,34 @@ export interface DeferredRow {
 
 export interface TargetRow {
   wallet: string;
+  /** Alias or short address; absent from bots older than 2026-10-22. */
+  name?: string;
   entries: number;
   staked: number;
   closed: number;
   wins: number;
   realized: number;
   open: number;
+  /** The gates the copier applies to this target; null for a former target, absent from older bots. */
+  gates?: {
+    minCopyUsd: number;
+    maxSlippageCents: number;
+    sizeUsd: number;
+    maxBuyPrice: number;
+    /** 0 = no limit of its own. */
+    dailyLimitUsd: number;
+    /** Set by a COPY<N>_TARGET_ line rather than inherited from the bot. */
+    custom: boolean;
+  } | null;
+}
+
+export interface BotRails {
+  dailySpendLimitUsd: number;
+  maxBuyPrice: number;
+  /** 0 = no limit. */
+  maxDaysToEnd: number;
+  /** 0 = no limit. */
+  maxUsdPerOutcome: number;
 }
 
 export interface DailyRow {
@@ -204,7 +229,7 @@ export async function getBots(): Promise<BotRow[]> {
            b.total_pnl, b.open_positions,
            COALESCE(b.run_started_at, t.started) AS run_started_at,
            b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred,
-           COALESCE(b.targets, '[]'::jsonb) AS targets, b.updated_at
+           COALESCE(b.targets, '[]'::jsonb) AS targets, b.rails, b.updated_at
       FROM bot_state b
       LEFT JOIN (
         SELECT bot, MIN(at) AS started
@@ -226,7 +251,7 @@ export async function getBot(id: number): Promise<BotRow | null> {
            b.total_pnl, b.open_positions,
            COALESCE(b.run_started_at, t.started) AS run_started_at,
            b.live_cash, b.positions, COALESCE(b.deferred, '[]'::jsonb) AS deferred,
-           COALESCE(b.targets, '[]'::jsonb) AS targets, b.updated_at
+           COALESCE(b.targets, '[]'::jsonb) AS targets, b.rails, b.updated_at
       FROM bot_state b
       LEFT JOIN (
         SELECT bot, MIN(at) AS started
