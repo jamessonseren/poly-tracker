@@ -6,6 +6,14 @@ const log = logger('polynode');
 const WS_URL = 'wss://ws.polynode.dev/ws';
 /** Backoff between reconnects, so an outage is not hammered. */
 const RECONNECT_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+/**
+ * A socket not open after this long is abandoned and retried. 2026-10-22 23:53
+ * JST: a reconnect neither opened nor closed, so no event ever scheduled the
+ * next try and the live bot ran on the chain feed alone until a restart.
+ */
+const CONNECT_TIMEOUT_MS = 15_000;
+/** WebSocket.OPEN, spelled out so the selftest's fake sockets need no global. */
+const SOCKET_OPEN = 1;
 /** A key seen on one feed only, this long ago, is counted as missed by the other. */
 const PAIR_WINDOW_MS = 120_000;
 /** Race records older than this are dropped. */
@@ -87,7 +95,30 @@ interface RaceEntry {
   firstAt: Partial<Record<Feed, number>>;
   side: Partial<Record<Feed, string>>;
   token: Partial<Record<Feed, string>>;
+  /** The chain's first report came from the counterparty's log (wallet = taker there). */
+  chainLeg: boolean;
   counted: boolean;
+}
+
+/**
+ * Whether the two feeds' first reports describe the same trade.
+ *
+ * polynode reports the wallet's own order. The chain's first report may instead
+ * be the counterparty's log (its `taker` subscription can deliver before the
+ * `maker` one), which carries the counterparty's token with the side inverted.
+ * In a match against the other outcome (BUY YES filled by someone's BUY NO, or
+ * SELL YES against SELL NO) that reads as SELL NO at 1 - p: the same trade.
+ * Replaying 108 live-target transactions on 2026-10-23, 101 had such a log
+ * first, and every one was this case - so it is not a mismatch. A matched
+ * order is always in one market, so on a counterparty log a different token
+ * can only be the other outcome.
+ */
+export function sameTrade(
+  polynode: { side: string; token: string },
+  chain: { side: string; token: string; counterpartyLeg: boolean },
+): boolean {
+  if (chain.token === polynode.token) return chain.side === polynode.side;
+  return chain.counterpartyLeg && chain.side !== polynode.side;
 }
 
 /**
@@ -117,18 +148,25 @@ export class FeedRace {
     const k = this.key(s);
     let e = this.entries.get(k);
     if (!e) {
-      e = { owner: feed, firstAt: {}, side: {}, token: {}, counted: false };
+      e = { owner: feed, firstAt: {}, side: {}, token: {}, chainLeg: false, counted: false };
       this.entries.set(k, e);
     }
     if (e.firstAt[feed] === undefined) {
       e.firstAt[feed] = s.seenAt;
       e.side[feed] = s.side;
       e.token[feed] = s.tokenId;
+      // toSignal marks a log where the wallet is the maker - its own order, or
+      // its own log of a taker order - as isMaker; anything else is the counterparty's.
+      if (feed === 'chain') e.chainLeg = !s.isMaker;
     }
     if (!e.counted && e.firstAt.chain !== undefined && e.firstAt.polynode !== undefined) {
       e.counted = true;
       this.leads.push(e.firstAt.chain - e.firstAt.polynode);
-      if (e.side.chain !== e.side.polynode || e.token.chain !== e.token.polynode) this.sideMismatch++;
+      const agree = sameTrade(
+        { side: e.side.polynode as string, token: e.token.polynode as string },
+        { side: e.side.chain as string, token: e.token.chain as string, counterpartyLeg: e.chainLeg },
+      );
+      if (!agree) this.sideMismatch++;
     }
     return e.owner === feed;
   }
@@ -164,6 +202,20 @@ export class FeedRace {
   }
 }
 
+/** The part of a WebSocket the watcher uses - a seam for the selftest. */
+export interface PolynodeSocket {
+  readonly readyState: number;
+  send(data: string): void;
+  close(): void;
+  addEventListener(type: 'open' | 'close' | 'error' | 'message', listener: (ev: { data?: unknown }) => void): void;
+}
+
+export interface PolynodeWatcherOptions {
+  createSocket?: (url: string) => PolynodeSocket;
+  connectTimeoutMs?: number;
+  reconnectMs?: number[];
+}
+
 /**
  * polynode's fill stream for a set of wallets.
  *
@@ -171,24 +223,36 @@ export class FeedRace {
  * ~3s before the block the chain feed waits for. Reconnects on its own; the
  * chain feed keeps copying whether or not this is up, so an outage here costs
  * seconds of speed, never a missed copy.
+ *
+ * Holds at most ONE socket (the project's single polynode connection): a new
+ * attempt closes and detaches the previous socket first, and events from a
+ * detached socket are ignored, so a late 'close' can never start a second one.
  */
 export class PolynodeWatcher {
-  private ws: WebSocket | null = null;
+  private ws: PolynodeSocket | null = null;
   private stopped = true;
   private attempt = 0;
   private timer: NodeJS.Timeout | null = null;
+  private connectTimer: NodeJS.Timeout | null = null;
   private connectedAt = 0;
   private lastAttemptAt = 0;
   private lastMessageAt = 0;
   private reconnects = 0;
   private readonly walletSet: Set<string>;
+  private readonly createSocket: (url: string) => PolynodeSocket;
+  private readonly connectTimeoutMs: number;
+  private readonly reconnectMs: number[];
 
   constructor(
     private readonly apiKey: string,
     wallets: string[],
     private readonly onSignal: (signal: CopySignal) => void,
+    opts: PolynodeWatcherOptions = {},
   ) {
     this.walletSet = new Set(wallets.map((w) => w.toLowerCase()));
+    this.createSocket = opts.createSocket ?? ((url) => new WebSocket(url));
+    this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
+    this.reconnectMs = opts.reconnectMs ?? RECONNECT_MS;
   }
 
   get isRunning(): boolean {
@@ -200,7 +264,7 @@ export class PolynodeWatcher {
   }
 
   health(): { connected: boolean; lastMessageAt: number; reconnects: number } {
-    return { connected: this.ws?.readyState === WebSocket.OPEN, lastMessageAt: this.lastMessageAt, reconnects: this.reconnects };
+    return { connected: this.ws?.readyState === SOCKET_OPEN, lastMessageAt: this.lastMessageAt, reconnects: this.reconnects };
   }
 
   start(): void {
@@ -213,19 +277,39 @@ export class PolynodeWatcher {
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.dropSocket();
+  }
+
+  /** Detach and close the current socket, so nothing it does later counts. */
+  private dropSocket(): void {
+    if (this.connectTimer) clearTimeout(this.connectTimer);
+    this.connectTimer = null;
+    const ws = this.ws;
+    this.ws = null;
     try {
-      this.ws?.close();
+      ws?.close();
     } catch {
       // closing a dead socket is not worth reporting
     }
-    this.ws = null;
   }
 
   private connect(): void {
+    this.dropSocket();
     this.lastAttemptAt = Date.now();
-    const ws = new WebSocket(`${WS_URL}?key=${encodeURIComponent(this.apiKey)}`);
+    const ws = this.createSocket(`${WS_URL}?key=${encodeURIComponent(this.apiKey)}`);
     this.ws = ws;
+    this.connectTimer = setTimeout(() => {
+      this.connectTimer = null;
+      if (this.ws !== ws || ws.readyState === SOCKET_OPEN) return;
+      log.warn(`polynode not open after ${this.connectTimeoutMs / 1000}s - abandoning the attempt and retrying (chain feed still copying)`);
+      this.dropSocket();
+      this.scheduleReconnect(true);
+    }, this.connectTimeoutMs);
+    this.connectTimer.unref?.();
     ws.addEventListener('open', () => {
+      if (this.ws !== ws) return;
+      if (this.connectTimer) clearTimeout(this.connectTimer);
+      this.connectTimer = null;
       this.attempt = 0;
       this.connectedAt = Date.now();
       // snapshot_count 0: a reconnect must not replay fills as if they were new.
@@ -239,6 +323,7 @@ export class PolynodeWatcher {
       log.info(`polynode connected · watching ${this.walletSet.size} wallet(s) (pending fills)`);
     });
     ws.addEventListener('message', (ev) => {
+      if (this.ws !== ws) return;
       this.lastMessageAt = Date.now();
       let msg: { type?: string; data?: PolynodeFill; events?: unknown; error?: string; message?: string };
       try {
@@ -254,19 +339,25 @@ export class PolynodeWatcher {
       }
       // 'subscribed' acks and the (empty) snapshot need nothing.
     });
-    ws.addEventListener('close', () => this.scheduleReconnect());
+    ws.addEventListener('close', () => {
+      if (this.ws !== ws) return;
+      this.dropSocket();
+      this.scheduleReconnect();
+    });
     ws.addEventListener('error', () => {
-      // 'close' follows and schedules the reconnect.
+      // 'close' follows and schedules the reconnect; if it never does, the
+      // connect timeout (still CONNECTING) retries instead.
     });
   }
 
-  private scheduleReconnect(): void {
+  /** `hung`: the attempt timed out rather than being closed, so it was no refusal. */
+  private scheduleReconnect(hung = false): void {
     if (this.stopped || this.timer) return;
-    const delay = RECONNECT_MS[Math.min(this.attempt, RECONNECT_MS.length - 1)] as number;
+    const delay = this.reconnectMs[Math.min(this.attempt, this.reconnectMs.length - 1)] as number;
     // A refused handshake (2026-10-21: 403 "Invalid or inactive API key") closes
     // without ever opening and was silent - say so on the first refusal and
     // every 20th after, not on each 30s retry.
-    if (this.attempt % 20 === 0 && this.ws?.readyState !== WebSocket.OPEN && this.connectedAt < this.lastAttemptAt) {
+    if (!hung && this.attempt % 20 === 0 && this.connectedAt < this.lastAttemptAt) {
       log.warn('polynode refused the connection - check POLYNODE_API_KEY and that the plan is active (chain feed still copying)');
     }
     this.attempt++;

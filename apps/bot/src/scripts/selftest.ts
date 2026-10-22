@@ -32,7 +32,7 @@ import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { decisionTiming, settleFromAccountTrades } from '../copy/runner.js';
-import { FeedRace, fromPolynodeFill } from '../copy/polynode.js';
+import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
 import { portfolioTargets } from '../dashboard.js';
 import { fitTelegramHtml, splitTelegramMessage } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
@@ -1398,6 +1398,76 @@ console.log('\nportfolio bots and the feed race');
   check('chain first owns the fill', race2.claim('chain', { ...base('chain', 1_000), txHash: '0xR2' }, 1_000));
   check('more chain logs of it still act', race2.claim('chain', { ...base('chain', 1_001), txHash: '0xR2', logIndex: 3 }, 1_001));
   check("polynode's late report is dropped", !race2.claim('polynode', { ...base('polynode', 2_000), txHash: '0xR2' }, 2_000));
+
+  // Mismatch counter: the counterparty's log of a match against the other outcome
+  // (their BUY NO filling our BUY YES reads as SELL NO @ 1-p) is the same trade.
+  const race3 = new FeedRace();
+  race3.claim('chain', { ...base('chain', 1_000), txHash: '0xC1', side: 'SELL', tokenId: 'NO', price: 0.7, isMaker: false }, 1_000);
+  race3.claim('polynode', { ...base('polynode', 1_100), txHash: '0xC1', side: 'BUY', tokenId: 'YES', price: 0.3 }, 1_100);
+  check("the counterparty's other-outcome log is no mismatch", race3.drain().sideMismatch === 0);
+  race3.claim('chain', { ...base('chain', 2_000), txHash: '0xC2', side: 'SELL', isMaker: true }, 2_000);
+  race3.claim('polynode', { ...base('polynode', 2_100), txHash: '0xC2', side: 'BUY' }, 2_100);
+  check('opposite sides on the same token are a mismatch', race3.drain().sideMismatch === 1);
+  race3.claim('chain', { ...base('chain', 3_000), txHash: '0xC3', tokenId: 'NO', isMaker: false }, 3_000);
+  race3.claim('polynode', { ...base('polynode', 3_100), txHash: '0xC3', tokenId: 'YES' }, 3_100);
+  check('the same side on the other outcome is a mismatch', race3.drain().sideMismatch === 1);
+  race3.claim('chain', { ...base('chain', 4_000), txHash: '0xC4', side: 'SELL', tokenId: 'NO', isMaker: true }, 4_000);
+  race3.claim('polynode', { ...base('polynode', 4_100), txHash: '0xC4', side: 'BUY', tokenId: 'YES' }, 4_100);
+  check("the wallet's own log on the other outcome is a mismatch", race3.drain().sideMismatch === 1);
+
+  // Watcher: one socket at a time, and a hung attempt is retried (2026-10-22 23:53 JST:
+  // a reconnect neither opened nor closed and polynode stayed down until a restart).
+  {
+    type Listener = (ev: { data?: unknown }) => void;
+    class FakeSocket implements PolynodeSocket {
+      readyState = 0;
+      closed = false;
+      sent: string[] = [];
+      private readonly on = new Map<string, Listener[]>();
+      addEventListener(type: string, l: Listener): void {
+        this.on.set(type, [...(this.on.get(type) ?? []), l]);
+      }
+      send(data: string): void {
+        this.sent.push(data);
+      }
+      close(): void {
+        this.closed = true;
+        this.readyState = 3;
+      }
+      fire(type: string, ev: { data?: unknown } = {}): void {
+        if (type === 'open') this.readyState = 1;
+        for (const l of this.on.get(type) ?? []) l(ev);
+      }
+    }
+    const sockets: FakeSocket[] = [];
+    let overlap = 0;
+    const pn = new PolynodeWatcher('k', [WALLET_A], () => {}, {
+      createSocket: () => {
+        if (sockets.some((x) => !x.closed)) overlap++;
+        const ws = new FakeSocket();
+        sockets.push(ws);
+        return ws;
+      },
+      connectTimeoutMs: 30,
+      reconnectMs: [10],
+    });
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    pn.start();
+    await wait(60);
+    check('a socket that never opens is abandoned and retried', sockets.length >= 2 && sockets[0]!.closed, `sockets ${sockets.length}`);
+    const current = sockets[sockets.length - 1]!;
+    current.fire('open');
+    check('the retry connects and subscribes', pn.health().connected && current.sent.some((m) => m.includes('"subscribe"')));
+    const before = sockets.length;
+    sockets[0]!.fire('close');
+    await wait(50);
+    check("a stale socket's late close starts no second connection", sockets.length === before && pn.health().connected, `sockets ${before} -> ${sockets.length}`);
+    current.fire('close');
+    await wait(30);
+    check('a dropped connection reconnects', sockets.length === before + 1 && current.closed);
+    pn.stop();
+    check('never more than one polynode socket open at once', overlap === 0 && sockets.every((x) => x.closed), `overlaps ${overlap}`);
+  }
 }
 
 // ── 1a-w. Paper fills pay the market's taker fee ────────────────────────
