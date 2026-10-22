@@ -116,6 +116,7 @@ export interface WatcherHealth {
 }
 
 interface RawFilled {
+  orderHash?: string;
   maker?: string;
   taker?: string;
   side?: number;
@@ -156,7 +157,8 @@ export function toSignal(
 
   if (maker !== target) return null;
   // Its own taker order names the exchange; a resting order names who hit it.
-  const isMaker = !EXCHANGE_TAKERS.has(taker);
+  // A self-match (taker = itself) is a taker fill, as polynode reports it.
+  const isMaker = taker !== target && !EXCHANGE_TAKERS.has(taker);
 
   const side: 'BUY' | 'SELL' = args.side === 0 ? 'BUY' : 'SELL';
 
@@ -180,6 +182,9 @@ export function toSignal(
     logIndex,
     seenAt: Date.now(),
     blockTimeMs,
+    // The order this log fills: one own log per order per transaction, and the
+    // same hash polynode reports, so it keys a fill across both feeds.
+    orderHash: args.orderHash ? String(args.orderHash).toLowerCase() : undefined,
   };
 }
 

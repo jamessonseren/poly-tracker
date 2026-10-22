@@ -26,7 +26,8 @@ const log = logger('copy');
 
 /** Outcome of evaluating one signal, for logging and Telegram. */
 export interface CopyDecision {
-  action: 'filled' | 'skipped' | 'failed' | 'deferred';
+  /** pending = a live buy accepted as delayed, being confirmed in the background. */
+  action: 'filled' | 'skipped' | 'failed' | 'deferred' | 'pending';
   reason: string;
   signal: CopySignal;
   /** Price we would pay / did pay. */
@@ -36,6 +37,8 @@ export interface CopyDecision {
   /** Booked on an exit. */
   realizedPnl?: number;
   latencyMs?: number;
+  /** The exchange order, for a pending buy - how its outcome finds its way back. */
+  orderId?: string;
 }
 
 /**
@@ -47,6 +50,8 @@ export interface CopyDecision {
  * under this fraction is left alone.
  */
 const EXIT_NOISE_FRACTION = 0.1;
+/** Float margin on cent comparisons: a slip of exactly the cap is within it. */
+export const SLIP_EPSILON_CENTS = 1e-6;
 
 /**
  * Below this many shares a residual position is dust: too small to sell into
@@ -152,12 +157,13 @@ export function floorToTick(price: number, tickSize: number): number {
 /**
  * Running total of what a wallet has committed to one outcome recently.
  *
- * A single order is filled against every resting order it crosses, so it
- * reaches the watcher as a burst of separate logs - a $5,000 buy can arrive as
- * nine $550 fills. Testing MIN_COPY_USD against one fill would therefore
- * reject precisely the large orders it is meant to select for. Summing over a
+ * A taker order arrives as ONE signal for its whole size (its own log; both
+ * feeds), but a position is often built from several: a resting order hit by
+ * a trickle of takers, or several orders over a few minutes. Testing
+ * MIN_COPY_USD against one fill would reject exactly those. Summing over a
  * window fixes that without waiting: the copy fires on whichever fill pushes
- * the running total past the threshold.
+ * the running total past the threshold. (Until 2026-10-23 the chain feed also
+ * emitted every counterparty's log, which counted a taker order about twice.)
  */
 class RecentSize {
   private readonly seen = new Map<string, { usd: number; at: number }>();
@@ -292,6 +298,12 @@ export class Copier {
       shares: number,
       limitPrice: number,
     ) => Promise<OrderOutcome> = async () => ({ ok: false, detail: 'limit orders not configured' }),
+    /**
+     * What a wallet holds of an outcome on chain right now (OutcomeBalances),
+     * null when unreadable. Asked before a flip sells and before a deferred
+     * entry is bought - the decisions that turn on whether the TARGET is out.
+     */
+    private readonly targetShares: (wallet: string, tokenId: string) => Promise<number | null> = async () => null,
   ) {
     this.recentSize = new RecentSize(bot.minCopyWindowMs);
     this.consensus = new ConsensusTracker(bot.consensusWindowMs);
@@ -393,9 +405,11 @@ export class Copier {
     const out: CopyDecision[] = [];
     for (const held of this.store.sharesFromTarget(this.bot.id, this.bot.paper, market.conditionId, signal.wallet)) {
       if (held.tokenId === signal.tokenId || held.shares < DUST_SHARES) continue;
-      // Still holding it (a hedge or a ladder, not a flip), or never seen trading
-      // it - a position from before the per-wallet book - so not known to be out.
-      const theirs = this.store.getSourceWalletShares(signal.wallet, held.tokenId);
+      // What they hold ON CHAIN, not our fill-folded book: a book misses MERGEs
+      // and anything bought before it existed, and reads a first-seen sell as
+      // "out". Still holding it is a hedge or a ladder, not a flip; unreadable
+      // is not "out" either.
+      const theirs = await this.targetShares(signal.wallet, held.tokenId);
       if (theirs === null || theirs >= DUST_SHARES) continue;
       const position = this.store.findOpenPosition(this.bot.id, held.tokenId, this.bot.paper);
       if (!position) continue;
@@ -411,7 +425,7 @@ export class Copier {
       };
       const sell = Math.min(held.shares, position.shares);
       out.push(
-        await this.closeShares(exitSignal, position, sell, Date.now() - signal.seenAt, 'flip', `FLIP · they left ${position.outcome} for ${market.outcome}`),
+        await this.closeShares(exitSignal, position, sell, Date.now() - signal.seenAt, 'flip', `FLIP · they left ${position.outcome} for ${market.outcome} (their exit est. ~${cents(exitSignal.price)})`),
       );
     }
     return out;
@@ -576,8 +590,13 @@ export class Copier {
     // manual exit mode, where we would not mirror the sell into our book.
     // `sourceHeld` is the size BEFORE this fill (exit math); the book already
     // reflects AFTER, which is what tells us they are flat.
-    if (signal.side === 'SELL' && this.store.getSourceShares(signal.tokenId) < DUST_SHARES) {
-      this.cancelDeferred(signal.tokenId, 'source exited');
+    if (signal.side === 'SELL') {
+      if (this.store.getSourceShares(signal.tokenId) < DUST_SHARES) {
+        this.cancelDeferred(signal.tokenId, 'source exited');
+      } else if ((this.store.getSourceWalletShares(signal.wallet, signal.tokenId) ?? Infinity) < DUST_SHARES) {
+        // This target is out though others still hold it: drop its own entry.
+        this.cancelDeferredOf(signal, 'source exited');
+      }
     }
 
     // Entries only unless exits are explicitly automated. Positions still
@@ -604,8 +623,8 @@ export class Copier {
 
     // Only mirror trades the wallet actually committed to. Measured on the
     // running total of their fills over MIN_COPY_WINDOW_MS, not on this one,
-    // so a large order split across the book - or built up over several
-    // minutes - still qualifies on whichever fill crosses the threshold.
+    // so a position built from several orders or maker fills over a few
+    // minutes still qualifies on whichever fill crosses the threshold.
     const committed = this.recentSize.add(signal.wallet, signal.tokenId, signal.usd);
     if (gates.minCopyUsd > 0 && committed < gates.minCopyUsd) {
       return {
@@ -722,7 +741,14 @@ export class Copier {
   private async executeDeferred(entry: DeferredEntry, now: number): Promise<CopyDecision> {
     const { signal, market } = entry;
     const latencyMs = now - signal.seenAt;
-    const held = this.store.getSourceShares(signal.tokenId);
+    // The target that queued it, on chain: summed over every tracked wallet, one
+    // target's exit was missed while any other held the token, and a MERGE out
+    // was never seen at all. Unreadable falls back to that target's own book,
+    // then to the shared one.
+    const held =
+      (await this.targetShares(signal.wallet, signal.tokenId)) ??
+      this.store.getSourceWalletShares(signal.wallet, signal.tokenId) ??
+      this.store.getSourceShares(signal.tokenId);
     if (held < DUST_SHARES) {
       return {
         action: 'skipped',
@@ -809,6 +835,13 @@ export class Copier {
     return cancelled;
   }
 
+  /** Drop the one queued entry `signal`'s target made on its token. */
+  cancelDeferredOf(signal: CopySignal, _why: string): boolean {
+    const key = this.deferKey(signal);
+    this.clearDeferTimer(key);
+    return this.deferred.delete(key);
+  }
+
   private armDeferTimer(key: string, readyAt: number): void {
     this.clearDeferTimer(key);
     const delay = Math.max(0, readyAt - Date.now());
@@ -849,7 +882,9 @@ export class Copier {
     }
     // Cap the order at their price plus the allowance, never at the raw book -
     // otherwise a thin book fills us far above the signal we are copying.
-    const maxPrice = Math.min(signal.price + gates.maxSlippageCents / 100, gates.maxBuyPrice);
+    // Rounded to 1e-6 before the client floors it to the tick: 0.77 + 0.01 can
+    // land at 0.7799999..., which floors to 0.77 and loses the whole allowance.
+    const maxPrice = Math.min(Math.round((signal.price + gates.maxSlippageCents / 100) * 1e6) / 1e6, gates.maxBuyPrice);
 
     // Which instrument this entry is, and what it can cost. Known HERE, before
     // the daily limit and the bankroll are checked, because in `share` mode the
@@ -885,7 +920,9 @@ export class Copier {
     // Several targets on one outcome are each copied - up to this rail, which
     // is off unless set, and says so when it bites.
     if (this.bot.maxUsdPerOutcome > 0) {
-      const held = this.store.findOpenPosition(this.bot.id, signal.tokenId, this.bot.paper)?.cost ?? 0;
+      const held =
+        (this.store.findOpenPosition(this.bot.id, signal.tokenId, this.bot.paper)?.cost ?? 0) +
+        this.store.pendingUsd(this.bot.id, signal.tokenId, this.bot.paper);
       if (held + budget > this.bot.maxUsdPerOutcome + 1e-9) {
         return {
           action: 'skipped',
@@ -926,7 +963,11 @@ export class Copier {
     }
 
     const slipCents = (quote.avgPrice - signal.price) * 100;
-    if (slipCents > gates.maxSlippageCents) {
+    // With a float margin: (0.78 - 0.77) * 100 is 1.0000000000000009, so a move
+    // of exactly the cap was refused at most prices - 18 of slot 100's 48
+    // slippage skips (2026-10-23) moved exactly 1 tick against a 1c cap, the
+    // usual cost of copying a maker fill.
+    if (slipCents > gates.maxSlippageCents + SLIP_EPSILON_CENTS) {
       return {
         action: 'skipped',
         reason:
@@ -1051,7 +1092,7 @@ export class Copier {
         fillPrice: quote.avgPrice,
         shares: netShares,
         usd: cost,
-        latencyMs,
+        latencyMs: Date.now() - signal.seenAt,
       };
     }
 
@@ -1093,6 +1134,9 @@ export class Copier {
         orderId: result.orderId,
         detail: result.detail,
       });
+      if (result.pending) {
+        return { action: 'pending', reason: result.detail, signal, usd: spend, orderId: result.orderId, latencyMs: Date.now() - signal.seenAt };
+      }
       return { action: 'failed', reason: result.detail, signal, latencyMs };
     }
 
@@ -1137,7 +1181,9 @@ export class Copier {
       fillPrice: gotPrice,
       shares: gotShares,
       usd: gotUsd,
-      latencyMs,
+      // Detection to booked, measured now: the stamp taken as handle() began
+      // left out the lookups, the book, the order build and the POST.
+      latencyMs: Date.now() - signal.seenAt,
     };
   }
 }

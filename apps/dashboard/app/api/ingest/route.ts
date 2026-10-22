@@ -138,13 +138,10 @@ export async function POST(req: Request): Promise<NextResponse> {
     // collide, and four statements a bot keep a whole snapshot in one batch.
     // One row per day: a repeated day (a DST fall-back in the bot's TIMEZONE
     // steps two dates onto one) would make the upsert touch a row twice and fail.
+    // Kept, not summed: the bot fills both copies from the same day bucket, so
+    // adding them would double that day.
     const byDay = new Map<string, { day: string; realized: number; entries: number; spent: number }>();
-    for (const d of b.daily ?? []) {
-      const prev = byDay.get(d.day);
-      byDay.set(d.day, prev
-        ? { day: d.day, realized: prev.realized + d.realized, entries: prev.entries + d.entries, spent: prev.spent + d.spent }
-        : { ...d });
-    }
+    for (const d of b.daily ?? []) if (!byDay.has(d.day)) byDay.set(d.day, { ...d });
     const daily = [...byDay.values()];
     const days = daily.map((d) => d.day);
     botWrites.push(db`

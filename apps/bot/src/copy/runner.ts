@@ -9,9 +9,10 @@ import { fetchMarketByTokenId, fetchResolution, fetchTrades } from '../polymarke
 import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
-import { checkTradingAllowed, OrderPlacer, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
+import { checkTradingAllowed, OrderPlacer, prefetchBook, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
 import { Copier, type CopyDecision, type MarketMeta } from './copier.js';
 import { CollateralReader } from './collateral.js';
+import { OutcomeBalances } from './ctf.js';
 import {
   allocateMissingShares,
   estimateManualExitPrice,
@@ -44,7 +45,10 @@ const MARK_INTERVAL_MS = 60 * 60_000;
  * latency - wide enough that a few hundred open positions is seconds instead of
  * minutes, narrow enough not to read as a burst to gamma.
  */
-const RESOLUTION_CONCURRENCY = 8;
+// 4, not 8: the forced startup sweep over a few hundred positions at 8 drew 657
+// Gamma 429s on the copy path (10-21 restarts), each one a stalled or skipped
+// signal. A sweep of 300 positions still takes well under a tick.
+const RESOLUTION_CONCURRENCY = 4;
 /**
  * Markets remembered by token id. Well past a busy day's distinct outcomes, so
  * eviction is a safety net against a long run rather than a working limit.
@@ -110,6 +114,42 @@ export function settleFromAccountTrades(
 }
 
 /**
+ * Settle several unconfirmed live buys of ONE token whose account-trade windows
+ * overlap (two targets bought it together, or a deferred flush fired them at
+ * the same readyAt). The account's buys cannot be told apart per order, so the
+ * group is settled together: whatever it bought in the joint window, less what
+ * the group's filled rows already booked, is split over the pending orders by
+ * the dollars each sent. Before this they were skipped on every sweep, aged
+ * out of the 24h window and stayed "unconfirmed" with their claims held.
+ *
+ * Exported for the selftest.
+ */
+export function settleGroupFromAccountTrades(
+  group: Array<{ id: number; status: string; usd: number; shares: number; createdAt: number }>,
+  tokenId: string,
+  trades: Pick<RawTrade, 'asset' | 'side' | 'size' | 'price' | 'timestamp'>[],
+): Map<number, { filled: false } | { filled: true; shares: number; price: number; usd: number }> {
+  const from = Math.min(...group.map((g) => g.createdAt)) - 5_000;
+  const to = Math.max(...group.map((g) => g.createdAt)) + ACCOUNT_MATCH_WINDOW_MS;
+  const bought = trades.filter(
+    (t) => t.asset === tokenId && t.side === 'BUY' && t.timestamp * 1000 >= from && t.timestamp * 1000 <= to,
+  );
+  const totalShares = bought.reduce((s, t) => s + t.size, 0);
+  const totalUsd = bought.reduce((s, t) => s + t.size * t.price, 0);
+  const booked = group.filter((g) => g.status === 'filled').reduce((s, g) => s + g.shares, 0);
+  const pending = group.filter((g) => g.status === 'unconfirmed');
+  const remainder = totalShares - booked;
+  const sent = pending.reduce((s, g) => s + g.usd, 0);
+  const out = new Map<number, { filled: false } | { filled: true; shares: number; price: number; usd: number }>();
+  const price = totalShares > 0 ? totalUsd / totalShares : 0;
+  for (const g of pending) {
+    const shares = remainder > 1e-6 && sent > 0 ? remainder * (g.usd / sent) : 0;
+    out.set(g.id, shares > 1e-6 ? { filled: true, shares, price, usd: shares * price } : { filled: false });
+  }
+  return out;
+}
+
+/**
  * Owns the copy module: the chain watcher, the decision engine, and reporting.
  *
  * Kept separate from the alert tracker so either can be switched off without
@@ -170,9 +210,17 @@ export class CopyRunner {
   private readonly classifier: MarketClassifier;
   /** Per-bot collateral reader, keyed by bot id. Shared funder → shared reader. */
   private readonly collaterals = new Map<number, CollateralReader>();
+  /** Targets' on-chain outcome balances, for flip exits and deferred entries. */
+  private readonly outcomeBalances: OutcomeBalances;
   /** tokenId -> market, so repeated signals on one market cost no lookups. */
   private readonly marketCache = new Map<string, MarketMeta | null>();
+  private readonly marketInFlight = new Map<string, Promise<MarketMeta | null>>();
+  /** Wallets followed by an enabled-or-not LIVE bot, for prewarming their buys. */
+  private readonly liveWallets = new Set<string>();
+  /** Live buys being confirmed in the background: order id -> who and what. */
+  private readonly pendingOrders = new Map<string, { bot: BotRuntime; signal: CopySignal }>();
   private queue: Promise<void> = Promise.resolve();
+  private maintaining: Promise<void> | null = null;
   private lastMarkAt = 0;
   private lastSettleAt = 0;
   /** When the sweep timer next runs maintain(); set by its owner once a sweep is done. */
@@ -187,6 +235,7 @@ export class CopyRunner {
     private readonly modules: ModuleState,
   ) {
     this.classifier = new MarketClassifier(cfg, store);
+    this.outcomeBalances = new OutcomeBalances(cfg.polygonRpcUrl);
 
     // One OrderPlacer / CollateralReader per distinct account. Bots that share
     // the same key+funder+sigType reuse the same instances; separate accounts
@@ -267,11 +316,17 @@ export class CopyRunner {
             if (!placer) return { ok: false, detail: 'live trading not configured (missing key or funder)' };
             return placer.buyLimit(tokenId, shares, limitPrice, cfg.limitFillWaitMs);
           },
+          (wallet: string, tokenId: string) => this.outcomeBalances.of(wallet, tokenId),
         ),
       };
       runtime.copier.setWakeHandler(() => this.enqueueDeferredFlush(runtime));
       return runtime;
     });
+
+    for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
+    for (const placer of new Set(this.placers.values())) {
+      placer.onDelayedSettled = (orderId, outcome) => this.settleDelayed(orderId, outcome);
+    }
 
     const walletsByUrl = new Map<string, Set<string>>();
     for (const bot of cfg.copyBots) {
@@ -307,7 +362,20 @@ export class CopyRunner {
    * a fill polynode already reported is dropped here; in shadow mode the
    * chain always acts and the race is only measured.
    */
+  /**
+   * Start a live target's buy lookups the moment the fill arrives, before the
+   * serial queue reaches it: market metadata and the book run in parallel here
+   * instead of one after the other in the handler (~250ms -> ~50ms on a new
+   * market). Both are shared with the handler, so nothing is fetched twice.
+   */
+  private prewarm(signal: CopySignal): void {
+    if (signal.side !== 'BUY' || !this.liveWallets.has(signal.wallet.toLowerCase())) return;
+    void this.resolveMarket(signal.tokenId).catch(() => undefined);
+    prefetchBook(signal.tokenId);
+  }
+
   private onChainSignal(signal: CopySignal): void {
+    this.prewarm(signal);
     if (this.polynode && this.polynodeWallets.has(signal.wallet.toLowerCase())) {
       const owns = this.race.claim('chain', signal);
       if (this.cfg.polynodeMode === 'primary' && !owns) return;
@@ -317,8 +385,62 @@ export class CopyRunner {
 
   /** A polynode report: acted on only in primary mode, and only if it is first. */
   private onPolynodeSignal(signal: CopySignal): void {
+    this.prewarm(signal);
     const owns = this.race.claim('polynode', signal);
     if (this.cfg.polynodeMode === 'primary' && owns) this.enqueue(signal);
+  }
+
+  /**
+   * Book a delayed live buy once its background confirmation answers, and
+   * report it as the fill (or the miss) it turned out to be. Still unconfirmed
+   * after the wait is left to the reconciliation sweep, as before.
+   */
+  private settleDelayed(orderId: string, outcome: OrderOutcome, attempt = 0): void {
+    const row = this.store.findUnconfirmedByOrder(orderId);
+    if (!row) {
+      // Not booked yet - the copier records the row as soon as the POST returns
+      // - or already settled by the sweep.
+      if (attempt < 5 && this.pendingOrders.has(orderId)) {
+        setTimeout(() => this.settleDelayed(orderId, outcome, attempt + 1), 400).unref?.();
+      } else {
+        this.pendingOrders.delete(orderId);
+      }
+      return;
+    }
+    const ctx = this.pendingOrders.get(orderId);
+    this.pendingOrders.delete(orderId);
+    if (outcome.unconfirmed) return;
+    const bot = ctx?.bot ?? this.find(row.bot);
+
+    if (outcome.ok && (outcome.shares ?? 0) > 0) {
+      const shares = outcome.shares as number;
+      const price = outcome.price ?? row.fillPrice;
+      const usd = price * shares;
+      if (!this.store.confirmUnconfirmed(row.id, { fillPrice: price, usd, shares, detail: outcome.detail })) return;
+      if (bot && ctx) {
+        const slip = (price - ctx.signal.price) * 100;
+        void this.recordDecision(bot, {
+          action: 'filled',
+          reason: `bought at ${(price * 100).toFixed(1)}¢ (slip ${slip.toFixed(1)}¢) after a delayed accept`,
+          signal: ctx.signal,
+          fillPrice: price,
+          shares,
+          usd,
+          latencyMs: Date.now() - ctx.signal.seenAt,
+        }).catch((err) => log.warn('could not report a delayed fill', err));
+      }
+      return;
+    }
+
+    const released = this.store.failUnconfirmed(row.id, outcome.detail);
+    if (released) {
+      this.store.releaseEntry(released.bot, released.tokenId, released.paper, released.sourceWallet);
+      this.store.releaseEntry(released.bot, released.tokenId, released.paper, '');
+    }
+    if (bot && ctx) {
+      void this.recordDecision(bot, { action: 'failed', reason: outcome.detail, signal: ctx.signal, latencyMs: Date.now() - ctx.signal.seenAt })
+        .catch((err) => log.warn('could not report a delayed miss', err));
+    }
   }
 
   private feedUrl(bot: CopyBotConfig): string {
@@ -451,6 +573,16 @@ export class CopyRunner {
       }
     }
 
+    // Ready before the first order: client import, API-key derivation and the
+    // allowance sync took 0.7-2.6s on the first live order after each restart.
+    for (const placer of new Set(this.placers.values())) {
+      void placer
+        .init()
+        .then(() => log.info('order client ready'))
+        .catch((err) => log.warn(`order client not ready yet - the first order retries: ${err instanceof Error ? err.message : String(err)}`));
+    }
+    for (const collateral of new Set(this.collaterals.values())) collateral.keepFresh();
+
     // A live bot with no credentials is disabled on its own rather than taking
     // the module down - the paper bots beside it have nothing to do with it.
     for (const b of this.bots) {
@@ -537,8 +669,19 @@ export class CopyRunner {
     // polynode fills carry no log index (they are pending); their order hash
     // is the per-fill key, kept apart from the chain's so neither shadows the
     // other - which feed acts at all was settled by the race on arrival.
-    const fillKey = signal.feed === 'polynode' ? `pn:${signal.txHash}:${signal.orderHash ?? signal.tokenId}` : signal.txHash;
-    if (signal.txHash && !this.store.claimFill(fillKey, signal.feed === 'polynode' ? 0 : signal.logIndex)) {
+    //
+    // Keyed by (tx, order hash) whenever the feed carries it - both do: each
+    // order has one own log per transaction, so the key is the same whichever
+    // feed reports it, and it is persisted. FeedRace's in-memory claim alone let
+    // a restart between polynode's pending report and the chain log (~1.5s), or
+    // a chain log later than its 30 min TTL, fold one fill in twice.
+    const orderHash = signal.orderHash?.toLowerCase();
+    const fillKey = orderHash
+      ? `oh:${signal.txHash}:${orderHash}`
+      : signal.feed === 'polynode'
+        ? `pn:${signal.txHash}:${signal.tokenId}`
+        : signal.txHash;
+    if (signal.txHash && !this.store.claimFill(fillKey, orderHash || signal.feed === 'polynode' ? 0 : signal.logIndex)) {
       log.debug(`duplicate fill ${signal.txHash.slice(0, 12)}…#${signal.logIndex} ignored`);
       return;
     }
@@ -555,6 +698,9 @@ export class CopyRunner {
     // entering does not consume the signal for the others.
     const interested = this.bots.filter((b) => b.wallets.has(signal.wallet.toLowerCase()) && this.isEnabled(b));
     if (interested.length === 0) return;
+    // Live bots first: slot 100 sat last in the roster, so every live order
+    // waited behind its paper twins' book reads (55-240ms measured).
+    interested.sort((a, b) => Number(a.cfg.paper) - Number(b.cfg.paper));
 
     for (const bot of interested) {
       await this.handleForBot(bot, signal, sourceHeld);
@@ -575,6 +721,17 @@ export class CopyRunner {
     const signal = decision.signal;
     const label = walletLabel(signal.wallet, this.cfg);
     const market = await this.resolveMarket(signal.tokenId);
+
+    // A live buy accepted as delayed: its outcome arrives from the background
+    // confirmation (settleDelayed), which reports it as the fill or the miss.
+    if (decision.action === 'pending') {
+      log.info(
+        `[${bot.cfg.label}] PENDING ${label} BUY · ${decision.usd?.toFixed(2) ?? '?'} · ${decision.reason} · ` +
+          `${decisionTiming(signal, decision.latencyMs)}`,
+      );
+      if (decision.orderId) this.pendingOrders.set(decision.orderId, { bot, signal });
+      return;
+    }
 
     if (decision.action === 'skipped' || decision.action === 'deferred') {
       const kind = decision.action === 'deferred' ? 'defer' : 'skip';
@@ -712,16 +869,29 @@ export class CopyRunner {
    * how often this is called, so the caller can tick as often as it likes
    * without turning every position into a gamma request each time.
    */
-  async maintain(force = false): Promise<void> {
+  maintain(force = false): Promise<void> {
+    // One sweep at a time. A sweep longer than the tick (slow Gamma, the startup
+    // backlog) let the next start a second settleResolved over the same
+    // positions - both read a position before either booked it, so it could be
+    // settled twice. A tick that finds one running joins it.
+    this.maintaining ??= this.maintainOnce(force).finally(() => {
+      this.maintaining = null;
+    });
+    return this.maintaining;
+  }
+
+  private async maintainOnce(force: boolean): Promise<void> {
     if (this.cfg.copyWallets.length === 0) return;
 
     await this.reportHealth();
 
     // Deferred entries arm their own timers, but also flush here so a missed
     // wake (restart, clock skew) still clears within one mark tick.
+    // On the serial queue, not beside it: a flush running concurrently with a
+    // live signal could overshoot the daily and open-position gates by one.
     for (const bot of this.bots) {
       if (!this.isEnabled(bot) || bot.copier.deferredCount === 0) continue;
-      await this.flushDeferredFor(bot);
+      this.enqueueDeferredFlush(bot);
     }
 
     const dueReconcile = force || Date.now() - this.lastReconcileAt >= RECONCILE_INTERVAL_MS;
@@ -928,18 +1098,35 @@ export class CopyRunner {
    * time. Confirmed fills are booked; terminal misses release the entry claim.
    */
   private async reconcileUnconfirmed(): Promise<void> {
+    // Past the window nothing reads a row again, so it would hold its entry
+    // claim forever (bot 10 had 16 such rows from 2026-09). Fail and release.
+    for (const old of this.store.listExpiredUnconfirmed(UNCONFIRMED_MAX_AGE_MS)) {
+      const released = this.store.failUnconfirmed(old.id, 'never confirmed within the reconciliation window');
+      if (released) {
+        this.store.releaseEntry(released.bot, released.tokenId, released.paper, released.sourceWallet);
+        this.store.releaseEntry(released.bot, released.tokenId, released.paper, '');
+        log.info(`[bot ${old.bot}] unconfirmed order ${(old.orderId ?? '').slice(0, 12)}… expired -> failed`);
+      }
+    }
+
     const rows = this.store.listUnconfirmed(UNCONFIRMED_MAX_AGE_MS);
     if (rows.length === 0) return;
 
+    const settled = new Set<number>();
+    let accountTrades: Map<string, Awaited<ReturnType<typeof fetchTrades>>> | null = null;
     for (const row of rows) {
+      if (settled.has(row.id)) continue;
       const placer = this.placers.get(row.bot);
       if (!placer) continue;
 
       let result: OrderOutcome;
       try {
-        result = await placer.reconcileOrder(row.orderId, row.fillPrice, row.usd);
+        // No order id: the POST got no answer, so there is nothing to read back.
+        result = row.orderId
+          ? await placer.reconcileOrder(row.orderId, row.fillPrice, row.usd)
+          : { ok: false, unconfirmed: true, detail: 'order POST got no answer' };
       } catch (err) {
-        log.warn(`reconcile read failed for order ${row.orderId.slice(0, 12)}…`, err);
+        log.warn(`reconcile read failed for order ${(row.orderId ?? '(no id)').slice(0, 12)}…`, err);
         continue;
       }
 
@@ -964,18 +1151,48 @@ export class CopyRunner {
       let detail = result.detail;
       if (result.unconfirmed) {
         if (Date.now() - row.createdAt < ACCOUNT_CHECK_AFTER_MS) continue;
-        // Another live buy of the same token in the same window would make the
-        // account's trades unattributable - leave that one for a human.
-        if (this.store.hasLiveBuyNear(row.bot, row.tokenId, row.createdAt, ACCOUNT_MATCH_WINDOW_MS, row.id)) continue;
         const funder = this.find(row.bot)?.cfg.funder;
         if (!funder) continue;
-        let account: ReturnType<typeof settleFromAccountTrades>;
+        let trades: Awaited<ReturnType<typeof fetchTrades>>;
         try {
-          account = settleFromAccountTrades(row, await fetchTrades(funder, 100));
+          accountTrades ??= new Map();
+          trades = accountTrades.get(funder) ?? (await fetchTrades(funder, 100));
+          accountTrades.set(funder, trades);
         } catch (err) {
-          log.warn(`account-trade check failed for order ${row.orderId.slice(0, 12)}…`, err);
+          log.warn(`account-trade check failed for order ${(row.orderId ?? '(no id)').slice(0, 12)}…`, err);
           continue;
         }
+        // Other live buys of this token in the same window make the account's
+        // trades unattributable per order: settle the group together.
+        const group = this.store.liveBuysBetween(
+          row.bot,
+          row.tokenId,
+          row.createdAt - ACCOUNT_MATCH_WINDOW_MS,
+          row.createdAt + ACCOUNT_MATCH_WINDOW_MS,
+        );
+        if (group.length > 1) {
+          if (group.some((g) => g.status === 'unconfirmed' && Date.now() - g.createdAt < ACCOUNT_CHECK_AFTER_MS)) continue;
+          for (const [id, got] of settleGroupFromAccountTrades(group, row.tokenId, trades)) {
+            settled.add(id);
+            if (got.filled) {
+              this.store.confirmUnconfirmed(id, {
+                fillPrice: got.price,
+                usd: got.usd,
+                shares: got.shares,
+                detail: `filled ${got.shares.toFixed(2)} sh per the account's trades (shared with ${group.length - 1} other buy(s) of this outcome)`,
+              });
+              log.info(`[bot ${row.bot}] reconciled ${row.outcome} from account trades (grouped) · ${got.shares.toFixed(2)} sh`);
+            } else {
+              const released = this.store.failUnconfirmed(id, 'the account bought nothing beyond the other orders of this outcome');
+              if (released) {
+                this.store.releaseEntry(released.bot, released.tokenId, released.paper, released.sourceWallet);
+                this.store.releaseEntry(released.bot, released.tokenId, released.paper, '');
+              }
+            }
+          }
+          continue;
+        }
+        const account = settleFromAccountTrades(row, trades);
         if (account.filled) {
           if (
             this.store.confirmUnconfirmed(row.id, {
@@ -1002,7 +1219,7 @@ export class CopyRunner {
         // only one of them exists.
         this.store.releaseEntry(released.bot, released.tokenId, released.paper, released.sourceWallet);
         this.store.releaseEntry(released.bot, released.tokenId, released.paper, '');
-        log.info(`[bot ${row.bot}] unconfirmed order ${row.orderId.slice(0, 12)}… -> failed: ${detail}`);
+        log.info(`[bot ${row.bot}] unconfirmed order ${(row.orderId ?? '(no id)').slice(0, 12)}… -> failed: ${detail}`);
       }
     }
   }
@@ -1119,7 +1336,7 @@ export class CopyRunner {
       log.info(
         `feed race (${this.cfg.polynodeMode}): ${r.matched} fill(s) on both · polynode earlier by ` +
           `median ${(r.medianLeadMs / 1000).toFixed(1)}s, p90 ${(r.p90LeadMs / 1000).toFixed(1)}s · ` +
-          `side/outcome mismatches ${r.sideMismatch} · polynode-only ${r.polynodeOnly} · chain-only ${r.chainOnly}`,
+          `side/outcome mismatches ${r.sideMismatch} · price/size mismatches ${r.amountMismatch} · polynode-only ${r.polynodeOnly} · chain-only ${r.chainOnly}`,
       );
     }
   }
@@ -1419,9 +1636,21 @@ export class CopyRunner {
   }
 
   /** Resolve the market behind a token id, using the on-chain condition id. */
-  private async resolveMarket(tokenId: string): Promise<MarketMeta | null> {
+  /**
+   * Market metadata for a token. Concurrent callers share one lookup (a
+   * prewarm on a live target's fill, then the handler for it).
+   */
+  private resolveMarket(tokenId: string): Promise<MarketMeta | null> {
     const cached = this.marketCache.get(tokenId);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) return Promise.resolve(cached);
+    const pending = this.marketInFlight.get(tokenId);
+    if (pending) return pending;
+    const p = this.lookupMarket(tokenId).finally(() => this.marketInFlight.delete(tokenId));
+    this.marketInFlight.set(tokenId, p);
+    return p;
+  }
+
+  private async lookupMarket(tokenId: string): Promise<MarketMeta | null> {
 
     let meta: MarketMeta | null = null;
     try {
@@ -1430,11 +1659,16 @@ export class CopyRunner {
       if (market) {
         // Reuse the alert module's tag cache so the esports verdict is
         // identical across both modules.
-        const info = await this.classifier.classify({
-          conditionId: market.conditionId,
-          eventSlug: market.eventSlug,
-          title: market.question,
-        } as RawTrade);
+        const info = await this.classifier.classify(
+          {
+            conditionId: market.conditionId,
+            eventSlug: market.eventSlug,
+            title: market.question,
+          } as RawTrade,
+          // Strict: a failed event lookup throws (and is not cached below)
+          // instead of reading as "out of scope" for the life of the process.
+          true,
+        );
         meta = {
           conditionId: market.conditionId,
           outcome: market.outcome,
@@ -1458,8 +1692,12 @@ export class CopyRunner {
       return null;
     }
 
-    this.marketCache.set(tokenId, meta);
-    this.trimMarketCache();
+    // An empty answer is not cached either: a market Gamma has not indexed yet
+    // when its first fill lands would otherwise be skipped until a restart.
+    if (meta) {
+      this.marketCache.set(tokenId, meta);
+      this.trimMarketCache();
+    }
     return meta;
   }
 

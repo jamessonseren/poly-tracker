@@ -737,7 +737,9 @@ export class Store {
     const row = this.db
       .prepare(
         "SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions" +
-          " WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ? AND created_at >= ?" +
+          // Unconfirmed too: a delayed order being confirmed in the background
+          // carries the dollars it sent, and must count before it is booked.
+          " WHERE status IN ('filled', 'unconfirmed') AND side = 'BUY' AND bot = ? AND paper = ? AND created_at >= ?" +
           (sourceWallet ? ' AND source_wallet = ?' : ''),
       )
       // Scoped to the book, so simulated spending cannot eat a real daily
@@ -754,7 +756,34 @@ export class Store {
     const row = this.db
       .prepare(`SELECT COUNT(*) AS n FROM (${BOOK_POSITION_SQL})`)
       .get(bot, paper ? 1 : 0) as { n: number };
-    return row?.n ?? 0;
+    // Plus outcomes with a buy still unconfirmed and nothing booked yet: they
+    // are positions-to-be, and the cap must see them before they land.
+    const pending = this.db
+      .prepare(
+        `SELECT COUNT(DISTINCT p.token_id) AS n FROM copy_positions p
+          WHERE p.bot = ? AND p.paper = ? AND p.side = 'BUY' AND p.status = 'unconfirmed'
+            AND NOT EXISTS (SELECT 1 FROM copy_book b WHERE b.bot = p.bot AND b.paper = p.paper AND b.token_id = p.token_id
+                              AND b.buy_shares - b.sell_shares > 1e-9)`,
+      )
+      .get(bot, paper ? 1 : 0) as { n: number };
+    return (row?.n ?? 0) + (pending?.n ?? 0);
+  }
+
+  /** Dollars of unconfirmed buys on one outcome - counted by MAX_USD_PER_OUTCOME. */
+  pendingUsd(bot: number, tokenId: string, paper: boolean): number {
+    const row = this.db
+      .prepare("SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions WHERE bot = ? AND token_id = ? AND paper = ? AND side = 'BUY' AND status = 'unconfirmed'")
+      .get(bot, tokenId, paper ? 1 : 0) as { usd: number };
+    return row?.usd ?? 0;
+  }
+
+  /** The unconfirmed row an exchange order was booked as, if it still is. */
+  findUnconfirmedByOrder(orderId: string): { id: number; bot: number; tokenId: string; fillPrice: number; usd: number } | undefined {
+    return this.db
+      .prepare(
+        "SELECT id, bot, token_id AS tokenId, fill_price AS fillPrice, usd FROM copy_positions WHERE order_id = ? AND status = 'unconfirmed' LIMIT 1",
+      )
+      .get(orderId) as { id: number; bot: number; tokenId: string; fillPrice: number; usd: number } | undefined;
   }
 
   /**
@@ -937,6 +966,33 @@ export class Store {
     );
   }
 
+  /** Every live BUY of a token placed within [from, to] - the rows an account-trade window cannot tell apart. */
+  liveBuysBetween(
+    bot: number,
+    tokenId: string,
+    from: number,
+    to: number,
+  ): Array<{ id: number; status: string; usd: number; shares: number; createdAt: number }> {
+    return this.db
+      .prepare(
+        `SELECT id, status, usd, shares, created_at AS createdAt FROM copy_positions
+          WHERE bot = ? AND token_id = ? AND paper = 0 AND side = 'BUY'
+            AND status IN ('filled', 'unconfirmed') AND created_at BETWEEN ? AND ?
+          ORDER BY created_at ASC`,
+      )
+      .all(bot, tokenId, from, to) as Array<{ id: number; status: string; usd: number; shares: number; createdAt: number }>;
+  }
+
+  /** Unconfirmed live rows older than the reconciliation window - nothing reads them again. */
+  listExpiredUnconfirmed(maxAgeMs = 24 * 60 * 60_000): Array<{ id: number; bot: number; orderId: string | null }> {
+    return this.db
+      .prepare(
+        `SELECT id, bot, order_id AS orderId FROM copy_positions
+          WHERE status = 'unconfirmed' AND paper = 0 AND created_at < ?`,
+      )
+      .all(Date.now() - maxAgeMs) as Array<{ id: number; bot: number; orderId: string | null }>;
+  }
+
   /** Live orders accepted as delayed but not yet confirmed. Newest first. */
   listUnconfirmed(maxAgeMs = 24 * 60 * 60_000): Array<{
     id: number;
@@ -951,7 +1007,8 @@ export class Store {
     fillPrice: number;
     usd: number;
     paper: boolean;
-    orderId: string;
+    /** Null when the POST got no answer: only the account trades can settle it. */
+    orderId: string | null;
     detail: string | null;
     createdAt: number;
   }> {
@@ -962,7 +1019,7 @@ export class Store {
                 event_slug AS eventSlug, source_wallet AS sourceWallet, source_price AS sourcePrice,
                 fill_price AS fillPrice, usd, paper, order_id AS orderId, detail, created_at AS createdAt
            FROM copy_positions
-          WHERE status = 'unconfirmed' AND paper = 0 AND order_id IS NOT NULL AND created_at >= ?
+          WHERE status = 'unconfirmed' AND paper = 0 AND created_at >= ?
           ORDER BY created_at ASC`,
       )
       .all(since) as ReturnType<Store['listUnconfirmed']>;
@@ -1327,8 +1384,16 @@ export class Store {
   /** {@link applySourceFill} for one wallet's own holding. Returns it BEFORE this fill. */
   applySourceWalletFill(wallet: string, tokenId: string, side: 'BUY' | 'SELL', shares: number, now = Date.now()): number {
     const w = wallet.toLowerCase();
-    const before = this.getSourceWalletShares(w, tokenId) ?? 0;
-    const after = Math.max(0, side === 'BUY' ? before + shares : before - shares);
+    const known = this.getSourceWalletShares(w, tokenId);
+    // A sell of something we never saw them buy, or of more than we saw, means
+    // they held shares from before we watched: what is left is UNKNOWN, not 0.
+    // Clamping it to 0 read a trim of an older position as "sold out".
+    if (side === 'SELL' && (known === null || shares > known + 1e-6)) {
+      this.db.prepare('DELETE FROM copy_source_wallet_book WHERE wallet = ? AND token_id = ?').run(w, tokenId);
+      return known ?? 0;
+    }
+    const before = known ?? 0;
+    const after = side === 'BUY' ? before + shares : before - shares;
     this.db
       .prepare(
         `INSERT INTO copy_source_wallet_book (wallet, token_id, shares, updated_at) VALUES (?, ?, ?, ?)

@@ -84,6 +84,8 @@ const COPY_SLIP = argv.includes('--copy-slip');
 const LATENCY_S = Number(flag('latency') ?? 2);
 const SLIP_WINDOW_S = Number(flag('slip-window') ?? 60);
 /** MAX_SLIPPAGE_CENTS values swept when --copy-slip is on. */
+/** Float margin, as the copier: (0.78 - 0.77) * 100 > 1, so a 1-tick slip failed a 1c cap. */
+const SLIP_EPS = 1e-6;
 const CAP_GRID = [1, 2, 3, 4, 5, 6, 8, 10, 15, 25];
 const CACHE_DIR = flag('cache') ?? join(process.cwd(), '.analyze-cache');
 const OUT = flag('out') ?? join(process.cwd(), 'target-analysis.json');
@@ -611,7 +613,7 @@ function applyDefer(
       stats.noPrice++;
       continue;
     }
-    if ((p - e.signalPrice) * 100 > MAX_SLIP_CENTS || p > MAX_BUY_PRICE) {
+    if ((p - e.signalPrice) * 100 > MAX_SLIP_CENTS + SLIP_EPS || p > MAX_BUY_PRICE) {
       stats.cancelledSlip++;
       continue;
     }
@@ -985,14 +987,31 @@ interface CapRow {
  * median, so a quiet market is neither free nor excluded.
  */
 function capSweep(entries: Entry[], markets: Map<string, Market>, spanDays: number): { rows: CapRow[]; slips: number[] } {
-  const measured = entries.filter((e) => !e.deferAt && typeof e.copySlip === 'number').map((e) => e.copySlip as number);
-  const fallback = median(measured);
+  const measuredOf = (taker: boolean) =>
+    entries.filter((e) => !e.deferAt && e.taker === taker && typeof e.copySlip === 'number').map((e) => e.copySlip as number);
+  const all = entries.filter((e) => !e.deferAt && typeof e.copySlip === 'number').map((e) => e.copySlip as number);
+  const fallback = median(all);
+  // An unmeasured maker entry (nothing crossed within the window - common
+  // after a resting order fills: 6918 6 of 20 maker vs 1 of 60 taker) took the
+  // all-entry median, 0.61c for 6918, where copying a resting order costs at
+  // least the tick above it (measured median: exactly 1 tick). Per role, and
+  // never under 1c for a maker fill.
+  const makerFallback = Math.max(1, measuredOf(false).length ? median(measuredOf(false)) : fallback);
+  const takerFallback = measuredOf(true).length ? median(measuredOf(true)) : fallback;
+  // A deferred entry is priced at the last trade near kickoff, not the ask -
+  // the crossing cost comes on top, as for any copy (measured median).
   const slipOf = (e: Entry): number =>
-    e.deferAt ? (e.price - e.signalPrice) * 100 : typeof e.copySlip === 'number' ? e.copySlip : fallback;
+    e.deferAt
+      ? (e.price - e.signalPrice) * 100 + Math.max(0, fallback)
+      : typeof e.copySlip === 'number'
+        ? e.copySlip
+        : e.taker
+          ? takerFallback
+          : makerFallback;
   const rows = CAP_GRID.map((cap) => {
     const filled = entries.filter((e) => {
       const s = slipOf(e);
-      return s <= cap && e.signalPrice + s / 100 <= MAX_BUY_PRICE;
+      return s <= cap + SLIP_EPS && e.signalPrice + s / 100 <= MAX_BUY_PRICE;
     });
     const gs = gradedSet(filled, markets);
     const profits = gs.map((g) => {
@@ -1012,7 +1031,7 @@ function capSweep(entries: Entry[], markets: Map<string, Market>, spanDays: numb
       winRate: gs.length ? gs.filter((g) => g.settle > 0.5).length / gs.length : 0,
     };
   });
-  return { rows, slips: measured };
+  return { rows, slips: all };
 }
 
 // ── exit behaviour ────────────────────────────────────────────────────────

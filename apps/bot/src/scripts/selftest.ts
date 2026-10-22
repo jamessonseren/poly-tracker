@@ -31,7 +31,7 @@ import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
-import { decisionTiming, settleFromAccountTrades } from '../copy/runner.js';
+import { decisionTiming, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
 import { DashboardReporter, portfolioTargets } from '../dashboard.js';
 import type { CopyRunner } from '../copy/runner.js';
@@ -437,6 +437,8 @@ console.log('\nOn-chain signal decoding');
   check("and it is a taker fill (taker = the exchange)", ownTaker?.isMaker === false);
   const negRiskTaker = toSignal({ ...filled, maker: TAKER, taker: '0xe2222d279d744050d28e00520010520000310f59' }, TAKER, '0xtx', 1n);
   check('a neg-risk adapter taker log is a taker fill too', negRiskTaker?.isMaker === false);
+  check('a self-match is a taker fill, as polynode reports it', toSignal({ ...filled, maker: TAKER, taker: TAKER }, TAKER, '0xtx', 1n)?.isMaker === false);
+  check('the chain signal carries its order hash (the cross-feed dedupe key)', toSignal({ ...filled, orderHash: '0xABC' }, MAKER, '0xtx', 1n)?.orderHash === '0xabc');
 
   // Maker selling: amounts swap roles - maker gives shares, receives USDC.
   const sellFill = {
@@ -1270,8 +1272,33 @@ console.log('\nunreadable delayed orders: settled from the account');
     row('unconfirmed', '0xaaa');
     const [only] = s.listUnconfirmed();
     check('a lone unreadable order can be attributed', !!only && !s.hasLiveBuyNear(100, 'tokD', only.createdAt, 120_000, only.id));
+    // A pending order counts before it is booked: its dollars and its outcome.
+    check('limits: an unconfirmed buy counts toward the daily spend', s.spentToday(100, false) >= 1 - 1e-9, String(s.spentToday(100, false)));
+    check('limits: and toward open positions', s.openCopyPositions(100, false) === 1, String(s.openCopyPositions(100, false)));
+    check('limits: and toward the per-outcome rail', Math.abs(s.pendingUsd(100, 'tokD', false) - 1) < 1e-9);
+    check('limits: findUnconfirmedByOrder finds it', s.findUnconfirmedByOrder('0xaaa')?.tokenId === 'tokD');
     row('filled', '0xbbb');
     check('a second live buy of the token nearby makes it ambiguous', !!only && s.hasLiveBuyNear(100, 'tokD', only.createdAt, 120_000, only.id));
+
+    // Ambiguous groups are settled together instead of being skipped forever.
+    const t0 = Date.now() - 600_000;
+    const tr = (size: number, price: number, dt = 1_000) => ({ asset: 'tokG', side: 'BUY' as const, size, price, timestamp: (t0 + dt) / 1000 });
+    const g = [
+      { id: 1, status: 'filled', usd: 1, shares: 2, createdAt: t0 },
+      { id: 2, status: 'unconfirmed', usd: 1, shares: 0, createdAt: t0 + 500 },
+    ];
+    const both = settleGroupFromAccountTrades(g, 'tokG', [tr(2, 0.5), tr(2, 0.5, 1_500)]);
+    const got2 = both.get(2);
+    check('group: the pending order gets what the filled one did not book', !!got2 && got2.filled && Math.abs(got2.shares - 2) < 1e-9, JSON.stringify(got2));
+    check('group: nothing beyond the booked rows = a miss', settleGroupFromAccountTrades(g, 'tokG', [tr(2, 0.5)]).get(2)?.filled === false);
+    const two = settleGroupFromAccountTrades(
+      [{ id: 3, status: 'unconfirmed', usd: 1, shares: 0, createdAt: t0 }, { id: 4, status: 'unconfirmed', usd: 3, shares: 0, createdAt: t0 }],
+      'tokG',
+      [tr(8, 0.5)],
+    );
+    const a = two.get(3);
+    const b = two.get(4);
+    check('group: two pending orders split it by the dollars each sent', !!a && !!b && a.filled && b.filled && Math.abs(a.shares - 2) < 1e-9 && Math.abs(b.shares - 6) < 1e-9);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -1437,6 +1464,12 @@ console.log('\nportfolio bots and the feed race');
   race3.claim('chain', { ...base('chain', 3_000), txHash: '0xC3', tokenId: 'NO' }, 3_000);
   race3.claim('polynode', { ...base('polynode', 3_100), txHash: '0xC3', tokenId: 'YES' }, 3_100);
   check('the same side on the other outcome is a mismatch', race3.drain().sideMismatch === 1);
+  race3.claim('chain', { ...base('chain', 4_000), txHash: '0xC4', orderHash: '0xo', price: 0.5, shares: 100 }, 4_000);
+  race3.claim('polynode', { ...base('polynode', 4_100), txHash: '0xC4', orderHash: '0xO', price: 0.52, shares: 100 }, 4_100);
+  check('the same order at a different price is a price/size mismatch', race3.drain().amountMismatch === 1);
+  race3.claim('chain', { ...base('chain', 5_000), txHash: '0xC5', orderHash: '0xp', price: 0.5, shares: 100 }, 5_000);
+  race3.claim('polynode', { ...base('polynode', 5_100), txHash: '0xC5', orderHash: '0xq', price: 0.6, shares: 40 }, 5_100);
+  check('different orders in one tx are not compared on size', race3.drain().amountMismatch === 0);
 
   // Watcher: one socket at a time, and a hung attempt is retried (2026-10-22 23:53 JST:
   // a reconnect neither opened nor closed and polynode stayed down until a restart).
@@ -1519,6 +1552,31 @@ console.log('\nlive order read-back');
   reply = { id: '0xord', status: 'MATCHED', size_matched: '2.5', price: '0.5' };
   const got = await placer.reconcileOrder('0xord', 0.5, 1);
   check('a matched order books its shares', got.ok && got.shares === 2.5 && Math.abs((got.price ?? 0) - 0.4) < 1e-9, got.detail);
+
+  // A delayed accept is confirmed in the background, off the serial queue.
+  const bg = new OrderPlacer(`0x${'2'.repeat(64)}`, WALLET_A, 3);
+  let order: unknown = null;
+  let posted: unknown = { success: true, status: 'delayed', orderID: '0xdelayed' };
+  Object.assign(bg as unknown as Record<string, unknown>, {
+    ready: true,
+    client: { createAndPostMarketOrder: async () => posted, getOrder: async () => order },
+  });
+  const settledWith = new Promise<{ id: string; ok: boolean; shares?: number }>((resolve) => {
+    bg.onDelayedSettled = (id, o) => resolve({ id, ok: o.ok, shares: o.shares });
+  });
+  order = { id: '0xdelayed', status: 'DELAYED', size_matched: '0' };
+  const t0 = Date.now();
+  const placed = await bg.buy('tok', 1, 0.5);
+  check('a delayed buy returns at once as pending', !placed.ok && placed.pending === true && placed.unconfirmed === true && placed.orderId === '0xdelayed' && Date.now() - t0 < 300, placed.detail);
+  order = { id: '0xdelayed', status: 'MATCHED', size_matched: '2', price: '0.5' };
+  const settledOutcome = await settledWith;
+  check('and its fill arrives through onDelayedSettled', settledOutcome.id === '0xdelayed' && settledOutcome.ok && settledOutcome.shares === 2, JSON.stringify(settledOutcome));
+  posted = { error: 'timeout of 15000ms exceeded' };
+  const silent = await bg.buy('tok', 1, 0.5);
+  check('a POST with no answer is unconfirmed, never a miss', !silent.ok && silent.unconfirmed === true && !silent.pending, silent.detail);
+  posted = { error: 'not enough balance / allowance', status: 400 };
+  const refused = await bg.buy('tok', 1, 0.5);
+  check('a real rejection is still a plain failure', !refused.ok && !refused.unconfirmed, refused.detail);
 }
 
 // ── 1a-v3. Dashboard pushes never overlap ───────────────────────────────
@@ -1637,6 +1695,10 @@ console.log('\nEXIT_MODE=flip');
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
   const outcomes: Record<string, string> = { A: 'Team Liquid', B: '1win' };
+  // What each target holds ON CHAIN (wallet|token); absent = unreadable (null).
+  const onChain = new Map<string, number>();
+  const chainKey = (w: string, t: string) => w.toLowerCase() + '|' + t;
+  let kickoff = 0;
   const copier = (id: number, over: Partial<import('../config.js').CopyBotConfig> = {}) => {
     const b = testBot({ id, mode: 'mirror', exitMode: 'flip', wallets: [WALLET_B, WALLET_C], minCopyUsd: 0, dailySpendLimitUsd: 1000, maxOpenPositions: 50, ...over });
     return new Copier(
@@ -1646,9 +1708,12 @@ console.log('\nEXIT_MODE=flip');
       new PaperLedger(s, b.id, 100, true),
       async (tokenId: string) => ({
         conditionId: `0xflip-${id}`, outcome: outcomes[tokenId.slice(-1)] ?? '?', title: 'Team Liquid vs 1win - Game 2 Winner',
-        eventSlug: 'e', isEsports: true, isSport: false, isWeather: false, gameStartMs: 0,
+        eventSlug: 'e', isEsports: true, isSport: false, isWeather: false, gameStartMs: kickoff,
       }),
       async () => ({ ok: true, detail: 'ok' }),
+      undefined,
+      undefined,
+      async (w: string, t: string) => onChain.get(chainKey(w, t)) ?? null,
     );
   };
   const fill = (wallet: string, side: 'BUY' | 'SELL', tokenId: string): CopySignal => ({
@@ -1663,6 +1728,7 @@ console.log('\nEXIT_MODE=flip');
     seen(fill(WALLET_C, 'BUY', tA));
     check('flip: the first side is bought', (await c.handle(fill(WALLET_C, 'BUY', tA), 0)).action === 'filled');
     seen(fill(WALLET_C, 'SELL', tA));
+    onChain.set(chainKey(WALLET_C, tA), 0);
     const sold = await c.handle(fill(WALLET_C, 'SELL', tA), 200);
     check('flip: their sell alone is not mirrored', sold.action === 'skipped' && sold.reason.includes('EXIT_MODE=flip'), sold.reason);
     seen(fill(WALLET_C, 'BUY', tB));
@@ -1676,13 +1742,28 @@ console.log('\nEXIT_MODE=flip');
     const h = copier(42);
     seen(fill(WALLET_C, 'BUY', '42-A'));
     await h.handle(fill(WALLET_C, 'BUY', '42-A'), 0);
+    onChain.set(chainKey(WALLET_C, '42-A'), 200);
     seen(fill(WALLET_C, 'BUY', '42-B'));
     check('flip: a target still holding the first side is a hedge, kept', (await h.flipExits(fill(WALLET_C, 'BUY', '42-B'))).length === 0);
 
     // A position from before the per-wallet book: their holding is unknown, not 0.
     const u = copier(43);
     await u.handle(fill(WALLET_C, 'BUY', '43-A'), 0);
-    check('flip: an unknown holding is not read as sold out', (await u.flipExits(fill(WALLET_C, 'BUY', '43-B'))).length === 0);
+    check('flip: an unreadable on-chain balance is not read as sold out', (await u.flipExits(fill(WALLET_C, 'BUY', '43-B'))).length === 0);
+
+    // MERGE out: no sell fill ever arrives, so the book still says 200; the chain says 0.
+    const mg = copier(46);
+    seen(fill(WALLET_C, 'BUY', '46-A'));
+    await mg.handle(fill(WALLET_C, 'BUY', '46-A'), 0);
+    onChain.set(chainKey(WALLET_C, '46-A'), 0);
+    check('flip: a target that merged out (no sell fill) still counts as out', (await mg.flipExits(fill(WALLET_C, 'BUY', '46-B'))).length === 1);
+
+    // The per-wallet book: a sell it never saw coming is unknown, not 0.
+    s.applySourceWalletFill(WALLET_B, 'never-bought', 'SELL', 50);
+    check('book: a first-seen sell leaves the holding unknown', s.getSourceWalletShares(WALLET_B, 'never-bought') === null);
+    s.applySourceWalletFill(WALLET_B, 'topped-up', 'BUY', 10);
+    s.applySourceWalletFill(WALLET_B, 'topped-up', 'SELL', 30);
+    check('book: selling more than it saw bought is unknown, not 0', s.getSourceWalletShares(WALLET_B, 'topped-up') === null);
 
     // Portfolio: both targets hold the first side; only the flipper's part is sold.
     const p = copier(44);
@@ -1692,10 +1773,29 @@ console.log('\nEXIT_MODE=flip');
     }
     const before = s.findOpenPosition(44, '44-A', true)?.shares ?? 0;
     seen(fill(WALLET_C, 'SELL', '44-A'));
+    onChain.set(chainKey(WALLET_C, '44-A'), 0);
+    onChain.set(chainKey(WALLET_B, '44-A'), 200);
     seen(fill(WALLET_C, 'BUY', '44-B'));
     const pe = await p.flipExits(fill(WALLET_C, 'BUY', '44-B'));
     const after = s.findOpenPosition(44, '44-A', true)?.shares ?? 0;
     check("flip: a portfolio bot sells only the flipping target's part", pe.length === 1 && before > 3 && Math.abs(after - before / 2) < 1e-6, `${before} -> ${after}`);
+
+    // Deferred entries are checked per target, on chain: C is out at kickoff
+    // while B (and the shared book) still hold, so only B's entry is bought.
+    kickoff = Date.now() + 3 * 3_600_000;
+    const df = copier(47, { deferUntilStartMs: 15 * 60_000, deferMaxPending: 8 });
+    for (const w of [WALLET_B, WALLET_C]) {
+      seen(fill(w, 'BUY', '47-X'));
+      s.applySourceFill('47-X', 'BUY', 200);
+      await df.handle(fill(w, 'BUY', '47-X'), 0);
+    }
+    onChain.set(chainKey(WALLET_C, '47-X'), 0);
+    onChain.set(chainKey(WALLET_B, '47-X'), 200);
+    const atKickoff = await df.flushDeferred(kickoff);
+    const byWallet = new Map(atKickoff.map((d) => [d.signal.wallet, d]));
+    check('defer: a target out on chain at kickoff is not bought', byWallet.get(WALLET_C)?.action === 'skipped' && byWallet.get(WALLET_C)!.reason.includes('no longer holds'), byWallet.get(WALLET_C)?.reason);
+    check('defer: while one still holding is', byWallet.get(WALLET_B)?.action === 'filled', byWallet.get(WALLET_B)?.reason);
+    kickoff = 0;
 
     // Manual bots never sell.
     const m = copier(45, { exitMode: 'manual' });

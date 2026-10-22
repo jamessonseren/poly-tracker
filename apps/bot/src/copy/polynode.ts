@@ -80,6 +80,8 @@ interface RaceEntry {
   firstAt: Partial<Record<Feed, number>>;
   side: Partial<Record<Feed, string>>;
   token: Partial<Record<Feed, string>>;
+  /** First report per feed, for the price/size check (same order only). */
+  fill: Partial<Record<Feed, { orderHash?: string; price: number; shares: number }>>;
   counted: boolean;
 }
 
@@ -101,6 +103,12 @@ export class FeedRace {
   /** Fills seen on both feeds: how much earlier polynode was (negative = chain first). */
   private readonly leads: number[] = [];
   private sideMismatch = 0;
+  /**
+   * Same order on both feeds, different price (> 0.5c) or size (> 1%). Side and
+   * token alone cannot catch a feed that reports the right outcome at the
+   * wrong price or amount - which is what a size gate and a slippage cap act on.
+   */
+  private amountMismatch = 0;
   private polynodeOnly = 0;
   private chainOnly = 0;
 
@@ -114,18 +122,28 @@ export class FeedRace {
     const k = this.key(s);
     let e = this.entries.get(k);
     if (!e) {
-      e = { owner: feed, firstAt: {}, side: {}, token: {}, counted: false };
+      e = { owner: feed, firstAt: {}, side: {}, token: {}, fill: {}, counted: false };
       this.entries.set(k, e);
     }
     if (e.firstAt[feed] === undefined) {
       e.firstAt[feed] = s.seenAt;
       e.side[feed] = s.side;
       e.token[feed] = s.tokenId;
+      e.fill[feed] = { orderHash: s.orderHash?.toLowerCase(), price: s.price, shares: s.shares };
     }
     if (!e.counted && e.firstAt.chain !== undefined && e.firstAt.polynode !== undefined) {
       e.counted = true;
       this.leads.push(e.firstAt.chain - e.firstAt.polynode);
       if (e.side.chain !== e.side.polynode || e.token.chain !== e.token.polynode) this.sideMismatch++;
+      const c = e.fill.chain;
+      const p = e.fill.polynode;
+      // Only when both first reports are the same order: a resting order hit by
+      // several takers in one tx is several fills of different sizes.
+      if (c && p && c.orderHash && c.orderHash === p.orderHash) {
+        if (Math.abs(c.price - p.price) > 0.005 || Math.abs(c.shares - p.shares) > 0.01 * Math.max(c.shares, p.shares) + 0.01) {
+          this.amountMismatch++;
+        }
+      }
     }
     return e.owner === feed;
   }
@@ -143,7 +161,15 @@ export class FeedRace {
   }
 
   /** Summary since the last call, then reset - for a periodic log line. */
-  drain(): { matched: number; medianLeadMs: number; p90LeadMs: number; sideMismatch: number; polynodeOnly: number; chainOnly: number } {
+  drain(): {
+    matched: number;
+    medianLeadMs: number;
+    p90LeadMs: number;
+    sideMismatch: number;
+    amountMismatch: number;
+    polynodeOnly: number;
+    chainOnly: number;
+  } {
     this.prune(Date.now());
     const s = [...this.leads].sort((a, b) => a - b);
     const q = (p: number) => (s.length ? (s[Math.min(s.length - 1, Math.floor(p * s.length))] as number) : 0);
@@ -152,11 +178,12 @@ export class FeedRace {
       medianLeadMs: q(0.5),
       p90LeadMs: q(0.9),
       sideMismatch: this.sideMismatch,
+      amountMismatch: this.amountMismatch,
       polynodeOnly: this.polynodeOnly,
       chainOnly: this.chainOnly,
     };
     this.leads.length = 0;
-    this.sideMismatch = this.polynodeOnly = this.chainOnly = 0;
+    this.sideMismatch = this.amountMismatch = this.polynodeOnly = this.chainOnly = 0;
     return out;
   }
 }

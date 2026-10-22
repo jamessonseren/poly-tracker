@@ -51,6 +51,21 @@ export class CollateralReader {
     private readonly funder: string,
   ) {}
 
+  private refresher: NodeJS.Timeout | null = null;
+
+  /**
+   * Re-read in the background so the entry path always finds a fresh figure:
+   * an expired cache cost ~45ms on about half the live orders (10-23).
+   */
+  keepFresh(intervalMs = 5_000): void {
+    if (this.refresher) return;
+    this.refresher = setInterval(() => {
+      this.cached = null;
+      void this.balance();
+    }, intervalMs);
+    this.refresher.unref();
+  }
+
   /** Dollars of pUSD, or null when the chain could not be read. */
   async balance(): Promise<number | null> {
     if (this.cached && Date.now() - this.cached.at < BALANCE_TTL_MS) return this.cached.value;

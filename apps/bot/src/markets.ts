@@ -63,8 +63,14 @@ export class MarketClassifier {
    * Verdicts are cached both ways - an "out of scope" answer is just as worth
    * caching, since noisy wallets trade the same irrelevant markets all day.
    */
-  async classify(trade: RawTrade): Promise<EventInfo> {
-    const slug = await this.resolveEventSlug(trade);
+  /**
+   * `strict` is the copy path: the fast Gamma budget, and a lookup that fails
+   * THROWS rather than answering "out of scope" - the copier would otherwise
+   * cache that answer and skip every later fill on the market as outside its
+   * scope. A failed lookup there is a skipped signal, retried on the next fill.
+   */
+  async classify(trade: RawTrade, strict = false): Promise<EventInfo> {
+    const slug = await this.resolveEventSlug(trade, strict);
 
     // No event could be resolved: cache the miss against the condition id so we
     // do not re-query Gamma for every fill on this market.
@@ -84,7 +90,7 @@ export class MarketClassifier {
 
     let info: EventInfo;
     try {
-      const event = await fetchEventBySlug(slug);
+      const event = await fetchEventBySlug(slug, strict);
       if (!event) {
         info = { slug, title: trade.title, isEsports: false, isSport: false, isWeather: false, disciplines: [] };
       } else {
@@ -104,6 +110,7 @@ export class MarketClassifier {
         };
       }
     } catch (err) {
+      if (strict) throw err;
       // A Gamma hiccup must not drop the trade. Return an uncached provisional
       // verdict so the next fill retries the lookup.
       log.warn(`event lookup failed for "${slug}", treating as out of scope this round`, err);
@@ -121,14 +128,15 @@ export class MarketClassifier {
    * Trade rows on combo / parlay markets ship with `eventSlug` blank, so fall
    * back to a condition-id market lookup to recover it.
    */
-  private async resolveEventSlug(trade: RawTrade): Promise<string> {
+  private async resolveEventSlug(trade: RawTrade, strict = false): Promise<string> {
     if (trade.eventSlug) return trade.eventSlug;
     if (!trade.conditionId) return '';
 
     try {
-      const market = await fetchMarketByConditionId(trade.conditionId);
+      const market = await fetchMarketByConditionId(trade.conditionId, strict);
       return market?.events?.[0]?.slug ?? '';
     } catch (err) {
+      if (strict) throw err;
       log.warn(`market lookup failed for condition ${trade.conditionId}`, err);
       return '';
     }

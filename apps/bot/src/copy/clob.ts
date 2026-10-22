@@ -38,6 +38,8 @@ const TERMINAL_STATUSES = ['MATCHED', 'CANCELED', 'CANCELLED', 'EXPIRED'];
  * still unreadable after this window is queued for the reconciliation sweep.
  */
 const PENDING_CONFIRM_MS = 30_000;
+/** Every CLOB client HTTP call (axios default). */
+const CLOB_HTTP_TIMEOUT_MS = 15_000;
 
 /** How long unconfirmed rows are retried by the reconciliation sweep. */
 export const UNCONFIRMED_MAX_AGE_MS = 24 * 60 * 60_000;
@@ -50,6 +52,11 @@ export interface OrderOutcome {
   shares?: number;
   /** Accepted on the exchange but not confirmed within {@link PENDING_CONFIRM_MS}. */
   unconfirmed?: boolean;
+  /**
+   * Accepted as "delayed" and being confirmed in the background (the outcome
+   * arrives through OrderPlacer.onDelayedSettled). Also unconfirmed.
+   */
+  pending?: boolean;
   /** Dollars sent on a market BUY — carried for later reconciliation. */
   usdSent?: number;
   /** Slippage cap used when the order was placed. */
@@ -72,15 +79,37 @@ export interface BookQuote {
 interface RawBook {
   asks?: Array<{ price: string; size: string }>;
   bids?: Array<{ price: string; size: string }>;
+  /** The condition id - and the market's limits, so they need no second GET. */
+  market?: string;
+  min_order_size?: string | number;
+  tick_size?: string | number;
 }
 
 const bookCache = new Map<string, { at: number; book: RawBook }>();
+/** Reads in flight, so a prewarm and the handler that follows share one GET. */
+const bookInFlight = new Map<string, Promise<RawBook | null>>();
+
+/**
+ * Start reading a book now, for a buy about to be decided. Called as a live
+ * target's fill arrives, before the serial queue reaches it: the handler then
+ * finds it fetched (or in flight) instead of paying a sequential round trip.
+ */
+export function prefetchBook(tokenId: string): void {
+  void fetchBook(tokenId).catch(() => undefined);
+}
 
 /** One `/book` read, shared by the quote, exit and mark paths. */
-async function fetchBook(tokenId: string): Promise<RawBook | null> {
+function fetchBook(tokenId: string): Promise<RawBook | null> {
   const hit = bookCache.get(tokenId);
-  if (hit && Date.now() - hit.at < BOOK_TTL_MS) return hit.book;
+  if (hit && Date.now() - hit.at < BOOK_TTL_MS) return Promise.resolve(hit.book);
+  const pending = bookInFlight.get(tokenId);
+  if (pending) return pending;
+  const p = readBook(tokenId).finally(() => bookInFlight.delete(tokenId));
+  bookInFlight.set(tokenId, p);
+  return p;
+}
 
+async function readBook(tokenId: string): Promise<RawBook | null> {
   const res = await fetch(`${CLOB}/book?token_id=${tokenId}`, {
     headers: { accept: 'application/json' },
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -89,6 +118,13 @@ async function fetchBook(tokenId: string): Promise<RawBook | null> {
 
   const book = (await res.json()) as RawBook;
   bookCache.set(tokenId, { at: Date.now(), book });
+  // /book carries the market's limits too: fill the limits cache from it, which
+  // saves fetchMarketLimits its own GET (~50ms) on a market's first entry.
+  const minOrderSize = Number(book.min_order_size);
+  const tickSize = Number(book.tick_size);
+  if (book.market && Number.isFinite(minOrderSize) && minOrderSize > 0 && !limitsCache.has(book.market)) {
+    limitsCache.set(book.market, { minOrderSize, tickSize: Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.01 });
+  }
   // Bounded without a timer: markets churn, and the map would otherwise hold a
   // row per token the bot has ever priced.
   if (bookCache.size > 500) {
@@ -471,6 +507,12 @@ export function restateFill(opts: {
 export class OrderPlacer {
   private client: unknown = null;
   private ready = false;
+  private initing: Promise<void> | null = null;
+  /**
+   * Where a buy accepted as "delayed" reports its outcome once confirmed in the
+   * background - the runner books it and reports it as a fill or a miss.
+   */
+  onDelayedSettled: ((orderId: string, outcome: OrderOutcome) => void) | null = null;
 
   constructor(
     private readonly privateKey: string,
@@ -478,8 +520,26 @@ export class OrderPlacer {
     private readonly signatureType: number,
   ) {}
 
-  async init(): Promise<void> {
-    if (this.ready) return;
+  /**
+   * Called once per account at start (runner), so the first live order after a
+   * restart does not pay the client import, key derivation and allowance sync
+   * - measured 0.7-2.6s on 4 of 16 orders, about 8 restarts a day. Concurrent
+   * callers share one attempt; a failed one is not kept, so the next retries.
+   */
+  init(): Promise<void> {
+    if (this.ready) return Promise.resolve();
+    this.initing ??= this.doInit().finally(() => {
+      this.initing = null;
+    });
+    return this.initing;
+  }
+
+  private async doInit(): Promise<void> {
+    // The client's HTTP calls have no timeout of their own: a hung POST or
+    // getOrder blocked the serial queue until the socket died (~100s behind a
+    // CDN). A timed-out POST is booked as unconfirmed, never as failed (buy()).
+    const axios = (await import('axios')).default;
+    axios.defaults.timeout = CLOB_HTTP_TIMEOUT_MS;
 
     const { ClobClient, Chain } = await import('@polymarket/clob-client-v2');
     const { privateKeyToAccount } = await import('viem/accounts');
@@ -518,6 +578,12 @@ export class OrderPlacer {
       funderAddress: this.funder,
     });
     const creds = await bootstrap.createOrDeriveApiKey();
+    // Both create and derive failing come back as an object of undefineds, not
+    // a throw - and a client built on it failed every order until a restart
+    // ("secret is empty"). Not ready; the next order retries.
+    if (!creds?.key || !creds?.secret) {
+      throw new Error('could not derive CLOB API credentials - will retry on the next order');
+    }
 
     this.client = new ClobClient({
       host: CLOB,
@@ -575,14 +641,44 @@ export class OrderPlacer {
       if (!verdict.ok) {
         // The whole response, not just its keys: the next rejection has to be
         // diagnosable from the log without reproducing it against real money.
+        // No answer is not a rejection: the order may have reached the book.
+        // Booked as unconfirmed (no order id) and settled from the account's
+        // own trades by the reconciliation sweep - never released as a miss.
+        if (/timeout|ECONNRESET|socket hang up|ETIMEDOUT/i.test(String((res as { error?: unknown }).error ?? ''))) {
+          log.error(`buy POST got no answer (${String((res as { error?: unknown }).error).slice(0, 80)}) - booking it unconfirmed`);
+          return {
+            ok: false,
+            unconfirmed: true,
+            capPrice: maxPrice,
+            usdSent: usd,
+            detail: 'order POST got no answer - it may have been placed; to be settled from the account trades',
+          };
+        }
         log.error(`buy rejected: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 400)}`);
         return { ok: false, detail: verdict.detail, capPrice: maxPrice, usdSent: usd };
       }
       // Accepted with no outcome yet: the response carries no amounts, so the
       // only honest size comes from reading the order back.
       if (verdict.pending && verdict.orderId) {
-        log.warn(`buy accepted as "${verdict.status}" - confirming against the exchange before booking it`);
-        return await this.confirmPending(verdict.orderId, maxPrice, usd);
+        // Confirmed OFF the serial queue. Every in-play live order comes back
+        // delayed (14 of 14), and waiting here held every signal behind it for
+        // 1.6s typically and 30s at worst. The caller books the row as
+        // unconfirmed (its claim kept, its dollars counted by the limits) and
+        // onDelayedSettled books the outcome.
+        const orderId = verdict.orderId;
+        log.info(`buy accepted as "${verdict.status}" - confirming in the background`);
+        void this.confirmPending(orderId, maxPrice, usd)
+          .then((outcome) => this.onDelayedSettled?.(orderId, outcome))
+          .catch((err) => log.warn(`background confirmation of ${orderId.slice(0, 12)}… failed`, err));
+        return {
+          ok: false,
+          pending: true,
+          unconfirmed: true,
+          orderId,
+          capPrice: maxPrice,
+          usdSent: usd,
+          detail: `accepted as "${verdict.status}" - confirming on the exchange`,
+        };
       }
       const fill = parseFill(res, 'BUY');
       if (fill.price === undefined) {

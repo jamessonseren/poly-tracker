@@ -155,7 +155,11 @@ async function main(): Promise<void> {
     // Redeem anything that resolved while the bot was down, rather than
     // leaving it until the first timer tick. Forced past the interval gate,
     // since a restart is exactly when there is most likely to be a backlog.
-    void copyRunner.maintain(true).catch((err) => log.warn('startup maintenance failed', err));
+    // A minute in, not at once: the first signals after a restart should not
+    // queue behind (or share Gamma's rate limit with) the backlog sweep.
+    setTimeout(() => {
+      void copyRunner.maintain(true).catch((err) => log.warn('startup maintenance failed', err));
+    }, 60_000).unref();
   }
 
   // One tick per settlement sweep (COPY_SETTLE_INTERVAL_MS, 5 min); the hourly

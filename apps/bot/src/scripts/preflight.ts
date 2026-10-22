@@ -376,6 +376,10 @@ async function main(): Promise<void> {
   for (const b of enabledLive) {
     if (b.exitMode === 'manual') {
       ok(`${b.label}: exits manual`, 'positions close only at settlement — expected for these targets');
+    } else if (b.exitMode === 'flip') {
+      ok(`${b.label}: exits flip`, 'held to settlement, except the old side is sold when a target flips to the other side');
+    } else {
+      warn(`${b.label}: exits auto`, 'Every sell is mirrored; that lost to holding on 2026-10-17 for most wallets.');
     }
     if (b.sizeUsd > 5) warn(`${b.label}: COPY_SIZE_USD is $${b.sizeUsd}`, 'Larger than the $1 the targets were screened at.');
     if (b.maxSlippageCents >= 10) warn(`${b.label}: MAX_SLIPPAGE_CENTS is ${b.maxSlippageCents}`, 'That is a wide allowance.');

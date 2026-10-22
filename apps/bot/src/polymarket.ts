@@ -315,9 +315,14 @@ export async function fetchResolution(tokenId: string): Promise<Resolution | nul
 }
 
 /** Full event (including its `tags` array) by event slug. Null when unknown. */
-export async function fetchEventBySlug(slug: string): Promise<GammaEvent | null> {
+export async function fetchEventBySlug(slug: string, fast = false): Promise<GammaEvent | null> {
   const params = new URLSearchParams({ slug });
-  const rows = await getJson<GammaEvent[]>(`${GAMMA_API}/events?${params.toString()}`);
+  // fast: the copy path's budget - the default 20s x 4 could stall the serial
+  // queue ~83s on a new event while Gamma struggled.
+  const rows = await getJson<GammaEvent[]>(
+    `${GAMMA_API}/events?${params.toString()}`,
+    fast ? { timeoutMs: FAST_TIMEOUT_MS, attempts: FAST_ATTEMPTS } : {},
+  );
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
 
@@ -328,8 +333,11 @@ export async function fetchEventBySlug(slug: string): Promise<GammaEvent | null>
  * Note the nested `events` here come back WITHOUT their tags, so callers must
  * still resolve the discovered slug via `fetchEventBySlug`.
  */
-export async function fetchMarketByConditionId(conditionId: string): Promise<GammaMarket | null> {
+export async function fetchMarketByConditionId(conditionId: string, fast = false): Promise<GammaMarket | null> {
   const params = new URLSearchParams({ condition_ids: conditionId });
-  const rows = await getJson<GammaMarket[]>(`${GAMMA_API}/markets?${params.toString()}`);
+  const rows = await getJson<GammaMarket[]>(
+    `${GAMMA_API}/markets?${params.toString()}`,
+    fast ? { timeoutMs: FAST_TIMEOUT_MS, attempts: FAST_ATTEMPTS } : {},
+  );
   return Array.isArray(rows) && rows[0] ? rows[0] : null;
 }
