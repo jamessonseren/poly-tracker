@@ -2797,7 +2797,16 @@ console.log('\nCross-feed dedup');
 // ── Manual-exit holdings allocation ──────────────────────────────────────
 console.log('\nmanual-exit holdings sync');
 {
-  const { allocateMissingShares } = await import('../copy/holdings.js');
+  const { allocateMissingShares, redeemedConditions } = await import('../copy/holdings.js');
+
+  // A position that left the account by redemption settled - it was not sold.
+  const redeemed = redeemedConditions([
+    { type: 'REDEEM', conditionId: '0xABC' },
+    { type: 'TRADE', conditionId: '0xdef' },
+  ]);
+  check('a redeemed market is recognised (any case)', redeemed.has('0xabc'));
+  check('a traded market is not taken for a redemption', !redeemed.has('0xdef'));
+
 
   check('no cut when funder still holds the book', allocateMissingShares([{ botId: 1, shares: 5 }], 5).length === 0);
   check('no cut when funder holds slightly more', allocateMissingShares([{ botId: 1, shares: 5 }], 5.01).length === 0);

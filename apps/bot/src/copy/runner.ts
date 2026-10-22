@@ -16,6 +16,7 @@ import {
   allocateMissingShares,
   estimateManualExitPrice,
   fetchFunderHoldings,
+  fetchRedeemedConditions,
   HOLDINGS_DUST,
 } from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
@@ -783,6 +784,7 @@ export class CopyRunner {
         continue;
       }
 
+      let redeemed: Set<string> | null | undefined;
       let recentTrades: RawTrade[] | undefined;
       const loadTrades = async () => {
         if (!recentTrades) {
@@ -812,6 +814,11 @@ export class CopyRunner {
           // Ambiguous resolution must not invent a manual exit.
           continue;
         }
+        // Gamma lags auto-redemption by minutes; the account's own REDEEM says
+        // the position settled. Left open here, the settlement sweep books the
+        // real result once Gamma catches up. An unreadable feed is ambiguous too.
+        redeemed ??= await fetchRedeemedConditions(funder);
+        if (redeemed === null || redeemed.has(rows[0]!.pos.conditionId.toLowerCase())) continue;
 
         const cuts = allocateMissingShares(
           rows.map((r) => ({ botId: r.bot.cfg.id, shares: r.pos.shares })),

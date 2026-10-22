@@ -149,6 +149,26 @@ export async function fetchPositions(wallet: string, conditionId?: string): Prom
   return rows;
 }
 
+/** One REDEEM from a wallet's activity feed: a settled position paid out (or zeroed). */
+export interface RawRedeem {
+  type: string;
+  conditionId: string;
+  asset: string;
+  size: number;
+  usdcSize: number;
+  timestamp: number;
+}
+
+/** A wallet's most recent redemptions, newest first. */
+export async function fetchRedeems(wallet: string, limit = 100): Promise<RawRedeem[]> {
+  const params = new URLSearchParams({ user: wallet, type: 'REDEEM', limit: String(limit) });
+  const rows = await getJson<RawRedeem[]>(`${DATA_API}/activity?${params.toString()}`);
+  if (!Array.isArray(rows)) {
+    throw new PolymarketApiError(`activity response for ${wallet} was not an array`);
+  }
+  return rows;
+}
+
 /**
  * Market lookup by ERC-1155 outcome token id.
  *

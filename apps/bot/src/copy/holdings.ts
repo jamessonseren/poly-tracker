@@ -4,7 +4,7 @@
  * without an exchange.
  */
 import { fetchMarkPrice } from './clob.js';
-import { fetchPositions, fetchTrades } from '../polymarket.js';
+import { fetchPositions, fetchRedeems, fetchTrades, type RawRedeem } from '../polymarket.js';
 import type { RawTrade } from '../types.js';
 
 /** Same dust floor as the open-position book. */
@@ -43,6 +43,29 @@ export function allocateMissingShares(
     left -= sell;
   }
   return out;
+}
+
+/**
+ * Condition ids the funder has redeemed: a position that left the account this
+ * way SETTLED, it was not sold.
+ *
+ * Polymarket auto-redeems a deposit wallet's winners within seconds of
+ * resolution, while Gamma can still report the market open for minutes. Slot
+ * 100's HULIGANI win (2026-10-22) resolved 14:06:04, was redeemed 14:06:11 for
+ * $1.49, and the 14:08:29 holdings check - Gamma still saying "open" - booked
+ * it as a manual exit at entry, +$0.00 instead of +$0.49.
+ */
+export function redeemedConditions(rows: Pick<RawRedeem, 'type' | 'conditionId'>[]): Set<string> {
+  return new Set(rows.filter((r) => r.type === 'REDEEM' && r.conditionId).map((r) => r.conditionId.toLowerCase()));
+}
+
+/** The funder's recently redeemed markets; null when the feed cannot be read. */
+export async function fetchRedeemedConditions(funder: string): Promise<Set<string> | null> {
+  try {
+    return redeemedConditions(await fetchRedeems(funder));
+  } catch {
+    return null;
+  }
 }
 
 /** Size of each outcome token still held by a funder. */
