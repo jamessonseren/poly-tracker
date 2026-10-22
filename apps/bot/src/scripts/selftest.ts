@@ -1618,6 +1618,98 @@ console.log('\npaper taker fee');
   }
 }
 
+// ── 1a-w2. EXIT_MODE=flip ───────────────────────────────────────────────
+//
+// d3b0 2026-10-23: bought Team Liquid, sold all of it, bought 1win a minute
+// later. Slot 100 (manual) copied both buys and held both sides - a hedge the
+// target never had. Under flip the old side is sold when the new one is bought.
+
+console.log('\nEXIT_MODE=flip');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-flip-'));
+  const s = new Store(join(dir, 'f.db'));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes('/book?')) {
+      return new Response(JSON.stringify({ asks: [{ price: '0.5', size: '1000' }], bids: [{ price: '0.5', size: '1000' }] }));
+    }
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const outcomes: Record<string, string> = { A: 'Team Liquid', B: '1win' };
+  const copier = (id: number, over: Partial<import('../config.js').CopyBotConfig> = {}) => {
+    const b = testBot({ id, mode: 'mirror', exitMode: 'flip', wallets: [WALLET_B, WALLET_C], minCopyUsd: 0, dailySpendLimitUsd: 1000, maxOpenPositions: 50, ...over });
+    return new Copier(
+      { ...cfg, marketScope: 'all' },
+      b,
+      s,
+      new PaperLedger(s, b.id, 100, true),
+      async (tokenId: string) => ({
+        conditionId: `0xflip-${id}`, outcome: outcomes[tokenId.slice(-1)] ?? '?', title: 'Team Liquid vs 1win - Game 2 Winner',
+        eventSlug: 'e', isEsports: true, isSport: false, isWeather: false, gameStartMs: 0,
+      }),
+      async () => ({ ok: true, detail: 'ok' }),
+    );
+  };
+  const fill = (wallet: string, side: 'BUY' | 'SELL', tokenId: string): CopySignal => ({
+    wallet, side, tokenId, shares: 200, usd: 100, price: 0.5, isMaker: false, txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+  });
+  // What the runner does with every fill before the bots see it.
+  const seen = (sig: CopySignal) => s.applySourceWalletFill(sig.wallet, sig.tokenId, sig.side, sig.shares);
+  try {
+    const c = copier(41);
+    const tA = '41-A';
+    const tB = '41-B';
+    seen(fill(WALLET_C, 'BUY', tA));
+    check('flip: the first side is bought', (await c.handle(fill(WALLET_C, 'BUY', tA), 0)).action === 'filled');
+    seen(fill(WALLET_C, 'SELL', tA));
+    const sold = await c.handle(fill(WALLET_C, 'SELL', tA), 200);
+    check('flip: their sell alone is not mirrored', sold.action === 'skipped' && sold.reason.includes('EXIT_MODE=flip'), sold.reason);
+    seen(fill(WALLET_C, 'BUY', tB));
+    const exits = await c.flipExits(fill(WALLET_C, 'BUY', tB));
+    check('flip: buying the other side sells the old one', exits.length === 1 && exits[0]!.action === 'filled' && exits[0]!.signal.side === 'SELL' && exits[0]!.signal.tokenId === tA, exits.map((e) => e.reason).join(' | '));
+    check('flip: it says so', exits[0]?.reason.includes('FLIP · they left Team Liquid for 1win') === true, exits[0]?.reason);
+    check('flip: the old position is closed', s.findOpenPosition(41, tA, true) === undefined);
+    check('flip: then the new side is bought', (await c.handle(fill(WALLET_C, 'BUY', tB), 0)).action === 'filled');
+
+    // A target holding both sides on purpose (hedge, weather ladder) is no flip.
+    const h = copier(42);
+    seen(fill(WALLET_C, 'BUY', '42-A'));
+    await h.handle(fill(WALLET_C, 'BUY', '42-A'), 0);
+    seen(fill(WALLET_C, 'BUY', '42-B'));
+    check('flip: a target still holding the first side is a hedge, kept', (await h.flipExits(fill(WALLET_C, 'BUY', '42-B'))).length === 0);
+
+    // A position from before the per-wallet book: their holding is unknown, not 0.
+    const u = copier(43);
+    await u.handle(fill(WALLET_C, 'BUY', '43-A'), 0);
+    check('flip: an unknown holding is not read as sold out', (await u.flipExits(fill(WALLET_C, 'BUY', '43-B'))).length === 0);
+
+    // Portfolio: both targets hold the first side; only the flipper's part is sold.
+    const p = copier(44);
+    for (const w of [WALLET_B, WALLET_C]) {
+      seen(fill(w, 'BUY', '44-A'));
+      await p.handle(fill(w, 'BUY', '44-A'), 0);
+    }
+    const before = s.findOpenPosition(44, '44-A', true)?.shares ?? 0;
+    seen(fill(WALLET_C, 'SELL', '44-A'));
+    seen(fill(WALLET_C, 'BUY', '44-B'));
+    const pe = await p.flipExits(fill(WALLET_C, 'BUY', '44-B'));
+    const after = s.findOpenPosition(44, '44-A', true)?.shares ?? 0;
+    check("flip: a portfolio bot sells only the flipping target's part", pe.length === 1 && before > 3 && Math.abs(after - before / 2) < 1e-6, `${before} -> ${after}`);
+
+    // Manual bots never sell.
+    const m = copier(45, { exitMode: 'manual' });
+    seen(fill(WALLET_C, 'BUY', '45-A'));
+    await m.handle(fill(WALLET_C, 'BUY', '45-A'), 0);
+    seen(fill(WALLET_C, 'SELL', '45-A'));
+    check('flip: off under EXIT_MODE=manual', (await m.flipExits(fill(WALLET_C, 'BUY', '45-B'))).length === 0);
+  } finally {
+    globalThis.fetch = realFetch;
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ── 1a-x. Exits are scaled to what they actually sold ───────────────────
 //
 // The regression this exists for: the tracked wallet sold 1.3 shares of a

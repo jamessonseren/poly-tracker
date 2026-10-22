@@ -548,6 +548,8 @@ export class CopyRunner {
     // applying it per interested bot would multiply the denominator that a
     // proportional exit is measured against.
     const sourceHeld = this.store.applySourceFill(signal.tokenId, signal.side, signal.shares);
+    // And per wallet: whether THIS target sold out of an outcome (EXIT_MODE=flip).
+    this.store.applySourceWalletFill(signal.wallet, signal.tokenId, signal.side, signal.shares);
 
     // One wallet can feed several bots, and each decides independently - one
     // entering does not consume the signal for the others.
@@ -560,6 +562,8 @@ export class CopyRunner {
   }
 
   private async handleForBot(bot: BotRuntime, signal: CopySignal, sourceHeld: number): Promise<void> {
+    // A flip closes the old side first, so the new buy is gated with that cash back.
+    for (const exit of await bot.copier.flipExits(signal)) await this.recordDecision(bot, exit);
     const decision = await bot.copier.handle(signal, sourceHeld);
     await this.recordDecision(bot, decision);
   }

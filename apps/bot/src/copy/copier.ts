@@ -367,7 +367,69 @@ export class Copier {
 
     let sellShares = position.shares * fraction;
     if (position.shares - sellShares < DUST_SHARES) sellShares = position.shares;
+    return this.closeShares(signal, position, sellShares, latencyMs, `they sold ${(fraction * 100).toFixed(0)}%`);
+  }
 
+  /**
+   * When a target flips - sells out of one outcome, then buys the other side of
+   * the same market - sell what this bot holds of the first outcome FROM THAT
+   * TARGET, before the new buy is handled. Only under EXIT_MODE=flip.
+   *
+   * "Sold out" is the target's own book reaching zero (its fills since we began
+   * watching), so a target that trims or holds both sides on purpose - a hedge,
+   * a weather ladder - is not a flip and keeps the old position: over 146
+   * settled both-sides markets, 118 were that, and holding was the faithful copy
+   * there. Over the 28 real flips (d3b0 2026-10-23: Team Liquid sold, 1win bought
+   * a minute later) holding both lost the spread and fees twice and left a
+   * position the target never had; mirroring them was ~$7-10 better.
+   *
+   * The entry claim on the old outcome stays: a target flipping back is not
+   * re-entered, the same one-entry-per-outcome rule as everywhere else.
+   */
+  async flipExits(signal: CopySignal): Promise<CopyDecision[]> {
+    if (this.bot.exitMode !== 'flip' || signal.side !== 'BUY' || this.bot.mode === 'consensus') return [];
+    const market = await this.resolveMarket(signal.tokenId);
+    if (!market?.conditionId) return [];
+    const out: CopyDecision[] = [];
+    for (const held of this.store.sharesFromTarget(this.bot.id, this.bot.paper, market.conditionId, signal.wallet)) {
+      if (held.tokenId === signal.tokenId || held.shares < DUST_SHARES) continue;
+      // Still holding it (a hedge or a ladder, not a flip), or never seen trading
+      // it - a position from before the per-wallet book - so not known to be out.
+      const theirs = this.store.getSourceWalletShares(signal.wallet, held.tokenId);
+      if (theirs === null || theirs >= DUST_SHARES) continue;
+      const position = this.store.findOpenPosition(this.bot.id, held.tokenId, this.bot.paper);
+      if (!position) continue;
+      // The sell this mirrors, as a signal on the old outcome: the old side is
+      // worth about 1 - what they paid for the new one.
+      const exitSignal: CopySignal = {
+        ...signal,
+        side: 'SELL',
+        tokenId: held.tokenId,
+        price: Math.max(0.001, 1 - signal.price),
+        usd: Math.max(0.001, 1 - signal.price) * held.shares,
+        shares: held.shares,
+      };
+      const sell = Math.min(held.shares, position.shares);
+      out.push(
+        await this.closeShares(exitSignal, position, sell, Date.now() - signal.seenAt, 'flip', `FLIP · they left ${position.outcome} for ${market.outcome}`),
+      );
+    }
+    return out;
+  }
+
+  /**
+   * Sell `sellShares` of an open position at the bid - paper or live - and book
+   * it. Shared by mirrored exits and flip exits. `why` explains a partial sale;
+   * `headline` (a flip) leads the summary.
+   */
+  private async closeShares(
+    signal: CopySignal,
+    position: NonNullable<ReturnType<Store['findOpenPosition']>>,
+    sellShares: number,
+    latencyMs: number,
+    why: string,
+    headline = '',
+  ): Promise<CopyDecision> {
     let quote: ExitQuote | null = null;
     try {
       quote = await fetchExitQuote(signal.tokenId, sellShares);
@@ -407,10 +469,10 @@ export class Copier {
     const pnlPct = costSold > 0 ? (pnl / costSold) * 100 : 0;
     const scale = partial
       ? `${((sellShares / position.shares) * 100).toFixed(0)}% of position ` +
-        `(they sold ${(fraction * 100).toFixed(0)}%${thin ? ', bid side thin' : ''}) · `
+        `(${why}${thin ? ', bid side thin' : ''}) · `
       : '';
     const summary =
-      `${scale}${cents(position.entryPrice)} → ${cents(quote.avgPrice)} · ` +
+      `${headline ? `${headline} · ` : ''}${scale}${cents(position.entryPrice)} → ${cents(quote.avgPrice)} · ` +
       `${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(1)}%)` +
       `${fee > 0 ? ` · fee $${fee.toFixed(3)}` : ''}`;
 
@@ -431,7 +493,9 @@ export class Copier {
 
     // Floor the order a little under the book so a tick of movement between
     // quoting and signing does not reject the exit outright.
-    const minPrice = Math.max(0.001, quote.avgPrice - gatesFor(this.bot, signal.wallet).maxSlippageCents / 100);
+    // Not under 1c: 0.001 is off a 0.01 market's tick and the client rejects the
+    // whole order as an invalid price (1c is on every tick size).
+    const minPrice = Math.max(0.01, quote.avgPrice - gatesFor(this.bot, signal.wallet).maxSlippageCents / 100);
     const result = await this.sellOrder(signal.tokenId, sellShares, minPrice);
     if (!result.ok) {
       this.recordExit(signal, position, 0, 0, sellShares, false, 'failed', undefined, result.detail);
@@ -518,8 +582,10 @@ export class Copier {
 
     // Entries only unless exits are explicitly automated. Positions still
     // close: settlement is swept on COPY_SETTLE_INTERVAL_MS regardless of mode.
-    if (signal.side === 'SELL' && this.bot.exitMode === 'manual') {
-      return { action: 'skipped', reason: 'sell ignored (COPY_EXIT_MODE=manual)', signal, latencyMs };
+    // Under `flip` a sell is still not mirrored on its own: only the buy of the
+    // other side that completes a flip closes the old one (flipExits).
+    if (signal.side === 'SELL' && this.bot.exitMode !== 'auto') {
+      return { action: 'skipped', reason: `sell ignored (COPY_EXIT_MODE=${this.bot.exitMode})`, signal, latencyMs };
     }
     if (signal.side === 'SELL') {
       return this.exit(signal, latencyMs, sourceHeld);

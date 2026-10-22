@@ -186,6 +186,17 @@ export class Store {
         updated_at INTEGER NOT NULL
       );
 
+      -- The same, per copied wallet. copy_source_book sums every tracked wallet
+      -- on a token, so it cannot say whether THIS target sold out of an outcome
+      -- another target still holds - which is the question a flip exit asks.
+      CREATE TABLE IF NOT EXISTS copy_source_wallet_book (
+        wallet     TEXT    NOT NULL,
+        token_id   TEXT    NOT NULL,
+        shares     REAL    NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (wallet, token_id)
+      );
+
       -- Chain logs are not delivered exactly once: a reorg re-emits them, and a
       -- resubscribe can replay a block already handled. Every delivery folds
       -- into the source book, so a duplicate inflates what we believe the
@@ -1313,6 +1324,53 @@ export class Store {
     return row?.shares ?? 0;
   }
 
+  /** {@link applySourceFill} for one wallet's own holding. Returns it BEFORE this fill. */
+  applySourceWalletFill(wallet: string, tokenId: string, side: 'BUY' | 'SELL', shares: number, now = Date.now()): number {
+    const w = wallet.toLowerCase();
+    const before = this.getSourceWalletShares(w, tokenId) ?? 0;
+    const after = Math.max(0, side === 'BUY' ? before + shares : before - shares);
+    this.db
+      .prepare(
+        `INSERT INTO copy_source_wallet_book (wallet, token_id, shares, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(wallet, token_id) DO UPDATE SET shares = excluded.shares, updated_at = excluded.updated_at`,
+      )
+      .run(w, tokenId, after, now);
+    return before;
+  }
+
+  /**
+   * What one wallet holds of an outcome, by its fills since we began watching.
+   * Null when we never saw it trade the outcome - unknown, which is not zero: a
+   * position built before the book existed must not read as "sold out".
+   */
+  getSourceWalletShares(wallet: string, tokenId: string): number | null {
+    const row = this.db
+      .prepare('SELECT shares FROM copy_source_wallet_book WHERE wallet = ? AND token_id = ?')
+      .get(wallet.toLowerCase(), tokenId) as { shares: number } | undefined;
+    return row ? row.shares : null;
+  }
+
+  /**
+   * Shares this bot still holds in a market that it bought FROM `wallet`, per
+   * outcome: that target's filled buys less the exits booked against it. A
+   * portfolio bot can hold one outcome from two targets; a flip by one sells
+   * only its own part. Settlement rows close the whole position, so only
+   * outcomes still open in the book are returned.
+   */
+  sharesFromTarget(bot: number, paper: boolean, conditionId: string, wallet: string): Array<{ tokenId: string; shares: number }> {
+    return this.db
+      .prepare(
+        `SELECT p.token_id AS tokenId,
+                MIN(SUM(CASE WHEN p.side = 'BUY' THEN p.shares ELSE -p.shares END), b.buy_shares - b.sell_shares) AS shares
+           FROM copy_positions p
+           JOIN copy_book b ON b.bot = p.bot AND b.paper = p.paper AND b.token_id = p.token_id
+          WHERE p.bot = ? AND p.paper = ? AND p.condition_id = ? AND p.source_wallet = ? AND p.status = 'filled'
+            AND b.buy_shares - b.sell_shares > 1e-9
+          GROUP BY p.token_id`,
+      )
+      .all(bot, paper ? 1 : 0, conditionId, wallet.toLowerCase()) as Array<{ tokenId: string; shares: number }>;
+  }
+
   // ── module on/off, persisted across restarts ──────────────────────────
 
   isModuleEnabled(name: string, fallback: boolean): boolean {
@@ -1597,7 +1655,8 @@ export class Store {
     // Safe to drop: a market untouched for a week has long since resolved, so
     // no exit will ever need its denominator again.
     const book = this.db.prepare('DELETE FROM copy_source_book WHERE updated_at < ?').run(cutoff);
-    const total = seen.changes + acts.changes + cons.changes + fills.changes + book.changes;
+    const walletBook = this.db.prepare('DELETE FROM copy_source_wallet_book WHERE updated_at < ?').run(cutoff);
+    const total = seen.changes + acts.changes + cons.changes + fills.changes + book.changes + walletBook.changes;
     if (total > 0) log.debug(`pruned ${total} rows older than 7d`);
   }
 

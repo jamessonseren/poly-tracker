@@ -29,6 +29,8 @@ export type CopySizeMode = 'usd' | 'share';
  * synonym - `all` also lets in politics, crypto and every other Polymarket
  * category, where none of the target analysis applies.
  */
+export type ExitMode = 'manual' | 'auto' | 'flip';
+
 export type MarketScope = 'esports' | 'sports' | 'both' | 'all';
 
 /** Does this event fall inside the configured scope? */
@@ -182,7 +184,15 @@ export interface CopyBotConfig {
   maxOpenPositions: number;
   dailySpendLimitUsd: number;
   maxSlippageCents: number;
-  exitMode: 'auto' | 'manual';
+  /**
+   * manual = entries only, held to resolution; auto = mirror every sell, scaled;
+   * flip = manual, except that when a target sells out of an outcome and buys the
+   * other side of the same market, the bot sells what it holds from that target
+   * first. Holding both sides of a flip is a hedge the target never had: over 28
+   * settled flips (slots 10/100, 19; 2026-10-23) mirroring them beat holding both
+   * by ~$7-10 at 1-2c exit slip, while mirroring every sell lost (2026-10-17).
+   */
+  exitMode: ExitMode;
   /**
    * Enter only on fills where the wallet CROSSED the spread.
    *
@@ -323,8 +333,8 @@ export interface Config {
   paperStartBalance: number;
   /** Directory for paper.log / real.log. */
   logDir: string;
-  /** 'auto' mirrors their exits; 'manual' means entries only. */
-  copyExitMode: 'auto' | 'manual';
+  /** 'auto' mirrors their exits; 'manual' means entries only; 'flip' see CopyBotConfig.exitMode. */
+  copyExitMode: ExitMode;
   /**
    * Shared live credentials. Used when a bot does not set its own
    * `COPY<N>_PRIVATE_KEY` / `COPY<N>_FUNDER`. Prefer per-bot fields for
@@ -808,7 +818,7 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     maxOpenPositions: pnum('MAX_OPEN_POSITIONS', 5, 1, 1000),
     dailySpendLimitUsd: pnum('DAILY_SPEND_LIMIT_USD', 25, 0, 1_000_000),
     maxSlippageCents: pnum('MAX_SLIPPAGE_CENTS', 5, 0, 100),
-    exitMode: pchoice('EXIT_MODE', 'manual' as 'auto' | 'manual', ['manual', 'auto']),
+    exitMode: pchoice('EXIT_MODE', 'manual' as ExitMode, ['manual', 'auto', 'flip']),
     takerOnly: pflag('TAKER_ONLY', false),
     deferUntilStartMs: pnum('DEFER_UNTIL_START_MS', 0, 0, 7 * 24 * 3_600_000),
     deferMaxPending: pnum('DEFER_MAX_PENDING', 8, 1, 100),
@@ -926,7 +936,7 @@ export function loadConfig(): Config {
     copyPaper: bool('COPY_PAPER', true),
     paperStartBalance: num('PAPER_START_BALANCE', 100, 1, 1_000_000),
     logDir: str('LOG_DIR', './logs'),
-    copyExitMode: choice('COPY_EXIT_MODE', 'manual', ['manual', 'auto']),
+    copyExitMode: choice('COPY_EXIT_MODE', 'manual' as ExitMode, ['manual', 'auto', 'flip']),
     copyPrivateKey: raw('COPY_PRIVATE_KEY'),
     copyFunder: raw('COPY_FUNDER')?.toLowerCase(),
     // 0=EOA, 1=legacy Magic/email proxy, 2=Gnosis Safe, 3=Deposit Wallet (POLY_1271).
