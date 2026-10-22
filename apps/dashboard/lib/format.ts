@@ -1,5 +1,5 @@
 /** Shared formatting. Money and percentages appear on every page, so they get one definition. */
-import type { PnlRange } from './range';
+import { rangeDays, rangeLabel, type PnlRange } from './range';
 
 export type { PnlRange } from './range';
 
@@ -253,15 +253,14 @@ export function slicePnlRange(
   days: Array<[string, number]>,
   range: PnlRange,
 ): Array<[string, number]> {
-  if (range === 'all' || days.length === 0) return days;
-  const n = range === '7d' ? 7 : 30;
+  const n = rangeDays(range);
+  if (n === null || days.length === 0) return days;
   return days.length <= n ? days : days.slice(-n);
 }
 
 export function pnlRangeStamp(range: PnlRange, dayCount: number): string {
   if (range === 'all') return dayCount <= 1 ? 'all time' : `all · ${dayCount} days`;
-  if (range === '7d') return 'last 7 days';
-  return 'last 30 days';
+  return rangeLabel(range);
 }
 
 /** Whole days since a run started. Returns null when unknown. */
