@@ -263,7 +263,12 @@ export interface DeferredSnapshot {
 export class Copier {
   private readonly recentSize: RecentSize;
   private readonly consensus: ConsensusTracker;
-  /** tokenId → deferred buy waiting for the pre-kickoff window. */
+  /**
+   * deferKey (target|tokenId) → deferred buy waiting for the pre-kickoff window.
+   * Per target, like the entry claim: keyed by token alone, a second target's
+   * buy of an outcome another target had queued was answered "already deferred"
+   * and never bought - the skip CLAUDE.md forbids for portfolio bots.
+   */
   private readonly deferred = new Map<string, DeferredEntry>();
   private readonly deferTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Runner wakes the serial queue when a deferred entry becomes due. */
@@ -640,8 +645,9 @@ export class Copier {
       .sort((a, b) => a.readyAt - b.readyAt);
     const out: CopyDecision[] = [];
     for (const entry of due) {
-      this.clearDeferTimer(entry.signal.tokenId);
-      this.deferred.delete(entry.signal.tokenId);
+      const key = this.deferKey(entry.signal);
+      this.clearDeferTimer(key);
+      this.deferred.delete(key);
       out.push(await this.executeDeferred(entry, now));
     }
     return out;
@@ -668,7 +674,8 @@ export class Copier {
     readyAt: number,
     latencyMs: number,
   ): CopyDecision {
-    const existing = this.deferred.get(signal.tokenId);
+    const key = this.deferKey(signal);
+    const existing = this.deferred.get(key);
     if (existing) {
       const mins = Math.max(0, Math.round((existing.readyAt - Date.now()) / 60_000));
       return {
@@ -685,7 +692,9 @@ export class Copier {
         if (!farthest || e.market.gameStartMs > farthest.market.gameStartMs) farthest = e;
       }
       if (farthest && market.gameStartMs < farthest.market.gameStartMs) {
-        this.cancelDeferred(farthest.signal.tokenId, 'defer queue full — dropped farther kickoff');
+        const dropped = this.deferKey(farthest.signal);
+        this.clearDeferTimer(dropped);
+        this.deferred.delete(dropped);
       } else {
         return {
           action: 'skipped',
@@ -696,8 +705,8 @@ export class Copier {
       }
     }
 
-    this.deferred.set(signal.tokenId, { signal, market, queuedAt: Date.now(), readyAt });
-    this.armDeferTimer(signal.tokenId, readyAt);
+    this.deferred.set(key, { signal, market, queuedAt: Date.now(), readyAt });
+    this.armDeferTimer(key, readyAt);
     const mins = Math.max(0, Math.round((readyAt - Date.now()) / 60_000));
     const windowMins = Math.round(this.bot.deferUntilStartMs / 60_000);
     return {
@@ -710,28 +719,46 @@ export class Copier {
     };
   }
 
-  /** Drop a queued entry. Returns true when something was cancelled. */
-  cancelDeferred(tokenId: string, _why: string): boolean {
-    this.clearDeferTimer(tokenId);
-    return this.deferred.delete(tokenId);
+  /**
+   * The queue's key: the same per-target key as the entry claim, so each target
+   * of a portfolio bot gets its own deferred entry and a consensus bot one.
+   */
+  private deferKey(signal: CopySignal): string {
+    return `${this.bot.mode === 'consensus' ? '' : signal.wallet.toLowerCase()}|${signal.tokenId}`;
   }
 
-  private armDeferTimer(tokenId: string, readyAt: number): void {
-    this.clearDeferTimer(tokenId);
+  /**
+   * Drop every queued entry on a token, whichever target queued it. The source
+   * book behind "source exited" is per token, not per wallet, so that is the
+   * granularity a cancel can be decided at. Returns true when something went.
+   */
+  cancelDeferred(tokenId: string, _why: string): boolean {
+    let cancelled = false;
+    for (const [key, e] of this.deferred) {
+      if (e.signal.tokenId !== tokenId) continue;
+      this.clearDeferTimer(key);
+      this.deferred.delete(key);
+      cancelled = true;
+    }
+    return cancelled;
+  }
+
+  private armDeferTimer(key: string, readyAt: number): void {
+    this.clearDeferTimer(key);
     const delay = Math.max(0, readyAt - Date.now());
     const timer = setTimeout(() => {
-      this.deferTimers.delete(tokenId);
+      this.deferTimers.delete(key);
       this.wake?.();
     }, delay);
     timer.unref?.();
-    this.deferTimers.set(tokenId, timer);
+    this.deferTimers.set(key, timer);
   }
 
-  private clearDeferTimer(tokenId: string): void {
-    const timer = this.deferTimers.get(tokenId);
+  private clearDeferTimer(key: string): void {
+    const timer = this.deferTimers.get(key);
     if (timer) {
       clearTimeout(timer);
-      this.deferTimers.delete(tokenId);
+      this.deferTimers.delete(key);
     }
   }
 

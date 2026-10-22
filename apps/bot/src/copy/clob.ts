@@ -647,15 +647,21 @@ export class OrderPlacer {
         detail: 'order still unreadable on the exchange',
       };
     }
-    if (last.matched <= 0) {
+    if (last.matched <= 0 && last.live) {
+      // Still delayed or resting: it can yet fill, so it is not a miss. The
+      // sweep keeps it unconfirmed and, past ACCOUNT_CHECK_AFTER_MS, settles it
+      // from the account's own trades.
       return {
         ok: false,
+        unconfirmed: true,
         orderId,
-        detail:
-          last.live
-            ? `still open with no match (status ${last.status})`
-            : `matched nothing (status ${last.status})`,
+        capPrice,
+        usdSent,
+        detail: `still open with no match yet (status ${last.status})`,
       };
+    }
+    if (last.matched <= 0) {
+      return { ok: false, orderId, detail: `matched nothing (status ${last.status})` };
     }
     return {
       ok: true,
@@ -727,9 +733,14 @@ export class OrderPlacer {
     orderId: string,
     fallbackPrice = 0,
   ): Promise<{ matched: number; price: number; live: boolean; status: string } | null> {
-    const client = this.client as { getOrder: (id: string) => Promise<Record<string, unknown>> };
+    const client = this.client as { getOrder: (id: string) => Promise<Record<string, unknown> | null> };
     try {
       const o = await client.getOrder(orderId);
+      // The client does not throw on an HTTP error: it RETURNS `{error, status}`
+      // (throwOnError is off). Read as an order, a 429 or 5xx became "open, 0
+      // matched, status 500" - and a fill the exchange made was booked as a miss
+      // with its claim released, free to be bought again. That is unreadable.
+      if (!o || typeof o !== 'object' || 'error' in o) return null;
       const matched = Number(o.size_matched ?? 0);
       const price = Number(o.price ?? fallbackPrice);
       const status = String(o.status ?? '').toUpperCase();
@@ -774,11 +785,12 @@ export class OrderPlacer {
       last = await this.readOrder(orderId, fallbackPrice);
     }
 
-    if (last === null) {
-      log.error(
-        `order ${orderId} was accepted as "delayed" and could not be read back - ` +
-          'queued for reconciliation',
-      );
+    // Unreadable, or still delayed with nothing matched: either way it may yet
+    // fill, so it goes to reconciliation rather than being booked as a miss
+    // (which releases the claim and lets the same outcome be bought again).
+    if (last === null || (last.live && last.matched <= 0)) {
+      const why = last === null ? 'could not be read back' : `was still ${last.status} with nothing matched`;
+      log.error(`order ${orderId} was accepted as "delayed" and ${why} - queued for reconciliation`);
       return {
         ok: false,
         orderId,
@@ -786,7 +798,7 @@ export class OrderPlacer {
         capPrice: fallbackPrice,
         usdSent,
         detail:
-          `accepted as "delayed" but could not be read back within ${Math.round(waitMs / 1000)}s — ` +
+          `accepted as "delayed" but ${why} within ${Math.round(waitMs / 1000)}s — ` +
           `UNCONFIRMED, check order ${orderId.slice(0, 12)}… on Polymarket`,
       };
     }

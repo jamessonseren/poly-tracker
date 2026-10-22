@@ -187,6 +187,15 @@ export class DashboardReporter {
   private failures = 0;
   /** Where the resync cursor moves once this push lands; 'done' clears it. */
   private pendingCursor: string | null = null;
+  /**
+   * The push in flight, and the one forced push queued behind it. Two at once
+   * raced on the dashboard: the 2-min timer and the post-sweep push met every
+   * 10 minutes, both rewrote bot_daily, and one failed with a 500 (60 times on
+   * 2026-10-22). They also share `pendingCursor`, and an older snapshot could
+   * land after a newer one.
+   */
+  private current: Promise<void> | null = null;
+  private forcedNext: Promise<void> | null = null;
 
   constructor(
     private readonly cfg: Config,
@@ -311,8 +320,25 @@ export class DashboardReporter {
    *
    * `force` bypasses the interval so a shutdown can flush a final state.
    */
-  async push(force = false): Promise<void> {
-    if (!this.configured) return;
+  push(force = false): Promise<void> {
+    if (!this.configured) return Promise.resolve();
+    if (this.current) {
+      // A routine push is covered by the one in flight. A forced one (a sweep
+      // just finished, or shutdown) carries newer state, so it runs once after.
+      if (!force) return this.current;
+      this.forcedNext ??= this.current.then(() => {
+        this.forcedNext = null;
+        return this.push(true);
+      });
+      return this.forcedNext;
+    }
+    this.current = this.send(force).finally(() => {
+      this.current = null;
+    });
+    return this.current;
+  }
+
+  private async send(force: boolean): Promise<void> {
     if (!force && Date.now() - this.lastSentAt < this.cfg.dashboardIntervalMs) return;
     this.lastSentAt = Date.now();
 

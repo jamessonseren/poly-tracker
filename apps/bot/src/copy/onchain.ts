@@ -40,6 +40,21 @@ export const NEG_RISK_ADAPTER = '0xe2222d279d744050d28e00520010520000310f59' as 
 export const EXCHANGE_ADDRESSES = [EXCHANGE_ADDRESS, NEG_RISK_ADAPTER] as const;
 
 /**
+ * What a wallet's OWN taker-order log names as `taker`: the contract that
+ * matched it, never a wallet. Measured 2026-10-21 on 340 polynode fills (the CTF
+ * Exchange and the Neg Risk CTF Exchange) and 2026-10-23 on 240 chain receipts
+ * (this exchange and the neg-risk adapter). Both feeds read maker vs taker off
+ * this set.
+ */
+export const EXCHANGE_TAKERS = new Set<string>([
+  '0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e',
+  '0xc5d563a36ae78145c45a50134d48a1215220f80a',
+  EXCHANGE_ADDRESS,
+  NEG_RISK_ADAPTER,
+  '0xd91e80cf2e7be2e162c6513ced06f1dd0da35296',
+]);
+
+/**
  * The live event shape, which differs from the documented one - it carries a
  * single `tokenId` plus an explicit `side`, rather than maker/taker asset ids.
  *
@@ -110,12 +125,19 @@ interface RawFilled {
 }
 
 /**
- * Turn one decoded log into a signal, from the point of view of `wallet`.
+ * Turn one decoded log into a signal for `wallet` - only from its OWN order.
  *
- * `side` describes the MAKER. When our wallet is the taker it took the other
- * side of that trade, so the direction inverts - a taker sweeping several
- * maker orders shows up once per maker, each with the maker's side. Copying
- * without this inversion would mirror every taker fill backwards.
+ * Every order filled in a match gets its own log with `maker` = the order's
+ * owner and that order's side and token: a resting order that was hit (`taker`
+ * = the wallet that hit it), and a taker order's log for its whole size
+ * (`taker` = the exchange). A log where our wallet is only the `taker` is the
+ * COUNTERPARTY's order. Inverting it was right only when both sides traded the
+ * same token: matched against the other outcome it reads SELL YES as "BUY NO
+ * at 1 - p". 2026-10-20..23 that turned 20 of 682 copied buys into entries the
+ * target never made (slot 53 bought YES at 0.1c when its target sold NO at
+ * 99.9c), and it counted every taker order twice. Checked 2026-10-23 on 240
+ * receipts across all 21 targets: the own logs alone give the exact side, token
+ * and size the data-api reports, every time.
  *
  * Exported for the selftest: it is pure, and it is the piece that would be
  * silently and expensively wrong.
@@ -132,15 +154,15 @@ export function toSignal(
   const taker = (args.taker ?? '').toLowerCase();
   const target = wallet.toLowerCase();
 
-  const isMaker = maker === target;
-  if (!isMaker && taker !== target) return null;
+  if (maker !== target) return null;
+  // Its own taker order names the exchange; a resting order names who hit it.
+  const isMaker = !EXCHANGE_TAKERS.has(taker);
 
-  const makerSide = args.side === 0 ? 'BUY' : 'SELL';
-  const side: 'BUY' | 'SELL' = isMaker ? makerSide : makerSide === 'BUY' ? 'SELL' : 'BUY';
+  const side: 'BUY' | 'SELL' = args.side === 0 ? 'BUY' : 'SELL';
 
   // makerAmountFilled is whatever the maker gave up: USDC on a buy, shares on
   // a sell. Reading them by role rather than position keeps both cases right.
-  const makerGaveUsd = makerSide === 'BUY';
+  const makerGaveUsd = side === 'BUY';
   const usd = Number(makerGaveUsd ? args.makerAmountFilled : args.takerAmountFilled) / UNIT;
   const shares = Number(makerGaveUsd ? args.takerAmountFilled : args.makerAmountFilled) / UNIT;
   if (!(shares > 0) || !(usd > 0)) return null;
@@ -297,16 +319,16 @@ export class OnChainWatcher {
 
     const targets = this.wallets.map((w) => w.toLowerCase() as `0x${string}`);
 
-    // Two subscriptions: a wallet can be the maker of a resting order that got
-    // hit, or the taker crossing the spread. Only one of the two indexed
-    // fields will match, and either is a fill worth copying.
-    const stops = (['maker', 'taker'] as const).map((role) =>
+    // One subscription, on `maker`: every fill of a wallet's own order - resting
+    // or taker - is logged with the wallet as maker. Logs naming it as `taker`
+    // are its counterparties' orders, which toSignal would drop anyway.
+    const stops = [
       client.watchEvent({
         // Spread, because the constant is a readonly tuple and viem wants a
         // mutable array. One subscription covers both contracts.
         address: [...EXCHANGE_ADDRESSES],
         event: ORDER_FILLED,
-        args: { [role]: targets } as never,
+        args: { maker: targets } as never,
         // Websocket transports subscribe; http transports fall back to polling.
         ...(useWs ? {} : { poll: true as const, pollingInterval: 2_000 }),
         onLogs: (logs) => {
@@ -314,11 +336,10 @@ export class OnChainWatcher {
           this.consecutiveErrors = 0;
           for (const entry of logs) {
             const args = entry.args as RawFilled;
-            const who = role === 'maker' ? args.maker : args.taker;
-            if (!who) continue;
+            if (!args.maker) continue;
             const signal = toSignal(
               args,
-              who,
+              args.maker,
               entry.transactionHash ?? '',
               entry.blockNumber ?? 0n,
               entry.logIndex ?? 0,
@@ -327,9 +348,9 @@ export class OnChainWatcher {
             if (signal) this.onSignal(signal);
           }
         },
-        onError: (err) => this.onWatchError(role, err),
+        onError: (err) => this.onWatchError('maker', err),
       }),
-    );
+    ];
 
     this.unwatch = () => {
       for (const stop of stops) {

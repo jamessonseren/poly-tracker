@@ -29,11 +29,12 @@ import {
 } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
-import { parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
+import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { decisionTiming, settleFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
-import { portfolioTargets } from '../dashboard.js';
+import { DashboardReporter, portfolioTargets } from '../dashboard.js';
+import type { CopyRunner } from '../copy/runner.js';
 import { fitTelegramHtml, splitTelegramMessage } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -426,10 +427,16 @@ console.log('\nOn-chain signal decoding');
   check('usd matches the real fill', Math.abs((asMaker?.usd ?? 0) - 907.6249) < 1e-6, `got ${asMaker?.usd}`);
   check('price is usd/shares', Math.abs((asMaker?.price ?? 0) - 0.17) < 1e-4, `got ${asMaker?.price}`);
 
-  const asTaker = toSignal(filled, TAKER, '0xtx', 1n);
-  check('taker side INVERTS to SELL', asTaker?.side === 'SELL', `got ${asTaker?.side}`);
-  check('taker sees the same size', Math.abs((asTaker?.shares ?? 0) - 5338.97) < 1e-6);
-  check('taker sees the same price', Math.abs((asTaker?.price ?? 0) - 0.17) < 1e-4);
+  check('a resting order hit by a wallet is a maker fill', asMaker?.isMaker === true);
+  // The taker's own order has its own log (taker = the exchange). The maker's log
+  // above is the counterparty's order: inverting it read a match against the
+  // other outcome as "BUY NO" when the target sold YES (2026-10-23, 20 phantom buys).
+  check("a counterparty's log is not the taker's signal", toSignal(filled, TAKER, '0xtx', 1n) === null);
+  const ownTaker = toSignal({ ...filled, maker: TAKER, taker: '0xe111180000d2663c0091e4f400237545b87b996b' }, TAKER, '0xtx', 1n);
+  check("the taker's own log decodes its side and size", ownTaker?.side === 'BUY' && Math.abs((ownTaker?.shares ?? 0) - 5338.97) < 1e-6);
+  check("and it is a taker fill (taker = the exchange)", ownTaker?.isMaker === false);
+  const negRiskTaker = toSignal({ ...filled, maker: TAKER, taker: '0xe2222d279d744050d28e00520010520000310f59' }, TAKER, '0xtx', 1n);
+  check('a neg-risk adapter taker log is a taker fill too', negRiskTaker?.isMaker === false);
 
   // Maker selling: amounts swap roles - maker gives shares, receives USDC.
   const sellFill = {
@@ -444,8 +451,7 @@ console.log('\nOn-chain signal decoding');
   check('maker SELL decodes as SELL', sell?.side === 'SELL');
   check('sell reads amounts by role, not position', Math.abs((sell?.shares ?? 0) - 5338.97) < 1e-6, `got ${sell?.shares}`);
   check('sell price still usd/shares', Math.abs((sell?.price ?? 0) - 0.17) < 1e-4, `got ${sell?.price}`);
-  const sellAsTaker = toSignal(sellFill, TAKER, '0xtx', 1n);
-  check('taker of a sell is BUYing', sellAsTaker?.side === 'BUY');
+  check("a counterparty's sell is no BUY signal for the taker", toSignal(sellFill, TAKER, '0xtx', 1n) === null);
 
   check('an unrelated wallet yields no signal', toSignal(filled, WALLET_A, '0xtx', 1n) === null);
   check('zero-size fills are rejected', toSignal({ ...filled, takerAmountFilled: 0n }, MAKER, '0xtx', 1n) === null);
@@ -459,8 +465,8 @@ console.log('\nOn-chain signal decoding');
   // The maker/taker role has to reach the copier, not be consumed here: it is
   // what TAKER_ONLY gates on, and the two are not the same trade to copy.
   check('a maker fill is flagged isMaker', asMaker?.isMaker === true);
-  check('a taker fill is not', asTaker?.isMaker === false);
-  check('role is per-wallet, not per-event', sell?.isMaker === true && sellAsTaker?.isMaker === false);
+  check('a taker fill is not', ownTaker?.isMaker === false);
+  check('a resting sell is a maker fill', sell?.isMaker === true);
 }
 
 // ── 1a-v. copy gates ────────────────────────────────────────────────────
@@ -1147,6 +1153,26 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
     );
     check('queue is empty after flush', deferBot2.deferredCount === 0);
 
+    // Portfolio bot: two targets deferring the same outcome each keep their own
+    // entry (keyed by token alone, the second was "already deferred" and lost).
+    const portfolio = build(
+      { wallets: [WALLET_B, WALLET_C], mode: 'mirror', deferUntilStartMs: windowMs, deferMaxPending: 8 },
+      {},
+      { gameStartMs: hoursOut },
+    );
+    const firstTarget = await portfolio.handle(sig({ tokenId: 'defer-shared', wallet: WALLET_C }), 0);
+    const secondTarget = await portfolio.handle(sig({ tokenId: 'defer-shared', wallet: WALLET_B }), 0);
+    check('a second target on a deferred outcome is queued too', portfolio.deferredCount === 2 && !secondTarget.reason.includes('already deferred'), secondTarget.reason);
+    check('the same target again is still "already deferred"', (await portfolio.handle(sig({ tokenId: 'defer-shared', wallet: WALLET_C }), 0)).reason.includes('already deferred') && firstTarget.action === 'deferred');
+    s.applySourceFill('defer-shared', 'BUY', 100);
+    const both = await portfolio.flushDeferred(readyAt + 1_000);
+    check('both targets are bought at the window', both.length === 2 && new Set(both.map((d) => d.signal.wallet)).size === 2, `got ${both.length}`);
+    check('a source exit cancels every target on that token', (await (async () => {
+      await portfolio.handle(sig({ tokenId: 'defer-exit', wallet: WALLET_C }), 0);
+      await portfolio.handle(sig({ tokenId: 'defer-exit', wallet: WALLET_B }), 0);
+      return portfolio.cancelDeferred('defer-exit', 'test') && portfolio.deferredCount === 0;
+    })()));
+
     // Markets with no kickoff ignore defer.
     const noKick = build({ deferUntilStartMs: windowMs }, {}, { gameStartMs: 0 });
     check(
@@ -1399,21 +1425,18 @@ console.log('\nportfolio bots and the feed race');
   check('more chain logs of it still act', race2.claim('chain', { ...base('chain', 1_001), txHash: '0xR2', logIndex: 3 }, 1_001));
   check("polynode's late report is dropped", !race2.claim('polynode', { ...base('polynode', 2_000), txHash: '0xR2' }, 2_000));
 
-  // Mismatch counter: the counterparty's log of a match against the other outcome
-  // (their BUY NO filling our BUY YES reads as SELL NO @ 1-p) is the same trade.
+  // Mismatch counter: both feeds report the wallet's own order, so any side or
+  // token difference is a real disagreement.
   const race3 = new FeedRace();
-  race3.claim('chain', { ...base('chain', 1_000), txHash: '0xC1', side: 'SELL', tokenId: 'NO', price: 0.7, isMaker: false }, 1_000);
-  race3.claim('polynode', { ...base('polynode', 1_100), txHash: '0xC1', side: 'BUY', tokenId: 'YES', price: 0.3 }, 1_100);
-  check("the counterparty's other-outcome log is no mismatch", race3.drain().sideMismatch === 0);
-  race3.claim('chain', { ...base('chain', 2_000), txHash: '0xC2', side: 'SELL', isMaker: true }, 2_000);
+  race3.claim('chain', { ...base('chain', 1_000), txHash: '0xC1' }, 1_000);
+  race3.claim('polynode', { ...base('polynode', 1_100), txHash: '0xC1' }, 1_100);
+  check('the same side and token is no mismatch', race3.drain().sideMismatch === 0);
+  race3.claim('chain', { ...base('chain', 2_000), txHash: '0xC2', side: 'SELL' }, 2_000);
   race3.claim('polynode', { ...base('polynode', 2_100), txHash: '0xC2', side: 'BUY' }, 2_100);
   check('opposite sides on the same token are a mismatch', race3.drain().sideMismatch === 1);
-  race3.claim('chain', { ...base('chain', 3_000), txHash: '0xC3', tokenId: 'NO', isMaker: false }, 3_000);
+  race3.claim('chain', { ...base('chain', 3_000), txHash: '0xC3', tokenId: 'NO' }, 3_000);
   race3.claim('polynode', { ...base('polynode', 3_100), txHash: '0xC3', tokenId: 'YES' }, 3_100);
   check('the same side on the other outcome is a mismatch', race3.drain().sideMismatch === 1);
-  race3.claim('chain', { ...base('chain', 4_000), txHash: '0xC4', side: 'SELL', tokenId: 'NO', isMaker: true }, 4_000);
-  race3.claim('polynode', { ...base('polynode', 4_100), txHash: '0xC4', side: 'BUY', tokenId: 'YES' }, 4_100);
-  check("the wallet's own log on the other outcome is a mismatch", race3.drain().sideMismatch === 1);
 
   // Watcher: one socket at a time, and a hung attempt is retried (2026-10-22 23:53 JST:
   // a reconnect neither opened nor closed and polynode stayed down until a restart).
@@ -1467,6 +1490,72 @@ console.log('\nportfolio bots and the feed race');
     check('a dropped connection reconnects', sockets.length === before + 1 && current.closed);
     pn.stop();
     check('never more than one polynode socket open at once', overlap === 0 && sockets.every((x) => x.closed), `overlaps ${overlap}`);
+  }
+}
+
+// ── 1a-v2. Live order read-back ─────────────────────────────────────────
+//
+// The CLOB client RETURNS {error, status} on an HTTP error instead of throwing.
+// Read as an order that was "open, 0 matched" - a fill booked as a miss, its
+// claim released and the outcome free to be bought again.
+
+console.log('\nlive order read-back');
+{
+  const placer = new OrderPlacer(`0x${'1'.repeat(64)}`, WALLET_A, 3);
+  let reply: unknown = null;
+  Object.assign(placer as unknown as Record<string, unknown>, { ready: true, client: { getOrder: async () => reply } });
+  reply = { error: 'Too Many Requests', status: 429 };
+  const busy = await placer.reconcileOrder('0xord', 0.5, 1);
+  check('an HTTP error reply is unreadable, not a miss', !busy.ok && busy.unconfirmed === true, busy.detail);
+  reply = { id: '0xord', status: 'DELAYED', size_matched: '0', price: '0.5' };
+  const delayed = await placer.reconcileOrder('0xord', 0.5, 1);
+  check('a still-delayed order stays unconfirmed', !delayed.ok && delayed.unconfirmed === true, delayed.detail);
+  const confirm = (placer as unknown as { confirmPending: (id: string, p: number, usd: number, wait: number) => Promise<{ ok: boolean; unconfirmed?: boolean; detail: string }> }).confirmPending;
+  const waited = await confirm.call(placer, '0xord', 0.5, 1, 50);
+  check('a delayed order still open at the deadline goes to reconciliation', !waited.ok && waited.unconfirmed === true, waited.detail);
+  reply = { id: '0xord', status: 'CANCELED', size_matched: '0' };
+  const missed = await placer.reconcileOrder('0xord', 0.5, 1);
+  check('a terminal order with nothing matched is a miss', !missed.ok && !missed.unconfirmed, missed.detail);
+  reply = { id: '0xord', status: 'MATCHED', size_matched: '2.5', price: '0.5' };
+  const got = await placer.reconcileOrder('0xord', 0.5, 1);
+  check('a matched order books its shares', got.ok && got.shares === 2.5 && Math.abs((got.price ?? 0) - 0.4) < 1e-9, got.detail);
+}
+
+// ── 1a-v3. Dashboard pushes never overlap ───────────────────────────────
+//
+// The 2-min timer and the post-sweep push met every 10 minutes; two ingests at
+// once both rewrote bot_daily and one failed with a 500 (60 on 2026-10-22).
+
+console.log('\ndashboard push serialisation');
+{
+  const reporter = new DashboardReporter(
+    { ...cfg, dashboardUrl: 'https://dash.test', dashboardSecret: 's', dashboardIntervalMs: 120_000 },
+    {} as Store,
+    {} as CopyRunner,
+  );
+  Object.assign(reporter, { build: async () => ({ at: Date.now(), timezone: 'UTC', bots: [], trades: [] }) });
+  const realFetch = globalThis.fetch;
+  let open = 0;
+  let peak = 0;
+  let sent = 0;
+  globalThis.fetch = (async () => {
+    open++;
+    peak = Math.max(peak, open);
+    sent++;
+    await new Promise((r) => setTimeout(r, 30));
+    open--;
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  try {
+    const first = reporter.push(true);
+    const routine = reporter.push();
+    const forced = reporter.push(true);
+    const forcedAgain = reporter.push(true);
+    await Promise.all([first, routine, forced, forcedAgain]);
+    check('pushes never overlap', peak === 1, `peak ${peak}`);
+    check('a forced push asked for mid-flight still goes out, once', sent === 2, `sent ${sent}`);
+  } finally {
+    globalThis.fetch = realFetch;
   }
 }
 

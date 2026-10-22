@@ -988,7 +988,7 @@ export class CopyRunner {
           }
           continue;
         }
-        detail = 'order unreadable and the account bought nothing on it - the delayed order expired unmatched';
+        detail = 'order not confirmed on the exchange and the account bought nothing on it - the delayed order expired unmatched';
       }
 
       const released = this.store.failUnconfirmed(row.id, detail);

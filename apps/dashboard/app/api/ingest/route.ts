@@ -86,13 +86,12 @@ export async function POST(req: Request): Promise<NextResponse> {
   // Every write below is queued and sent as ONE batched request per group.
   //
   // Neon's HTTP driver makes each `await db\`...\`` its own round trip, and this
-  // route writes a row per bot, a row per bot per day of the 45-day window, and
-  // a row per recent trade: at eighteen bots that is ~950 sequential round
-  // trips for one snapshot, against the bot's 15s timeout and the platform's
-  // function limit. `db.transaction([...])` submits a whole array over a single
-  // connection, which is the difference between "scales with bots" and "does
-  // not". Grouped rather than one giant batch so a large snapshot cannot build
-  // a request bigger than the driver will send.
+  // route writes a row per bot, its whole daily series (365 days), and a row
+  // per recent trade. `db.transaction([...])` submits a whole array over a
+  // single connection, which is the difference between "scales with bots" and
+  // "does not". Grouped rather than one giant batch so a large snapshot cannot
+  // build a request bigger than the driver will send; at four statements a bot
+  // the bot writes of a normal snapshot fit one group, so they land atomically.
   const BATCH = 250;
   type Queued = Extract<Parameters<typeof db.transaction>[0], readonly unknown[]>[number];
   const run = async (queries: Queued[]): Promise<void> => {
@@ -130,15 +129,33 @@ export async function POST(req: Request): Promise<NextResponse> {
         rails = EXCLUDED.rails,
         updated_at = EXCLUDED.updated_at`);
 
-    // Replace this bot's daily window rather than only upserting. After a paper
-    // reset the bot sends an empty series; without the delete, old days would
-    // keep showing on the chart (and inflate Edge / staked / entries).
-    botWrites.push(db`DELETE FROM bot_daily WHERE bot = ${b.id}`);
+    // Replace this bot's daily window: upsert every day it sent in ONE statement,
+    // then drop the days it no longer sends (after a paper reset the series is
+    // empty; without the delete old days would keep showing on the chart and
+    // inflate Edge / staked / entries). Was a DELETE plus one INSERT per day -
+    // 365 a bot, ~8,000 a push - and two overlapping pushes then hit the
+    // (bot, day) key with a 500 every 10 minutes (2026-10-22). An upsert cannot
+    // collide, and four statements a bot keep a whole snapshot in one batch.
+    // One row per day: a repeated day (a DST fall-back in the bot's TIMEZONE
+    // steps two dates onto one) would make the upsert touch a row twice and fail.
+    const byDay = new Map<string, { day: string; realized: number; entries: number; spent: number }>();
     for (const d of b.daily ?? []) {
-      botWrites.push(db`
-        INSERT INTO bot_daily (bot, day, realized, entries, spent)
-        VALUES (${b.id}, ${d.day}, ${d.realized}, ${d.entries}, ${d.spent})`);
+      const prev = byDay.get(d.day);
+      byDay.set(d.day, prev
+        ? { day: d.day, realized: prev.realized + d.realized, entries: prev.entries + d.entries, spent: prev.spent + d.spent }
+        : { ...d });
     }
+    const daily = [...byDay.values()];
+    const days = daily.map((d) => d.day);
+    botWrites.push(db`
+      INSERT INTO bot_daily (bot, day, realized, entries, spent)
+      SELECT ${b.id}, t.day, t.realized, t.entries, t.spent
+        FROM unnest(${days}::date[], ${daily.map((d) => d.realized)}::float8[],
+                    ${daily.map((d) => d.entries)}::int[], ${daily.map((d) => d.spent)}::float8[])
+             AS t(day, realized, entries, spent)
+      ON CONFLICT (bot, day) DO UPDATE SET
+        realized = EXCLUDED.realized, entries = EXCLUDED.entries, spent = EXCLUDED.spent`);
+    botWrites.push(db`DELETE FROM bot_daily WHERE bot = ${b.id} AND day <> ALL(${days}::date[])`);
 
     // Paper reset drops every local trade row. Drop the dashboard copy of the
     // previous run so trade history, win rate inputs and P&L charts match.

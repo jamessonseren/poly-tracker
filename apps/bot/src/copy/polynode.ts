@@ -1,5 +1,5 @@
 import { logger } from '../logger.js';
-import type { CopySignal } from './onchain.js';
+import { EXCHANGE_TAKERS, type CopySignal } from './onchain.js';
 
 const log = logger('polynode');
 
@@ -36,28 +36,13 @@ export interface PolynodeFill {
 }
 
 /**
- * What polynode puts in `taker` on a wallet's OWN taker fill: the exchange that
- * matched it, never the wallet. Measured 2026-10-21 on 340 live transactions -
- * 216 named the CTF Exchange, 124 the Neg Risk CTF Exchange, and no fill had
- * taker === user. The venue's newer exchange/adapter are listed too, in case
- * polynode starts naming those.
- */
-const EXCHANGE_TAKERS = new Set([
-  '0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e',
-  '0xc5d563a36ae78145c45a50134d48a1215220f80a',
-  '0xe111180000d2663c0091e4f400237545b87b996b',
-  '0xe2222d279d744050d28e00520010520000310f59',
-  '0xd91e80cf2e7be2e162c6513ced06f1dd0da35296',
-]);
-
-/**
  * A polynode fill as the copier's signal - or null when it is not one of ours.
  *
  * `user` is the wallet whose order this fill is, `side` its side. A wallet that
  * crossed the spread appears once for its own order (taker = an exchange
- * contract) with the order's whole size, where the chain shows one log per
- * maker it matched; a wallet whose resting order was hit appears as a maker,
- * with `taker` naming the wallet that hit it.
+ * contract, see EXCHANGE_TAKERS) with the order's whole size, as its own log on
+ * the chain does; a wallet whose resting order was hit appears as a maker, with
+ * `taker` naming the wallet that hit it.
  *
  * Exported for the selftest: like `toSignal`, it is pure and a wrong mapping
  * here copies the wrong direction with real money.
@@ -95,40 +80,21 @@ interface RaceEntry {
   firstAt: Partial<Record<Feed, number>>;
   side: Partial<Record<Feed, string>>;
   token: Partial<Record<Feed, string>>;
-  /** The chain's first report came from the counterparty's log (wallet = taker there). */
-  chainLeg: boolean;
   counted: boolean;
-}
-
-/**
- * Whether the two feeds' first reports describe the same trade.
- *
- * polynode reports the wallet's own order. The chain's first report may instead
- * be the counterparty's log (its `taker` subscription can deliver before the
- * `maker` one), which carries the counterparty's token with the side inverted.
- * In a match against the other outcome (BUY YES filled by someone's BUY NO, or
- * SELL YES against SELL NO) that reads as SELL NO at 1 - p: the same trade.
- * Replaying 108 live-target transactions on 2026-10-23, 101 had such a log
- * first, and every one was this case - so it is not a mismatch. A matched
- * order is always in one market, so on a counterparty log a different token
- * can only be the other outcome.
- */
-export function sameTrade(
-  polynode: { side: string; token: string },
-  chain: { side: string; token: string; counterpartyLeg: boolean },
-): boolean {
-  if (chain.token === polynode.token) return chain.side === polynode.side;
-  return chain.counterpartyLeg && chain.side !== polynode.side;
 }
 
 /**
  * Who reported a fill first, so it is copied once - and how much earlier
  * polynode was.
  *
- * Keyed by transaction and wallet, not by fill: polynode reports a taker's
- * order once with its whole size where the chain shows one log per maker, so
- * the two never agree fill-for-fill. The first feed to report a transaction
- * for a wallet owns it; the other feed's reports of it are dropped.
+ * Keyed by transaction and wallet: both feeds report the wallet's own order, but
+ * a resting order hit by several takers in one transaction is several logs, so
+ * the transaction is the unit. The first feed to report a transaction for a
+ * wallet owns it; the other feed's reports of it are dropped. Both report the
+ * wallet's own side and token, so any difference between them is a real
+ * mismatch. (Until 2026-10-23 the chain also emitted counterparty logs, which
+ * read a match against the other outcome as SELL NO at 1 - p and inflated this
+ * count; toSignal now drops them.)
  */
 export class FeedRace {
   private readonly entries = new Map<string, RaceEntry>();
@@ -148,25 +114,18 @@ export class FeedRace {
     const k = this.key(s);
     let e = this.entries.get(k);
     if (!e) {
-      e = { owner: feed, firstAt: {}, side: {}, token: {}, chainLeg: false, counted: false };
+      e = { owner: feed, firstAt: {}, side: {}, token: {}, counted: false };
       this.entries.set(k, e);
     }
     if (e.firstAt[feed] === undefined) {
       e.firstAt[feed] = s.seenAt;
       e.side[feed] = s.side;
       e.token[feed] = s.tokenId;
-      // toSignal marks a log where the wallet is the maker - its own order, or
-      // its own log of a taker order - as isMaker; anything else is the counterparty's.
-      if (feed === 'chain') e.chainLeg = !s.isMaker;
     }
     if (!e.counted && e.firstAt.chain !== undefined && e.firstAt.polynode !== undefined) {
       e.counted = true;
       this.leads.push(e.firstAt.chain - e.firstAt.polynode);
-      const agree = sameTrade(
-        { side: e.side.polynode as string, token: e.token.polynode as string },
-        { side: e.side.chain as string, token: e.token.chain as string, counterpartyLeg: e.chainLeg },
-      );
-      if (!agree) this.sideMismatch++;
+      if (e.side.chain !== e.side.polynode || e.token.chain !== e.token.polynode) this.sideMismatch++;
     }
     return e.owner === feed;
   }
