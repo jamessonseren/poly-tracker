@@ -1574,7 +1574,7 @@ console.log('\nlive order read-back');
   order = { id: '0xdelayed', status: 'DELAYED', size_matched: '0' };
   const t0 = Date.now();
   const placed = await bg.buy('tok', 1, 0.5);
-  check('a delayed buy returns at once as pending', !placed.ok && placed.pending === true && placed.unconfirmed === true && placed.orderId === '0xdelayed' && Date.now() - t0 < 300, placed.detail);
+  check('a delayed buy returns at once as pending', !placed.ok && placed.pending === true && placed.unconfirmed === true && placed.orderId === '0xdelayed' && Date.now() - t0 < 5_000, placed.detail); // not the 30s confirmation (the first call also loads the client, ~1.7s cold)
   order = { id: '0xdelayed', status: 'MATCHED', size_matched: '2', price: '0.5' };
   const settledOutcome = await settledWith;
   check('and its fill arrives through onDelayedSettled', settledOutcome.id === '0xdelayed' && settledOutcome.ok && settledOutcome.shares === 2, JSON.stringify(settledOutcome));

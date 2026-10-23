@@ -53,3 +53,16 @@ on trades from 2026-10-21 on.
 | 24 | 8th-cs2-drhouz-b0ae | `0xb0ae4dd96ec168cdcaf8954dede7572e47569e66` | added 10-21, no trades | 0 | — | — | Not copyable: measured copy slippage median 9.2¢, p90 28¢ (buys 80–90¢ favourites in thin books); no slippage cap gives a profitable, frequent copy |
 
 Wallets `0x01e6…` and `0xb0ae…` were also removed from `TARGET_WALLETS`.
+
+## Retired 2026-10-23 (paper review: losing in both the whole run and its last 7 days)
+
+Results are as booked by the bot: paper, $1 a copy, net of the taker fee. Settings at retirement are listed so the
+wallet can be re-screened later with the same gates.
+
+| Slot | Label | Mode | Wallet | Settings | Active | Positions (closed) | Wins | Staked | Realised P&L | ROI | Why retired |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 6 | 7th-dota-rvibe-c9f4 | paper | `0xc9f4bec86118be62d973fd53004efca8fed8c1e4` | MIN_COPY_USD 250, MAX_SLIPPAGE_CENTS 1 | 2026-10-12 → 10-23 | 253 (253) | 121 | $253 | **−$10.07** | −4.0% | Largest paper sample, negative overall and over the last 7 days (106 closed, −4.8%). Often holds both sides of a market on purpose, so a flat-$1 hold-to-resolution copy pays the spread and fee twice |
+| 11 | 4th-dota-f3ce | paper | `0xf3ce7f04dde4f8c5aed19a20e5ecd8520e5ca57a` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 1 | 2026-09-25 → 10-23 | 70 (70) | 42 | $70 | **−$8.58** | −12.3% | 60% wins but losing: buys favourites (avg 61¢) and slips ~1¢; −12.1% over the last 7 days as well |
+
+Both wallets were removed from `TARGET_WALLETS`, `WALLET_ALIASES` and (f3ce) `ALERT_MUTED_WALLETS`. Slots 6 and 11 were
+cleaned with `slot-admin clean` and are free for the esports block.

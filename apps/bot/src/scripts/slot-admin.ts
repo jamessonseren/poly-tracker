@@ -25,7 +25,8 @@ const [command, spec] = process.argv.slice(2);
 const APPLY = process.argv.includes('--apply');
 const DB_PATH = process.argv.find((a) => a.startsWith('--db='))?.slice(5) ?? './data/poly-bot.db';
 
-const TABLES = ['copy_positions', 'copy_book', 'copy_entered'] as const;
+// copy_deferred: buys waiting for kickoff, persisted since 2026-10-23.
+const TABLES = ['copy_positions', 'copy_book', 'copy_entered', 'copy_deferred'] as const;
 
 /** Every meta key that belongs to one slot. */
 function metaKeys(slot: number): string[] {
