@@ -71,8 +71,17 @@ const pre = (rows: string[]): string => `<pre>${rows.join('\n')}</pre>`;
  * delay since their fill landed on chain. Block timestamps are whole seconds,
  * so the second figure is accurate to about ±1s; a deferred entry shows hours.
  */
+/** A duration as people read it: 840ms, 1.2s, 14m, 1h 34m. */
+export function formatDuration(ms: number | undefined): string {
+  const v = Math.max(0, ms ?? 0);
+  if (v < 1_000) return `${Math.round(v)}ms`;
+  if (v < 120_000) return `${(v / 1000).toFixed(1)}s`;
+  const m = Math.round(v / 60_000);
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
 export function decisionTiming(signal: CopySignal, latencyMs: number | undefined): string {
-  const own = `${latencyMs ?? 0}ms after detection`;
+  const own = `${formatDuration(latencyMs)} after detection`;
   if (!signal.blockTimeMs) return own;
   const sinceBlock = (signal.seenAt + (latencyMs ?? 0) - signal.blockTimeMs) / 1000;
   return `${own} · ${sinceBlock < 120 ? `${sinceBlock.toFixed(1)}s` : `${(sinceBlock / 60).toFixed(0)}m`} after block`;
@@ -1775,7 +1784,14 @@ export class CopyRunner {
     } else {
       lines.push(`<b>Slippage:</b> ${slip >= 0 ? '+' : ''}${slip.toFixed(1)}¢`);
     }
-    lines.push(`<b>Detected:</b> ${d.latencyMs}ms after the block`);
+    // Measured from when we SAW their fill (not the block). A deferred entry
+    // waited on purpose, so it says so instead of reading as a slow copy.
+    lines.push(
+      d.deferredMs !== undefined
+        ? `<b>Deferred:</b> bought ${formatDuration(d.latencyMs)} after their fill` +
+            (market?.gameStartMs ? `, ${formatDuration(market.gameStartMs - Date.now())} before kickoff` : '')
+        : `<b>Copied:</b> ${formatDuration(d.latencyMs)} after we saw their fill`,
+    );
 
     const url = eventUrl(market?.eventSlug ?? '');
     if (url) lines.push('', `📈 <a href="${url}">View market</a>`);
@@ -1821,7 +1837,7 @@ export class CopyRunner {
 
     const url = eventUrl(market?.eventSlug ?? '');
     if (url) lines.push('', `📈 <a href="${url}">View market</a>`);
-    lines.push('', `<i>nothing was bought — no money moved · ${d.latencyMs}ms after the block</i>`);
+    lines.push('', `<i>nothing was bought — no money moved · ${formatDuration(d.latencyMs)} after we saw their fill</i>`);
     return lines.join('\n');
   }
 }

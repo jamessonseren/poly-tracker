@@ -31,7 +31,7 @@ import { PaperLedger } from '../copy/ledger.js';
 import { Copier, floorToTick, planEntry } from '../copy/copier.js';
 import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
-import { decisionTiming, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
+import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
 import { DashboardReporter, portfolioTargets } from '../dashboard.js';
 import type { CopyRunner } from '../copy/runner.js';
@@ -463,6 +463,7 @@ console.log('\nOn-chain signal decoding');
   timed.seenAt = 1_000_400;
   check('timing shows processing and time since block', decisionTiming(timed, 200) === '200ms after detection · 0.6s after block', decisionTiming(timed, 200));
   check('timing without a block time shows processing only', decisionTiming({ ...timed, blockTimeMs: undefined }, 5) === '5ms after detection');
+  check('durations read as people do', formatDuration(840) === '840ms' && formatDuration(1_234) === '1.2s' && formatDuration(14 * 60_000) === '14m' && formatDuration(5_665_896) === '1h 34m');
 
   // The maker/taker role has to reach the copier, not be consumed here: it is
   // what TAKER_ONLY gates on, and the two are not the same trade to copy.
@@ -1828,6 +1829,7 @@ console.log('\nEXIT_MODE=flip');
     const byWallet = new Map(atKickoff.map((d) => [d.signal.wallet, d]));
     check('defer: a target out on chain at kickoff is not bought', byWallet.get(WALLET_C)?.action === 'skipped' && byWallet.get(WALLET_C)!.reason.includes('no longer holds'), byWallet.get(WALLET_C)?.reason);
     check('defer: while one still holding is', byWallet.get(WALLET_B)?.action === 'filled', byWallet.get(WALLET_B)?.reason);
+    check('defer: its buy is marked deferred, so the alert does not call the wait copy delay', byWallet.get(WALLET_B)?.deferredMs !== undefined);
     // A restart keeps the queue: a fresh copier on the same database re-arms it,
     // and drops an entry whose kickoff passed while the bot was down.
     const beforeRestart = copier(48, { deferUntilStartMs: 15 * 60_000, deferMaxPending: 8 });

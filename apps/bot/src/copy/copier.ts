@@ -39,6 +39,8 @@ export interface CopyDecision {
   latencyMs?: number;
   /** The exchange order, for a pending buy - how its outcome finds its way back. */
   orderId?: string;
+  /** Set on a deferred entry's buy: how long it waited in the queue on purpose. */
+  deferredMs?: number;
 }
 
 /**
@@ -759,7 +761,9 @@ export class Copier {
         latencyMs,
       };
     }
-    return this.placeBuy(signal, market, latencyMs);
+    // Marked, so its alert does not present the deliberate wait as copy delay
+    // ("Detected: 5665896ms after the block" for a 94-minute deferral, 10-24).
+    return { ...(await this.placeBuy(signal, market, latencyMs)), deferredMs: now - entry.queuedAt };
   }
 
   private queueDeferred(
