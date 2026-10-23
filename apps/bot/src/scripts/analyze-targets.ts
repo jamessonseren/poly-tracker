@@ -38,10 +38,14 @@
  *   npx tsx src/scripts/analyze-targets.ts 0xaaa --fee=0  (grades as before fees were modelled)
  *   npx tsx src/scripts/analyze-targets.ts 0xaaa --copy-slip --max-slip=99 --defer=900000
  *                                                         (measured copy price per entry + best slippage cap)
+ *   npx tsx src/scripts/analyze-targets.ts 0xaaa --copy-slip --max-slip=99 --defer=900000 --max-price=0.9 \
+ *     --scope=sports --fee=market --latency=1 --max-days-to-end=3
+ *                                                         (a live sports slot on polynode, as configured)
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
+import { loadClassifier } from './market-class.js';
 
 configureTimezone(DEFAULT_TIMEZONE, 'JST');
 
@@ -70,8 +74,23 @@ const DUST_SHARES = 1;
  * Taker fee rate charged on every simulated entry. 0.05 is the sports_fees_v3
  * and weather_fees schedule (esports matches included); NFL/CFB games are 0.03.
  * --fee=0 reproduces grades made before fees were modelled.
+ *
+ * --fee=market charges each market its own Gamma feeSchedule, as the paper
+ * ledger does (0 where feesEnabled is false) - a sports screen mixes 5% games,
+ * 3% NFL/CFB and fee-free markets. A market with no schedule read pays 5%.
  */
-const FEE_RATE = Number(flag('fee') ?? 0.05);
+const FEE_PER_MARKET = flag('fee') === 'market';
+const FEE_RATE = FEE_PER_MARKET ? 0.05 : Number(flag('fee') ?? 0.05);
+/**
+ * Mirrors a bot's COPY<N>_SCOPE: only fills on esports or sports markets are
+ * replayed (by slug, market-class.ts). Without it every fill counts, which
+ * grades a sports wallet's politics bets the sports bot would never copy.
+ */
+const SCOPE = flag('scope') as 'esports' | 'sports' | undefined;
+/** Mirrors COPY<N>_MAX_DAYS_TO_END: a market ending further out than this is skipped. 0 = off. */
+const MAX_DAYS_TO_END = Number(flag('max-days-to-end') ?? 0);
+/** Write every entry of every MIN_COPY_USD row (price, copy slip, kickoff, result) into the report. */
+const DUMP_ENTRIES = argv.includes('--dump-entries');
 /**
  * Measure each entry's real copy price instead of assuming SLIP_CENTS: the
  * first buy-equivalent taker trade on that outcome at least --latency seconds
@@ -79,6 +98,12 @@ const FEE_RATE = Number(flag('fee') ?? 0.05);
  * --slip-window seconds. Then sweep MAX_SLIPPAGE_CENTS for the cap that
  * maximises expected profit. Run with --max-slip=99 so deferred entries reach
  * the sweep rather than being cut at the default cap first.
+ *
+ * --latency per feed, calibrated 2026-10-23 on the bots' real fills of 10-19..23
+ * (model minus what they paid, same entries): polynode 1s (live slot 100,
+ * n=28: bias -0.04c, MAE 0.54c; its paper twins n=43: +0.18c), the chain feed
+ * 2s (esports n=39: +0.20c; thin weather books read best at 3s). The polynode
+ * race puts it 1.4s (median) ahead of the chain on the same fills.
  */
 const COPY_SLIP = argv.includes('--copy-slip');
 const LATENCY_S = Number(flag('latency') ?? 2);
@@ -107,7 +132,11 @@ const CLOB_API = 'https://clob.polymarket.com';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-async function getJson<T>(url: string, attempts = 5): Promise<T> {
+/**
+ * Eight tries, backing off to 20s: two screens running at once drew a burst of
+ * 429s on 2026-10-23 that outlasted five tries (~6s) and killed a 21-wallet run.
+ */
+async function getJson<T>(url: string, attempts = 8): Promise<T> {
   let last: unknown;
   for (let i = 1; i <= attempts; i++) {
     try {
@@ -121,7 +150,7 @@ async function getJson<T>(url: string, attempts = 5): Promise<T> {
     } catch (err) {
       last = err;
     }
-    if (i < attempts) await sleep(400 * 2 ** (i - 1) + Math.random() * 200);
+    if (i < attempts) await sleep(Math.min(20_000, 400 * 2 ** (i - 1)) + Math.random() * 200);
   }
   throw last instanceof Error ? last : new Error('request failed');
 }
@@ -218,6 +247,8 @@ interface Market {
   endMs: number;
   sportsMarketType: string;
   volume: number;
+  /** Taker fee rate from Gamma's feeSchedule, 0 when fees are off. Absent on rows cached before it was read. */
+  feeRate?: number;
 }
 
 interface Entry {
@@ -347,7 +378,8 @@ async function fetchMarkets(conditionIds: string[]): Promise<Map<string, Market>
 
   for (const id of conditionIds) {
     const hit = cacheRead<Market>(`market-${id}`);
-    if (hit) out.set(id, hit);
+    // Rows cached before the fee was read carry none; --fee=market refetches them.
+    if (hit && (!FEE_PER_MARKET || hit.feeRate !== undefined)) out.set(id, hit);
     else missing.push(id);
   }
   if (missing.length === 0) return out;
@@ -442,6 +474,8 @@ function toMarket(row: Record<string, unknown>): Market | null {
     endMs: row.endDate ? Date.parse(String(row.endDate)) : 0,
     sportsMarketType: String(row.sportsMarketType ?? ''),
     volume: Number(row.volumeNum ?? row.volume ?? 0),
+    // As polymarket.ts reads it for the paper ledger.
+    feeRate: row.feesEnabled === true ? Number((row.feeSchedule as { rate?: unknown } | undefined)?.rate ?? 0) || 0 : 0,
   };
 }
 
@@ -518,6 +552,8 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     const market = markets.get(fill.conditionId);
     const startMs = market?.gameStartMs ?? 0;
     if (PREGAME_ONLY && startMs > 0 && fill.at >= startMs) continue;
+    // A skip, not an entry: a later fill on the outcome is asked again.
+    if (MAX_DAYS_TO_END > 0 && market?.endMs && market.endMs - fill.at > MAX_DAYS_TO_END * 86_400_000) continue;
 
     if (entered.has(fill.tokenId)) continue;
     entered.add(fill.tokenId);
@@ -649,6 +685,8 @@ interface Graded {
   settle: number;
   /** Unix ms the position was actually closed out, for the equity curve. */
   closedAt: number;
+  /** Taker fee rate charged on this entry: the flat --fee, or its market's own with --fee=market. */
+  fee: number;
 }
 
 function gradedSet(entries: Entry[], markets: Map<string, Market>): Graded[] {
@@ -658,7 +696,7 @@ function gradedSet(entries: Entry[], markets: Map<string, Market>): Graded[] {
     if (!market?.resolved) continue;
     const settle = market.settle[entry.tokenId];
     if (settle === undefined) continue;
-    out.push({ entry, settle, closedAt: market.endMs || entry.at });
+    out.push({ entry, settle, closedAt: market.endMs || entry.at, fee: FEE_PER_MARKET ? (market.feeRate ?? FEE_RATE) : FEE_RATE });
   }
   return out;
 }
@@ -674,7 +712,7 @@ function gradedSet(entries: Entry[], markets: Map<string, Market>): Graded[] {
 function profit(g: Graded, slipCents: number): number {
   // A copier can never buy above $1, and the book thins out near the cap.
   const price = Math.min(0.995, g.entry.price + slipCents / 100);
-  return (g.settle / price) * (1 - FEE_RATE * (1 - price)) - 1;
+  return (g.settle / price) * (1 - g.fee * (1 - price)) - 1;
 }
 
 function mean(xs: number[]): number {
@@ -986,6 +1024,32 @@ interface CapRow {
  * kickoff-time price. An entry with nothing to measure takes the wallet's
  * median, so a quiet market is neither free nor excluded.
  */
+/**
+ * One line per entry. A screen's headline ROI on in-play longshots can be a
+ * few stale-price snipes a copier seconds late never gets; only the trades
+ * themselves show it.
+ */
+function dumpEntries(entries: Entry[], markets: Map<string, Market>): Record<string, unknown>[] {
+  return entries.map((e) => {
+    const m = markets.get(e.conditionId);
+    return {
+      tokenId: e.tokenId,
+      slug: e.slug,
+      outcome: e.outcome,
+      at: new Date(e.at).toISOString(),
+      kickoff: m?.gameStartMs ? new Date(m.gameStartMs).toISOString() : null,
+      inPlay: e.inPlay,
+      taker: e.taker,
+      price: e.signalPrice,
+      deferredPrice: e.deferAt ? e.price : null,
+      copySlip: e.copySlip ?? null,
+      usd: Math.round(e.committedUsd),
+      settle: m?.resolved ? (m.settle[e.tokenId] ?? null) : null,
+      fee: m?.feeRate ?? null,
+    };
+  });
+}
+
 function capSweep(entries: Entry[], markets: Map<string, Market>, spanDays: number): { rows: CapRow[]; slips: number[] } {
   const measuredOf = (taker: boolean) =>
     entries.filter((e) => !e.deferAt && e.taker === taker && typeof e.copySlip === 'number').map((e) => e.copySlip as number);
@@ -1016,7 +1080,7 @@ function capSweep(entries: Entry[], markets: Map<string, Market>, spanDays: numb
     const gs = gradedSet(filled, markets);
     const profits = gs.map((g) => {
       const cost = Math.min(0.995, Math.max(0.001, g.entry.signalPrice + slipOf(g.entry) / 100));
-      return (g.settle / cost) * (1 - FEE_RATE * (1 - cost)) - 1;
+      return (g.settle / cost) * (1 - g.fee * (1 - cost)) - 1;
     });
     const perMonth = (filled.length / spanDays) * 30.44;
     const roi = mean(profits);
@@ -1092,13 +1156,18 @@ async function main(): Promise<void> {
   console.log(`\nTarget analysis — ${wallets.length} wallets · last ${DAYS} days`);
   console.log(
     `bot model: $1 flat · hold to resolution · MAX_BUY_PRICE=${MAX_BUY_PRICE} · ` +
-      `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢ · taker fee ${FEE_RATE * 100}%` +
+      `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢ · ` +
+      (FEE_PER_MARKET ? 'taker fee per market' : `taker fee ${FEE_RATE * 100}%`) +
+      (SCOPE ? ` · scope ${SCOPE}` : '') +
+      (MAX_DAYS_TO_END > 0 ? ` · MAX_DAYS_TO_END=${MAX_DAYS_TO_END}` : '') +
+      (COPY_SLIP ? ` · copy latency ${LATENCY_S}s` : '') +
       (PREGAME_ONLY ? ' · PREGAME_ONLY' : '') +
       (DEFER_MS > 0 ? ` · defer to ${DEFER_MS / 60_000}m before kickoff (max slip ${MAX_SLIP_CENTS}¢)` : '') +
       '\n',
   );
 
   // ── 1. history ────────────────────────────────────────────────────────
+  const classifier = SCOPE ? await loadClassifier(CACHE_DIR) : null;
   const byWallet = new Map<string, { fills: Fill[]; truncated: boolean; spanDays: number }>();
   const conditionIds = new Set<string>();
 
@@ -1129,7 +1198,8 @@ async function main(): Promise<void> {
         at: t.timestamp * 1000,
         taker: takerKeys.has(`${t.transactionHash}|${t.asset}|${t.size}|${t.price}`),
       }))
-      .sort((a, b) => a.at - b.at);
+      .sort((a, b) => a.at - b.at)
+      .filter((f) => !classifier || classifier.classify(f.slug, f.eventSlug) === SCOPE);
 
     for (const f of fills) conditionIds.add(f.conditionId);
 
@@ -1162,6 +1232,10 @@ async function main(): Promise<void> {
     pregameOnly: PREGAME_ONLY,
     deferMs: DEFER_MS,
     maxSlipCents: MAX_SLIP_CENTS,
+    fee: FEE_PER_MARKET ? 'market' : FEE_RATE,
+    scope: SCOPE ?? 'all',
+    maxDaysToEnd: MAX_DAYS_TO_END,
+    latencyS: COPY_SLIP ? LATENCY_S : null,
     wallets: {},
   };
 
@@ -1365,6 +1439,10 @@ async function main(): Promise<void> {
       firstFillAt: data.fills[0]?.at ?? 0,
       lastFillAt: data.fills.at(-1)?.at ?? 0,
       defer: Object.fromEntries(deferStats),
+      // --dump-entries: every row's entries one by one, to audit what carries a result.
+      entries: DUMP_ENTRIES
+        ? Object.fromEntries(MIN_USD_GRID.map((m) => [m, dumpEntries(simulated.get(m) ?? [], markets)]))
+        : undefined,
     };
   }
 

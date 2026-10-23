@@ -3191,6 +3191,21 @@ console.log('\nCross-feed dedup');
   check('another wallet is a different fill', fillKey(TX, WALLET_A, TOKEN, 'BUY', 5338.97) !== fromChain);
 }
 
+// ── Screening: market class by slug ──────────────────────────────────────
+console.log('\nscreening market class');
+{
+  const { MarketClassifier, isEsportsSlug } = await import('./market-class.js');
+  // As loadClassifier builds it from Gamma's /sports, which lists esports titles too.
+  const c = new MarketClassifier(new Set(['nba', 'nfl', 'epl', 'atp', 'rlnrl']));
+  check('league-prefixed fixture is sports', c.classify('nba-lal-bos-2026-10-22') === 'sports');
+  check('event slug classifies when the market slug does not', c.classify('will-x-win', 'epl-ars-che-2026-10-25') === 'sports');
+  check('esports wins over sports', c.classify('cs2-navi-faze-2026-10-22', 'nba-x') === 'esports');
+  check('rugby league is not rocket league', c.classify('rlnrl-storm-broncos-2026-10-22') === 'sports');
+  check('rocket league is esports', isEsportsSlug('rl-g2-faze-2026-10-22'));
+  check('a futures slug without a league prefix is other', c.classify('2026-nba-champion') === 'other');
+  check('politics is other', c.classify('who-will-be-trumps-next-attorney-general') === 'other');
+}
+
 // ── Manual-exit holdings allocation ──────────────────────────────────────
 console.log('\nmanual-exit holdings sync');
 {

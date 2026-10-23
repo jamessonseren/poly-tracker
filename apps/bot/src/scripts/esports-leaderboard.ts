@@ -20,17 +20,20 @@
  *                          average pre-kickoff buy price, in cents, per outcome
  *                          (from its most recent --clv-fills fills)
  *
- * Only esports positions count toward those, matched by market slug, so a
- * wallet that also trades politics is graded on its esports.
+ * Only positions in the --category count toward those, matched by market slug
+ * (market-class.ts), so a wallet that also trades politics is graded on its
+ * esports - or, with --category=SPORTS, on its sports.
  *
  *   npx tsx src/scripts/esports-leaderboard.ts                       top 500 ESPORTS by 30d P&L
  *   npx tsx src/scripts/esports-leaderboard.ts --top=100 --days=30
+ *   npx tsx src/scripts/esports-leaderboard.ts --category=SPORTS --top=1000
  *   npx tsx src/scripts/esports-leaderboard.ts --out=../../docs/esports-top500.csv
  *
  * Every response is cached under .analyze-cache/lb, so a re-run resumes.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { type MarketClassifier, loadClassifier } from './market-class.js';
 
 const argv = process.argv.slice(2);
 const flag = (name: string): string | undefined => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -43,7 +46,11 @@ const MAX_POSITIONS = Number(flag('max-positions') ?? 1500);
 /** Most recent fills read per wallet for CLV. */
 const CLV_FILLS = Number(flag('clv-fills') ?? 1000);
 const CONCURRENCY = Number(flag('concurrency') ?? 6);
-const OUT = flag('out') ?? join(process.cwd(), '..', '..', 'docs', `esports-top${TOP}-${new Date().toISOString().slice(0, 10)}.csv`);
+/** The market class graded: esports, or sports for --category=SPORTS. */
+const KIND = CATEGORY === 'SPORTS' ? 'sports' : 'esports';
+const OUT =
+  flag('out') ??
+  join(process.cwd(), '..', '..', 'docs', `${KIND}-top${TOP}-${new Date().toISOString().slice(0, 10)}.csv`);
 const CACHE = join(process.cwd(), '.analyze-cache', 'lb');
 /** A cached response older than this is refetched (the leaderboard moves). */
 const CACHE_MS = 12 * 3_600_000;
@@ -52,17 +59,9 @@ const DATA = 'https://data-api.polymarket.com';
 const GAMMA = 'https://gamma-api.polymarket.com';
 const CLOB = 'https://clob.polymarket.com';
 
-/** Esports markets by slug prefix - one fetch per position would cost thousands of Gamma calls. */
-const ESPORTS_PREFIXES = [
-  'cs2-', 'csgo-', 'counter-strike', 'lol-', 'league-of-legends', 'dota2-', 'dota-', 'val-', 'valorant',
-  'r6-', 'rainbow-six', 'rl-', 'rocket-league', 'ow-', 'overwatch', 'cod-', 'call-of-duty', 'mlbb-',
-  'mobile-legends', 'hok-', 'honor-of-kings', 'kog-', 'sc2-', 'starcraft', 'pubg-', 'fortnite-', 'apex-',
-  'starladder', 'esl-', 'blast-', 'iem-', 'pgl-', 'lck-', 'lpl-', 'lec-', 'lcs-', 'msi-', 'worlds-',
-];
-const isEsports = (slug: string | undefined): boolean => {
-  const s = (slug ?? '').toLowerCase();
-  return ESPORTS_PREFIXES.some((p) => s.startsWith(p));
-};
+/** Category by slug prefix - one fetch per position would cost thousands of Gamma calls. */
+let classifier: MarketClassifier;
+const inCategory = (slug: string | undefined): boolean => classifier.classify(slug) === KIND;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -276,7 +275,7 @@ async function closingPrice(token: string, kickoffMs: number): Promise<number | 
 }
 
 async function clv(fills: Fill[], since: number): Promise<{ cents: number | null; n: number }> {
-  const buys = fills.filter((f) => f.side === 'BUY' && f.timestamp * 1000 >= since && isEsports(f.eventSlug || f.slug));
+  const buys = fills.filter((f) => f.side === 'BUY' && f.timestamp * 1000 >= since && inCategory(f.eventSlug || f.slug));
   await loadKickoffs([...new Set(buys.map((b) => b.conditionId))]);
   // Average pre-kickoff buy price per outcome, size-weighted.
   const byToken = new Map<string, { cost: number; shares: number; cond: string }>();
@@ -331,8 +330,8 @@ async function analyse(row: LbRow): Promise<Result> {
     settledUnredeemed(wallet, Math.floor(since / 1000)),
     recentFills(wallet),
   ]);
-  const es = positions.filter((p) => isEsports(p.eventSlug || p.slug));
-  const esOpen = unredeemed.filter((p) => isEsports(p.eventSlug || p.slug));
+  const es = positions.filter((p) => inCategory(p.eventSlug || p.slug));
+  const esOpen = unredeemed.filter((p) => inCategory(p.eventSlug || p.slug));
   // Every settled esports position, as (entry, settlement, won, held in full).
   const settled = [
     ...es.map((p) => ({ avg: p.avgPrice, cur: p.curPrice, won: p.realizedPnl > 0, held: heldToResolution(p) })),
@@ -368,6 +367,7 @@ const num = (v: number | null, d = 2): string => (v === null || !Number.isFinite
 
 async function main(): Promise<void> {
   mkdirSync(CACHE, { recursive: true });
+  classifier = await loadClassifier(CACHE);
   const rows = await leaderboard();
   console.log(`${CATEGORY} leaderboard: ${rows.length} wallets · metrics over ${DAYS} days`);
 
@@ -383,7 +383,7 @@ async function main(): Promise<void> {
 
   const header = [
     'rank', 'name', 'address', 'pnl_total', 'pnl_30d', 'pnl_7d', 'vol_30d', 'clv_cents', 'clv_n',
-    'esports_settled_positions', 'esports_share', 'win_rate', 'held_to_resolution', 'held_pct',
+    `${KIND}_settled_positions`, `${KIND}_share`, 'win_rate', 'held_to_resolution', 'held_pct',
     'resolution_win_rate', 'prediction_score', 'last_active', 'profile_url',
   ];
   const lines = [header.join(',')];
