@@ -189,6 +189,19 @@ export class Store {
       -- The same, per copied wallet. copy_source_book sums every tracked wallet
       -- on a token, so it cannot say whether THIS target sold out of an outcome
       -- another target still holds - which is the question a flip exit asks.
+      -- Buys waiting for the pre-kickoff window. Held only in memory until
+      -- 2026-10-23, so every restart dropped them: 333 of 600 deferred entries
+      -- across the bots were never bought or cancelled (slot 18: 273), and a
+      -- target that buys Worlds matches days ahead (whatyouknow) was never
+      -- copied at all.
+      CREATE TABLE IF NOT EXISTS copy_deferred (
+        bot        INTEGER NOT NULL,
+        defer_key  TEXT    NOT NULL,
+        entry      TEXT    NOT NULL,
+        ready_at   INTEGER NOT NULL,
+        PRIMARY KEY (bot, defer_key)
+      );
+
       CREATE TABLE IF NOT EXISTS copy_source_wallet_book (
         wallet     TEXT    NOT NULL,
         token_id   TEXT    NOT NULL,
@@ -619,8 +632,12 @@ export class Store {
    * Every BUY row carries its source wallet, and a settled outcome pays the
    * same price per share whichever target bought it, so each target's lots
    * are scored exactly even when several targets held the same outcome.
-   * Settlement is the only close a hold-to-resolution bot books; a manual or
-   * mirrored sell is not attributed here.
+   *
+   * A lot is closed when the bot's position on that outcome is - by ANY sell:
+   * settlement, a manual sale the holdings sync booked, or a flip exit - and is
+   * valued at the position's average exit price per share. Counting only
+   * settlement rows (until 2026-10-23) left manually sold positions showing as
+   * open in the dashboard's portfolio table, with their P&L missing.
    */
   targetBreakdown(
     bot: number,
@@ -632,14 +649,15 @@ export class Store {
         `SELECT b.source_wallet AS wallet,
                 COUNT(*) AS entries,
                 COALESCE(SUM(b.usd), 0) AS staked,
-                COALESCE(SUM(CASE WHEN s.price IS NOT NULL THEN 1 ELSE 0 END), 0) AS closed,
-                COALESCE(SUM(CASE WHEN s.price IS NOT NULL AND b.shares * s.price > b.usd THEN 1 ELSE 0 END), 0) AS wins,
-                COALESCE(SUM(CASE WHEN s.price IS NOT NULL THEN b.shares * s.price - b.usd ELSE 0 END), 0) AS realized,
-                COALESCE(SUM(CASE WHEN s.price IS NULL THEN 1 ELSE 0 END), 0) AS open
+                COALESCE(SUM(CASE WHEN s.closed = 1 THEN 1 ELSE 0 END), 0) AS closed,
+                COALESCE(SUM(CASE WHEN s.closed = 1 AND b.shares * s.price > b.usd THEN 1 ELSE 0 END), 0) AS wins,
+                COALESCE(SUM(CASE WHEN s.closed = 1 THEN b.shares * s.price - b.usd ELSE 0 END), 0) AS realized,
+                COALESCE(SUM(CASE WHEN s.closed = 1 THEN 0 ELSE 1 END), 0) AS open
            FROM copy_positions b
-           LEFT JOIN (SELECT token_id, MAX(fill_price) AS price FROM copy_positions
-                       WHERE bot = ? AND paper = ? AND side = 'SELL' AND status = 'filled' AND source_wallet = 'resolution'
-                       GROUP BY token_id) s ON s.token_id = b.token_id
+           LEFT JOIN (SELECT token_id,
+                             CASE WHEN buy_shares - sell_shares <= 1e-9 THEN 1 ELSE 0 END AS closed,
+                             CASE WHEN sell_shares > 0 THEN sell_usd / sell_shares ELSE 0 END AS price
+                        FROM copy_book WHERE bot = ? AND paper = ?) s ON s.token_id = b.token_id
           WHERE b.bot = ? AND b.paper = ? AND b.side = 'BUY' AND b.status = 'filled'
           GROUP BY b.source_wallet
           ORDER BY realized DESC`,
@@ -1379,6 +1397,26 @@ export class Store {
       | { shares: number }
       | undefined;
     return row?.shares ?? 0;
+  }
+
+  /** Persist one deferred entry (JSON), so a restart does not drop it. */
+  putDeferred(bot: number, key: string, entry: string, readyAt: number): void {
+    this.db
+      .prepare(
+        `INSERT INTO copy_deferred (bot, defer_key, entry, ready_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT(bot, defer_key) DO UPDATE SET entry = excluded.entry, ready_at = excluded.ready_at`,
+      )
+      .run(bot, key, entry, readyAt);
+  }
+
+  deleteDeferred(bot: number, key: string): void {
+    this.db.prepare('DELETE FROM copy_deferred WHERE bot = ? AND defer_key = ?').run(bot, key);
+  }
+
+  listDeferredRows(bot: number): Array<{ key: string; entry: string }> {
+    return this.db
+      .prepare('SELECT defer_key AS key, entry FROM copy_deferred WHERE bot = ? ORDER BY ready_at')
+      .all(bot) as Array<{ key: string; entry: string }>;
   }
 
   /** {@link applySourceFill} for one wallet's own holding. Returns it BEFORE this fill. */

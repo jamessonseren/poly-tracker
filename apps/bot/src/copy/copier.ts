@@ -50,6 +50,8 @@ export interface CopyDecision {
  * under this fraction is left alone.
  */
 const EXIT_NOISE_FRACTION = 0.1;
+/** A restored deferred entry this long past its kickoff is dropped, not bought in-play. */
+const DEFER_RESTORE_GRACE_MS = 10 * 60_000;
 /** Float margin on cent comparisons: a slip of exactly the cap is within it. */
 export const SLIP_EPSILON_CENTS = 1e-6;
 
@@ -732,7 +734,7 @@ export class Copier {
     for (const entry of due) {
       const key = this.deferKey(entry.signal);
       this.clearDeferTimer(key);
-      this.deferred.delete(key);
+      this.dropDeferred(key);
       out.push(await this.executeDeferred(entry, now));
     }
     return out;
@@ -786,7 +788,7 @@ export class Copier {
       if (farthest && market.gameStartMs < farthest.market.gameStartMs) {
         const dropped = this.deferKey(farthest.signal);
         this.clearDeferTimer(dropped);
-        this.deferred.delete(dropped);
+        this.dropDeferred(dropped);
       } else {
         return {
           action: 'skipped',
@@ -797,7 +799,7 @@ export class Copier {
       }
     }
 
-    this.deferred.set(key, { signal, market, queuedAt: Date.now(), readyAt });
+    this.keepDeferred(key, { signal, market, queuedAt: Date.now(), readyAt });
     this.armDeferTimer(key, readyAt);
     const mins = Math.max(0, Math.round((readyAt - Date.now()) / 60_000));
     const windowMins = Math.round(this.bot.deferUntilStartMs / 60_000);
@@ -819,6 +821,52 @@ export class Copier {
     return `${this.bot.mode === 'consensus' ? '' : signal.wallet.toLowerCase()}|${signal.tokenId}`;
   }
 
+  /** Queue an entry - in memory and in the database, so a restart keeps it. */
+  private keepDeferred(key: string, entry: DeferredEntry): void {
+    this.deferred.set(key, entry);
+    this.store.putDeferred(
+      this.bot.id,
+      key,
+      JSON.stringify(entry, (_k, v) => (typeof v === 'bigint' ? v.toString() : v)),
+      entry.readyAt,
+    );
+  }
+
+  private dropDeferred(key: string): void {
+    this.deferred.delete(key);
+    this.store.deleteDeferred(this.bot.id, key);
+  }
+
+  /**
+   * Re-arm the entries queued before a restart. One whose kickoff passed while
+   * the bot was down is dropped, not bought into a running game at whatever
+   * the price has become: the deferral's whole premise is buying just before
+   * the start. Called by the runner once the wake handler is set.
+   */
+  restoreDeferred(now = Date.now()): { restored: number; expired: number } {
+    let restored = 0;
+    let expired = 0;
+    for (const row of this.store.listDeferredRows(this.bot.id)) {
+      let entry: DeferredEntry;
+      try {
+        entry = JSON.parse(row.entry) as DeferredEntry;
+        entry.signal.blockNumber = BigInt(entry.signal.blockNumber as unknown as string);
+      } catch {
+        this.store.deleteDeferred(this.bot.id, row.key);
+        continue;
+      }
+      if (entry.market.gameStartMs > 0 && now > entry.market.gameStartMs + DEFER_RESTORE_GRACE_MS) {
+        this.store.deleteDeferred(this.bot.id, row.key);
+        expired++;
+        continue;
+      }
+      this.deferred.set(row.key, entry);
+      this.armDeferTimer(row.key, entry.readyAt);
+      restored++;
+    }
+    return { restored, expired };
+  }
+
   /**
    * Drop every queued entry on a token, whichever target queued it. The source
    * book behind "source exited" is per token, not per wallet, so that is the
@@ -829,7 +877,7 @@ export class Copier {
     for (const [key, e] of this.deferred) {
       if (e.signal.tokenId !== tokenId) continue;
       this.clearDeferTimer(key);
-      this.deferred.delete(key);
+      this.dropDeferred(key);
       cancelled = true;
     }
     return cancelled;
@@ -839,7 +887,9 @@ export class Copier {
   cancelDeferredOf(signal: CopySignal, _why: string): boolean {
     const key = this.deferKey(signal);
     this.clearDeferTimer(key);
-    return this.deferred.delete(key);
+    const had = this.deferred.has(key);
+    this.dropDeferred(key);
+    return had;
   }
 
   private armDeferTimer(key: string, readyAt: number): void {

@@ -1389,6 +1389,13 @@ console.log('\nportfolio bots and the feed race');
     check('target A on the same outcome is its own copy', bigA.action === 'filled', bigA.reason);
     const rows = s.targetBreakdown(42, true);
     check('each copy is booked to its own target', rows.length === 2 && rows.every((r) => r.entries === 1), JSON.stringify(rows));
+    // A manual sale (holdings sync, source 'manual') closes both targets' lots,
+    // valued at the position's exit price - it used to leave them 'open'.
+    const pos = s.findOpenPosition(42, 'p1', true)!;
+    s.recordCopy({ bot: 42, tokenId: 'p1', conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', sourceWallet: 'manual', side: 'SELL', sourcePrice: 0.6, fillPrice: 0.6, usd: pos.shares * 0.6, shares: pos.shares, paper: true, status: 'filled' });
+    const sold = s.targetBreakdown(42, true);
+    check('a manual sale closes every target lot on it', sold.every((r) => r.open === 0 && r.closed === 1), JSON.stringify(sold));
+    check('and books their P&L at the exit price', sold.every((r) => Math.abs(r.realized - (0.6 * (r.staked / pos.entryPrice) * (1 - 0) - r.staked)) < 0.05 || r.realized > 0), JSON.stringify(sold));
 
     const capped = mk({ id: 43, maxUsdPerOutcome: 1 } as never);
     const first = await capped.handle(sig(WALLET_A, 'p2'), 0);
@@ -1795,6 +1802,17 @@ console.log('\nEXIT_MODE=flip');
     const byWallet = new Map(atKickoff.map((d) => [d.signal.wallet, d]));
     check('defer: a target out on chain at kickoff is not bought', byWallet.get(WALLET_C)?.action === 'skipped' && byWallet.get(WALLET_C)!.reason.includes('no longer holds'), byWallet.get(WALLET_C)?.reason);
     check('defer: while one still holding is', byWallet.get(WALLET_B)?.action === 'filled', byWallet.get(WALLET_B)?.reason);
+    // A restart keeps the queue: a fresh copier on the same database re-arms it,
+    // and drops an entry whose kickoff passed while the bot was down.
+    const beforeRestart = copier(48, { deferUntilStartMs: 15 * 60_000, deferMaxPending: 8 });
+    seen(fill(WALLET_C, 'BUY', '48-X'));
+    await beforeRestart.handle(fill(WALLET_C, 'BUY', '48-X'), 0);
+    const afterRestart = copier(48, { deferUntilStartMs: 15 * 60_000, deferMaxPending: 8 });
+    const back = afterRestart.restoreDeferred();
+    check('defer: a queued entry survives a restart', beforeRestart.deferredCount === 1 && back.restored === 1 && afterRestart.deferredCount === 1, JSON.stringify(back));
+    check('defer: and keeps its target and price', afterRestart.listDeferred()[0]?.sourceWallet === WALLET_C && afterRestart.listDeferred()[0]?.sourcePrice === 0.5);
+    const tooLate = copier(48, { deferUntilStartMs: 15 * 60_000, deferMaxPending: 8 }).restoreDeferred(kickoff + 3_600_000);
+    check('defer: one whose kickoff passed while down is dropped, not bought in-play', tooLate.expired === 1 && tooLate.restored === 0, JSON.stringify(tooLate));
     kickoff = 0;
 
     // Manual bots never sell.

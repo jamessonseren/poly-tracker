@@ -320,6 +320,10 @@ export class CopyRunner {
         ),
       };
       runtime.copier.setWakeHandler(() => this.enqueueDeferredFlush(runtime));
+      const { restored, expired } = runtime.copier.restoreDeferred();
+      if (restored + expired > 0) {
+        log.info(`[${bot.label}] deferred entries restored: ${restored}${expired ? ` · ${expired} dropped (kickoff passed while down)` : ''}`);
+      }
       return runtime;
     });
 
