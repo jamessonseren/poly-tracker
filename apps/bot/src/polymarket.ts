@@ -283,7 +283,12 @@ export async function fetchResolution(tokenId: string): Promise<Resolution | nul
   // defaults to OPEN markets and returns zero rows for a settled one, so
   // without it every resolved position looks unresolved forever and the paper
   // run never books a result.
-  const params = new URLSearchParams({ clob_token_ids: tokenId, closed: 'true' });
+  //
+  // `_` busts the CDN cache, as for /trades: each token is its own URL, and on
+  // 2026-10-23 a market's losing token read resolved (fresh copy) while the
+  // winner's URL still served the pre-resolution one - slot 100's +$2.52 win
+  // settled a sweep (5 min) after the losers on the same market.
+  const params = new URLSearchParams({ clob_token_ids: tokenId, closed: 'true', _: cacheBucket() });
   const rows = await getJson<GammaMarket[]>(`${GAMMA_API}/markets?${params.toString()}`);
   const market = Array.isArray(rows) ? rows[0] : undefined;
   if (!market) return null; // still trading, or unknown

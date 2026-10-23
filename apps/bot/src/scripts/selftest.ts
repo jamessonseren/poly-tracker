@@ -16,7 +16,7 @@ import { shouldCopyNotify } from '../copy-notify.js';
 import { type Config, gatesFor, isLiveSlot, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
-import { takerFee } from '../polymarket.js';
+import { fetchResolution, takerFee } from '../polymarket.js';
 import { Store } from '../store.js';
 import {
   configureTimezone,
@@ -1619,6 +1619,32 @@ console.log('\ndashboard push serialisation');
     await Promise.all([first, routine, forced, forcedAgain]);
     check('pushes never overlap', peak === 1, `peak ${peak}`);
     check('a forced push asked for mid-flight still goes out, once', sent === 2, `sent ${sent}`);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+// ── 1a-v4. Resolution lookups bypass the CDN cache ──────────────────────
+//
+// 2026-10-23: a market's loser read resolved while the winner's URL still
+// served a cached pre-resolution copy, so the win settled a sweep late.
+
+console.log('\nresolution lookup');
+{
+  const realFetch = globalThis.fetch;
+  const seen: string[] = [];
+  let uma = 'resolved';
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    seen.push(url);
+    return new Response(JSON.stringify([{ closed: true, umaResolutionStatus: uma, question: 'q', outcomes: '["Team Liquid","GamerLegion"]', outcomePrices: '["0","1"]', clobTokenIds: '["T1","T2"]' }]));
+  }) as typeof fetch;
+  try {
+    const won = await fetchResolution('T2');
+    check('a resolved winner reads 1', won?.price === 1 && won.outcome === 'GamerLegion', JSON.stringify(won));
+    check('the lookup asks for closed markets and busts the cache', /closed=true/.test(seen[0] ?? '') && /[?&]_=\d+/.test(seen[0] ?? ''), seen[0]);
+    uma = 'proposed';
+    check('closed but not yet resolved by UMA is not settled', (await fetchResolution('T1')) === null);
   } finally {
     globalThis.fetch = realFetch;
   }
