@@ -12,7 +12,9 @@
     "@electric-sql/pglite": "^0.5.11",
     "@neondatabase/serverless": "^0.10.4",
     "@types/pg": "^8.23.1",
+    "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.9",
+    "jose": "^6.2.13",
     "next": "^15.1.6",
     "pg": "^8.23.1",
     "react": "^19.0.0",
@@ -20,6 +22,7 @@
     "web-push": "^3.6.7"
   },
   "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.10.2",
     "@types/react": "^19.0.7",
     "@types/react-dom": "^19.0.3",

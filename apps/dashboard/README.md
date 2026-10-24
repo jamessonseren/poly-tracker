@@ -19,6 +19,26 @@ Ingest is idempotent: bot state is replaced, the daily series and trades are
 upserted by key. A retry after a network failure changes nothing, and a late
 settlement repairs the day it belongs to.
 
+## Login (Telegram OTP)
+
+There is no registration page. Sign-in is username + password, then an
+**8-letter code** sent to Telegram (includes IP and device). Sessions last
+**36 hours** (`AUTH_SESSION_HOURS`).
+
+Seed user (created on first auth use): `rio` / `rio123!@#`
+
+Set in `apps/dashboard/.env` (copy Telegram lines from the bot `.env`):
+
+```
+TELEGRAM_BOT_TOKEN=…
+TELEGRAM_CHAT_ID=…          # fallback
+TELEGRAM_ADMIN_IDS=123456   # preferred — OTP is DMed here
+SESSION_SECRET=<long random>
+```
+
+`/api/ingest` stays open for the bot (bearer `DASHBOARD_SECRET`). Everything
+else requires a session cookie.
+
 ## Local (this PC)
 
 The bot keeps its trading ledger in **SQLite** (`apps/bot/data/poly-bot.db`).
@@ -28,11 +48,20 @@ Postgres files under `apps/dashboard/data/`).
 
 ```bash
 cd apps/dashboard
-cp .env.example .env   # already set to DATABASE_URL=pglite:./data/dashboard
+cp .env.example .env   # DATABASE_URL=pglite:./data/dashboard
 # set DASHBOARD_SECRET to match apps/bot/.env
 npm install
-npm run dev            # http://localhost:3500
+npm run build
 ```
+
+Run under PM2 from the repo root (same as the bot):
+
+```bash
+npx pm2 start ecosystem.config.cjs --only poly-dashboard
+npx pm2 save
+```
+
+Or `npm run dev` for a one-off Next.js process. UI: http://localhost:3500
 
 Point the bot at it (`apps/bot/.env`):
 
@@ -41,7 +70,8 @@ DASHBOARD_URL=http://localhost:3500
 DASHBOARD_SECRET=<same secret>
 ```
 
-Then rebuild/restart `poly-bot`. The first snapshot creates tables and fills them.
+Then `npx pm2 restart poly-bot`. The first snapshot creates tables and fills them.
+After dashboard code changes: `npm run build` in `apps/dashboard`, then `npx pm2 restart poly-dashboard`.
 
 To use a normal Postgres URL instead: `DATABASE_URL=postgresql://…` (driver
 `pg`). Neon URLs (`*.neon.tech`) still use the Neon HTTP driver for Vercel.
