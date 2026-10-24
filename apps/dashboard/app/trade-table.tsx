@@ -67,11 +67,23 @@ export function TradeTable({
                 <td className="n faint">{feeText(t)}</td>
                 <td>
                   <span className={`pill ${status.className}`}>{status.label}</span>
-                  {(t.status === 'failed' || t.status === 'unconfirmed') && t.detail && (
-                    <div className="trade-detail" title={t.detail}>
-                      {shortReason(t.detail)}
-                    </div>
-                  )}
+                  {(t.status === 'failed' || t.status === 'unconfirmed') && t.detail && (() => {
+                    const r = failureReason(t.detail);
+                    return (
+                      <>
+                        <div className="trade-reason">
+                          <span className={`pill reason ${r.kind}`} title={t.detail}>
+                            {r.label}
+                          </span>
+                        </div>
+                        {r.specifics && (
+                          <div className="trade-detail" title={t.detail}>
+                            {r.specifics}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </td>
               </tr>
             );
@@ -116,7 +128,33 @@ function tradeStatus(t: Trade): { label: string; className: string } {
   return { label: t.status, className: t.status };
 }
 
-/** Compact label under the status pill; full text stays on hover. */
+/**
+ * Why a buy failed, as a badge - and the one fact that explains it, under it.
+ * The bot appends "· limit X vs their Y (capped by MAX_BUY_PRICE Z)" to a
+ * no-fill, so the badge can tell a price-cap miss from a price that ran away
+ * (2026-10-24: Donstu at 89.98c against the 90c cap read only "no fill").
+ */
+function failureReason(detail: string): { label: string; kind: 'price' | 'money' | 'pending' | 'other'; specifics: string } {
+  const d = detail.toLowerCase();
+  const limit = detail.match(/limit [\d.]+¢ vs their [\d.]+¢/)?.[0] ?? '';
+  const noFill =
+    d.includes('matched nothing') || d.includes('not filled') || d.includes('unmatched') || d.includes('no orders found to match');
+  if (noFill && d.includes('capped by max_buy_price')) return { label: 'no fill · max-buy cap', kind: 'price', specifics: limit };
+  if (noFill) {
+    // Rows from before the limit note (2026-10-24) say only how it ended.
+    const how = d.includes('expired') ? 'delayed order expired unmatched' : d.includes('no orders found') ? 'no asks at our limit' : '';
+    return { label: limit ? 'no fill · price moved' : 'no fill', kind: 'price', specifics: limit || how };
+  }
+  if (d.includes('never confirmed')) return { label: 'never confirmed', kind: 'other', specifics: 'expired from the 24h check' };
+  if (d.includes('got no answer')) return { label: 'no answer', kind: 'money', specifics: 'order POST timed out' };
+  if (d.includes('not enough balance') || d.includes('allowance')) return { label: 'low balance', kind: 'money', specifics: limit };
+  if (d.includes('delayed') && !d.includes('expired')) return { label: 'confirming', kind: 'pending', specifics: 'delayed in-play order' };
+  if (/status [45]\d\d/.test(d) || d.includes('rejected') || d.includes('error'))
+    return { label: 'exchange error', kind: 'money', specifics: shortReason(detail) };
+  return { label: shortReason(detail), kind: 'other', specifics: limit };
+}
+
+/** Compact text for a reason the badge does not name. */
 function shortReason(detail: string): string {
   const d = detail.toLowerCase();
   if (d.includes('unconfirmed') || d.includes('could not be read back')) return 'unconfirmed';

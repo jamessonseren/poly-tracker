@@ -28,7 +28,7 @@ import {
   startOfDayMs,
 } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
-import { Copier, floorToTick, planEntry } from '../copy/copier.js';
+import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
 import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
@@ -464,6 +464,10 @@ console.log('\nOn-chain signal decoding');
   check('timing shows processing and time since block', decisionTiming(timed, 200) === '200ms after detection · 0.6s after block', decisionTiming(timed, 200));
   check('timing without a block time shows processing only', decisionTiming({ ...timed, blockTimeMs: undefined }, 5) === '5ms after detection');
   check('durations read as people do', formatDuration(840) === '840ms' && formatDuration(1_234) === '1.2s' && formatDuration(14 * 60_000) === '14m' && formatDuration(5_665_896) === '1h 34m');
+  // A failed buy says why its limit was where it was (2026-10-24, Donstu at 89.98c).
+  const capBot = testBot({ maxBuyPrice: 0.9, maxSlippageCents: 5 });
+  check('limit note: names the max-buy cap when it set the limit', limitNote(capBot, WALLET_A, 0.9, 0.8998).includes('capped by MAX_BUY_PRICE 90.0¢'), limitNote(capBot, WALLET_A, 0.9, 0.8998));
+  check('limit note: otherwise the slippage allowance', limitNote(capBot, WALLET_A, 0.55, 0.5).includes('+5¢ slippage allowance'), limitNote(capBot, WALLET_A, 0.55, 0.5));
 
   // The maker/taker role has to reach the copier, not be consumed here: it is
   // what TAKER_ONLY gates on, and the two are not the same trade to copy.

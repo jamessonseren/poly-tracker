@@ -10,7 +10,7 @@ import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
 import { checkTradingAllowed, OrderPlacer, prefetchBook, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
-import { Copier, type CopyDecision, type MarketMeta } from './copier.js';
+import { Copier, limitNote, type CopyDecision, type MarketMeta } from './copier.js';
 import { CollateralReader } from './collateral.js';
 import { OutcomeBalances } from './ctf.js';
 import {
@@ -445,7 +445,9 @@ export class CopyRunner {
       return;
     }
 
-    const released = this.store.failUnconfirmed(row.id, outcome.detail);
+    const botCfg = bot?.cfg;
+    const note = botCfg ? limitNote(botCfg, row.sourceWallet, row.fillPrice, row.sourcePrice) : '';
+    const released = this.store.failUnconfirmed(row.id, outcome.detail + note);
     if (released) {
       this.store.releaseEntry(released.bot, released.tokenId, released.paper, released.sourceWallet);
       this.store.releaseEntry(released.bot, released.tokenId, released.paper, '');
@@ -1225,7 +1227,11 @@ export class CopyRunner {
         detail = 'order not confirmed on the exchange and the account bought nothing on it - the delayed order expired unmatched';
       }
 
-      const released = this.store.failUnconfirmed(row.id, detail);
+      const cfgOf = this.find(row.bot)?.cfg;
+      const released = this.store.failUnconfirmed(
+        row.id,
+        detail + (cfgOf ? limitNote(cfgOf, row.sourceWallet, row.fillPrice, row.sourcePrice) : ''),
+      );
       if (released) {
         // Release exactly the claim this order made: the target's own, or the
         // bot-wide '' claim of a consensus bot. Releasing both is harmless -

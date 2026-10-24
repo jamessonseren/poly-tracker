@@ -1186,7 +1186,7 @@ export class Copier {
         paper: false,
         status: pending ? 'unconfirmed' : 'failed',
         orderId: result.orderId,
-        detail: result.detail,
+        detail: pending ? result.detail : result.detail + limitNote(this.bot, signal.wallet, result.capPrice ?? maxPrice, signal.price),
       });
       if (result.pending) {
         return { action: 'pending', reason: result.detail, signal, usd: spend, orderId: result.orderId, latencyMs: Date.now() - signal.seenAt };
@@ -1244,4 +1244,20 @@ export class Copier {
 
 function cents(price: number): string {
   return `${(price * 100).toFixed(1)}¢`;
+}
+
+/**
+ * Why a buy that found no fill had the limit it had - appended to its detail,
+ * which the dashboard reads for the failure's badge. A failed delayed order
+ * said only "expired unmatched" (2026-10-24, Donstu at 89.98c: the limit was
+ * the 90c MAX_BUY_PRICE, 0.02c of room, and the in-play price moved past it).
+ */
+export function limitNote(bot: CopyBotConfig, wallet: string, limit: number, theirPrice: number): string {
+  if (!(limit > 0)) return '';
+  const g = gatesFor(bot, wallet);
+  const capped = Math.abs(limit - g.maxBuyPrice) < 1e-6 && theirPrice + g.maxSlippageCents / 100 > g.maxBuyPrice + 1e-9;
+  return (
+    ` · limit ${cents(limit)} vs their ${cents(theirPrice)}` +
+    (capped ? ` (capped by MAX_BUY_PRICE ${cents(g.maxBuyPrice)})` : ` (+${g.maxSlippageCents}¢ slippage allowance)`)
+  );
 }

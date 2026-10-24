@@ -66,3 +66,13 @@ wallet can be re-screened later with the same gates.
 
 Both wallets were removed from `TARGET_WALLETS`, `WALLET_ALIASES` and (f3ce) `ALERT_MUTED_WALLETS`. Slots 6 and 11 were
 cleaned with `slot-admin clean` and are free for the esports block.
+
+## Reassigned 2026-10-24 (9th generation: the 10-20 watch list, re-graded)
+
+Slots 6 and 11, cleaned on 2026-10-23, hold the two watch-list wallets of `esports-top500-2026-10-20-report.md`,
+re-graded with `analyze-targets --copy-slip --max-slip=99 --defer=900000` on fresh history to 10-24. Both paper.
+
+| Slot | Label | Wallet | Settings | Grade at add |
+|---|---|---|---|---|
+| 6 | 9th-cs2-maaarek-3e0b | `0x3e0ba8c4853c66a049cb548932d3aac3fe84253c` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 5 | +13.1% (95% −1…+29), ~500 copies/mo, 99% pre-match, 16 days of history |
+| 11 | 9th-cs2lol-anon-4468 | `0x446884aa55e3dcf7123d9a3d6243c4e34b70b165` | MIN_COPY_USD 250, MAX_SLIPPAGE_CENTS 5 | +13.3% (95% −6…+31) at 6c, 5c keeps 93%; ~210/mo; 14% NHL; 20 days of history |

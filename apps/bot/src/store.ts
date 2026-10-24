@@ -796,12 +796,16 @@ export class Store {
   }
 
   /** The unconfirmed row an exchange order was booked as, if it still is. */
-  findUnconfirmedByOrder(orderId: string): { id: number; bot: number; tokenId: string; fillPrice: number; usd: number } | undefined {
+  findUnconfirmedByOrder(
+    orderId: string,
+  ): { id: number; bot: number; tokenId: string; fillPrice: number; sourcePrice: number; sourceWallet: string; usd: number } | undefined {
     return this.db
       .prepare(
-        "SELECT id, bot, token_id AS tokenId, fill_price AS fillPrice, usd FROM copy_positions WHERE order_id = ? AND status = 'unconfirmed' LIMIT 1",
+        "SELECT id, bot, token_id AS tokenId, fill_price AS fillPrice, source_price AS sourcePrice, source_wallet AS sourceWallet, usd FROM copy_positions WHERE order_id = ? AND status = 'unconfirmed' LIMIT 1",
       )
-      .get(orderId) as { id: number; bot: number; tokenId: string; fillPrice: number; usd: number } | undefined;
+      .get(orderId) as
+      | { id: number; bot: number; tokenId: string; fillPrice: number; sourcePrice: number; sourceWallet: string; usd: number }
+      | undefined;
   }
 
   /**
