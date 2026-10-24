@@ -3,6 +3,17 @@
 Polymarket wallet tracker, copy-trading bot (`apps/bot`) and its dashboard (`apps/dashboard`).
 Follow these rules in every change. If a request conflicts with them, say so before building.
 
+## Git workflow (mandatory)
+
+This repo is a **single-branch** project. Agents (Claude, Cursor, Codex, etc.) must not invent branches.
+
+- **Always work on `main`.** Check with `git branch --show-current` before editing. If you are on another branch, switch to `main` first (`git checkout main`) and bring any commits with you (`git merge --ff-only <branch>` or cherry-pick), then delete the extra branch.
+- **Never create a new branch** (`git checkout -b`, `git switch -c`, GitHub "create branch", PR-from-fork flows, etc.) unless the user explicitly asks for a named branch in that message.
+- **Never open a pull request** unless the user asks. Prefer committing (when asked) and pushing **`main`** directly.
+- **Never leave the user on a feature branch** after a session. End on `main`, with extras deleted locally (`git branch -d <name>`). Delete remote extras only if they exist and the user wants them gone (`git push origin --delete <name>`).
+- **Push only when asked.** When they say "push" / "push to main", push `origin main` — not some other branch.
+- Why this exists: on 2026-10-23 an agent created `sports-screen-2026-10-23` for a screening task without being asked; work sat off `main` and looked like a "git issue". Do not repeat that.
+
 ## Bot slots
 
 Copy bots are configured as `COPY<N>_*` in `apps/bot/.env`, slots 1–110 (`MAX_COPY_BOTS`).
