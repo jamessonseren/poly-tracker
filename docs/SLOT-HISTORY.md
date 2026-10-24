@@ -76,3 +76,24 @@ re-graded with `analyze-targets --copy-slip --max-slip=99 --defer=900000` on fre
 |---|---|---|---|---|
 | 6 | 9th-cs2-maaarek-3e0b | `0x3e0ba8c4853c66a049cb548932d3aac3fe84253c` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 5 | +13.1% (95% −1…+29), ~500 copies/mo, 99% pre-match, 16 days of history |
 | 11 | 9th-cs2lol-anon-4468 | `0x446884aa55e3dcf7123d9a3d6243c4e34b70b165` | MIN_COPY_USD 250, MAX_SLIPPAGE_CENTS 5 | +13.3% (95% −6…+31) at 6c, 5c keeps 93%; ~210/mo; 14% NHL; 20 days of history |
+
+## Retired 2026-10-24 (weather review)
+
+Results are as booked by the bot: paper, $1 a copy, net of the taker fee. Both ran as slots 21 / 23 until the
+2026-10-21 renumbering.
+
+| Slot | Label | Mode | Wallet | Settings | Active | Positions (closed) | Wins | Staked | Realised P&L | ROI | Why retired |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 51 | wx1-badatmath-a959 | paper | `0x8fbd7cf5f806f563080864694415829f7229a959` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 4, MAX_BUY_PRICE 0.9, DEFER 0 | 2026-10-19 → 10-24 | 0 | — | — | $0.00 | — | Never copied a trade: the wallet's last trade was 2026-10-14, before the bot started |
+| 53 | wx1-outofmemory-ed25 | paper | `0x5bae7577f470244ce8e678d20693eee2b8ffed25` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 2, MAX_BUY_PRICE 0.9, DEFER 0 | 2026-10-19 → 10-24 | 378 (322) | 170 | $322 | **−$25.99** | −8.1% | Negative every day of the run. The wallet itself lost about $3.7k over 10-19..10-24 (daily −5% to −12% of volume), so the copy only mirrored its bad week. 56 open positions were dropped unsettled when the slot was cleaned |
+
+Both wallets were removed from `TARGET_WALLETS` and `WALLET_ALIASES` (neither was in `ALERT_MUTED_WALLETS`). Slots 51 and
+53 were cleaned with `slot-admin clean` and are free for the weather block.
+
+**Slot 52 (wx1-bilberry-b91a, `0xbf13934a1fec7d3211fc15c138d84ac2a691b91a`) is paused, not retired:** `COPY52_ENABLED=false`
+until it is re-graded. Its book stays, and its open positions keep settling. At the pause: 445 entries (271 closed),
+−$11.40, −4.2%, while the wallet made about +$8.3k that week. The wallet trades out of positions (sells were 51% of its
+volume over 10-21..10-24, 102 of 429 tokens sold before settlement) and makes markets (about 45% of its dollars were maker
+fills), so copying its buys and holding them to settlement does not capture its edge. By entry price, the copies lost on
+tickets under 30¢ (−23% at 10–30¢, −100% under 10¢) and made money at 30–90¢ (+5%, +11%). Re-grade ideas: a minimum
+entry price, or mirrored exits, each as its own paper slot.
