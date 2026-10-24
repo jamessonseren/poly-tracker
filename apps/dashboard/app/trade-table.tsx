@@ -9,11 +9,14 @@ export function TradeTable({
   trades,
   showBot,
   botId,
+  sourceName,
 }: {
   trades: Awaited<ReturnType<typeof getTrades>>;
   showBot: boolean;
   /** When set, only rows for this bot slot are shown (defence in depth). */
   botId?: number;
+  /** Names a row's source wallet; set, the table gets a Source column (portfolio bots). */
+  sourceName?: (wallet: string) => string;
 }) {
   const rows = botId === undefined ? trades : trades.filter((t) => t.bot === botId);
   if (rows.length === 0) return <div className="empty">No trades recorded yet.</div>;
@@ -33,6 +36,7 @@ export function TradeTable({
               Fee
             </th>
             <th>Status</th>
+            {sourceName && <th>Source</th>}
           </tr>
         </thead>
         <tbody>
@@ -85,6 +89,11 @@ export function TradeTable({
                     );
                   })()}
                 </td>
+                {sourceName && (
+                  <td className="source" title={t.source_wallet}>
+                    {sourceName(t.source_wallet)}
+                  </td>
+                )}
               </tr>
             );
           })}

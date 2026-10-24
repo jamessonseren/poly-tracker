@@ -68,6 +68,8 @@ export interface DashboardBot {
     unrealized: number;
     /** Unix ms kickoff; 0 / omitted when unknown. */
     gameStartMs?: number;
+    /** The targets whose buys this position holds (lowercase wallets) - a portfolio bot's Source column. */
+    sources?: string[];
   }>;
   /**
    * Buys waiting for the pre-kickoff window (DEFER_UNTIL_START_MS).
@@ -216,6 +218,7 @@ export class DashboardReporter {
       const snap = await this.runner.snapshot(bot);
       const positions = await bot.ledger.positions();
       const kickoffs = await mapLimit(positions, 8, async (p) => this.runner.gameStartMs(p.tokenId));
+      const sources = this.store.positionSources(bot.cfg.id, bot.cfg.paper);
 
       const buckets = new Map<string, { realized: number; entries: number; spent: number }>();
       for (const row of this.store.activitySince(bot.cfg.id, bot.cfg.paper, since)) {
@@ -260,6 +263,7 @@ export class DashboardReporter {
           mark: p.mark,
           unrealized: p.unrealized,
           gameStartMs: kickoffs[i] ?? 0,
+          sources: sources.get(p.tokenId) ?? [],
         })),
         deferred: bot.copier.listDeferred(),
         targets: portfolioTargets(this.cfg, bot.cfg, this.store.targetBreakdown(bot.cfg.id, bot.cfg.paper)),

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ago, compactUsd, shortAddress, tone } from '@/lib/format';
 import { futureNewsUrl, getTargetStats, type PeriodPnl, type TargetStats } from '@/lib/target';
 import { CopyAddress } from './copy-address';
+import { TargetSlider } from './target-slider';
 
 /** Sunday first, as future.news lays its calendar out. */
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -22,23 +23,25 @@ function shiftMonth(month: string, by: number): string {
  */
 export async function TargetInfo({
   wallets,
+  names,
   month,
   monthHref,
 }: {
   wallets: string[];
+  /** Alias per wallet, same order - the slider's tab labels. */
+  names?: string[];
   month: string;
   /** The current page's URL with `tm` set to the given month. */
   monthHref: (month: string) => string;
 }) {
   if (wallets.length === 0) return null;
   const stats = await Promise.all(wallets.map((w) => getTargetStats(w).catch(() => null)));
-  return (
-    <>
-      {wallets.map((w, i) => (
-        <TargetCard key={w} address={w} s={stats[i] ?? null} month={month} monthHref={monthHref} />
-      ))}
-    </>
-  );
+  const cards = wallets.map((w, i) => (
+    <TargetCard key={w} address={w} s={stats[i] ?? null} month={month} monthHref={monthHref} />
+  ));
+  // One target: its card as before. Several: one slider instead of a stack.
+  if (cards.length === 1) return <>{cards}</>;
+  return <TargetSlider names={wallets.map((w, i) => names?.[i] ?? shortAddress(w))} slides={cards} />;
 }
 
 export function TargetSkeleton({ count }: { count: number }) {

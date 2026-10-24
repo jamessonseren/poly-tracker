@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { getBot, getClosedRecords, getDaily, getTradesForBot } from '@/lib/db';
+import { getBot, getClosedRecords, getDaily } from '@/lib/db';
 import {
   ago,
   cents,
@@ -18,6 +18,7 @@ import {
   runningDaysLabel,
   shortAddress,
   signed,
+  sourceLabel,
   tone,
   untilKickoff,
   winRateLabel,
@@ -27,8 +28,8 @@ import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay } from '@/lib/
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { PnlChartSection } from '../../pnl-chart-section';
 import { RangeFilter } from '../../range-filter';
-import { TradeTable } from '../../trade-table';
 import { SlotLabel } from '../../slot-label';
+import { History, parseHistoryTab, parsePage, type HistoryTab } from './history';
 import { parseMonth, TargetInfo, TargetSkeleton } from './target-info';
 
 export const dynamic = 'force-dynamic';
@@ -39,12 +40,14 @@ export default async function BotPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ range?: string; tm?: string }>;
+  searchParams: Promise<{ range?: string; tm?: string; h?: string; p?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const range = parseRange(sp.range);
   const targetMonth = parseMonth(sp.tm);
+  const historyTab = parseHistoryTab(sp.h);
+  const historyPage = parsePage(sp.p);
   const sinceDay = rangeStartDay(range);
   const botId = Number(id);
   if (!Number.isInteger(botId)) notFound();
@@ -52,11 +55,7 @@ export default async function BotPage({
   const bot = await getBot(botId);
   if (!bot) notFound();
 
-  const [daily, trades, records] = await Promise.all([
-    getDaily(null, bot.bot),
-    getTradesForBot(bot.bot, 120),
-    getClosedRecords(sinceDay),
-  ]);
+  const [daily, records] = await Promise.all([getDaily(null, bot.bot), getClosedRecords(sinceDay)]);
   const stats = buildPeriodStats([bot], daily, records, range);
   const s = stats.get(bot.bot) ?? emptyPeriodStats();
   const days = fillDailySpan(daily.map((d) => [d.day, Number(d.realized)] as [string, number]));
@@ -64,6 +63,10 @@ export default async function BotPage({
   // Several targets, or one held to its own gates: the bot's single config line
   // no longer says what each target is copied under.
   const portfolio = bot.targets.length > 1 || bot.targets.some((t) => t.gates?.custom);
+  // Several targets: every row says which one it came from, by alias.
+  const multiTarget = bot.wallets.length > 1;
+  const names = new Map(bot.targets.map((t) => [t.wallet.toLowerCase(), t.name ?? shortAddress(t.wallet)]));
+  const nameOf = (w: string) => sourceLabel(w, names);
 
   const start = Number(bot.start_balance);
   const realized = s.realized;
@@ -79,6 +82,15 @@ export default async function BotPage({
     if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
     q.set('tm', tm);
     return `/bots/${bot.bot}?${q.toString()}`;
+  };
+  const historyHref = (tab: HistoryTab, page: number): string => {
+    const q = new URLSearchParams();
+    if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
+    if (sp.tm) q.set('tm', sp.tm);
+    if (tab !== 'activity') q.set('h', tab);
+    if (page > 1) q.set('p', String(page));
+    const qs = q.toString();
+    return `/bots/${bot.bot}${qs ? `?${qs}` : ''}#history`;
   };
 
   return (
@@ -107,7 +119,7 @@ export default async function BotPage({
       </div>
 
       <div className="tiles">
-        <Tile k="Equity" v={money(Number(bot.equity))} t="flat" s={`from ${money(start)}`} />
+        <Tile k="Equity" v={money(Number(bot.equity))} vSmall={`cash ${money(Number(bot.balance))}`} t="flat" s={`from ${money(start)}`} />
         <Tile
           k="Realised"
           v={signed(realized)}
@@ -212,8 +224,8 @@ export default async function BotPage({
                           {windowOpen ? 'open' : `in ${window}`}
                         </td>
                         <td className="n">{cents(d.sourcePrice)}</td>
-                        <td className="mono" style={{ fontSize: 12, color: 'var(--muted)' }}>
-                          {shortAddress(d.sourceWallet)}
+                        <td className="source" title={d.sourceWallet}>
+                          {nameOf(d.sourceWallet)}
                         </td>
                       </tr>
                     );
@@ -245,6 +257,7 @@ export default async function BotPage({
                   <th className="r">Mark</th>
                   <th className="r">Cost</th>
                   <th className="r">Unrealised</th>
+                  {multiTarget && <th>Source</th>}
                 </tr>
               </thead>
               <tbody>
@@ -276,6 +289,9 @@ export default async function BotPage({
                         <td className="n">{p.mark === null ? '—' : cents(p.mark)}</td>
                         <td className="n">{money(p.cost)}</td>
                         <td className={`n ${tone(p.unrealized)}`}>{signed(p.unrealized)}</td>
+                        {multiTarget && (
+                          <td className="source">{(p.sources ?? []).map(nameOf).join(', ') || '—'}</td>
+                        )}
                       </tr>
                     );
                   })}
@@ -415,24 +431,31 @@ export default async function BotPage({
       </section>
 
       <Suspense fallback={<TargetSkeleton count={bot.wallets.length} />}>
-        <TargetInfo wallets={bot.wallets} month={targetMonth} monthHref={monthHref} />
+        <TargetInfo wallets={bot.wallets} names={bot.wallets.map(nameOf)} month={targetMonth} monthHref={monthHref} />
       </Suspense>
 
-      <section className="card">
-        <div className="card-head">
-          <h2>Recent trades</h2>
-        </div>
-        <TradeTable trades={trades} showBot={false} botId={bot.bot} />
-      </section>
+      <div id="history">
+        <History
+          botId={bot.bot}
+          tab={historyTab}
+          page={historyPage}
+          names={names}
+          showSource={multiTarget}
+          href={historyHref}
+        />
+      </div>
     </>
   );
 }
 
-function Tile({ k, v, s, t }: { k: string; v: string; s: string; t: 'up' | 'down' | 'flat' }) {
+function Tile({ k, v, vSmall, s, t }: { k: string; v: string; vSmall?: string; s: string; t: 'up' | 'down' | 'flat' }) {
   return (
     <div className="tile">
       <div className="k">{k}</div>
-      <div className={`v ${t}`}>{v}</div>
+      <div className={`v ${t}`}>
+        {v}
+        {vSmall && <span className="v-small"> ({vSmall})</span>}
+      </div>
       <div className="s">{s}</div>
     </div>
   );

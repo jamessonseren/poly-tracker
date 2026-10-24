@@ -263,6 +263,18 @@ export function pnlRangeStamp(range: PnlRange, dayCount: number): string {
   return rangeLabel(range);
 }
 
+/**
+ * Who a copy row came from, as a person reads it: the target's alias, or the
+ * bookkeeping source a sell carries (a settlement, a manual sale).
+ */
+export function sourceLabel(wallet: string, names: Map<string, string>): string {
+  const w = (wallet ?? '').toLowerCase();
+  if (w === 'resolution') return 'settlement';
+  if (w === 'manual') return 'manual sale';
+  if (!w) return '—';
+  return names.get(w) ?? (w.startsWith('0x') ? shortAddress(w) : w);
+}
+
 /** Whole days since a run started. Returns null when unknown. */
 export function runningDays(
   startedAt: string | Date | null | undefined,

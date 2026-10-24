@@ -1,27 +1,20 @@
 /**
  * Postgres access for the dashboard.
  *
- * Uses Neon's HTTP driver rather than a pooled TCP client: this runs on Vercel,
- * where every request is its own short-lived function, and a connection pool
- * there exhausts the database's connection limit rather than saving anything.
+ * Driver is chosen from DATABASE_URL (see `lib/sql.ts`):
+ * - Neon HTTP on Vercel (`*.neon.tech`)
+ * - `pg` for a normal Postgres URL (local install, Railway, …)
+ * - PGlite file DB for local-only (`pglite` / `pglite:./data/dashboard`)
  *
- * The schema is created on demand (`ensureSchema`) so a fresh Vercel project
- * plus an empty Neon database is enough to start - there is no migration step
- * to forget before the first snapshot arrives.
+ * The schema is created on demand (`ensureSchema`) so a fresh empty store is
+ * enough to start — there is no migration step before the first snapshot.
  */
-import { neon } from '@neondatabase/serverless';
+import { sql, type Sql } from './sql';
 
-export type Sql = ReturnType<typeof neon>;
+export type { Sql };
+export { sql };
 
-let cached: Sql | null = null;
 let schemaReady: Promise<void> | null = null;
-
-export function sql(): Sql {
-  const url = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
-  if (!url) throw new Error('DATABASE_URL is not set — add a Postgres store to the project');
-  cached ??= neon(url);
-  return cached;
-}
 
 /** Idempotent, and memoised per warm function instance so it costs one round trip. */
 export function ensureSchema(): Promise<void> {
@@ -144,6 +137,8 @@ export interface PositionRow {
   unrealized: number;
   /** Unix ms kickoff; 0 / missing when unknown. */
   gameStartMs?: number;
+  /** Targets whose buys this position holds; absent from bots older than 2026-10-25. */
+  sources?: string[];
 }
 
 /** Buy queued until near kickoff (DEFER_UNTIL_START_MS). */
@@ -448,6 +443,74 @@ export async function getTradesForBot(bot: number, limit = 100): Promise<TradeRo
   const rows =
     await sql()`SELECT * FROM trades WHERE bot = ${bot} ORDER BY at DESC LIMIT ${limit}`;
   return rows as unknown as TradeRow[];
+}
+
+/** One page of a bot's trades, newest first, and how many there are in all. */
+export async function getTradesPage(bot: number, page: number, perPage = 100): Promise<{ rows: TradeRow[]; total: number }> {
+  await ensureSchema();
+  const db = sql();
+  const offset = Math.max(0, page - 1) * perPage;
+  const [rows, count] = await Promise.all([
+    db`SELECT * FROM trades WHERE bot = ${bot} ORDER BY at DESC LIMIT ${perPage} OFFSET ${offset}`,
+    db`SELECT COUNT(*)::int AS n FROM trades WHERE bot = ${bot}`,
+  ]);
+  return { rows: rows as unknown as TradeRow[], total: (count as unknown as Array<{ n: number }>)[0]?.n ?? 0 };
+}
+
+/**
+ * One position per row - what the bot bought of an outcome and what it got
+ * back - for the bot page's Activity tab. Grouped by market and outcome: the
+ * trades table carries no token id, and the pair names one token.
+ */
+export interface ActivityRow {
+  title: string;
+  outcome: string;
+  event_slug: string;
+  buy_shares: number;
+  sell_shares: number;
+  bet: number;
+  amount: number;
+  fee: number;
+  first_entry: string;
+  final_exit: string | null;
+  sources: string[];
+}
+
+export async function getActivityPage(bot: number, page: number, perPage = 100): Promise<{ rows: ActivityRow[]; total: number }> {
+  await ensureSchema();
+  const db = sql();
+  const offset = Math.max(0, page - 1) * perPage;
+  const [rows, count] = await Promise.all([
+    db`
+      SELECT title, outcome, MIN(event_slug) AS event_slug,
+             COALESCE(SUM(shares) FILTER (WHERE side = 'BUY'), 0) AS buy_shares,
+             COALESCE(SUM(shares) FILTER (WHERE side = 'SELL'), 0) AS sell_shares,
+             COALESCE(SUM(usd) FILTER (WHERE side = 'BUY'), 0) AS bet,
+             COALESCE(SUM(usd) FILTER (WHERE side = 'SELL'), 0) AS amount,
+             COALESCE(SUM(fee), 0) AS fee,
+             MIN(at) FILTER (WHERE side = 'BUY') AS first_entry,
+             MAX(at) FILTER (WHERE side = 'SELL') AS final_exit,
+             COALESCE(ARRAY_AGG(DISTINCT source_wallet) FILTER (WHERE side = 'BUY' AND source_wallet <> ''), '{}') AS sources
+        FROM trades
+       WHERE bot = ${bot} AND status = 'filled'
+       GROUP BY title, outcome
+      HAVING COUNT(*) FILTER (WHERE side = 'BUY') > 0
+       ORDER BY COALESCE(MAX(at) FILTER (WHERE side = 'SELL'), MAX(at)) DESC
+       LIMIT ${perPage} OFFSET ${offset}`,
+    db`SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM trades WHERE bot = ${bot} AND status = 'filled' AND side = 'BUY' GROUP BY title, outcome) g`,
+  ]);
+  const list = (rows as unknown as ActivityRow[]).map((r) => ({
+    ...r,
+    buy_shares: Number(r.buy_shares),
+    sell_shares: Number(r.sell_shares),
+    bet: Number(r.bet),
+    amount: Number(r.amount),
+    fee: Number(r.fee),
+    first_entry: toIso(r.first_entry) ?? String(r.first_entry),
+    final_exit: toIso(r.final_exit),
+    sources: Array.isArray(r.sources) ? r.sources : [],
+  }));
+  return { rows: list, total: (count as unknown as Array<{ n: number }>)[0]?.n ?? 0 };
 }
 
 export async function getMeta<T>(key: string): Promise<T | null> {

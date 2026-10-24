@@ -787,6 +787,21 @@ export class Store {
     return (row?.n ?? 0) + (pending?.n ?? 0);
   }
 
+  /**
+   * Which targets each of a bot's positions was bought from: the source wallets
+   * of its filled buys, per token. For the dashboard's Source column.
+   */
+  positionSources(bot: number, paper: boolean): Map<string, string[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT token_id AS tokenId, GROUP_CONCAT(DISTINCT source_wallet) AS wallets FROM copy_positions
+          WHERE bot = ? AND paper = ? AND side = 'BUY' AND status = 'filled' AND source_wallet <> ''
+          GROUP BY token_id`,
+      )
+      .all(bot, paper ? 1 : 0) as Array<{ tokenId: string; wallets: string | null }>;
+    return new Map(rows.map((r) => [r.tokenId, (r.wallets ?? '').split(',').filter(Boolean)]));
+  }
+
   /** Dollars of unconfirmed buys on one outcome - counted by MAX_USD_PER_OUTCOME. */
   pendingUsd(bot: number, tokenId: string, paper: boolean): number {
     const row = this.db

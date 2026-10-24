@@ -1394,6 +1394,7 @@ console.log('\nportfolio bots and the feed race');
     check('target A on the same outcome is its own copy', bigA.action === 'filled', bigA.reason);
     const rows = s.targetBreakdown(42, true);
     check('each copy is booked to its own target', rows.length === 2 && rows.every((r) => r.entries === 1), JSON.stringify(rows));
+    check('a position lists every target it was bought from', new Set(s.positionSources(42, true).get('p1')).size === 2, JSON.stringify([...s.positionSources(42, true)]));
     // A manual sale (holdings sync, source 'manual') closes both targets' lots,
     // valued at the position's exit price - it used to leave them 'open'.
     const pos = s.findOpenPosition(42, 'p1', true)!;
