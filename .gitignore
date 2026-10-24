@@ -35,6 +35,7 @@ docs/target-analysis*.json
 .vercel/
 apps/dashboard/.next/
 apps/dashboard/node_modules/
+apps/dashboard/data/
 apps/dashboard/.env
 apps/dashboard/.env.*
 !apps/dashboard/.env.example

@@ -19,6 +19,33 @@ Ingest is idempotent: bot state is replaced, the daily series and trades are
 upserted by key. A retry after a network failure changes nothing, and a late
 settlement repairs the day it belongs to.
 
+## Local (this PC)
+
+The bot keeps its trading ledger in **SQLite** (`apps/bot/data/poly-bot.db`).
+The dashboard needs **Postgres**. On this machine the installed Postgres
+services currently refuse TCP clients, so local mode uses **PGlite** (embedded
+Postgres files under `apps/dashboard/data/`).
+
+```bash
+cd apps/dashboard
+cp .env.example .env   # already set to DATABASE_URL=pglite:./data/dashboard
+# set DASHBOARD_SECRET to match apps/bot/.env
+npm install
+npm run dev            # http://localhost:3500
+```
+
+Point the bot at it (`apps/bot/.env`):
+
+```
+DASHBOARD_URL=http://localhost:3500
+DASHBOARD_SECRET=<same secret>
+```
+
+Then rebuild/restart `poly-bot`. The first snapshot creates tables and fills them.
+
+To use a normal Postgres URL instead: `DATABASE_URL=postgresql://…` (driver
+`pg`). Neon URLs (`*.neon.tech`) still use the Neon HTTP driver for Vercel.
+
 ## Deploy
 
 1. **Create the Vercel project** pointing at this repo, with the root directory

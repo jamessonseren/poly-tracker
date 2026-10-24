@@ -9,8 +9,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.5.11",
     "@neondatabase/serverless": "^0.10.4",
+    "@types/pg": "^8.23.1",
+    "dotenv": "^18.0.9",
     "next": "^15.1.6",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "web-push": "^3.6.7"
