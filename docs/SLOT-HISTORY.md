@@ -97,3 +97,47 @@ volume over 10-21..10-24, 102 of 429 tokens sold before settlement) and makes ma
 fills), so copying its buys and holding them to settlement does not capture its edge. By entry price, the copies lost on
 tickets under 30¢ (−23% at 10–30¢, −100% under 10¢) and made money at 30–90¢ (+5%, +11%). Re-grade ideas: a minimum
 entry price, or mirrored exits, each as its own paper slot.
+
+## Retired and moved 2026-10-25 (review after the fresh 30-day grade, `analyze-targets --copy-slip --latency=3`)
+
+Results are as booked by the bot: paper, $1 a copy, net of the taker fee.
+
+| Slot | Label | Mode | Wallet | Settings | Active | Positions (closed) | Wins | Staked | Realised P&L | ROI | Why |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 18 | 5th-cs2-29b5 | paper (live earlier in its run; that account holds $0.42) | `0x29b52d98ac9ef9414b04164246c95bc63d74cc6c` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 1 | 2026-09-03 → 10-25 | 259 (258) | 122 | $259 | **−$34.03** | −13.2% | Largest losing paper sample. Fresh grade: best +0.6% (95% −15…+16) at MIN 1000 / 1¢, −3% at the flat 2¢ model, worst drawdown $78. 1 open position dropped unsettled |
+| 1 | 8th-esports-coockroach1-d6f2 | paper | `0xd6f2a8289a6854a5ec1c24dfa55f1efded4de013` | SCOPE esports, MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 5 | 2026-10-24 → 10-25 | 0 | — | — | $0.00 | — | Never copied: the wallet trades soccer (EPL, La Liga, UCL ≈ 64% of fills, esports 4%), so every fill was outside SCOPE=esports. Moved to sports slot 77 as a new bot with an empty book |
+
+29b5 was removed from `TARGET_WALLETS`, `WALLET_ALIASES` and `ALERT_MUTED_WALLETS`. Slots 1 and 18 were cleaned with
+`slot-admin clean`.
+
+## Reassigned 2026-10-25 (11th generation: new wallets from the top-500 esports leaderboard of 10-25)
+
+22 wallets never graded before (esports ≥60% of settled positions, ≥30 held to resolution, prediction score ≥3, active
+in the last 4 days) were graded with `analyze-targets --copy-slip --max-slip=99 --defer=900000 --latency=3
+--max-price=0.9 --max-days-to-end=3 --days=30`. The four best by confidence interval and both halves of the month went
+in as paper bots. Gates follow the 90%-of-best-monthly-profit rule.
+
+| Slot | Label | Wallet | Settings | Grade at add |
+|---|---|---|---|---|
+| 1 | 11th-dota-korandnik-309c | `0x309ccb4b7f963ad7757ac6ab7b62d7d8dc51e6fb` | MIN_COPY_USD 100, MAX_SLIPPAGE_CENTS 1 | +68% at 1¢ (best +64%, 95% +27…+110), 42 copies/mo, both halves positive; Dota 76%; sells half its positions early (we hold) |
+| 15 | 11th-loldota-alliwant-d3cd | `0xd3cde3afa47be74bd3a8f12a94fcbda28f9a9f3e` | MIN_COPY_USD 500, MAX_SLIPPAGE_CENTS 1 | +31.6% at 1¢ (95% +11…+52 at 2¢), 54/mo; LoL 79%, Dota 18% |
+| 18 | 11th-dota-okalright-9055 | `0x9055a9e36aa73274e3a92dc2dbb081bb4d9e756a` | MIN_COPY_USD 1000, MAX_SLIPPAGE_CENTS 3 | +21.1% at 3¢ (95% +18…+29 at 4¢), 39/mo; Dota 91%; 9% of its entries ≥90¢ (cut by MAX_BUY_PRICE) |
+| 20 | 11th-lol-am999-ace0 | `0xace0b6b22a4df23d66cbc5535491971e900d7d43` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 2 | +24.4% at 2¢ (best +22.5% at 5¢, 95% −1…+51), ~200/mo; LoL 100%; first half −6%, second +26% |
+| 77 | 11th-soccer-coockroach1-d6f2 | `0xd6f2a8289a6854a5ec1c24dfa55f1efded4de013` | sports scope, MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 6 | Sports grade (`--scope=sports --fee=market`, 3s and 6s alike): +2.4% (95% −40…+48), 32/mo. A measurement slot: the 10-22 esports grade's +195% came from longshots in other markets |
+
+## Re-gated 2026-10-25 (same fresh grade)
+
+Paper books mix results from before and after these changes; judge the new settings on trades from 2026-10-25 on.
+
+| Slot | Label | Change | Why |
+|---|---|---|---|
+| 100 | live-esports-portfolio | 6918 slip 2 → 5¢ · swiftfoxx slip 5 → 10¢ · **pepeludo added** (min 100, slip 2¢) · DAILY_SPEND_LIMIT_USD 40 → 60 | 6918: $37 → $42/mo expected; swiftfoxx: $12 → $14/mo (measured copy slip median 3¢, p90 11¢); pepeludo +34.5% (95% +6…+63), paper slot 8 +35%. Seven targets, and the fee on top of each $1, put a normal day near the old $40 cap |
+| 5 | 7th-lol-6918 | slip 2 → 5¢ | paper twin of the live target |
+| 8 | 8th-lol-pepeludo-061c | min 0 → 100, slip 3 → 2¢ | paper twin of the live target |
+| 16 | 8th-cs2-swiftfoxx-aaad | slip 5 → 10¢ | paper twin of the live target |
+| 7 | 7th-lol-momij-1c01 | slip 4 → 2¢ | best at 2¢ (+1.0%); kept as a watch |
+| 11 | 9th-cs2lol-anon-4468 | min 250 → 0, slip 5 → 10¢ | 10¢ keeps 95% of the best ($33.5 of $35.2/mo) |
+| 13 | 7th-cs2-jizz-c49f | min 0 → 2000, slip 6 → 2¢ | best +19.9% at min 2000 / 2¢; at min 0 it loses |
+| 14 | 8th-dota-anon-e1d3 | min 0 → 250, slip 6 → 1¢ | paper −63% at min 0 / 6¢; grade +25.7% (95% +1…+50) at min 250 / 1¢ |
+| 17 | 8th-cs2-diceking-3db4 | min 500 → 0, slip 1 → 2¢ | 2¢ at min 0 keeps 98% of the best ($30.4 of $31.1/mo) |
+| 19 | 5th-lol-geiye-cae6 | min 100 → 0 | best +12.4% at min 0 / 2¢ |

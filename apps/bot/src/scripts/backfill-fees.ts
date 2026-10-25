@@ -16,7 +16,8 @@
  * rebuilds it from the rewritten rows, and the dashboard is told to re-send
  * its whole trade history.
  *
- * Live rows are never touched: the exchange charged their real fee.
+ * Live rows are never touched here. The exchange charged their fee in USDC,
+ * outside the shares; backfill-live-fees.ts books it from the account's trades.
  *
  *   npx tsx src/scripts/backfill-fees.ts            dry run - prints what would change
  *   npx tsx src/scripts/backfill-fees.ts --apply    writes it (stop the bot first)

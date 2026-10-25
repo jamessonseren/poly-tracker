@@ -1708,6 +1708,30 @@ console.log('\npaper taker fee');
     const feeRow = rows.find((r) => r.bot === 32);
     check('the fee is stored on the trade row', Math.abs((feeRow?.fee ?? 0) - 0.025) < 1e-12, `fee=${feeRow?.fee}`);
     check('a fee-free fill stores 0', rows.find((r) => r.bot === 31)?.fee === 0);
+
+    // Live: the exchange takes the fee in USDC on top of the buy, so the shares
+    // are whole and the cost is notional + fee (2026-10-25: slot 100's book
+    // left $2.09 of these out).
+    const lb = testBot({ id: 33, paper: false });
+    const live = await new Copier(
+      { ...cfg, marketScope: 'all' },
+      lb,
+      s,
+      new PaperLedger(s, lb.id, 100, true),
+      async () => ({
+        conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e',
+        isEsports: true, isSport: false, isWeather: false, gameStartMs: 0, takerFeeRate: 0.05,
+      }),
+      async () => ({ ok: true, detail: 'ok', price: 0.5, shares: 2, orderId: '0xlive' }),
+    ).handle(
+      { wallet: WALLET_C, side: 'BUY', tokenId: 'fee-live', shares: 200, usd: 100, price: 0.5, isMaker: false,
+        txHash: '0x', blockNumber: 1n, logIndex: 0, seenAt: Date.now() },
+      0,
+    );
+    const liveRow = s.recentCopies(10).find((r) => r.bot === 33);
+    check('live 5% buy: shares are whole (2)', live.action === 'filled' && Math.abs((liveRow?.shares ?? 0) - 2) < 1e-9, `${live.action} ${live.reason}`);
+    check('live 5% buy: cost is notional + fee ($1.025)', Math.abs((liveRow?.usd ?? 0) - 1.025) < 1e-9, `usd=${liveRow?.usd}`);
+    check('live 5% buy: the fee is on the row', Math.abs((liveRow?.fee ?? 0) - 0.025) < 1e-12, `fee=${liveRow?.fee}`);
   } finally {
     globalThis.fetch = realFetch;
     s.close();

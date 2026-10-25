@@ -236,8 +236,17 @@ export interface MarketMeta {
   takerFeeExponent?: number;
 }
 
-/** The taker fee on a fill in this market, in dollars. */
-function feeOn(market: MarketMeta | null, shares: number, price: number): number {
+/**
+ * The taker fee on a fill in this market, in dollars.
+ *
+ * Paper takes it out of the shares bought. The exchange takes it in USDC - on
+ * top of a live buy, out of a live sell's proceeds - so a live row books
+ * price × shares + fee on a buy and − fee on a sell. Booking price × shares
+ * alone left it out: slot 100's first 75 buys and 5 sells paid $2.09 its book
+ * never saw (2026-10-25, against the account's activity: 2.04 sh at 49c cost
+ * $1.0255, not $1.00).
+ */
+export function feeOn(market: MarketMeta | null, shares: number, price: number): number {
   return takerFee(shares, price, market?.takerFeeRate ?? 0, market?.takerFeeExponent ?? 1);
 }
 
@@ -522,12 +531,11 @@ export class Copier {
 
     const filledPrice = result.price ?? quote.avgPrice;
     const filledShares = result.shares ?? sellShares;
-    const realProceeds = filledPrice * filledShares;
+    // The exchange keeps the fee out of the proceeds (see feeOn).
+    const liveFee = feeOn(market, filledShares, filledPrice);
+    const realProceeds = filledPrice * filledShares - liveFee;
     const realCost = position.cost * Math.min(1, filledShares / position.shares);
     this.ledger.credit(realProceeds);
-    // An estimate from the market's schedule, for the record only: the exchange
-    // takes the real fee, and what it reports back is what the book uses.
-    const liveFee = feeOn(market, filledShares, filledPrice);
     this.recordExit(signal, position, filledPrice, realProceeds, filledShares, false, 'filled', result.orderId, summary, liveFee);
 
     return {
@@ -1203,7 +1211,9 @@ export class Copier {
     // an unreported share count still yields a consistent position: we know
     // what we spent, and now we know what it bought.
     const gotShares = result.shares ?? spend / gotPrice;
-    const gotUsd = result.shares !== undefined ? gotPrice * gotShares : spend;
+    // Charged in USDC on top of what the order spent (see feeOn).
+    const fee = feeOn(market, gotShares, gotPrice);
+    const gotUsd = (result.shares !== undefined ? gotPrice * gotShares : spend) + fee;
     const realSlip = (gotPrice - signal.price) * 100;
 
     this.store.recordCopy({
@@ -1222,10 +1232,8 @@ export class Copier {
       paper: false,
       status: 'filled',
       orderId: result.orderId,
-      detail: `slip ${realSlip.toFixed(1)}¢${partialNote}`,
-      // Estimated from the schedule, for the record. The book uses what the
-      // exchange reported, which is where the real fee lands.
-      fee: feeOn(market, gotShares, gotPrice),
+      detail: `slip ${realSlip.toFixed(1)}¢${fee > 0 ? ` · fee $${fee.toFixed(3)}` : ''}${partialNote}`,
+      fee,
     });
 
     return {

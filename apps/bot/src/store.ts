@@ -1062,10 +1062,13 @@ export class Store {
       .all(since) as ReturnType<Store['listUnconfirmed']>;
   }
 
-  /** Book a row the reconciliation sweep confirmed on the exchange. */
+  /**
+   * Book a row the reconciliation sweep confirmed on the exchange. `usd` is
+   * what the account paid, fee included; `fee` is that fee, for the record.
+   */
   confirmUnconfirmed(
     id: number,
-    fill: { fillPrice: number; usd: number; shares: number; detail: string },
+    fill: { fillPrice: number; usd: number; shares: number; detail: string; fee?: number },
   ): boolean {
     return this.db.transaction(() => {
       const row = this.db
@@ -1093,10 +1096,10 @@ export class Store {
       this.db
         .prepare(
           `UPDATE copy_positions
-              SET status = 'filled', fill_price = ?, usd = ?, shares = ?, detail = ?
+              SET status = 'filled', fill_price = ?, usd = ?, shares = ?, detail = ?, fee = ?
             WHERE id = ?`,
         )
-        .run(fill.fillPrice, fill.usd, fill.shares, fill.detail, id);
+        .run(fill.fillPrice, fill.usd, fill.shares, fill.detail, fill.fee ?? 0, id);
 
       this.ensureRunStartedAt(row.bot, row.paper === 1);
       this.applyToBook({

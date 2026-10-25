@@ -10,7 +10,7 @@ import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
 import { checkTradingAllowed, OrderPlacer, prefetchBook, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
-import { Copier, limitNote, type CopyDecision, type MarketMeta } from './copier.js';
+import { Copier, feeOn, limitNote, type CopyDecision, type MarketMeta } from './copier.js';
 import { CollateralReader } from './collateral.js';
 import { OutcomeBalances } from './ctf.js';
 import {
@@ -338,7 +338,7 @@ export class CopyRunner {
 
     for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
     for (const placer of new Set(this.placers.values())) {
-      placer.onDelayedSettled = (orderId, outcome) => this.settleDelayed(orderId, outcome);
+      placer.onDelayedSettled = (orderId, outcome) => this.settleDelayedSafe(orderId, outcome);
     }
 
     const walletsByUrl = new Map<string, Set<string>>();
@@ -408,13 +408,17 @@ export class CopyRunner {
    * report it as the fill (or the miss) it turned out to be. Still unconfirmed
    * after the wait is left to the reconciliation sweep, as before.
    */
-  private settleDelayed(orderId: string, outcome: OrderOutcome, attempt = 0): void {
+  private settleDelayedSafe(orderId: string, outcome: OrderOutcome, attempt = 0): void {
+    this.settleDelayed(orderId, outcome, attempt).catch((err) => log.warn('could not book a delayed order', err));
+  }
+
+  private async settleDelayed(orderId: string, outcome: OrderOutcome, attempt: number): Promise<void> {
     const row = this.store.findUnconfirmedByOrder(orderId);
     if (!row) {
       // Not booked yet - the copier records the row as soon as the POST returns
       // - or already settled by the sweep.
       if (attempt < 5 && this.pendingOrders.has(orderId)) {
-        setTimeout(() => this.settleDelayed(orderId, outcome, attempt + 1), 400).unref?.();
+        setTimeout(() => this.settleDelayedSafe(orderId, outcome, attempt + 1), 400).unref?.();
       } else {
         this.pendingOrders.delete(orderId);
       }
@@ -428,8 +432,9 @@ export class CopyRunner {
     if (outcome.ok && (outcome.shares ?? 0) > 0) {
       const shares = outcome.shares as number;
       const price = outcome.price ?? row.fillPrice;
-      const usd = price * shares;
-      if (!this.store.confirmUnconfirmed(row.id, { fillPrice: price, usd, shares, detail: outcome.detail })) return;
+      const fee = await this.liveFee(row.tokenId, shares, price);
+      const usd = price * shares + fee;
+      if (!this.store.confirmUnconfirmed(row.id, { fillPrice: price, usd, shares, detail: outcome.detail, fee })) return;
       if (bot && ctx) {
         const slip = (price - ctx.signal.price) * 100;
         void this.recordDecision(bot, {
@@ -1021,7 +1026,8 @@ export class CopyRunner {
           if (!row) continue;
           const price = priced?.price ?? row.pos.entryPrice;
           const source = priced?.source ?? 'entry';
-          this.bookManualExit(row.bot, row.pos, cut.sellShares, price, source);
+          const fee = await this.liveFee(tokenId, cut.sellShares, price);
+          this.bookManualExit(row.bot, row.pos, cut.sellShares, price, source, fee);
           touched.add(row.bot.cfg.id);
         }
       }
@@ -1036,10 +1042,12 @@ export class CopyRunner {
     sellShares: number,
     price: number,
     priceSource: string,
+    fee: number,
   ): void {
     const fraction = Math.min(1, sellShares / pos.shares);
     const costSold = pos.cost * fraction;
-    const proceeds = price * sellShares;
+    // A sale on the site pays the taker fee out of its proceeds, like ours.
+    const proceeds = price * sellShares - fee;
     const pnl = proceeds - costSold;
     const detail =
       `manual exit · off-book · ${priceSource} ${(price * 100).toFixed(1)}¢ · ` +
@@ -1062,6 +1070,7 @@ export class CopyRunner {
       paper: false,
       status: 'filled',
       detail,
+      fee,
     });
 
     log.info(
@@ -1147,13 +1156,15 @@ export class CopyRunner {
 
       if (result.ok && result.shares !== undefined && result.shares > 0) {
         const gotPrice = result.price ?? row.fillPrice;
-        const gotUsd = result.usdSent ?? gotPrice * result.shares;
+        const fee = await this.liveFee(row.tokenId, result.shares, gotPrice);
+        const gotUsd = (result.usdSent ?? gotPrice * result.shares) + fee;
         if (
           this.store.confirmUnconfirmed(row.id, {
             fillPrice: gotPrice,
             usd: gotUsd,
             shares: result.shares,
             detail: result.detail,
+            fee,
           })
         ) {
           log.info(
@@ -1190,9 +1201,11 @@ export class CopyRunner {
           for (const [id, got] of settleGroupFromAccountTrades(group, row.tokenId, trades)) {
             settled.add(id);
             if (got.filled) {
+              const fee = await this.liveFee(row.tokenId, got.shares, got.price);
               this.store.confirmUnconfirmed(id, {
                 fillPrice: got.price,
-                usd: got.usd,
+                usd: got.usd + fee,
+                fee,
                 shares: got.shares,
                 detail: `filled ${got.shares.toFixed(2)} sh per the account's trades (shared with ${group.length - 1} other buy(s) of this outcome)`,
               });
@@ -1209,10 +1222,12 @@ export class CopyRunner {
         }
         const account = settleFromAccountTrades(row, trades);
         if (account.filled) {
+          const fee = await this.liveFee(row.tokenId, account.shares, account.price);
           if (
             this.store.confirmUnconfirmed(row.id, {
               fillPrice: account.price,
-              usd: account.usd,
+              usd: account.usd + fee,
+              fee,
               shares: account.shares,
               detail: `filled ${account.shares.toFixed(2)} sh per the account's trades (order unreadable on the exchange)`,
             })
@@ -1659,6 +1674,15 @@ export class CopyRunner {
    * Market metadata for a token. Concurrent callers share one lookup (a
    * prewarm on a live target's fill, then the handler for it).
    */
+  /**
+   * The taker fee on a live fill, from the market's schedule (see feeOn). Zero
+   * when the market cannot be read - the token was just traded, so it is
+   * almost always in the cache.
+   */
+  private async liveFee(tokenId: string, shares: number, price: number): Promise<number> {
+    return feeOn(await this.resolveMarket(tokenId), shares, price);
+  }
+
   private resolveMarket(tokenId: string): Promise<MarketMeta | null> {
     const cached = this.marketCache.get(tokenId);
     if (cached !== undefined) return Promise.resolve(cached);
