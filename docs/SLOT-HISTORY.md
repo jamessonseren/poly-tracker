@@ -125,6 +125,17 @@ in as paper bots. Gates follow the 90%-of-best-monthly-profit rule.
 | 20 | 11th-lol-am999-ace0 | `0xace0b6b22a4df23d66cbc5535491971e900d7d43` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 2 | +24.4% at 2¢ (best +22.5% at 5¢, 95% −1…+51), ~200/mo; LoL 100%; first half −6%, second +26% |
 | 77 | 11th-soccer-coockroach1-d6f2 | `0xd6f2a8289a6854a5ec1c24dfa55f1efded4de013` | sports scope, MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 6 | Sports grade (`--scope=sports --fee=market`, 3s and 6s alike): +2.4% (95% −40…+48), 32/mo. A measurement slot: the 10-22 esports grade's +195% came from longshots in other markets |
 
+## Dropped from live portfolio 2026-10-26 (slot 100 targets only)
+
+All three removed from `COPY100_WALLETS` and their `COPY100_TARGET_*` lines. Paper twins stay on. Live books kept.
+Still in `TARGET_WALLETS` / `WALLET_ALIASES` for the paper bots.
+
+| Target | Wallet | Paper twin | Live closed | Wins | Staked | Realised | Notes |
+|---|---|---|---|---|---|---|---|
+| 4th-lol-8c0b / THEHIGHLIFE | `0x8c0b024c…7aa5` | slot 9 | 34 | 14 | $35.19 | −$0.48 | 1 open left to settle; already in `ALERT_MUTED_WALLETS` |
+| 8th-lol-whatyouknow-8d9f | `0x8d9f8127…787a` | slot 3 | 5 | 1 | $5.12 | −$2.83 | Added 2026-10-22; min 0 / slip 6¢; no open |
+| 4th-loldota-d3b0 | `0xd3b034d7…329e` | slot 10 | 49 | 23 | $51.16 | −$7.26 | Live 2026-10-21 → 10-26, min 100 / slip 1¢. Biggest live loser (−14%) and about half of all live trades, on an edge near zero: paper twin +2.4% over 292 trades, fresh grade +3–7% with the second half of the month −2.5%. Dropped on the user's go-ahead after the 10-26 loss review; 1 open position left to settle |
+
 ## Re-gated 2026-10-25 (same fresh grade)
 
 Paper books mix results from before and after these changes; judge the new settings on trades from 2026-10-25 on.
