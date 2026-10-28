@@ -1417,7 +1417,8 @@ console.log('\nportfolio bots and the feed race');
     check('and not the others', other.action === 'filled', other.reason);
 
     // MAX_DAYS_TO_END: a 38-day outright is skipped, a same-day match is not,
-    // and a market with no end date is never blocked by it.
+    // and a market with no end date is skipped (those are outrights), though
+    // only when the filter is on.
     const dayBot = testBot({ id: 45, wallets: [WALLET_A], dailySpendLimitUsd: 1000, maxDaysToEnd: 3 });
     const withEnd = (endMs: number | undefined) =>
       new Copier({ ...cfg, marketScope: 'all' }, dayBot, s, new PaperLedger(s, 45, 1000, true), async () => ({ ...meta, endMs }), async () => ({ ok: true, detail: 'ok' }));
@@ -1426,7 +1427,10 @@ console.log('\nportfolio bots and the feed race');
     const match = await withEnd(Date.now() + 0.3 * 86_400_000).handle(sig(WALLET_A, 'd2'), 0);
     check('and copies a same-day match', match.action === 'filled', match.reason);
     const unknown = await withEnd(undefined).handle(sig(WALLET_A, 'd3'), 0);
-    check('an unknown end date is not blocked', unknown.action === 'filled', unknown.reason);
+    check('an unknown end date is skipped, saying why', unknown.action === 'skipped' && unknown.reason.includes('no end date'), unknown.reason);
+    const offBot = testBot({ id: 46, wallets: [WALLET_A], dailySpendLimitUsd: 1000, maxDaysToEnd: 0 });
+    const off = await new Copier({ ...cfg, marketScope: 'all' }, offBot, s, new PaperLedger(s, 46, 1000, true), async () => ({ ...meta, endMs: undefined }), async () => ({ ok: true, detail: 'ok' })).handle(sig(WALLET_A, 'd4'), 0);
+    check('but copied when MAX_DAYS_TO_END is off', off.action === 'filled', off.reason);
   } finally {
     globalThis.fetch = realFetch;
     s.close();

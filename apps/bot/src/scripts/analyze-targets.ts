@@ -553,7 +553,8 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     const startMs = market?.gameStartMs ?? 0;
     if (PREGAME_ONLY && startMs > 0 && fill.at >= startMs) continue;
     // A skip, not an entry: a later fill on the outcome is asked again.
-    if (MAX_DAYS_TO_END > 0 && market?.endMs && market.endMs - fill.at > MAX_DAYS_TO_END * 86_400_000) continue;
+    // An unknown end is skipped too, as in the copier: those are outrights.
+    if (MAX_DAYS_TO_END > 0 && (!market?.endMs || market.endMs - fill.at > MAX_DAYS_TO_END * 86_400_000)) continue;
 
     if (entered.has(fill.tokenId)) continue;
     entered.add(fill.tokenId);

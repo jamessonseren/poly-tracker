@@ -229,7 +229,7 @@ export interface MarketMeta {
   isWeather: boolean;
   /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
   gameStartMs: number;
-  /** Unix ms the market is scheduled to end; 0 or absent = unknown, never blocked. */
+  /** Unix ms the market is scheduled to end; 0 or absent = unknown, skipped when MAX_DAYS_TO_END is on. */
   endMs?: number;
   /** Taker fee schedule, charged on paper fills. Absent = no fee. */
   takerFeeRate?: number;
@@ -673,6 +673,18 @@ export class Copier {
         reason: this.bot.scope
           ? `outside its SCOPE=${formatCopyScope(this.bot.scope)}`
           : `outside MARKET_SCOPE=${this.cfg.marketScope}`,
+        signal,
+        latencyMs,
+      };
+    }
+    // An unknown end is skipped, not waved through: of 55,541 markets the
+    // screener cached by 2026-10-28, the 108 with no Gamma endDate were all
+    // tournament outrights ("win the CS2 EWC 2026") - the very bets this
+    // filter exists to keep out.
+    if (this.bot.maxDaysToEnd > 0 && !market.endMs) {
+      return {
+        action: 'skipped',
+        reason: `market has no end date, so its MAX_DAYS_TO_END (${this.bot.maxDaysToEnd}) cannot be checked`,
         signal,
         latencyMs,
       };
