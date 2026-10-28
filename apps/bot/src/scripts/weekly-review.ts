@@ -32,6 +32,7 @@ import { autoBotConfig, autoRange, type CopyBotConfig, gatesFor, isLiveSlot, loa
 import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionGaps, type PaperRecord } from '../copy/promotion.js';
 import { escapeHtml, walletLabel } from '../format.js';
 import * as R from '../review.js';
+import { clearReviewLock, reviewLock, setReviewLock } from '../registry.js';
 import { Store } from '../store.js';
 import { TelegramNotifier } from '../telegram.js';
 
@@ -47,6 +48,8 @@ const SKIP_IF_DONE = argv.includes('--skip-if-done');
  * re-gates) for the running bot instead of only reporting them. Live never.
  */
 const APPLY = argv.includes('--apply');
+/** Who the queued actions are from: the schedule, or a dashboard user's "run now". */
+const ACTOR = `review ${new Date().toLocaleDateString('sv-SE')}${flag('actor') ? ` (${flag('actor')})` : ''}`;
 const TOP = Number(flag('top') ?? 500);
 const MAX_CANDIDATES = Number(flag('candidates') ?? 20);
 const DAYS = Number(flag('days') ?? 30);
@@ -250,6 +253,14 @@ async function main(): Promise<void> {
   mkdirSync(REPORTS, { recursive: true });
   const cfg = loadConfig();
   const store = new Store(cfg.dbPath);
+  // One review at a time - the Monday schedule and a dashboard "run now" can meet.
+  const running = reviewLock(store);
+  if (running) {
+    console.log(`a review is already running (pid ${running.pid}, started by ${running.actor}) - not starting another`);
+    store.close();
+    return;
+  }
+  setReviewLock(store, ACTOR);
   const alias = (w: string): string => walletLabel(w, cfg);
   console.log(`\nweekly review ${DATE} · raw output → ${RAW}\n`);
 
@@ -397,7 +408,7 @@ async function main(): Promise<void> {
   // money needs the user's approval. Nothing is queued on a wallet the grade
   // could not read: missing data is never a reason to act.
   if (APPLY) {
-    const actor = `review ${DATE}`;
+    const actor = ACTOR;
     for (const e of evaluated) {
       const why = e.proposal.reasons.join('; ');
       if (!gradeOf(e.subject, 3)) continue;
@@ -417,6 +428,7 @@ async function main(): Promise<void> {
     const n = evaluated.filter((e) => e.queued !== undefined).length;
     console.log(`queued ${n} paper action(s) for the running bot`);
   }
+  clearReviewLock(store);
   store.close();
 
   // ── report ──

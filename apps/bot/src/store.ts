@@ -721,6 +721,11 @@ export class Store {
     );
   }
 
+  /** Whether a request with this `ref` (a dashboard command id) was ever queued. */
+  hasControlRef(ref: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM control_queue WHERE json_extract(payload, '$.ref') = ? LIMIT 1`).get(ref);
+  }
+
   pendingControls(): ControlItem[] {
     return (this.db.prepare(`SELECT * FROM control_queue WHERE status = 'pending' ORDER BY id`).all() as ControlRow[]).map(toControl);
   }

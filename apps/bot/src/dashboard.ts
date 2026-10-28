@@ -18,7 +18,7 @@ import { logger } from './logger.js';
 import type { Store } from './store.js';
 import { formatDay, startOfDayMs } from './time.js';
 import type { CopyRunner } from './copy/runner.js';
-import { registrySnapshot, type RegistrySnapshot } from './registry.js';
+import { acceptDashboardCommands, registrySnapshot, type RegistrySnapshot } from './registry.js';
 
 const log = logger('dashboard');
 
@@ -377,6 +377,20 @@ export class DashboardReporter {
         this.store.setMeta(RESYNC_CURSOR_KEY, this.pendingCursor);
       }
       log.debug(`pushed ${snapshot.bots.length} bot(s) to the dashboard`);
+
+      // The dashboard answers with the commands people queued there (pause,
+      // resume, run the review). This is the only way anything reaches the bot
+      // from the dashboard: it rides the bot's own outbound push, so the bot
+      // still listens on no port. They go into the registry queue like any
+      // other request and are validated there; a bad body is ignored.
+      const reply = (await res.json().catch(() => null)) as { commands?: unknown } | null;
+      if (reply?.commands !== undefined) {
+        const accepted = acceptDashboardCommands(this.store, reply.commands);
+        if (accepted > 0) {
+          log.info(`dashboard: ${accepted} command(s) queued`);
+          this.runner.syncRegistry();
+        }
+      }
     } catch (err) {
       this.failures++;
       // Loud once, then rarely. A dashboard outage is not a trading problem and

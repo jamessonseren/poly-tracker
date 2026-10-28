@@ -26,6 +26,8 @@ export interface RegistrySnapshot {
   events: RegistryEvent[];
   controls: ControlItem[];
   review: ReviewSummary | null;
+  /** A weekly review in progress, scheduled or started from the dashboard. */
+  reviewRunning: ReviewLock | null;
 }
 
 export interface ReviewSummary {
@@ -79,7 +81,77 @@ export function registrySnapshot(store: Store): RegistrySnapshot {
     events: store.registryEvents(200),
     controls: store.recentControls(100),
     review: latestReview(),
+    reviewRunning: reviewLock(store),
   };
+}
+
+// ── the weekly review's lock: one run at a time, scheduled or manual ──────
+
+const REVIEW_LOCK_KEY = 'review_running';
+
+export interface ReviewLock {
+  pid: number;
+  startedAt: number;
+  actor: string;
+}
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // EPERM: it exists, it is just not ours to signal.
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/** The running review, or null - a lock left by a process that died is ignored. */
+export function reviewLock(store: Store): ReviewLock | null {
+  const raw = store.getMeta(REVIEW_LOCK_KEY);
+  if (!raw) return null;
+  try {
+    const lock = JSON.parse(raw) as ReviewLock;
+    return Number.isInteger(lock.pid) && alive(lock.pid) ? lock : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setReviewLock(store: Store, actor: string, pid = process.pid, now = Date.now()): void {
+  store.setMeta(REVIEW_LOCK_KEY, JSON.stringify({ pid, startedAt: now, actor }));
+}
+
+export function clearReviewLock(store: Store, pid = process.pid): void {
+  const lock = reviewLock(store);
+  if (!lock || lock.pid === pid) store.deleteMeta(REVIEW_LOCK_KEY);
+}
+
+// ── commands from the dashboard ───────────────────────────────────────────
+
+/** What the dashboard may ask for. Live changes are not among them (step 3: approval). */
+export const DASHBOARD_KINDS = ['set_status', 'run_review'] as const;
+
+/**
+ * Queue the commands a dashboard reply carried. Each has the dashboard's own
+ * id as `ref`; the dashboard re-sends a command until it sees that ref in the
+ * registry it is sent, so a ref already queued is skipped - a command applies
+ * once however often it is delivered. Returns how many were newly queued.
+ */
+export function acceptDashboardCommands(store: Store, commands: unknown, now = Date.now()): number {
+  if (!Array.isArray(commands)) return 0;
+  let queued = 0;
+  for (const c of commands.slice(0, 50)) {
+    if (!c || typeof c !== 'object') continue;
+    const { ref, kind, payload, username } = c as { ref?: unknown; kind?: unknown; payload?: unknown; username?: unknown };
+    const id = typeof ref === 'number' || typeof ref === 'string' ? `dash-${ref}` : null;
+    if (!id || typeof kind !== 'string' || !(DASHBOARD_KINDS as readonly string[]).includes(kind)) continue;
+    if (store.hasControlRef(id)) continue;
+    const who = typeof username === 'string' && /^[\w.-]{1,40}$/.test(username) ? username : 'unknown';
+    const body = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {};
+    store.enqueueControl(`dashboard:${who}`, kind, { ...body, ref: id }, now);
+    queued++;
+  }
+  return queued;
 }
 
 export const BOT_STATUSES = ['active', 'paused', 'retired'] as const;
@@ -91,6 +163,8 @@ export interface RegistryHost {
   bots(): CopyBotConfig[];
   /** The runtime on/off switch (module_copy<N>), as /copy<N> on|off. */
   setEnabled(id: number, on: boolean): void;
+  /** Start the weekly review in the background; absent where it cannot be started. */
+  runReview?(actor: string): ControlOutcome;
 }
 
 export interface ControlOutcome {
@@ -179,6 +253,13 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     const detail = `min ${auto.minCopyUsd} / ${auto.maxSlippageCents}¢ → ${min} / ${cap}¢ · ${reason}`;
     store.addRegistryEvent({ bot: id, wallet: auto.wallet, action: 'regated', detail, actor: item.actor }, now);
     return { status: 'applied', result: `${slotCode(id)} ${auto.label}: ${detail}` };
+  }
+
+  if (item.kind === 'run_review') {
+    if (!host.runReview) return reject('this process cannot start the review');
+    const lock = reviewLock(store);
+    if (lock) return reject(`a review is already running (pid ${lock.pid}, started by ${lock.actor})`);
+    return host.runReview(item.actor);
   }
 
   return reject(`unknown request "${item.kind}"`);

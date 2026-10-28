@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process';
+import { closeSync, existsSync, openSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ModuleState } from '../commands.js';
 import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
@@ -404,7 +407,35 @@ export class CopyRunner {
         const b = this.find(id);
         if (b) this.setEnabled(b, on);
       },
+      runReview: (actor) => this.startReview(actor),
     };
+  }
+
+  /**
+   * Start the weekly review (with --apply) as a detached child, for the
+   * dashboard's "run review now". It takes an hour or two and only reads
+   * public data, so it runs beside the bot, never inside it; its paper actions
+   * come back through the queue like the scheduled run's. Its own lock
+   * (review_running) stops a second run, whoever starts it.
+   */
+  private startReview(actor: string): { status: 'applied' | 'rejected'; result: string } {
+    const root = process.cwd();
+    const tsx = join(root, '..', '..', 'node_modules', 'tsx', 'dist', 'cli.mjs');
+    const script = join(root, 'src', 'scripts', 'weekly-review.ts');
+    if (!existsSync(tsx) || !existsSync(script)) return { status: 'rejected', result: `cannot find tsx or the review script under ${root}` };
+    const log = openSync(join(this.cfg.logDir, 'review-manual.log'), 'a');
+    try {
+      const child = spawn(process.execPath, [tsx, script, '--apply', '--telegram', `--actor=${actor}`], {
+        cwd: root,
+        detached: true,
+        stdio: ['ignore', log, log],
+        env: process.env,
+      });
+      child.unref();
+      return { status: 'applied', result: `weekly review started (pid ${child.pid}) - results in about 1-2 hours, log: review-manual.log` };
+    } finally {
+      closeSync(log);
+    }
   }
 
   /** New registry rows become bots; changed gates are taken over in place. */

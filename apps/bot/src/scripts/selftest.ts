@@ -40,7 +40,7 @@ import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFro
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
 import { DashboardReporter, portfolioTargets } from '../dashboard.js';
 import { CopyRunner as CopyRunnerClass, type CopyRunner } from '../copy/runner.js';
-import { applyControl, slotCode } from '../registry.js';
+import { acceptDashboardCommands, applyControl, clearReviewLock, reviewLock, setReviewLock, slotCode } from '../registry.js';
 import { fitTelegramHtml, splitTelegramMessage, TelegramNotifier } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -3469,6 +3469,31 @@ console.log('\nregistry: automatic paper bots');
     const last = s.recentControls(3).reverse();
     check('a retired bot is not reinstated by the queue', last[1]?.status === 'rejected' && last[1].result.includes('retired'), last[1]?.result);
     check('a retired number is never reused: the next bot is E-1001', last[2]?.status === 'applied' && runner.find(1001) !== undefined, last[2]?.result);
+    // Dashboard commands ride the ingest reply and are re-sent until the bot's
+    // registry shows them, so a ref must apply once however often it arrives.
+    const cmds = [
+      { ref: 7, kind: 'set_status', payload: { bot: 1001, status: 'paused' }, username: 'rio' },
+      { ref: 8, kind: 'add_paper', payload: { category: 'esports' }, username: 'rio' },
+      { ref: 9, kind: 'set_status', payload: { bot: 100, status: 'paused' }, username: 'rio' },
+    ];
+    check('dashboard commands are queued once per ref', acceptDashboardCommands(s, cmds) === 2 && acceptDashboardCommands(s, cmds) === 0);
+    check('only the kinds the dashboard may send are accepted', !s.recentControls(5).some((c) => c.payload.ref === 'dash-8'));
+    check('a non-array reply is ignored', acceptDashboardCommands(s, { commands: 'nope' }) === 0);
+    runner.syncRegistry();
+    const byRef = (ref: string) => s.recentControls(20).find((c) => c.payload.ref === ref);
+    check('a dashboard pause is applied and filed under the user', byRef('dash-7')?.status === 'applied' && byRef('dash-7')?.actor === 'dashboard:rio', byRef('dash-7')?.result);
+    check('a dashboard command on a live bot is still refused by the bot', byRef('dash-9')?.status === 'rejected');
+
+    // The review lock: one run at a time, and a dead process's lock is ignored.
+    setReviewLock(s, 'test', process.pid);
+    const busy = applyControl(s, { bots: () => [], setEnabled: () => undefined, runReview: () => ({ status: 'applied', result: 'started' }) }, { id: 0, at: 0, actor: 't', kind: 'run_review', payload: {}, status: 'pending', result: '', doneAt: null });
+    check('a second review is refused while one runs', busy.status === 'rejected' && busy.result.includes('already running'), busy.result);
+    setReviewLock(s, 'test', 2_147_483_000);
+    check("a dead process's lock does not block", reviewLock(s) === null);
+    clearReviewLock(s, 2_147_483_000);
+    const noHost = applyControl(s, { bots: () => [], setEnabled: () => undefined }, { id: 0, at: 0, actor: 't', kind: 'run_review', payload: {}, status: 'pending', result: '', doneAt: null });
+    check('a process that cannot start the review says so', noHost.status === 'rejected');
+
     check('a malformed request is rejected, not applied', applyControl(s, { bots: () => [], setEnabled: () => undefined }, { id: 0, at: 0, actor: 't', kind: 'add_paper', payload: { category: 'esports', wallet: 'nope' }, status: 'pending', result: '', doneAt: null }).status === 'rejected');
   } finally {
     s.close();

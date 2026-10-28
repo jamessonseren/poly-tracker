@@ -7,6 +7,7 @@
  * after a network failure changes nothing.
  */
 import { NextResponse } from 'next/server';
+import { settleCommands, takeOpenCommands } from '@/lib/commands';
 import { ensureSchema, sql } from '@/lib/db';
 import { notifyNewTrades } from '@/lib/push';
 
@@ -226,5 +227,16 @@ export async function POST(req: Request): Promise<NextResponse> {
     notified = 0;
   }
 
-  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, fresh: fresh.length, notified });
+  // Commands queued on the dashboard ride this reply - the bot never listens on
+  // a port. Settled first from what its registry says it did with them.
+  let commands: Awaited<ReturnType<typeof takeOpenCommands>> = [];
+  try {
+    const reg = body.registry as { controls?: Array<{ status: string; result: string; payload?: Record<string, unknown> }> } | undefined;
+    if (reg?.controls) await settleCommands(reg.controls);
+    commands = await takeOpenCommands();
+  } catch {
+    commands = [];
+  }
+
+  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, fresh: fresh.length, notified, commands });
 }

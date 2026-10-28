@@ -2105,3 +2105,24 @@ table.activity td.n {
   color: var(--faint);
   line-height: 1.45;
 }
+
+/* ── commands for the bot (command-button.tsx) ─────────────────────────── */
+.cmd {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cmd-note {
+  font-size: 12px;
+}
+.btn-danger:hover:not(:disabled) {
+  border-color: rgba(248, 113, 113, 0.35);
+  color: var(--down);
+}
+.controls {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}

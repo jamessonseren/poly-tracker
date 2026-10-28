@@ -103,13 +103,25 @@ function buildQuery(strings: TemplateStringsArray, values: unknown[]): { text: s
 function createLazy(
   exec: (text: string, params: unknown[]) => Promise<SqlRows>,
 ): Sql {
+  // Lazy, as Neon's driver is: a query runs when it is awaited (or put through
+  // Promise.all), or once inside transaction() - never both. Until 2026-10-28
+  // it ran the moment it was built, so every query queued for a transaction
+  // ran twice: once on its own, then again inside BEGIN/COMMIT. Harmless for
+  // the ingest's idempotent upserts, but double the work on every push, and a
+  // plain INSERT would have been written twice.
   const tag = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const q = buildQuery(strings, values);
-    const promise = exec(q.text, q.params) as Promise<SqlRows> & {
-      __query?: { text: string; params: unknown[] };
+    let run: Promise<SqlRows> | null = null;
+    const go = (): Promise<SqlRows> => (run ??= exec(q.text, q.params));
+    const lazy = {
+      __query: q,
+      then: <A = SqlRows, B = never>(ok?: ((v: SqlRows) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null) =>
+        go().then(ok, bad),
+      catch: <B = never>(bad?: ((e: unknown) => B | PromiseLike<B>) | null) => go().catch(bad),
+      finally: (f?: (() => void) | null) => go().finally(f),
+      [Symbol.toStringTag]: 'Promise',
     };
-    promise.__query = q;
-    return promise;
+    return lazy as unknown as Promise<SqlRows> & { __query?: { text: string; params: unknown[] } };
   }) as Sql;
 
   tag.transaction = async (queries) => {
