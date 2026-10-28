@@ -3,6 +3,7 @@ import type { Config, CopyBotConfig } from './config.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
 import { botName, escapeHtml, resolveTarget, shortAddress, walletLabel } from './format.js';
+import { parseApprovalCallback } from './registry.js';
 import type { TelegramNotifier } from './telegram.js';
 
 const log = logger('commands');
@@ -32,8 +33,16 @@ const HELP = [
   '/status — current state',
   '/balance [bot] — account statement, record and open positions',
   "/paper reset [bot] — start that bot's run over (asks to confirm)",
+  '/stoplive — stop every live bot buying (paper keeps running)',
   '/kill — stop copy trading now',
 ].join('\n');
+
+/**
+ * Taken from the configured channel even with TELEGRAM_ALLOW_CHANNEL_COMMANDS
+ * off: each only stops or reads, so the worst a stranger posting there can do
+ * is stop the bot - and the kill switch should work from wherever you are.
+ */
+const SAFE_CHANNEL_COMMANDS = new Set(['/kill', '/stoplive', '/status', '/help']);
 
 interface TelegramChat {
   id: number;
@@ -46,6 +55,13 @@ interface TelegramUpdate {
   update_id: number;
   message?: { text?: string; chat?: TelegramChat; from?: { id: number; username?: string } };
   channel_post?: { text?: string; chat?: TelegramChat; author_signature?: string };
+  /** A press on an inline button - the live approval DMs. */
+  callback_query?: {
+    id: string;
+    from: { id: number; username?: string };
+    data?: string;
+    message?: { message_id: number; chat: TelegramChat };
+  };
 }
 
 export interface ModuleState {
@@ -88,6 +104,10 @@ export interface CopyControls {
   }>;
   resetPreview: (id: number) => { positions: number; closed: number; startBalance: number; realized: number };
   resetPaper: (id: number, to: number) => Promise<string>;
+  /** /stoplive: every live bot stops buying; paper and open positions untouched. */
+  stopLive: (who: string) => void;
+  /** An admin's Confirm / Reject on a live request's DM. Returns the outcome line. */
+  decideLive: (controlId: number, nonce: string, approve: boolean, who: string) => Promise<string>;
 }
 
 export class CommandListener {
@@ -133,7 +153,7 @@ export class CommandListener {
     while (this.running) {
       try {
         const res = await fetch(
-          `${this.base}/getUpdates?timeout=${POLL_TIMEOUT_S}&offset=${this.offset}&allowed_updates=["message","channel_post"]`,
+          `${this.base}/getUpdates?timeout=${POLL_TIMEOUT_S}&offset=${this.offset}&allowed_updates=["message","channel_post","callback_query"]`,
           { signal: AbortSignal.timeout((POLL_TIMEOUT_S + 10) * 1000) },
         );
         const body = (await res.json()) as { ok: boolean; result?: TelegramUpdate[] };
@@ -163,7 +183,7 @@ export class CommandListener {
    *    bot's own configured channel. That means anyone able to post there can
    *    control the bot, which is why it is a deliberate opt-in.
    */
-  private authorise(update: TelegramUpdate): { ok: boolean; who: string; reason?: string } {
+  private authorise(update: TelegramUpdate, cmd = ''): { ok: boolean; who: string; reason?: string } {
     const userId = update.message?.from?.id;
     if (userId !== undefined) {
       return this.cfg.telegramAdminIds.has(userId)
@@ -174,7 +194,7 @@ export class CommandListener {
     const chat = update.channel_post?.chat;
     if (!chat) return { ok: false, who: 'unknown sender' };
 
-    if (!this.cfg.telegramAllowChannelCommands) {
+    if (!this.cfg.telegramAllowChannelCommands && !(SAFE_CHANNEL_COMMANDS.has(cmd) && this.isConfiguredChannel(chat))) {
       return {
         ok: false,
         who: `channel ${chat.title ?? chat.id}`,
@@ -197,19 +217,23 @@ export class CommandListener {
   }
 
   private async dispatch(update: TelegramUpdate): Promise<void> {
+    if (update.callback_query) {
+      await this.onButton(update.callback_query);
+      return;
+    }
     const msg = update.message ?? update.channel_post;
     const text = msg?.text?.trim();
     if (!text?.startsWith('/')) return;
 
-    const auth = this.authorise(update);
+    // Strip the @botname Telegram appends in groups.
+    const [rawCmd, arg, ...rest] = text.trim().split(/\s+/);
+    const cmd = (rawCmd ?? '').split('@')[0]?.toLowerCase();
+
+    const auth = this.authorise(update, cmd);
     if (!auth.ok) {
       log.warn(`ignoring "${text.split(' ')[0]}" from ${auth.who}${auth.reason ? ` — ${auth.reason}` : ''}`);
       return;
     }
-
-    // Strip the @botname Telegram appends in groups.
-    const [rawCmd, arg, ...rest] = text.trim().split(/\s+/);
-    const cmd = (rawCmd ?? '').split('@')[0]?.toLowerCase();
 
     // `/copy2 on` - a bot's own switch, independent of the others.
     const perBot = /^\/copy(\d+)$/.exec(cmd ?? '');
@@ -266,6 +290,9 @@ export class CommandListener {
           await this.notifier.send('⚠️ Could not price open positions just now — try again in a moment.');
         }
         break;
+      case '/stoplive':
+        this.copy.stopLive(auth.who);
+        break;
       case '/kill':
         this.state.copy = false;
         this.store.setModuleEnabled('copy', false);
@@ -283,6 +310,41 @@ export class CommandListener {
         await this.notifier.send(`❓ Unknown command <code>${escapeHtml(cmd ?? '')}</code>\n\n${HELP}`);
         break;
     }
+  }
+
+  /**
+   * Confirm / Reject on a live request's DM - the second factor of the live
+   * approval flow. Only an admin (TELEGRAM_ADMIN_IDS) pressing it in their own
+   * private chat counts: a button press always names its user, and a forwarded
+   * or group copy of the message is refused. The request's nonce must match,
+   * which registry.decideApproval checks.
+   */
+  private async onButton(q: NonNullable<TelegramUpdate['callback_query']>): Promise<void> {
+    const parsed = parseApprovalCallback(q.data ?? '');
+    let answer: string;
+    if (!parsed) {
+      answer = 'Unknown button.';
+    } else if (!this.cfg.telegramAdminIds.has(q.from.id)) {
+      answer = 'Only an admin can decide this.';
+      log.warn(`live request #${parsed.controlId}: button from user ${q.from.id} ignored - not in TELEGRAM_ADMIN_IDS`);
+    } else if (q.message?.chat.type !== 'private') {
+      answer = 'Decide this in your private chat with the bot.';
+      log.warn(`live request #${parsed.controlId}: button outside a private chat ignored`);
+    } else {
+      const who = `admin ${q.from.username ? `@${q.from.username}` : q.from.id}`;
+      try {
+        answer = await this.copy.decideLive(parsed.controlId, parsed.nonce, parsed.approve, who);
+      } catch (err) {
+        log.error(`live request #${parsed.controlId}: deciding failed`, err);
+        answer = 'Failed - nothing was changed. See the logs.';
+      }
+    }
+    await fetch(`${this.base}/answerCallbackQuery`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ callback_query_id: q.id, text: answer.slice(0, 190) }),
+      signal: AbortSignal.timeout(10_000),
+    }).catch(() => undefined);
   }
 
   /**

@@ -1,8 +1,12 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { SESSION_COOKIE, mustChangePassword, readSessionToken } from '@/lib/auth';
 import { getCommands, type CommandRow } from '@/lib/commands';
 import { getBots, getMeta, type BotRow } from '@/lib/db';
 import { ago, formatStamp, shortAddress } from '@/lib/format';
 import { CommandButton } from '../command-button';
+import { LiveTargetForm } from '../live-target-form';
+import { PasswordForm } from '../password-form';
 import { SlotLabel } from '../slot-label';
 
 export const dynamic = 'force-dynamic';
@@ -59,16 +63,114 @@ interface Proposal {
   reasons: string[];
   queued: number | null;
 }
+interface PaperRecord {
+  bot: number;
+  label: string;
+  startedAt?: number;
+  closed: number;
+  staked: number;
+  pnl: number;
+  recentClosed: number;
+  recentPnl: number;
+}
+/** TargetSettings: a target's own gates; absent fields use the bot's. */
+interface Gates {
+  minCopyUsd?: number;
+  maxSlippageCents?: number;
+  sizeUsd?: number;
+  maxBuyPrice?: number;
+  dailySpendLimitUsd?: number;
+}
+interface LiveBot {
+  bot: number;
+  label: string;
+  enabled: boolean;
+  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number };
+  targets: Array<{
+    wallet: string;
+    label: string;
+    gates: Gates;
+    source: 'env' | 'approved';
+    actor: string;
+    since: number | null;
+    twin: PaperRecord | null;
+    gaps: string[];
+  }>;
+}
+interface Candidate {
+  bot: number;
+  label: string;
+  wallet: string;
+  minCopyUsd: number;
+  maxSlippageCents: number;
+  twin: PaperRecord;
+  gaps: string[];
+}
 interface Registry {
   autoBots: AutoBot[];
   events: RegistryEvent[];
   controls: ControlItem[];
   review: { date: string; generatedAt: string; counts: Record<string, number>; proposals: Proposal[] } | null;
   reviewRunning?: { pid: number; startedAt: number; actor: string } | null;
+  /** From step 3 (2026-10-28): absent in snapshots from an older bot. */
+  live?: LiveBot[];
+  candidates?: Candidate[];
+  approvals?: Array<{ control: number; kind: string; actor: string; expiresAt: number }>;
 }
 
 const STATUS_PILL: Record<string, string> = { active: 'on', paused: 'off', retired: 'off' };
-const CONTROL_PILL: Record<string, string> = { applied: 'on', pending: 'paper', queued: 'paper', delivered: 'paper', rejected: 'off', failed: 'off', expired: 'off' };
+const CONTROL_PILL: Record<string, string> = {
+  applied: 'on',
+  pending: 'paper',
+  queued: 'paper',
+  delivered: 'paper',
+  awaiting: 'live',
+  rejected: 'off',
+  failed: 'off',
+  expired: 'off',
+};
+
+const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
+
+/** A command in a few words: "set_status 7 → paused", "live_set 100 0x1234…abcd min 100 slip 2". */
+function describeCommand(c: CommandRow): string {
+  const p = c.payload;
+  const parts: string[] = [c.kind];
+  if (p.bot !== undefined) parts.push(String(p.bot));
+  if (typeof p.wallet === 'string') parts.push(shortAddress(p.wallet));
+  if (typeof p.status === 'string') parts.push(`→ ${p.status}`);
+  if (p.gates && typeof p.gates === 'object') {
+    parts.push(Object.entries(p.gates as Record<string, unknown>).map(([k, v]) => `${k} ${String(v)}`).join(' '));
+  }
+  return parts.join(' ');
+}
+
+/** The paper twin's record in one line: closed trades, P&L, ROI, last 7 days. */
+function TwinRecord({ r }: { r: PaperRecord | null }) {
+  if (!r) return <span className="faint">no paper twin</span>;
+  const roi = r.staked > 0 ? ` · ${((r.pnl / r.staked) * 100).toFixed(1)}%` : '';
+  return (
+    <span>
+      <Link href={`/bots/${r.bot}`}>{r.label}</Link>{' '}
+      <span className="faint">
+        · {r.closed} closed · <span className={r.pnl >= 0 ? 'up' : 'down'}>{money(r.pnl)}</span>
+        {roi} · 7d {money(r.recentPnl)}
+      </span>
+    </span>
+  );
+}
+
+function Bar({ gaps }: { gaps: string[] }) {
+  return gaps.length === 0 ? <span className="pill on">clears the bar</span> : <span className="pill paper" title={gaps.join('\n')}>{gaps.join(' · ')}</span>;
+}
+
+function gateText(g: Gates, d: LiveBot['defaults']): string {
+  const parts = [`min $${g.minCopyUsd ?? d.minCopyUsd}`, `slip ${g.maxSlippageCents ?? d.maxSlippageCents}¢`];
+  if (g.sizeUsd !== undefined) parts.push(`size $${g.sizeUsd}`);
+  if (g.maxBuyPrice !== undefined) parts.push(`max ${g.maxBuyPrice}`);
+  if (g.dailySpendLimitUsd !== undefined) parts.push(`daily $${g.dailySpendLimitUsd}`);
+  return parts.join(' · ');
+}
 
 function Tile({ k, v, s }: { k: string; v: string; s?: string }) {
   return (
@@ -82,6 +184,7 @@ function Tile({ k, v, s }: { k: string; v: string; s?: string }) {
 
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const { status: statusFilter } = await searchParams;
+  const session = await readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
   let reg: Registry | null = null;
   let bots: BotRow[] = [];
   let commands: CommandRow[] = [];
@@ -110,13 +213,17 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
 
   const { autoBots, events, controls, review } = reg;
   const by = (s: string) => autoBots.filter((b) => b.status === s).length;
-  const pending = controls.filter((c) => c.status === 'pending').length;
   const shown = statusFilter ? autoBots.filter((b) => b.status === statusFilter) : autoBots;
   const awaiting = review?.proposals.filter((p) => p.queued === null) ?? [];
   const autoStatus = new Map(autoBots.map((b) => [b.id, b.status]));
   const running = reg.reviewRunning ?? null;
   const reviewWaiting = commands.some((c) => c.kind === 'run_review' && (c.status === 'queued' || c.status === 'delivered'));
   const controlled = [...bots].sort((a, b) => a.bot - b.bot);
+  const liveBots = reg.live ?? [];
+  const candidates = reg.candidates ?? [];
+  const approvals = reg.approvals ?? [];
+  const weak = session ? await mustChangePassword(session.username).catch(() => false) : false;
+  const anyLiveOn = liveBots.some((b) => b.enabled);
 
   return (
     <>
@@ -130,12 +237,181 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
         </div>
       </div>
 
+      {weak ? (
+        <div className="card warn-card">
+          <b>Your password is still the old default, which is published in the git history.</b> Live requests are refused
+          until you change it (Security, at the bottom of this page).
+        </div>
+      ) : null}
+
       <div className="tiles">
         <Tile k="Automatic bots" v={String(autoBots.length)} s={`${by('active')} active · ${by('paused')} paused · ${by('retired')} retired`} />
         <Tile k="Last review" v={review?.date ?? '—'} s={review ? `${review.proposals.length} proposal(s)` : 'none yet'} />
         <Tile k="Waiting for you" v={String(awaiting.length)} s="proposals not applied automatically" />
-        <Tile k="Queue" v={String(pending)} s={pending ? 'applied within a minute' : 'nothing pending'} />
+        <Tile
+          k="Telegram confirmations"
+          v={String(approvals.length)}
+          s={approvals.length ? `#${approvals.map((a) => a.control).join(', #')} - check your DM` : 'none waiting'}
+        />
       </div>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Live</h2>
+          <span className="spacer" />
+          <span className="stamp">stop and remove apply at once · add, re-gate and resume need an admin&apos;s Telegram confirmation</span>
+        </div>
+        {liveBots.length === 0 ? (
+          <div className="empty">{reg.live ? 'No live bot is configured.' : 'The bot has not reported its live bots yet - it does after the step 3 update.'}</div>
+        ) : (
+          <>
+            <div className="controls" style={{ padding: '15px 17px' }}>
+              {anyLiveOn ? (
+                <CommandButton
+                  label="Stop all live buying"
+                  tone="danger"
+                  body={{ kind: 'live_stop' }}
+                  confirm="Stop every live bot from buying now? Open positions are held; paper bots keep running. Resuming needs a Telegram confirmation."
+                  queued="live buying stops within seconds"
+                />
+              ) : (
+                <span className="pill off">all live buying stopped</span>
+              )}
+              <span className="faint">Telegram: /stoplive (works from the channel too) · /kill stops everything</span>
+            </div>
+            {liveBots.map((lb) => (
+              <div key={lb.bot}>
+                <div className="controls" style={{ padding: '4px 17px 10px' }}>
+                  <Link href={`/bots/${lb.bot}`}>
+                    <SlotLabel slot={lb.bot} label={lb.label} />
+                  </Link>
+                  <span className={`pill ${lb.enabled ? 'live' : 'off'}`}>{lb.enabled ? 'buying' : 'stopped'}</span>
+                  {lb.enabled ? (
+                    <CommandButton label="Stop" tone="danger" body={{ kind: 'live_stop', bot: lb.bot }} confirm={`Stop ${lb.label} buying? Open positions are held.`} />
+                  ) : (
+                    <CommandButton
+                      label="Resume"
+                      body={{ kind: 'live_resume', bot: lb.bot }}
+                      confirm={`Resume ${lb.label} with real money? An admin confirms it in Telegram.`}
+                      queued="confirm it in your Telegram DM"
+                    />
+                  )}
+                </div>
+                <div className="scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Target</th>
+                        <th>Gates</th>
+                        <th>From</th>
+                        <th>Paper twin</th>
+                        <th>Bar</th>
+                        <th>Change</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lb.targets.map((t) => (
+                        <tr key={t.wallet}>
+                          <td>
+                            {t.label || '—'} <span className="faint mono">{shortAddress(t.wallet)}</span>
+                          </td>
+                          <td className="mono">{gateText(t.gates, lb.defaults)}</td>
+                          <td>{t.source === 'approved' ? <span title={t.actor}>approved {t.since ? ago(t.since) : ''}</span> : <span className="faint">.env</span>}</td>
+                          <td>
+                            <TwinRecord r={t.twin} />
+                          </td>
+                          <td>
+                            <Bar gaps={t.gaps} />
+                          </td>
+                          <td>
+                            <span className="controls">
+                              <LiveTargetForm
+                                bot={lb.bot}
+                                wallet={t.wallet}
+                                label={t.label}
+                                min={t.gates.minCopyUsd ?? lb.defaults.minCopyUsd}
+                                slip={t.gates.maxSlippageCents ?? lb.defaults.maxSlippageCents}
+                                action="Change gates"
+                                belowBar={t.gaps}
+                              />
+                              {lb.targets.length > 1 ? (
+                                <CommandButton
+                                  label="Remove"
+                                  tone="danger"
+                                  body={{ kind: 'live_remove', bot: lb.bot, wallet: t.wallet }}
+                                  confirm={`Stop copying ${t.label || t.wallet} on ${lb.label}? Its open positions are held to resolution.`}
+                                />
+                              ) : null}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Promotion candidates</h2>
+          <span className="spacer" />
+          <span className="stamp">paper mirror bots no live bot follows · bar: ≥7 days, ≥30 closed, profitable overall and over 7 days</span>
+        </div>
+        {candidates.length === 0 || liveBots.length === 0 ? (
+          <div className="empty">{liveBots.length === 0 ? 'No live bot to promote into.' : 'No paper bot to promote yet.'}</div>
+        ) : (
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Paper bot</th>
+                  <th>Wallet</th>
+                  <th>Record</th>
+                  <th>Bar</th>
+                  <th>Propose to {liveBots[0]!.label}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {candidates.map((c) => (
+                  <tr key={c.wallet}>
+                    <td>
+                      <Link href={`/bots/${c.bot}`}>
+                        <SlotLabel slot={c.bot} label={c.label} />
+                      </Link>
+                    </td>
+                    <td className="mono">{shortAddress(c.wallet)}</td>
+                    <td>
+                      <TwinRecord r={c.twin} />
+                    </td>
+                    <td>
+                      <Bar gaps={c.gaps} />
+                    </td>
+                    <td>
+                      {weak ? (
+                        <span className="faint">change the default password first</span>
+                      ) : (
+                        <LiveTargetForm
+                          bot={liveBots[0]!.bot}
+                          wallet={c.wallet}
+                          label={c.label}
+                          min={c.minCopyUsd}
+                          slip={c.maxSlippageCents}
+                          action="Propose for live"
+                          belowBar={c.gaps}
+                        />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section className="card">
         <div className="card-head">
@@ -195,7 +471,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
                       </td>
                       <td>
                         {!b.paper ? (
-                          <span className="faint">approval flow (step 3)</span>
+                          <span className="faint">see Live above</span>
                         ) : auto === 'retired' ? (
                           <span className="faint">retired - kept for its history</span>
                         ) : (
@@ -252,10 +528,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
                     <td className="n">{c.id}</td>
                     <td title={c.at}>{ago(c.at)}</td>
                     <td>{c.username}</td>
-                    <td className="mono">
-                      {c.kind}
-                      {c.payload.bot !== undefined ? ` ${String(c.payload.bot)} → ${String(c.payload.status)}` : ''}
-                    </td>
+                    <td className="mono">{describeCommand(c)}</td>
                     <td>
                       <span className={`pill ${CONTROL_PILL[c.status] ?? 'off'}`}>{c.status}</span>
                     </td>
@@ -448,6 +721,17 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
             </table>
           </div>
         )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Security</h2>
+          <span className="spacer" />
+          <span className="stamp">signed in as {session?.username ?? '—'}</span>
+        </div>
+        <div style={{ padding: '15px 17px' }}>
+          <PasswordForm />
+        </div>
       </section>
     </>
   );

@@ -253,6 +253,28 @@ export class PolynodeWatcher {
     return { connected: this.ws?.readyState === SOCKET_OPEN, lastMessageAt: this.lastMessageAt, reconnects: this.reconnects };
   }
 
+  /**
+   * Follow a new wallet list (a live target approved or removed). polynode
+   * takes the list in the subscribe sent on open, so the change is applied by
+   * reconnecting THIS watcher: connect() closes the old socket before opening
+   * the next, so the project's single connection is never two. The chain feed
+   * keeps copying through the second it takes. Returns whether anything changed.
+   */
+  setWallets(wallets: string[]): boolean {
+    const next = new Set(wallets.map((w) => w.toLowerCase()));
+    if (next.size === this.walletSet.size && [...next].every((w) => this.walletSet.has(w))) return false;
+    this.walletSet.clear();
+    for (const w of next) this.walletSet.add(w);
+    if (this.stopped) return true;
+    if (next.size === 0) {
+      this.stop();
+      return true;
+    }
+    // A reconnect already waiting subscribes the new list when it runs.
+    if (!this.timer) this.connect();
+    return true;
+  }
+
   start(): void {
     if (!this.stopped || this.walletSet.size === 0) return;
     this.stopped = false;

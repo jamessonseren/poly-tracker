@@ -2,6 +2,7 @@ import { CommandListener, type ModuleState } from './commands.js';
 import { type Config, ConfigError, loadConfig } from './config.js';
 import { CopyRunner } from './copy/runner.js';
 import { DashboardReporter } from './dashboard.js';
+import { applyLiveOverlay } from './registry.js';
 import { logger } from './logger.js';
 import { Store } from './store.js';
 import { TelegramNotifier } from './telegram.js';
@@ -103,6 +104,10 @@ async function main(): Promise<void> {
   };
   tracker.setModules(modules);
 
+  // Live targets approved through the dashboard + Telegram DM are laid over
+  // .env before anything reads the bots' wallets (feeds, polynode, promotion).
+  for (const line of applyLiveOverlay(cfg, store.listLiveTargets())) log.info(`  live (approved): ${line}`);
+
   const copyRunner = new CopyRunner(cfg, store, notifier, modules);
   // Automatic paper bots (the registry) join before the feeds start, so they are
   // watched from the first block; queued changes are then picked up every minute.
@@ -139,6 +144,12 @@ async function main(): Promise<void> {
       const msg = await copyRunner.resetPaper(bot(id), to);
       void dashboard.push(true);
       return msg;
+    },
+    stopLive: (who) => copyRunner.stopLive(who),
+    decideLive: async (controlId, nonce, approve, who) => {
+      const line = await copyRunner.decideLive(controlId, nonce, approve, who);
+      void dashboard.push(true);
+      return line;
     },
   }, (on) => tracker.setChainFeed(on));
 
@@ -192,10 +203,14 @@ async function main(): Promise<void> {
   const dashboardTimer = setInterval(() => void dashboard.push(), Math.max(15_000, cfg.dashboardIntervalMs));
   dashboardTimer.unref();
   void dashboard.push(true);
+  const commandTimer =
+    cfg.dashboardCommandPollMs > 0 ? setInterval(() => void dashboard.pollCommands(), cfg.dashboardCommandPollMs) : null;
+  commandTimer?.unref();
 
   shutdownHooks.push(() => {
     clearInterval(dashboardTimer);
     clearInterval(registryTimer);
+    if (commandTimer) clearInterval(commandTimer);
     clearInterval(markTimer);
     commands.stop();
     copyRunner.stop();

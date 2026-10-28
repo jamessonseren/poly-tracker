@@ -24,11 +24,16 @@ module.exports = {
       exp_backoff_restart_delay: 1000,
       watch: false,
       time: true,
+      // Trust the Windows certificate store as well as Node's bundle. Antivirus
+      // SSL inspection (a local root CA) once broke Node's bundle while
+      // PowerShell still worked, and Telegram verify exited on boot. The fix
+      // was NODE_TLS_REJECT_UNAUTHORIZED=0, which switched certificate checks
+      // off for every request - order placement and the private key's API
+      // calls included. Removed 2026-10-28: all hosts verified with the
+      // default bundle and with --use-system-ca.
+      node_args: ['--use-system-ca'],
       env: {
         NODE_ENV: 'production',
-        // Windows MITM / AV SSL inspection breaks Node's CA bundle while
-        // PowerShell still works. Without this, Telegram verify exits on boot.
-        NODE_TLS_REJECT_UNAUTHORIZED: '0',
       },
       error_file: path.join(botDir, 'logs/pm2-error.log'),
       out_file: path.join(botDir, 'logs/pm2-out.log'),
@@ -50,9 +55,7 @@ module.exports = {
       cron_restart: '0 1 * * 1',
       watch: false,
       time: true,
-      env: {
-        NODE_TLS_REJECT_UNAUTHORIZED: '0',
-      },
+      node_args: ['--use-system-ca'],
       error_file: path.join(botDir, 'logs/review-error.log'),
       out_file: path.join(botDir, 'logs/review-out.log'),
       merge_logs: true,

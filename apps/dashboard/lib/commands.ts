@@ -68,7 +68,11 @@ export async function takeOpenCommands(): Promise<Array<{ ref: number; kind: str
   return rows.map((r) => ({ ref: r.id, kind: r.kind, payload: r.payload, username: r.username }));
 }
 
-/** Copy the bot's verdict onto each command it has handled (its control carries `ref: dash-<id>`). */
+/**
+ * Copy the bot's verdict onto each command it has handled (its control carries
+ * `ref: dash-<id>`). 'awaiting' = a live request waiting for an admin's
+ * Telegram confirmation: no longer re-sent, not done yet either.
+ */
 export async function settleCommands(controls: Array<{ status: string; result: string; payload?: Record<string, unknown> }>): Promise<void> {
   await ensureCommandsSchema();
   const db = sql();
@@ -77,9 +81,25 @@ export async function settleCommands(controls: Array<{ status: string; result: s
     if (!ref) continue;
     // 'pending' on the bot = received, not yet applied: still 'delivered' here.
     const status = c.status === 'pending' ? 'delivered' : c.status;
+    const open = status === 'delivered' || status === 'awaiting';
     await db`
       UPDATE commands SET status = ${status}, result = ${c.result},
-             done_at = CASE WHEN ${status} = 'delivered' THEN NULL ELSE COALESCE(done_at, now()) END
-       WHERE id = ${Number(ref)} AND status IN ('queued', 'delivered')`;
+             done_at = CASE WHEN ${open} THEN NULL ELSE COALESCE(done_at, now()) END
+       WHERE id = ${Number(ref)} AND status IN ('queued', 'delivered', 'awaiting')`;
   }
+}
+
+/**
+ * The bot's bearer token (DASHBOARD_SECRET), compared without an early exit:
+ * these endpoints are not rate-limited by anything else, so timing should not
+ * leak a prefix. Same check as app/api/ingest.
+ */
+export function botSecretOk(header: string | null): boolean {
+  const expected = process.env.DASHBOARD_SECRET ?? '';
+  if (!expected) return false;
+  const given = (header ?? '').replace(/^Bearer\s+/i, '');
+  if (given.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= given.charCodeAt(i) ^ expected.charCodeAt(i);
+  return diff === 0;
 }

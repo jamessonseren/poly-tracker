@@ -18,6 +18,7 @@ import { ConfigError, loadConfig } from '../config.js';
 import { COLLATERAL_TOKEN } from '../copy/collateral.js';
 import { EXCHANGE_ADDRESSES } from '../copy/onchain.js';
 import { checkLivePromotion, formatPromotion, PROMOTION_RULE } from '../copy/promotion.js';
+import { applyLiveOverlay } from '../registry.js';
 import { walletLabel } from '../format.js';
 import { Store } from '../store.js';
 
@@ -408,6 +409,8 @@ async function main(): Promise<void> {
     // Read-only use of the bot's database; safe while the bot runs (WAL).
     const store = new Store(cfg.dbPath);
     try {
+      // Judged as the bot runs them: .env plus the targets approved by Telegram.
+      applyLiveOverlay(cfg, store.listLiveTargets());
       for (const c of checkLivePromotion(cfg, store)) {
         const line = formatPromotion(c, (w) => walletLabel(w, cfg));
         if (c.gaps.length === 0) ok(line);

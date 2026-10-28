@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { ModuleState } from '../commands.js';
 import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
-import { autoBotConfig, autoRange, type Config, type CopyBotConfig, formatCopyScope } from '../config.js';
+import { autoBotConfig, autoRange, type Config, type CopyBotConfig, formatCopyScope, type TargetSettings } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
@@ -25,7 +25,7 @@ import {
 } from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
 import { checkLivePromotion, formatPromotion } from './promotion.js';
-import { applyControl, type RegistryHost } from '../registry.js';
+import { applyControl, approvalCallback, decideApproval, expireApprovals, type RegistryHost, setTargetInConfig } from '../registry.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
 import { FeedRace, PolynodeWatcher } from './polynode.js';
@@ -208,7 +208,7 @@ const redactRpc = (url: string): string => url.replace(/\/v2\/.+$/, '/v2/…');
 export class CopyRunner {
   private readonly feeds: ChainFeed[];
   /** Pending-fill feed for bots with `polynode` (the live block). Null when not configured. */
-  private readonly polynode: PolynodeWatcher | null;
+  private polynode: PolynodeWatcher | null;
   /** Wallets watched on polynode - only their chain reports join the race. */
   private readonly polynodeWallets: Set<string>;
   /** Which feed reported each fill first, and by how much. */
@@ -388,11 +388,19 @@ export class CopyRunner {
     try {
       for (const item of this.store.pendingControls()) {
         const outcome = applyControl(this.store, this.registryHost(), item);
-        this.store.finishControl(item.id, outcome.status, outcome.result);
-        const line = `${outcome.status === 'applied' ? '✅' : '⛔'} registry ${item.kind} (${item.actor}): ${outcome.result}`;
-        if (outcome.status === 'applied') log.info(line);
-        else log.warn(line);
+        // An awaiting request was marked so by applyControl, with its nonce.
+        if (outcome.status !== 'awaiting') this.store.finishControl(item.id, outcome.status, outcome.result);
+        const icon = outcome.status === 'applied' ? '✅' : outcome.status === 'awaiting' ? '🔐' : '⛔';
+        const line = `${icon} registry ${item.kind} (${item.actor}): ${outcome.result}`;
+        if (outcome.status === 'rejected') log.warn(line);
+        else log.info(line);
         void this.notifier.send(escapeHtml(line));
+      }
+      for (const item of expireApprovals(this.store)) {
+        const line = `⌛ live request #${item.id} (${item.kind}) expired - no admin confirmed it`;
+        log.warn(line);
+        void this.notifier.send(escapeHtml(line));
+        void this.closeApprovalDms(item.id, line);
       }
       this.loadAutoBots();
     } catch (err) {
@@ -408,7 +416,118 @@ export class CopyRunner {
         if (b) this.setEnabled(b, on);
       },
       runReview: (actor) => this.startReview(actor),
+      isEnabled: (id) => {
+        const b = this.find(id);
+        return b ? this.isEnabled(b) : false;
+      },
+      setLiveTarget: (id, wallet, change) => this.setLiveTarget(id, wallet, change),
+      requestApproval: (item, nonce, lines) => this.requestApproval(item.id, nonce, lines),
     };
+  }
+
+  // ── live: approved targets, confirmed by an admin's Telegram DM ─────────
+
+  /**
+   * DM every admin the request with Confirm / Reject buttons. Returns false
+   * when there is nobody to ask. Delivery runs in the background; if no DM
+   * gets through (an admin who never started a chat with the bot cannot be
+   * messaged), the request is rejected instead of waiting out its 30 minutes.
+   */
+  private requestApproval(controlId: number, nonce: string, lines: string[]): boolean {
+    const admins = [...this.cfg.telegramAdminIds];
+    if (admins.length === 0) return false;
+    const text = [`🔐 <b>${escapeHtml(lines[0] ?? 'Live change')}</b>`, ...lines.slice(1).map((l) => escapeHtml(l))].join('\n');
+    const buttons = [
+      { text: '✅ Confirm', data: approvalCallback(controlId, nonce, true) },
+      { text: '✖ Reject', data: approvalCallback(controlId, nonce, false) },
+    ];
+    void (async () => {
+      const sent: Array<{ chat: number; id: number }> = [];
+      for (const chat of admins) {
+        const id = await this.notifier.direct(chat, text, buttons).catch(() => null);
+        if (id !== null) sent.push({ chat, id });
+      }
+      this.store.setApprovalMessages(controlId, sent);
+      if (sent.length > 0 || !this.store.decideApproval(controlId, 'undeliverable')) return;
+      const result = 'the confirmation DM reached no admin - each admin must open a chat with the bot (/start) once';
+      this.store.finishControl(controlId, 'rejected', result);
+      log.warn(`live request #${controlId}: ${result}`);
+      void this.notifier.send(escapeHtml(`⛔ live request #${controlId}: ${result}`));
+    })();
+    return true;
+  }
+
+  /**
+   * An admin's Confirm / Reject from the DM (commands.ts checks it is an admin,
+   * in a private chat). Returns the line the DM is rewritten to.
+   */
+  async decideLive(controlId: number, nonce: string, approve: boolean, who: string): Promise<string> {
+    const out = decideApproval(this.store, this.registryHost(), controlId, nonce, approve, who);
+    const icon = out.status === 'applied' ? '✅' : '⛔';
+    const line = `${icon} live request #${controlId}: ${out.result}`;
+    if (out.status === 'applied') log.warn(line);
+    else log.info(line);
+    // A stray or stale button leaves the real request (and its DMs) as it is.
+    if (this.store.getControl(controlId)?.status !== 'awaiting') {
+      void this.notifier.send(escapeHtml(line));
+      await this.closeApprovalDms(controlId, line);
+    }
+    return line;
+  }
+
+  /** Rewrite a request's DMs to its outcome, removing the buttons. */
+  private async closeApprovalDms(controlId: number, line: string): Promise<void> {
+    for (const m of this.store.getApproval(controlId)?.messages ?? []) {
+      await this.notifier.editDirect(m.chat, m.id, escapeHtml(line)).catch(() => false);
+    }
+  }
+
+  /**
+   * Telegram's /stoplive: every live bot stops buying, through the same queue
+   * as the dashboard's button so it is logged the same way. Paper bots and
+   * open positions are untouched.
+   */
+  stopLive(who: string): void {
+    this.store.enqueueControl(`telegram:${who}`, 'live_stop', { reason: 'Telegram /stoplive' });
+    this.syncRegistry();
+  }
+
+  /**
+   * Put a confirmed live target change into the running bot: its config (as
+   * at boot, see applyLiveOverlay), its wallet set, the live prewarm list,
+   * the chain feed and the single polynode subscription.
+   */
+  private setLiveTarget(id: number, wallet: string, change: { gates: TargetSettings; label: string } | null): void {
+    const bot = this.find(id);
+    if (!bot || bot.cfg.paper) throw new Error(`bot ${id} is not a live bot`);
+    setTargetInConfig(this.cfg, bot.cfg, wallet, change);
+    if (change) bot.wallets.add(wallet);
+    else bot.wallets.delete(wallet);
+    this.liveWallets.clear();
+    for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
+    this.refreshPolynode();
+    this.refreshFeeds();
+    log.warn(`[${bot.cfg.label}] live target ${change ? `set: ${change.label || wallet}` : `removed: ${wallet}`} · now ${bot.wallets.size} target(s)`);
+  }
+
+  /** polynode follows the live block's wallets as they are now - on its one socket. */
+  private refreshPolynode(): void {
+    const wallets = this.polynodeWalletsOf(this.cfg);
+    this.polynodeWallets.clear();
+    for (const w of wallets) this.polynodeWallets.add(w);
+    if (!this.polynode) {
+      if (!this.cfg.polynodeApiKey || wallets.length === 0) return;
+      this.polynode = new PolynodeWatcher(this.cfg.polynodeApiKey, wallets, (signal) => this.onPolynodeSignal(signal));
+      if (this.modules.copy && this.feeds.some((f) => f.watcher.isRunning)) {
+        this.polynode.start();
+        this.polynodeStartedAt = Date.now();
+      }
+      return;
+    }
+    if (this.polynode.setWallets(wallets)) {
+      this.polynodeStartedAt = Date.now();
+      log.info(`polynode now watches ${wallets.length} wallet(s) - resubscribed on the same connection`);
+    }
   }
 
   /**
@@ -425,7 +544,9 @@ export class CopyRunner {
     if (!existsSync(tsx) || !existsSync(script)) return { status: 'rejected', result: `cannot find tsx or the review script under ${root}` };
     const log = openSync(join(this.cfg.logDir, 'review-manual.log'), 'a');
     try {
-      const child = spawn(process.execPath, [tsx, script, '--apply', '--telegram', `--actor=${actor}`], {
+      // The bot's own trust flag (pm2 node_args) - the review talks to the same hosts.
+      const node = process.execArgv.filter((a) => a === '--use-system-ca');
+      const child = spawn(process.execPath, [...node, tsx, script, '--apply', '--telegram', `--actor=${actor}`], {
         cwd: root,
         detached: true,
         stdio: ['ignore', log, log],

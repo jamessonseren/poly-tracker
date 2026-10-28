@@ -61,6 +61,28 @@ export interface ControlItem {
   doneAt: number | null;
 }
 
+/** A live request's Telegram confirmation: its nonce, deadline and the DMs that carry it. */
+export interface ApprovalRow {
+  controlId: number;
+  nonce: string;
+  expiresAt: number;
+  messages: Array<{ chat: number; id: number }>;
+  decidedBy: string | null;
+  decidedAt: number | null;
+}
+
+/** A live target as approved: `gates` are TargetSettings, `status` active or removed. */
+export interface LiveTargetRow {
+  bot: number;
+  wallet: string;
+  label: string;
+  gates: Record<string, number>;
+  status: string;
+  actor: string;
+  controlId: number | null;
+  updatedAt: number;
+}
+
 function toControl(r: ControlRow): ControlItem {
   let payload: Record<string, unknown> = {};
   try {
@@ -403,6 +425,32 @@ export class Store {
         result  TEXT    NOT NULL DEFAULT '',
         done_at INTEGER
       );
+      -- Live targets changed through the approval flow (dashboard request +
+      -- Telegram DM confirmation by an admin). Laid over COPY<N>_WALLETS and
+      -- COPY<N>_TARGET_* at boot, so an approved change survives a restart
+      -- without the bot ever writing .env. status: active | removed.
+      CREATE TABLE IF NOT EXISTS live_targets (
+        bot        INTEGER NOT NULL,
+        wallet     TEXT    NOT NULL,
+        label      TEXT    NOT NULL DEFAULT '',
+        gates      TEXT    NOT NULL DEFAULT '{}',
+        status     TEXT    NOT NULL,
+        actor      TEXT    NOT NULL,
+        control_id INTEGER,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (bot, wallet)
+      );
+      -- One per live request waiting for a Telegram confirmation. The nonce
+      -- rides the DM's buttons, so a button from another request, an old
+      -- message or a forged callback matches nothing.
+      CREATE TABLE IF NOT EXISTS approvals (
+        control_id INTEGER PRIMARY KEY,
+        nonce      TEXT    NOT NULL,
+        expires_at INTEGER NOT NULL,
+        messages   TEXT    NOT NULL DEFAULT '[]',
+        decided_by TEXT,
+        decided_at INTEGER
+      );
     `);
 
     this.migrateCopyToBots();
@@ -734,8 +782,80 @@ export class Store {
     return (this.db.prepare('SELECT * FROM control_queue ORDER BY id DESC LIMIT ?').all(limit) as ControlRow[]).map(toControl);
   }
 
-  finishControl(id: number, status: 'applied' | 'rejected' | 'failed', result: string, now = Date.now()): void {
+  finishControl(id: number, status: 'applied' | 'rejected' | 'failed' | 'expired', result: string, now = Date.now()): void {
     this.db.prepare('UPDATE control_queue SET status = ?, result = ?, done_at = ? WHERE id = ?').run(status, result, now, id);
+  }
+
+  getControl(id: number): ControlItem | null {
+    const row = this.db.prepare('SELECT * FROM control_queue WHERE id = ?').get(id) as ControlRow | undefined;
+    return row ? toControl(row) : null;
+  }
+
+  /** A live request now waiting for its Telegram confirmation. */
+  awaitControl(id: number, nonce: string, expiresAt: number, result: string): void {
+    this.db.transaction(() => {
+      this.db.prepare(`UPDATE control_queue SET status = 'awaiting', result = ? WHERE id = ?`).run(result, id);
+      this.db.prepare('INSERT OR REPLACE INTO approvals (control_id, nonce, expires_at) VALUES (?, ?, ?)').run(id, nonce, expiresAt);
+    })();
+  }
+
+  awaitingControls(): ControlItem[] {
+    return (this.db.prepare(`SELECT * FROM control_queue WHERE status = 'awaiting' ORDER BY id`).all() as ControlRow[]).map(toControl);
+  }
+
+  getApproval(controlId: number): ApprovalRow | null {
+    const row = this.db
+      .prepare('SELECT control_id AS controlId, nonce, expires_at AS expiresAt, messages, decided_by AS decidedBy, decided_at AS decidedAt FROM approvals WHERE control_id = ?')
+      .get(controlId) as (Omit<ApprovalRow, 'messages'> & { messages: string }) | undefined;
+    if (!row) return null;
+    let messages: ApprovalRow['messages'] = [];
+    try {
+      messages = JSON.parse(row.messages) as ApprovalRow['messages'];
+    } catch {
+      // the DMs just will not be edited
+    }
+    return { ...row, messages };
+  }
+
+  setApprovalMessages(controlId: number, messages: ApprovalRow['messages']): void {
+    this.db.prepare('UPDATE approvals SET messages = ? WHERE control_id = ?').run(JSON.stringify(messages), controlId);
+  }
+
+  /**
+   * Record who decided. False when someone already did: two admins pressing at
+   * once, or one pressing twice, decide once.
+   */
+  decideApproval(controlId: number, by: string, now = Date.now()): boolean {
+    return (
+      this.db.prepare('UPDATE approvals SET decided_by = ?, decided_at = ? WHERE control_id = ? AND decided_at IS NULL').run(by, now, controlId)
+        .changes === 1
+    );
+  }
+
+  listLiveTargets(): LiveTargetRow[] {
+    return (
+      this.db
+        .prepare('SELECT bot, wallet, label, gates, status, actor, control_id AS controlId, updated_at AS updatedAt FROM live_targets ORDER BY bot, updated_at')
+        .all() as Array<Omit<LiveTargetRow, 'gates'> & { gates: string }>
+    ).map((r) => {
+      let gates: Record<string, number> = {};
+      try {
+        gates = JSON.parse(r.gates) as Record<string, number>;
+      } catch {
+        // validated on the way in; an unreadable row is skipped by the overlay
+      }
+      return { ...r, gates };
+    });
+  }
+
+  upsertLiveTarget(row: Omit<LiveTargetRow, 'updatedAt'>, now = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT INTO live_targets (bot, wallet, label, gates, status, actor, control_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (bot, wallet) DO UPDATE SET label = excluded.label, gates = excluded.gates, status = excluded.status,
+                actor = excluded.actor, control_id = excluded.control_id, updated_at = excluded.updated_at`,
+      )
+      .run(row.bot, row.wallet, row.label, JSON.stringify(row.gates), row.status, row.actor, row.controlId, now);
   }
 
   // ── meta ──────────────────────────────────────────────────────────────

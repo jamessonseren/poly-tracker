@@ -40,7 +40,21 @@ import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFro
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
 import { DashboardReporter, portfolioTargets } from '../dashboard.js';
 import { CopyRunner as CopyRunnerClass, type CopyRunner } from '../copy/runner.js';
-import { acceptDashboardCommands, applyControl, clearReviewLock, reviewLock, setReviewLock, slotCode } from '../registry.js';
+import {
+  acceptDashboardCommands,
+  applyControl,
+  applyLiveOverlay,
+  APPROVAL_TTL_MS,
+  approvalCallback,
+  clearReviewLock,
+  expireApprovals,
+  parseApprovalCallback,
+  parseTargetGates,
+  registrySnapshot,
+  reviewLock,
+  setReviewLock,
+  slotCode,
+} from '../registry.js';
 import { fitTelegramHtml, splitTelegramMessage, TelegramNotifier } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -128,6 +142,7 @@ const cfg: Config = {
   backfillOnStart: false,
   maxTradeAgeMs: 21_600_000,
   dashboardIntervalMs: 120_000,
+  dashboardCommandPollMs: 0,
   dbPath: '',
   logLevel: 'error',
   timezone: 'Asia/Tokyo',
@@ -831,10 +846,18 @@ console.log('\nCommand authorisation');
         }),
         resetPreview: () => ({ positions: 0, closed: 0, startBalance: 100, realized: 0 }),
         resetPaper: async (_id: number, to: number) => `reset to ${to}`,
+        stopLive: (who: string) => {
+          calls.push(`stoplive ${who}`);
+        },
+        decideLive: async (id: number, nonce: string, approve: boolean, who: string) => {
+          calls.push(`decide ${id} ${nonce} ${approve} ${who}`);
+          return 'ok';
+        },
       });
       const fire = (u: unknown) => (cl as never as { dispatch: (x: unknown) => Promise<void> }).dispatch(u);
       return { state, fire };
     };
+    const calls: string[] = [];
 
     // The exact shape Telegram sends for a channel post: no `from`.
     const channelPost = (text: string, chat = CHANNEL) => ({ update_id: 1, channel_post: { text, chat } });
@@ -879,6 +902,30 @@ console.log('\nCommand authorisation');
     t = make({ telegramAllowChannelCommands: true });
     await t.fire(dm('/copy on', 111111));
     check('stranger DM refused', !t.state.copy);
+
+    // Off by default now, but stopping still works from the channel.
+    t = make({ telegramAllowChannelCommands: false });
+    calls.length = 0;
+    await t.fire(channelPost('/stoplive'));
+    check('/stoplive works from the channel with channel commands off', calls[0]?.startsWith('stoplive channel') === true, calls.join('|'));
+    await t.fire(channelPost('/stoplive', { id: -100999, type: 'channel', username: 'someone_else', title: 'Other' }));
+    check('but not from another channel', calls.length === 1);
+
+    // The live approval buttons: an admin, in their own DM, with a well-formed callback.
+    const press = (data: string, from: number, type = 'private') => ({
+      update_id: 1,
+      callback_query: { id: 'q', from: { id: from, username: 'boss' }, data, message: { message_id: 5, chat: { id: from, type } } },
+    });
+    const nonce = 'a'.repeat(16);
+    calls.length = 0;
+    await t.fire(press(`lv:12:${nonce}:y`, 8249192497));
+    check('an admin pressing Confirm in a DM decides the request', calls[0] === `decide 12 ${nonce} true admin @boss`, calls.join('|'));
+    await t.fire(press(`lv:12:${nonce}:y`, 111111));
+    check('a non-admin pressing it decides nothing', calls.length === 1);
+    await t.fire(press(`lv:12:${nonce}:y`, 8249192497, 'group'));
+    check('nor does an admin outside a private chat', calls.length === 1);
+    await t.fire(press('lv:12:zz:y', 8249192497));
+    check('nor a malformed button', calls.length === 1);
 
     // Typos get an answer instead of silence.
     sent.length = 0;
@@ -1544,6 +1591,15 @@ console.log('\nportfolio bots and the feed race');
     current.fire('close');
     await wait(30);
     check('a dropped connection reconnects', sockets.length === before + 1 && current.closed);
+    // A live target approved or removed: the list changes on the SAME watcher.
+    await wait(30);
+    sockets[sockets.length - 1]!.fire('open');
+    const beforeSet = sockets.length;
+    check('an unchanged wallet list does not reconnect', !pn.setWallets([WALLET_A]) && sockets.length === beforeSet);
+    check('a new wallet list resubscribes', pn.setWallets([WALLET_A, WALLET_B]) && sockets.length === beforeSet + 1 && sockets[beforeSet - 1]!.closed);
+    sockets[sockets.length - 1]!.fire('open');
+    const sub = sockets[sockets.length - 1]!.sent.find((m) => m.includes('"subscribe"')) ?? '';
+    check('and the new subscription carries both wallets', sub.includes(WALLET_A) && sub.includes(WALLET_B), sub);
     pn.stop();
     check('never more than one polynode socket open at once', overlap === 0 && sockets.every((x) => x.closed), `overlaps ${overlap}`);
   }
@@ -3495,6 +3551,97 @@ console.log('\nregistry: automatic paper bots');
     check('a process that cannot start the review says so', noHost.status === 'rejected');
 
     check('a malformed request is rejected, not applied', applyControl(s, { bots: () => [], setEnabled: () => undefined }, { id: 0, at: 0, actor: 't', kind: 'add_paper', payload: { category: 'esports', wallet: 'nope' }, status: 'pending', result: '', doneAt: null }).status === 'rejected');
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── live approval: dashboard request + an admin's Telegram DM confirmation ──
+
+console.log('\nlive approval');
+{
+  const cb = approvalCallback(42, '0123456789abcdef', true);
+  check('a button carries request, nonce and answer', JSON.stringify(parseApprovalCallback(cb)) === '{"controlId":42,"nonce":"0123456789abcdef","approve":true}' && cb.length <= 64);
+  check('a malformed button parses to nothing', parseApprovalCallback('lv:42:xyz:y') === null && parseApprovalCallback('lv:42:0123456789abcdef:maybe') === null);
+  check('target gates need the graded pair', typeof parseTargetGates({ min: 100 }) === 'string' && typeof parseTargetGates({ min: 100, slip: 2, bogus: 1 }) === 'string');
+  check('and are checked against the .env ranges', typeof parseTargetGates({ min: 100, slip: 101 }) === 'string');
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-live-'));
+  const s = new Store(join(dir, 'l.db'));
+  try {
+    const live = testBot({ id: 100, label: 'live', wallets: [WALLET_A, WALLET_B], paper: false });
+    const twin = testBot({ id: 7, label: 'twin', wallets: [WALLET_C] });
+    const runCfg: Config = {
+      ...cfg,
+      copyBots: [live, twin],
+      copyWallets: [WALLET_A, WALLET_B, WALLET_C],
+      walletAliases: new Map(cfg.walletAliases),
+      telegramAdminIds: new Set([1]),
+    };
+    const modules: ModuleState = { alerts: false, copy: false, copyNotify: false, copyNotifyLive: false, copyNotifyPaper: false };
+    const runner = new CopyRunnerClass(runCfg, s, new TelegramNotifier('x', 'x', true), modules);
+    const feedWallets = (): string[] => ((runner as unknown as { feeds: { watcher: OnChainWatcher }[] }).feeds).flatMap((f) => f.watcher.watching);
+    const ctl = (ref: number) => s.recentControls(50).find((c) => c.payload.ref === `dash-${ref}`)!;
+    const send = (ref: number, kind: string, payload: Record<string, unknown>) => {
+      acceptDashboardCommands(s, [{ ref, kind, payload, username: 'rio' }]);
+      runner.syncRegistry();
+      return ctl(ref);
+    };
+
+    const add = send(1, 'live_set', { bot: 100, wallet: WALLET_C, label: '13th-cs2-twin-cccc', gates: { min: 100, slip: 2 } });
+    check('a live request waits for a Telegram confirmation', add.status === 'awaiting', `${add.status}: ${add.result}`);
+    check('nothing live changes before the confirmation', !live.wallets.includes(WALLET_C));
+    const nonce = s.getApproval(add.id)!.nonce;
+    let line = await runner.decideLive(add.id, 'f'.repeat(16), true, 'admin x');
+    check('a button with the wrong nonce decides nothing', line.includes('does not belong') && ctl(1).status === 'awaiting', line);
+    line = await runner.decideLive(add.id, nonce, true, 'admin @boss');
+    check('Confirm adds the target to the running live bot', ctl(1).status === 'applied' && live.wallets.includes(WALLET_C) && runner.find(100)!.wallets.has(WALLET_C), line);
+    check('with exactly the confirmed gates', JSON.stringify(live.targets.get(WALLET_C)) === '{"minCopyUsd":100,"maxSlippageCents":2}');
+    check('it is persisted for the next start, naming both people', s.listLiveTargets()[0]?.status === 'active' && s.listLiveTargets()[0]!.actor === 'dashboard:rio, confirmed by admin @boss');
+    line = await runner.decideLive(add.id, nonce, true, 'admin @boss');
+    check('a second press changes nothing', line.includes('no longer waiting'), line);
+
+    check('gates without min and slip are refused at once', send(2, 'live_set', { bot: 100, wallet: WALLET_C, gates: { size: 1 } }).status === 'rejected');
+    check('the same gates again are refused', send(3, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 100, slip: 2 } }).result.includes('already copies'));
+    check('a paper bot is no live target', send(4, 'live_set', { bot: 7, wallet: WALLET_C, gates: { min: 1, slip: 1 } }).result.includes('not a live bot'));
+
+    const regate = send(5, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 500, slip: 1 } });
+    await runner.decideLive(regate.id, s.getApproval(regate.id)!.nonce, false, 'admin @boss');
+    check('Reject leaves the target as it was', ctl(5).status === 'rejected' && live.targets.get(WALLET_C)?.minCopyUsd === 100, ctl(5).result);
+
+    const late = send(6, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 500, slip: 1 } });
+    expireApprovals(s, Date.now() + APPROVAL_TTL_MS + 1);
+    line = await runner.decideLive(late.id, s.getApproval(late.id)!.nonce, true, 'admin @boss');
+    check('an unconfirmed request expires and cannot be confirmed after', ctl(6).status === 'expired' && live.targets.get(WALLET_C)?.minCopyUsd === 100, line);
+
+    check('removing a target applies at once', send(7, 'live_remove', { bot: 100, wallet: WALLET_A }).status === 'applied' && !live.wallets.includes(WALLET_A) && !runner.find(100)!.wallets.has(WALLET_A));
+    send(8, 'live_remove', { bot: 100, wallet: WALLET_B });
+    check("a bot's last-but-one target can go", !live.wallets.includes(WALLET_B));
+    check('its last target cannot - that is a stop', send(9, 'live_remove', { bot: 100, wallet: WALLET_C }).result.includes('last target'));
+
+    check('stop live applies at once', send(10, 'live_stop', {}).status === 'applied' && !s.isModuleEnabled('copy100', true));
+    check('the paper bots keep running', s.isModuleEnabled('copy7', true));
+    const resume = send(11, 'live_resume', { bot: 100 });
+    check('resuming live waits for a confirmation', resume.status === 'awaiting' && !s.isModuleEnabled('copy100', true));
+    await runner.decideLive(resume.id, s.getApproval(resume.id)!.nonce, true, 'admin @boss');
+    check('and buys again once confirmed', s.isModuleEnabled('copy100', false), ctl(11).result);
+
+    // Boot: the approved rows laid over a fresh .env config give the same bot.
+    const fresh = testBot({ id: 100, label: 'live', wallets: [WALLET_A, WALLET_B], paper: false });
+    const freshCfg: Config = { ...cfg, copyBots: [fresh, testBot({ id: 7, wallets: [WALLET_C] })], copyWallets: [WALLET_A, WALLET_B], walletAliases: new Map() };
+    const notes = applyLiveOverlay(freshCfg, s.listLiveTargets());
+    check('a restart keeps the approved targets and drops the removed', JSON.stringify(fresh.wallets) === JSON.stringify([WALLET_C]), `${fresh.wallets.join(',')} · ${notes.join(' | ')}`);
+    check('with their gates and label', fresh.targets.get(WALLET_C)?.minCopyUsd === 100 && freshCfg.walletAliases.get(WALLET_C) === '13th-cs2-twin-cccc');
+
+    const snap = registrySnapshot(s, { bots: () => runCfg.copyBots, isEnabled: () => true });
+    check('the dashboard sees the live bot and where each target came from', snap.live[0]?.targets[0]?.source === 'approved');
+
+    const noAdmin = new CopyRunnerClass({ ...runCfg, telegramAdminIds: new Set() }, s, new TelegramNotifier('x', 'x', true), modules);
+    acceptDashboardCommands(s, [{ ref: 12, kind: 'live_resume', payload: { bot: 100 }, username: 'rio' }]);
+    s.setModuleEnabled('copy100', false);
+    noAdmin.syncRegistry();
+    check('with no admin to ask, a live request is refused', ctl(12).status === 'rejected' && ctl(12).result.includes('TELEGRAM_ADMIN_IDS'), ctl(12).result);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });

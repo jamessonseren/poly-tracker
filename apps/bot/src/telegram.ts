@@ -344,6 +344,48 @@ export class TelegramNotifier {
   }
 
   /**
+   * A direct message to one admin, outside the channel queue: the live
+   * approval DMs, rare and wanted at once. `buttons` become an inline keyboard
+   * (one row). Resolves with the message id, or null if it was not delivered -
+   * Telegram refuses a DM to anyone who has not started a chat with the bot.
+   */
+  async direct(chatId: number, text: string, buttons: Array<{ text: string; data: string }> = []): Promise<number | null> {
+    if (this.dryRun) {
+      log.info(`DRY_RUN DM to ${chatId} [id ${++this.dryRunSeq}]:
+${text}
+`);
+      return this.dryRunSeq;
+    }
+    const result = await this.call<{ message_id?: number }>(this.sendEndpoint, {
+      chat_id: chatId,
+      text: fitTelegramHtml(text, MAX_MESSAGE_LEN),
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      ...(buttons.length > 0 ? { reply_markup: { inline_keyboard: [buttons.map((b) => ({ text: b.text, callback_data: b.data }))] } } : {}),
+    }, 'send');
+    return result?.message_id ?? null;
+  }
+
+  /** Rewrite a DM sent by `direct`, dropping its buttons - a decided request offers none. */
+  async editDirect(chatId: number, messageId: number, text: string): Promise<boolean> {
+    if (this.dryRun) {
+      log.info(`DRY_RUN DM edit ${chatId}/${messageId}:
+${text}
+`);
+      return true;
+    }
+    const result = await this.call(this.editEndpoint, {
+      chat_id: chatId,
+      message_id: messageId,
+      text: fitTelegramHtml(text, MAX_MESSAGE_LEN),
+      parse_mode: 'HTML',
+      disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: [] },
+    }, 'edit');
+    return result !== null;
+  }
+
+  /**
    * Backlog health, for `/status`.
    *
    * A drop is a real loss of visibility, and until this existed the only trace

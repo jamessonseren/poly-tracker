@@ -8,15 +8,18 @@ function isPublic(pathname: string): boolean {
   if (pathname === '/login') return true;
   if (pathname.startsWith('/api/auth/')) return true;
   if (pathname.startsWith('/api/ingest')) return true;
+  // The bot's command poll: checks DASHBOARD_SECRET itself, like ingest.
+  if (pathname === '/api/commands/sync') return true;
   // Static / Next internals
   if (pathname.startsWith('/_next')) return true;
   if (pathname === '/favicon.ico') return true;
   return false;
 }
 
-function secretKey(): Uint8Array {
+/** Null without a usable secret: then no session is valid (fails closed, as lib/auth does). */
+function secretKey(): Uint8Array | null {
   const raw = process.env.SESSION_SECRET ?? process.env.DASHBOARD_SECRET ?? '';
-  return new TextEncoder().encode(raw || 'missing-session-secret');
+  return raw.length >= 16 ? new TextEncoder().encode(raw) : null;
 }
 
 export async function middleware(req: NextRequest) {
@@ -24,9 +27,10 @@ export async function middleware(req: NextRequest) {
   if (isPublic(pathname)) return NextResponse.next();
 
   const token = req.cookies.get(SESSION_COOKIE)?.value;
-  if (token) {
+  const key = secretKey();
+  if (token && key) {
     try {
-      await jwtVerify(token, secretKey());
+      await jwtVerify(token, key);
       return NextResponse.next();
     } catch {
       /* fall through to login */

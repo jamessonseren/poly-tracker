@@ -190,6 +190,8 @@ function dayKey(ms: number): string {
 export class DashboardReporter {
   private lastSentAt = 0;
   private failures = 0;
+  private polling = false;
+  private pollFailures = 0;
   /** Where the resync cursor moves once this push lands; 'done' clears it. */
   private pendingCursor: string | null = null;
   /**
@@ -319,7 +321,51 @@ export class DashboardReporter {
       detail: t.detail ?? '',
     }));
 
-    return { at: Date.now(), timezone: this.cfg.timezone, settle: this.runner.settleSchedule, bots, trades, registry: registrySnapshot(this.store) };
+    return { at: Date.now(), timezone: this.cfg.timezone, settle: this.runner.settleSchedule, bots, trades, registry: registrySnapshot(this.store, this.registryView()) };
+  }
+
+  /** What the registry snapshot reads from the running bot: its bots and their switches. */
+  private registryView() {
+    return {
+      bots: () => this.runner.roster.map((b) => b.cfg),
+      isEnabled: (id: number) => {
+        const b = this.runner.find(id);
+        return b ? this.runner.isEnabled(b) : false;
+      },
+    };
+  }
+
+  /**
+   * Ask the dashboard for queued commands (DASHBOARD_COMMAND_POLL_MS), so a
+   * "stop live" from the dashboard waits seconds rather than a whole snapshot
+   * interval. Sends the recent queue so the dashboard can show each command's
+   * outcome; carries no trading state. Outbound like the push - the bot still
+   * listens on no port. Never throws.
+   */
+  async pollCommands(): Promise<void> {
+    if (!this.configured || this.polling) return;
+    this.polling = true;
+    try {
+      const res = await fetch(`${this.cfg.dashboardUrl!.replace(/\/$/, '')}/api/commands/sync`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${this.cfg.dashboardSecret}` },
+        body: JSON.stringify({ controls: this.store.recentControls(50) }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      this.pollFailures = 0;
+      const reply = (await res.json().catch(() => null)) as { commands?: unknown } | null;
+      const accepted = reply?.commands === undefined ? 0 : acceptDashboardCommands(this.store, reply.commands);
+      if (accepted > 0) {
+        log.info(`dashboard: ${accepted} command(s) queued`);
+        this.runner.syncRegistry();
+      }
+    } catch (err) {
+      // The push reports an unreachable dashboard; this only notes it rarely.
+      if (++this.pollFailures % 40 === 1) log.debug('dashboard command poll failed - commands still ride the next push', err);
+    } finally {
+      this.polling = false;
+    }
   }
 
   /**

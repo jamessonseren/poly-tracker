@@ -12,13 +12,28 @@
  *   set_status  active / paused / retired - for automatic bots, and on/off for
  *               .env paper bots (their runtime switch, as /copy<N> off)
  *   regate      MIN_COPY_USD / MAX_SLIPPAGE_CENTS of an automatic bot
- * Live bots (100-110) are never touched through it: adding real money needs
- * the user's approval, a separate path.
+ *
+ * Live bots (100-110) change only through the approval flow below: the
+ * dashboard asks (live_set: add a target or change its gates; live_resume),
+ * the bot DMs every admin in TELEGRAM_ADMIN_IDS, and nothing happens until one
+ * of them presses Confirm. Stopping and removing (live_stop, live_remove) only
+ * reduce exposure, so they apply at once. The weekly review never queues live.
  */
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AUTO_RANGES, autoBlock, autoRange, type CopyBotConfig, isLiveSlot } from './config.js';
-import type { AutoBotRow, ControlItem, RegistryEvent, Store } from './store.js';
+import {
+  AUTO_RANGES,
+  autoBlock,
+  autoRange,
+  type Config,
+  type CopyBotConfig,
+  isLiveSlot,
+  TARGET_FIELDS,
+  type TargetSettings,
+} from './config.js';
+import { type PaperRecord, twinOf } from './copy/promotion.js';
+import type { AutoBotRow, ControlItem, LiveTargetRow, RegistryEvent, Store } from './store.js';
 
 /** What the dashboard's /pipeline page shows, sent with every snapshot. */
 export interface RegistrySnapshot {
@@ -28,6 +43,41 @@ export interface RegistrySnapshot {
   review: ReviewSummary | null;
   /** A weekly review in progress, scheduled or started from the dashboard. */
   reviewRunning: ReviewLock | null;
+  /** Each live bot, its targets and where their settings came from. */
+  live: LiveBotView[];
+  /** Paper mirror bots whose wallet no live bot follows yet, with their record against the bar. */
+  candidates: CandidateView[];
+  /** Live requests waiting for a Telegram confirmation. */
+  approvals: Array<{ control: number; kind: string; actor: string; expiresAt: number }>;
+}
+
+export interface LiveBotView {
+  bot: number;
+  label: string;
+  enabled: boolean;
+  targets: Array<{
+    wallet: string;
+    label: string;
+    /** The target's own gates (fields absent fall back to the bot's). */
+    gates: TargetSettings;
+    source: 'env' | 'approved';
+    actor: string;
+    since: number | null;
+    twin: PaperRecord | null;
+    gaps: string[];
+  }>;
+  /** The bot's own gates, for the fields a target leaves unset. */
+  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number };
+}
+
+export interface CandidateView {
+  bot: number;
+  label: string;
+  wallet: string;
+  minCopyUsd: number;
+  maxSlippageCents: number;
+  twin: PaperRecord;
+  gaps: string[];
 }
 
 export interface ReviewSummary {
@@ -75,13 +125,58 @@ export function latestReview(dir = REVIEWS_DIR): ReviewSummary | null {
   }
 }
 
-export function registrySnapshot(store: Store): RegistrySnapshot {
+export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' | 'isEnabled'>, now = Date.now()): RegistrySnapshot {
+  const bots = host?.bots() ?? [];
+  const enabled = (b: CopyBotConfig): boolean => host?.isEnabled?.(b.id) ?? b.enabled;
+  const approved = new Map(store.listLiveTargets().map((r) => [`${r.bot}:${r.wallet}`, r]));
+  const liveBots = bots.filter((b) => !b.paper);
+  const followed = new Set(liveBots.flatMap((b) => b.wallets));
+  const live: LiveBotView[] = liveBots.map((b) => ({
+    bot: b.id,
+    label: b.label,
+    enabled: enabled(b),
+    defaults: { minCopyUsd: b.minCopyUsd, maxSlippageCents: b.maxSlippageCents, sizeUsd: b.sizeUsd, maxBuyPrice: b.maxBuyPrice },
+    targets: b.wallets.map((wallet) => {
+      const row = approved.get(`${b.id}:${wallet}`);
+      const mine = row?.status === 'active' ? row : undefined;
+      const { twin, gaps } = twinOf(bots, store, wallet, now);
+      return {
+        wallet,
+        label: mine?.label || twin?.label || '',
+        gates: { ...(b.targets.get(wallet) ?? {}) },
+        source: mine ? ('approved' as const) : ('env' as const),
+        actor: mine?.actor ?? '',
+        since: mine?.updatedAt ?? null,
+        twin: twin ?? null,
+        gaps,
+      };
+    }),
+  }));
+  const candidates: CandidateView[] = [];
+  for (const b of bots) {
+    if (!b.paper || isLiveSlot(b.id) || b.mode !== 'mirror' || b.wallets.length !== 1 || !enabled(b)) continue;
+    const wallet = b.wallets[0]!;
+    if (followed.has(wallet) || candidates.some((c) => c.wallet === wallet)) continue;
+    const { twin, gaps } = twinOf(bots, store, wallet, now);
+    if (!twin) continue;
+    candidates.push({ bot: b.id, label: b.label, wallet, minCopyUsd: b.minCopyUsd, maxSlippageCents: b.maxSlippageCents, twin, gaps });
+  }
+  // Clearing the bar first, then the most settled trades.
+  candidates.sort((a, b) => a.gaps.length - b.gaps.length || b.twin.closed - a.twin.closed);
   return {
     autoBots: store.listAutoBots().map((b) => ({ ...b, code: slotCode(b.id) })),
     events: store.registryEvents(200),
     controls: store.recentControls(100),
     review: latestReview(),
     reviewRunning: reviewLock(store),
+    live,
+    candidates,
+    approvals: store.awaitingControls().map((c) => ({
+      control: c.id,
+      kind: c.kind,
+      actor: c.actor,
+      expiresAt: store.getApproval(c.id)?.expiresAt ?? 0,
+    })),
   };
 }
 
@@ -128,8 +223,8 @@ export function clearReviewLock(store: Store, pid = process.pid): void {
 
 // ── commands from the dashboard ───────────────────────────────────────────
 
-/** What the dashboard may ask for. Live changes are not among them (step 3: approval). */
-export const DASHBOARD_KINDS = ['set_status', 'run_review'] as const;
+/** What the dashboard may ask for. The live ones go through applyControl's live rules. */
+export const DASHBOARD_KINDS = ['set_status', 'run_review', 'live_stop', 'live_remove', 'live_set', 'live_resume'] as const;
 
 /**
  * Queue the commands a dashboard reply carried. Each has the dashboard's own
@@ -165,10 +260,20 @@ export interface RegistryHost {
   setEnabled(id: number, on: boolean): void;
   /** Start the weekly review in the background; absent where it cannot be started. */
   runReview?(actor: string): ControlOutcome;
+  /** The bot's runtime switch, as /status reports it. */
+  isEnabled?(id: number): boolean;
+  /** Put a confirmed live target change into the running bot (null = remove the wallet). */
+  setLiveTarget?(bot: number, wallet: string, change: { gates: TargetSettings; label: string } | null): void;
+  /**
+   * DM the admins a request's confirmation buttons. False (or absent) when
+   * nobody can be asked: the request is then rejected rather than left
+   * waiting for no one.
+   */
+  requestApproval?(item: ControlItem, nonce: string, lines: string[]): boolean;
 }
 
 export interface ControlOutcome {
-  status: 'applied' | 'rejected';
+  status: 'applied' | 'rejected' | 'awaiting';
   result: string;
 }
 
@@ -255,6 +360,45 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     return { status: 'applied', result: `${slotCode(id)} ${auto.label}: ${detail}` };
   }
 
+  if (item.kind === 'live_stop') {
+    const only = p.bot === undefined || p.bot === null ? null : num(p.bot);
+    const live = host.bots().filter((b) => !b.paper && (only === null || b.id === only));
+    if (live.length === 0) return reject(only === null ? 'there is no live bot' : `bot ${String(p.bot)} is not a live bot`);
+    for (const b of live) {
+      host.setEnabled(b.id, false);
+      store.addRegistryEvent({ bot: b.id, wallet: b.wallets.join(','), action: 'live stopped', detail: reason, actor: item.actor }, now);
+    }
+    return { status: 'applied', result: `live buying stopped: ${live.map((b) => `${b.id} ${b.label}`).join(', ')} - open positions are held` };
+  }
+
+  if (item.kind === 'live_remove') {
+    const bot = liveBot(host, p.bot);
+    if (typeof bot === 'string') return reject(bot);
+    const wallet = str(p.wallet).toLowerCase();
+    if (!bot.wallets.includes(wallet)) return reject(`${wallet} is not a target of bot ${bot.id}`);
+    if (bot.wallets.length === 1) return reject(`${wallet} is bot ${bot.id}'s last target - stop the bot instead`);
+    if (!host.setLiveTarget) return reject('this process cannot change live targets');
+    store.upsertLiveTarget({ bot: bot.id, wallet, label: '', gates: {}, status: 'removed', actor: item.actor, controlId: item.id }, now);
+    host.setLiveTarget(bot.id, wallet, null);
+    store.addRegistryEvent({ bot: bot.id, wallet, action: 'live target removed', detail: `open positions held · ${reason}`, actor: item.actor }, now);
+    return { status: 'applied', result: `bot ${bot.id}: ${wallet} removed - no new buys from it; its open positions are held` };
+  }
+
+  if (item.kind === 'live_set' || item.kind === 'live_resume') {
+    const check = item.kind === 'live_set' ? checkLiveSet(host, p) : checkLiveResume(host, p);
+    if (typeof check === 'string') return reject(check);
+    if (!host.requestApproval) return reject('this process cannot ask for a Telegram confirmation');
+    const nonce = randomBytes(8).toString('hex');
+    const expiresAt = now + APPROVAL_TTL_MS;
+    const result = `waiting for an admin to confirm in Telegram (until ${new Date(expiresAt).toISOString().slice(11, 16)} UTC)`;
+    store.awaitControl(item.id, nonce, expiresAt, result);
+    if (!host.requestApproval(item, nonce, describeLive(store, host, item, check, now))) {
+      store.decideApproval(item.id, 'nobody', now);
+      return reject('no admin can be asked - set TELEGRAM_ADMIN_IDS and DM the bot once');
+    }
+    return { status: 'awaiting', result };
+  }
+
   if (item.kind === 'run_review') {
     if (!host.runReview) return reject('this process cannot start the review');
     const lock = reviewLock(store);
@@ -263,4 +407,253 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
   }
 
   return reject(`unknown request "${item.kind}"`);
+}
+
+// ── live: the approval flow ───────────────────────────────────────────────
+
+/** How long a live request waits for its Telegram confirmation. */
+export const APPROVAL_TTL_MS = 30 * 60_000;
+
+/** The DM buttons' callback data: `lv:<request>:<nonce>:y|n` (Telegram allows 64 bytes). */
+export function approvalCallback(controlId: number, nonce: string, approve: boolean): string {
+  return `lv:${controlId}:${nonce}:${approve ? 'y' : 'n'}`;
+}
+
+export function parseApprovalCallback(data: string): { controlId: number; nonce: string; approve: boolean } | null {
+  const m = /^lv:(\d{1,12}):([0-9a-f]{16}):([yn])$/.exec(data);
+  return m ? { controlId: Number(m[1]), nonce: m[2]!, approve: m[3] === 'y' } : null;
+}
+
+interface LiveSetCheck {
+  kind: 'live_set';
+  bot: CopyBotConfig;
+  wallet: string;
+  label: string;
+  gates: TargetSettings;
+  /** The target's gates now; undefined = a new target. */
+  before?: TargetSettings;
+}
+interface LiveResumeCheck {
+  kind: 'live_resume';
+  bot: CopyBotConfig;
+}
+
+function liveBot(host: RegistryHost, raw: unknown): CopyBotConfig | string {
+  const id = num(raw);
+  if (id === null) return 'bot must be a number';
+  const bot = host.bots().find((b) => b.id === id);
+  if (!bot) return `no bot ${id}`;
+  if (bot.paper || !isLiveSlot(id)) return `bot ${id} is not a live bot`;
+  return bot;
+}
+
+/** Gates in the COPY<N>_TARGET_ spelling (min, slip, size, maxbuy, daily), checked against its ranges. */
+export function parseTargetGates(raw: unknown): TargetSettings | string {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'gates must be an object such as {"min": 100, "slip": 2}';
+  const out: TargetSettings = {};
+  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    const field = TARGET_FIELDS[name.toLowerCase()];
+    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}`;
+    const n = num(value);
+    if (n === null || n < field.min || n > field.max) return `${name} must be between ${field.min} and ${field.max}`;
+    out[field.key] = n;
+  }
+  // The graded pair is never left to the bot's defaults: a target is copied on
+  // the cap its own grade picked (CLAUDE.md, the 90% rule).
+  if (out.minCopyUsd === undefined || out.maxSlippageCents === undefined) return 'gates need at least min and slip';
+  return out;
+}
+
+/** TargetSettings back in the COPY<N>_TARGET_ spelling. */
+export function gatesByName(g: TargetSettings): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [name, f] of Object.entries(TARGET_FIELDS)) if (g[f.key] !== undefined) out[name] = g[f.key]!;
+  return out;
+}
+
+export function formatGates(g: TargetSettings): string {
+  return Object.entries(gatesByName(g))
+    .map(([name, v]) => `${name} ${v}${name === 'slip' ? '¢' : ''}`)
+    .join(' · ');
+}
+
+const sameGates = (a: TargetSettings, b: TargetSettings): boolean => Object.values(TARGET_FIELDS).every((f) => a[f.key] === b[f.key]);
+
+function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCheck | string {
+  const bot = liveBot(host, p.bot);
+  if (typeof bot === 'string') return bot;
+  const wallet = str(p.wallet).toLowerCase();
+  if (!ADDRESS_RE.test(wallet)) return `"${str(p.wallet)}" is not a wallet address`;
+  const label = str(p.label).toLowerCase();
+  if (label && !LABEL_RE.test(label)) return `label "${str(p.label)}" must be 3-48 of a-z, 0-9 and -`;
+  const gates = parseTargetGates(p.gates);
+  if (typeof gates === 'string') return gates;
+  const before = bot.wallets.includes(wallet) ? { ...(bot.targets.get(wallet) ?? {}) } : undefined;
+  if (before && sameGates(before, gates)) return `bot ${bot.id} already copies ${wallet} with ${formatGates(gates)}`;
+  return { kind: 'live_set', bot, wallet, label, gates, before };
+}
+
+function checkLiveResume(host: RegistryHost, p: Record<string, unknown>): LiveResumeCheck | string {
+  const bot = liveBot(host, p.bot);
+  if (typeof bot === 'string') return bot;
+  if (host.isEnabled?.(bot.id)) return `bot ${bot.id} is already buying`;
+  return { kind: 'live_resume', bot };
+}
+
+const usd = (v: number): string => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
+
+/** The DM: exactly what Confirm will do, and the paper evidence behind it. Plain text; the sender escapes it. */
+function describeLive(store: Store, host: RegistryHost, item: ControlItem, check: LiveSetCheck | LiveResumeCheck, now: number): string[] {
+  const head = `Bot ${check.bot.id} ${check.bot.label} (LIVE)`;
+  const by = `Asked by ${item.actor} · request #${item.id} · expires in ${APPROVAL_TTL_MS / 60_000} min`;
+  if (check.kind === 'live_resume') {
+    return ['Resume live buying?', head, 'It starts copying its targets with real money again.', by];
+  }
+  const { twin, gaps } = twinOf(host.bots(), store, check.wallet, now);
+  const roi = twin && twin.staked > 0 ? ` (ROI ${((twin.pnl / twin.staked) * 100).toFixed(1)}%)` : '';
+  const evidence = twin
+    ? `Paper twin: bot ${twin.bot} ${twin.label} · ${twin.closed} closed · ${usd(twin.pnl)}${roi} · last 7 days ${usd(twin.recentPnl)}`
+    : 'Paper twin: none - this wallet has no paper record';
+  const now_ = check.before ? ` (now: ${formatGates(check.before) || "the bot's defaults"})` : '';
+  return [
+    check.before ? "Change a live target's gates?" : 'Add a live target?',
+    head,
+    `Target: ${check.label || '(no label)'} ${check.wallet}`,
+    `Gates: ${formatGates(check.gates)}${now_}`,
+    evidence,
+    gaps.length === 0 ? 'Clears the paper bar.' : `BELOW THE PAPER BAR: ${gaps.join(', ')}`,
+    by,
+  ];
+}
+
+/**
+ * An admin pressed Confirm or Reject in the DM. The request is re-checked on
+ * Confirm - up to 30 minutes have passed - and applied, or rejected with why.
+ */
+export function decideApproval(
+  store: Store,
+  host: RegistryHost,
+  controlId: number,
+  nonce: string,
+  approve: boolean,
+  who: string,
+  now = Date.now(),
+): ControlOutcome & { item: ControlItem | null } {
+  const item = store.getControl(controlId);
+  const fail = (result: string) => ({ status: 'rejected' as const, result, item });
+  if (!item || item.status !== 'awaiting') return fail('this request is no longer waiting - already decided or expired');
+  const ap = store.getApproval(controlId);
+  const given = Buffer.from(nonce);
+  if (!ap || given.length !== Buffer.byteLength(ap.nonce) || !timingSafeEqual(given, Buffer.from(ap.nonce))) {
+    return fail('this button does not belong to the request');
+  }
+  if (now > ap.expiresAt) {
+    store.decideApproval(controlId, 'expired', now);
+    store.finishControl(controlId, 'expired', 'no admin confirmed in time', now);
+    return fail('the request expired');
+  }
+  if (!store.decideApproval(controlId, who, now)) return fail('already decided');
+
+  const bot = num(item.payload.bot) ?? undefined;
+  if (!approve) {
+    const result = `declined in Telegram by ${who}`;
+    store.finishControl(controlId, 'rejected', result, now);
+    store.addRegistryEvent({ bot, wallet: str(item.payload.wallet), action: 'live declined', detail: item.kind, actor: who }, now);
+    return { status: 'rejected', result, item };
+  }
+
+  const reason = str(item.payload.reason).slice(0, 500);
+  const check = item.kind === 'live_set' ? checkLiveSet(host, item.payload) : checkLiveResume(host, item.payload);
+  if (typeof check === 'string' || (check.kind === 'live_set' && !host.setLiveTarget)) {
+    const why = typeof check === 'string' ? check : 'this process cannot change live targets';
+    const result = `confirmed by ${who}, but no longer valid: ${why}`;
+    store.finishControl(controlId, 'rejected', result, now);
+    return { status: 'rejected', result, item };
+  }
+  const actor = `${item.actor}, confirmed by ${who}`;
+  if (check.kind === 'live_resume') {
+    host.setEnabled(check.bot.id, true);
+    store.addRegistryEvent({ bot: check.bot.id, action: 'live resumed', detail: reason, actor }, now);
+    const result = `bot ${check.bot.id} ${check.bot.label} buying again (confirmed by ${who})`;
+    store.finishControl(controlId, 'applied', result, now);
+    return { status: 'applied', result, item };
+  }
+  store.upsertLiveTarget(
+    { bot: check.bot.id, wallet: check.wallet, label: check.label, gates: { ...check.gates }, status: 'active', actor, controlId },
+    now,
+  );
+  host.setLiveTarget!(check.bot.id, check.wallet, { gates: check.gates, label: check.label });
+  const what = check.before ? 'gates changed' : 'live target added';
+  const was = check.before ? ` (was ${formatGates(check.before) || 'defaults'})` : '';
+  store.addRegistryEvent(
+    { bot: check.bot.id, wallet: check.wallet, action: what, detail: `${formatGates(check.gates)}${was}${reason ? ` · ${reason}` : ''}`, actor },
+    now,
+  );
+  const result = `bot ${check.bot.id}: ${check.label || check.wallet} ${what} - ${formatGates(check.gates)} (confirmed by ${who})`;
+  store.finishControl(controlId, 'applied', result, now);
+  return { status: 'applied', result, item };
+}
+
+/** Requests nobody confirmed in time. Returned so their DMs can say so. */
+export function expireApprovals(store: Store, now = Date.now()): ControlItem[] {
+  const out: ControlItem[] = [];
+  for (const item of store.awaitingControls()) {
+    const ap = store.getApproval(item.id);
+    if (ap && now <= ap.expiresAt) continue;
+    store.decideApproval(item.id, 'expired', now);
+    store.finishControl(item.id, 'expired', `no admin confirmed within ${APPROVAL_TTL_MS / 60_000} min`, now);
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Put one live target change into a bot's config: the wallet joins (or
+ * leaves) its WALLETS and its gates replace that target's COPY<N>_TARGET_
+ * line. Used at boot for every approved row and by the runner on confirm.
+ */
+export function setTargetInConfig(
+  cfg: Config,
+  bot: CopyBotConfig,
+  wallet: string,
+  change: { gates: TargetSettings; label: string } | null,
+): void {
+  if (change === null) {
+    bot.wallets = bot.wallets.filter((w) => w !== wallet);
+    bot.targets.delete(wallet);
+    return;
+  }
+  if (!bot.wallets.includes(wallet)) bot.wallets.push(wallet);
+  bot.targets.set(wallet, { ...change.gates });
+  if (!cfg.copyWallets.includes(wallet)) cfg.copyWallets.push(wallet);
+  if (change.label && !cfg.walletAliases.has(wallet)) cfg.walletAliases.set(wallet, change.label);
+}
+
+/**
+ * Lay the approved live targets over .env, at boot and before anything reads
+ * the bots' wallets (feeds, polynode, promotion). Returns a line per change.
+ */
+export function applyLiveOverlay(cfg: Config, rows: LiveTargetRow[]): string[] {
+  const notes: string[] = [];
+  for (const r of rows) {
+    const bot = cfg.copyBots.find((b) => b.id === r.bot);
+    if (!bot || bot.paper) {
+      notes.push(`skipped ${r.wallet}: bot ${r.bot} is not a live bot in this config`);
+      continue;
+    }
+    if (r.status === 'removed') {
+      if (!bot.wallets.includes(r.wallet)) continue;
+      setTargetInConfig(cfg, bot, r.wallet, null);
+      notes.push(`bot ${r.bot}: ${r.wallet} removed (${r.actor})`);
+      continue;
+    }
+    const gates = parseTargetGates(gatesByName(r.gates as TargetSettings));
+    if (typeof gates === 'string') {
+      notes.push(`skipped ${r.wallet} on bot ${r.bot}: ${gates}`);
+      continue;
+    }
+    setTargetInConfig(cfg, bot, r.wallet, { gates, label: r.label });
+    notes.push(`bot ${r.bot}: ${r.label || r.wallet} ${formatGates(gates)} (${r.actor})`);
+  }
+  return notes;
 }

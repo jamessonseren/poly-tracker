@@ -1,6 +1,8 @@
 /**
  * Dashboard login: password + Telegram OTP (8 letters), 36h session cookie.
- * No self-registration — seed user is created in ensureAuthSchema.
+ * No self-registration. The first user is created from DASHBOARD_ADMIN_USER /
+ * DASHBOARD_ADMIN_PASSWORD when the table is empty; passwords change on the
+ * Pipeline page (POST /api/auth/password).
  */
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
@@ -12,8 +14,19 @@ export const SESSION_HOURS = Number(process.env.AUTH_SESSION_HOURS) || 36;
 const OTP_TTL_MS = 10 * 60_000;
 const OTP_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O — easy to read in Telegram
 
-const SEED_USER = 'rio';
-const SEED_PASSWORD = 'rio123!@#';
+/**
+ * The password that sat in this file until 2026-10-28, and so is in the git
+ * history for anyone with the repo. Only its hash is kept, so it cannot be
+ * chosen again. A user whose password was never set since (password_set_at
+ * is null - the old seed user) is asked to change it, and live requests are
+ * refused until then. Logging in still needs the Telegram code either way.
+ */
+const LEAKED_DEFAULT_SHA256 = '0939fbaa0772f5156c8c26730b8ee8d56f453d514bc5f8f7e05394f5e75e9a58';
+export const MIN_PASSWORD_LENGTH = 12;
+
+export function isLeakedPassword(password: string): boolean {
+  return createHash('sha256').update(password).digest('hex') === LEAKED_DEFAULT_SHA256;
+}
 
 let authReady: Promise<void> | null = null;
 
@@ -46,15 +59,16 @@ export async function ensureAuthSchema(): Promise<void> {
         created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
     await db`CREATE INDEX IF NOT EXISTS auth_otps_user_idx ON auth_otps (username, created_at DESC)`;
+    // Null = the password predates 2026-10-28, i.e. the published default.
+    await db`ALTER TABLE auth_users ADD COLUMN IF NOT EXISTS password_set_at TIMESTAMPTZ`;
 
-    const existing = (await db`
-      SELECT username FROM auth_users WHERE username = ${SEED_USER}
-    `) as Array<{ username: string }>;
-    if (existing.length === 0) {
-      const hash = await bcrypt.hash(SEED_PASSWORD, 12);
-      await db`
-        INSERT INTO auth_users (username, password_hash)
-        VALUES (${SEED_USER}, ${hash})`;
+    // Only ever seeds an empty table, and only from the environment.
+    const users = (await db`SELECT COUNT(*)::int AS n FROM auth_users`) as Array<{ n: number }>;
+    const seedUser = (process.env.DASHBOARD_ADMIN_USER ?? '').trim().toLowerCase();
+    const seedPassword = process.env.DASHBOARD_ADMIN_PASSWORD ?? '';
+    if ((users[0]?.n ?? 0) === 0 && seedUser && seedPassword.length >= MIN_PASSWORD_LENGTH && !isLeakedPassword(seedPassword)) {
+      const hash = await bcrypt.hash(seedPassword, 12);
+      await db`INSERT INTO auth_users (username, password_hash, password_set_at) VALUES (${seedUser}, ${hash}, now())`;
     }
   })();
   return authReady;
@@ -113,6 +127,22 @@ export async function verifyPassword(username: string, password: string): Promis
     return false;
   }
   return bcrypt.compare(password, row.password_hash);
+}
+
+/** Set a user's password. The caller has checked who is asking. */
+export async function setPassword(username: string, password: string): Promise<void> {
+  await ensureAuthSchema();
+  const hash = await bcrypt.hash(password, 12);
+  await sql()`UPDATE auth_users SET password_hash = ${hash}, password_set_at = now() WHERE username = ${username.toLowerCase()}`;
+}
+
+/** True while the user still has the password from before 2026-10-28 (the published default). */
+export async function mustChangePassword(username: string): Promise<boolean> {
+  await ensureAuthSchema();
+  const rows = (await sql()`
+    SELECT password_set_at FROM auth_users WHERE username = ${username.toLowerCase()}
+  `) as Array<{ password_set_at: string | Date | null }>;
+  return !rows[0] || rows[0].password_set_at === null;
 }
 
 export async function createOtp(opts: {

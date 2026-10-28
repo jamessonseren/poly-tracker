@@ -83,19 +83,28 @@ export interface PromotionCheck {
  * alone; a multi-wallet one is used only when there is nothing better.
  */
 export function checkLivePromotion(cfg: Config, store: Store, now = Date.now()): PromotionCheck[] {
-  const paperBots = cfg.copyBots.filter((b) => b.paper && !isLiveSlot(b.id) && b.mode === 'mirror');
   const out: PromotionCheck[] = [];
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
-    for (const wallet of live.wallets) {
-      const twins = paperBots.filter((b) => b.wallets.includes(wallet));
-      const solo = twins.filter((b) => b.wallets.length === 1);
-      const records = (solo.length > 0 ? solo : twins).map((b) => paperRecord(store, b, now));
-      const twin = records.sort((a, b) => b.closed - a.closed)[0];
-      const gaps = twin ? promotionGaps(twin, now) : ['no paper twin mirrors this wallet'];
-      out.push({ liveBot: live, wallet, twin, gaps });
-    }
+    for (const wallet of live.wallets) out.push({ liveBot: live, wallet, ...twinOf(cfg.copyBots, store, wallet, now) });
   }
   return out;
+}
+
+/**
+ * One wallet's paper twin among `bots` and what keeps it short of the bar.
+ * Also what the live approval DM and the dashboard's candidates show.
+ */
+export function twinOf(
+  bots: readonly CopyBotConfig[],
+  store: Store,
+  wallet: string,
+  now = Date.now(),
+): { twin?: PaperRecord; gaps: string[] } {
+  const twins = bots.filter((b) => b.paper && !isLiveSlot(b.id) && b.mode === 'mirror' && b.wallets.includes(wallet));
+  const solo = twins.filter((b) => b.wallets.length === 1);
+  const records = (solo.length > 0 ? solo : twins).map((b) => paperRecord(store, b, now));
+  const twin = records.sort((a, b) => b.closed - a.closed)[0];
+  return { twin, gaps: twin ? promotionGaps(twin, now) : ['no paper twin mirrors this wallet'] };
 }
 
 /** One line per check, for logs and preflight. */

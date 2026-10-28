@@ -389,6 +389,12 @@ export interface Config {
   dashboardSecret?: string;
   /** How often a snapshot is pushed. Telemetry, so it is paced, not immediate. */
   dashboardIntervalMs: number;
+  /**
+   * How often the bot asks the dashboard for commands queued there (pause,
+   * the live kill switch, approvals). Separate from the snapshot so a "stop
+   * live" waits seconds, not a whole DASHBOARD_INTERVAL_MS. 0 = only with snapshots.
+   */
+  dashboardCommandPollMs: number;
 
   dbPath: string;
   logLevel: string;
@@ -715,7 +721,7 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  */
 const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
 
-const TARGET_FIELDS: Record<string, { key: keyof TargetSettings; min: number; max: number }> = {
+export const TARGET_FIELDS: Record<string, { key: keyof TargetSettings; min: number; max: number }> = {
   min: { key: 'minCopyUsd', min: 0, max: 1_000_000 },
   slip: { key: 'maxSlippageCents', min: 0, max: 100 },
   size: { key: 'sizeUsd', min: 0.1, max: 100_000 },
@@ -1035,11 +1041,15 @@ export function loadConfig(): Config {
     polynodeApiKey: raw('POLYNODE_API_KEY'),
     polynodeMode: choice('POLYNODE_MODE', 'shadow', ['shadow', 'primary']),
     telegramAdminIds: parseAdminIds(),
-    telegramAllowChannelCommands: bool('TELEGRAM_ALLOW_CHANNEL_COMMANDS', true),
+    // Off by default: a channel post carries no user id, so allowing it trusts
+    // everyone who can post there. /kill, /stoplive, /status and /help are
+    // taken from the channel regardless - stopping is always safe.
+    telegramAllowChannelCommands: bool('TELEGRAM_ALLOW_CHANNEL_COMMANDS', false),
 
     dashboardUrl: raw('DASHBOARD_URL'),
     dashboardSecret: raw('DASHBOARD_SECRET'),
     dashboardIntervalMs: num('DASHBOARD_INTERVAL_MS', 120_000, 15_000, 3_600_000),
+    dashboardCommandPollMs: num('DASHBOARD_COMMAND_POLL_MS', 15_000, 0, 600_000),
 
     dbPath: str('DB_PATH', './data/poly-bot.db'),
     logLevel,
