@@ -30,6 +30,8 @@ export interface PaperRecord {
   /** Unix ms of the twin's first fill, undefined if it never filled. */
   startedAt: number | undefined;
   closed: number;
+  /** Cost of those closed trades, for paper ROI. */
+  staked: number;
   /** Realised P&L of every closed trade, net of fees. */
   pnl: number;
   recentClosed: number;
@@ -59,6 +61,7 @@ export function paperRecord(store: Store, bot: CopyBotConfig, now = Date.now(), 
     label: bot.label,
     startedAt: store.getRunStartedAt(bot.id, true),
     closed: closed.length,
+    staked: closed.reduce((a, t) => a + t.cost, 0),
     pnl: closed.reduce((a, t) => a + t.pnl, 0),
     recentClosed: recent.length,
     recentPnl: recent.reduce((a, t) => a + t.pnl, 0),

@@ -29,6 +29,10 @@ import {
 } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, promotionGaps } from '../copy/promotion.js';
+import {
+  type CapRow as ReviewCapRow, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, nextGeneration, parseCsv,
+  pickGates, proposeCandidate, proposeLive, proposePaper, rowAt, type WalletGrade as ReviewGrade,
+} from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
 import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
@@ -3287,7 +3291,7 @@ console.log('\nmanual-exit holdings sync');
 console.log('\npromotion: live targets vs their paper twins');
 {
   const now = Date.now();
-  const rec = { bot: 3, label: 't', startedAt: now - 10 * 86_400_000, closed: 40, pnl: 5, recentClosed: 12, recentPnl: 1 };
+  const rec = { bot: 3, label: 't', startedAt: now - 10 * 86_400_000, closed: 40, staked: 40, pnl: 5, recentClosed: 12, recentPnl: 1 };
   check('a 10-day, 40-closed, profitable twin clears the bar', promotionGaps(rec, now).length === 0, promotionGaps(rec, now).join('; '));
   const young = promotionGaps({ ...rec, startedAt: now - 86_400_000, closed: 5 }, now);
   check('one day and 5 closed fails on both', young.length === 2 && young[0]!.includes('days on paper') && young[1]!.includes('5 closed'), young.join('; '));
@@ -3325,6 +3329,80 @@ console.log('\npromotion: live targets vs their paper twins');
   }
 }
 
+
+// ── weekly review: grade letters, the 90% gate rule, proposals ──────────
+
+console.log('\nweekly review rules');
+{
+  const row = (cap: number, roi: number, lo: number, hi: number, perMonth: number, monthlyProfit: number): ReviewCapRow => ({
+    cap, filled: perMonth, perMonth, resolved: perMonth, roi, ci: [lo, hi], monthlyProfit, winRate: 0.6,
+  });
+  // 1e52 on 2026-10-28: +24.4% (+8..+42) at 100/1¢, but the month's halves +18% then −2%.
+  const g: ReviewGrade = {
+    sweeps: {
+      '0': [row(1, 0.1, -0.05, 0.25, 200, 20), row(5, 0.05, -0.05, 0.15, 300, 15)],
+      '100': [row(1, 0.244, 0.08, 0.42, 137, 33.5), row(2, 0.142, 0.0, 0.3, 188, 26.8), row(5, 0.107, -0.03, 0.24, 225, 24)],
+      '1000': [row(1, 0.3, 0.05, 0.5, 10, 3)],
+    },
+    rows: [
+      { minUsd: 0, firstHalfRoi: 0.1, secondHalfRoi: 0.05 },
+      { minUsd: 100, firstHalfRoi: 0.183, secondHalfRoi: -0.023 },
+    ],
+    leagueMix: 'cs2 78% · other 20% · lol 2% · dota2 0%',
+    lastFillAt: Date.now(),
+  };
+  check('rowAt reads the exact cell', rowAt(g, { minUsd: 100, cap: 2 })?.monthlyProfit === 26.8);
+  check('rowAt reads off-grid gates at the grid point below', rowAt(g, { minUsd: 300, cap: 3 })?.cap === 2);
+  const pick = pickGates(g);
+  check('the 90% rule keeps the smallest cap within 90% of the best', pick?.minUsd === 100 && pick.cap === 1, JSON.stringify(pick));
+  check('a 10-a-month cell is never picked, however good', pickGates({ ...g, sweeps: { '1000': g.sweeps['1000']! } }) === null);
+  check('grade A needs both halves up - 1e52 is a B', gradeLetter(pick!.row, pick!.row, halvesAt(g, 100)) === 'B');
+  check('with both halves up it is an A', gradeLetter(pick!.row, pick!.row, { first: 0.1, second: 0.1 }) === 'A');
+  check('losing at 6 s is a REJECT', gradeLetter(pick!.row, row(1, -0.01, -0.2, 0.1, 137, -1)) === 'REJECT');
+  check('too few trades is WATCH, not REJECT', gradeLetter(row(1, 0.5, 0.1, 0.9, 10, 5), undefined) === 'WATCH');
+
+  const base = {
+    gates: { minUsd: 100, cap: 1 }, r3: pick!.row, r6: pick!.row, letter: 'A' as const,
+    suggested: pick, suggestedLetter: 'A' as const, gaps: [] as string[], daysSinceFill: 1,
+    paper: { closed: 40, staked: 40, pnl: 6, recentClosed: 10, recentPnl: 1, days: 10 },
+  };
+  check('a clean A that clears the bar is proposed for live', proposePaper({ ...base, isLiveTarget: false }).action === 'PROMOTE');
+  check('but not when it is already live', proposePaper({ ...base, isLiveTarget: true }).action === 'KEEP');
+  check('a wallet silent for 14 days is retired', proposePaper({ ...base, isLiveTarget: false, daysSinceFill: 15 }).action === 'RETIRE');
+  // 6918 on 10-28: a −$3.72 week on 20 trades, inside its range. Noise, not a signal.
+  check('a losing week alone proposes nothing', proposePaper({ ...base, isLiveTarget: true, paper: { ...base.paper, recentPnl: -3.72 } }).action === 'KEEP');
+  const below = { ...base.paper, closed: 55, staked: 55, pnl: -0.88 };
+  check('paper below the range is only watched under 50 closed', proposePaper({ ...base, isLiveTarget: false, paper: { ...below, closed: 45, staked: 45 } }).action === 'KEEP');
+  check('and retired from 50 closed when it is losing', proposePaper({ ...base, isLiveTarget: false, paper: below }).action === 'RETIRE');
+  const regate = proposePaper({ ...base, isLiveTarget: true, gates: { minUsd: 100, cap: 5 }, r3: g.sweeps['100']![2] });
+  check('gates earning under 80% of the 90%-rule gates are re-gated', regate.action === 'REGATE' && regate.gates?.cap === 1, JSON.stringify(regate));
+  const near = proposePaper({ ...base, isLiveTarget: true, gates: { minUsd: 100, cap: 2 }, r3: g.sweeps['100']![1] });
+  check('gates within 80% are left alone', near.action === 'KEEP', JSON.stringify(near));
+  const young = proposePaper({ ...base, isLiveTarget: true, gates: { minUsd: 100, cap: 5 }, r3: g.sweeps['100']![2], paper: { ...base.paper, days: 3 } });
+  check('a bot under 7 days on paper is not re-gated yet', young.action === 'KEEP', JSON.stringify(young));
+  check('no edge anywhere retires the bot', proposePaper({ ...base, isLiveTarget: false, letter: 'REJECT', suggested: null, suggestedLetter: null }).action === 'RETIRE');
+
+  check('a live target below its range is dropped', proposeLive({ ...base, hasTwin: true, paper: below }).action === 'DROP');
+  check('a live target with no paper twin is dropped', proposeLive({ ...base, hasTwin: false }).action === 'DROP');
+  check('a live target is dropped after 7 silent days', proposeLive({ ...base, hasTwin: true, daysSinceFill: 8 }).action === 'DROP');
+  check('a live target short of the bar is kept, with the gap named', (() => {
+    const p = proposeLive({ ...base, hasTwin: true, gaps: ['20 closed (< 30)'] });
+    return p.action === 'KEEP' && p.reasons.some((r) => r.includes('20 closed'));
+  })());
+
+  check('an A candidate is proposed for paper', proposeCandidate('A', pick).action === 'ADD');
+  check('a B candidate is only watched', proposeCandidate('B', pick).action === 'WATCH');
+  check('an A on 7.6 days of history is only watched', proposeCandidate('A', pick, 7.6).action === 'WATCH');
+  check('an A on 28 days of history is added', proposeCandidate('A', pick, 28.8).action === 'ADD');
+
+  check('discipline tag keeps games at 15%+', disciplineTag('lol 79% · dota2 18% · other 3%') === 'loldota' && disciplineTag(g.leagueMix) === 'cs2');
+  check('the next generation follows the highest prefix', nextGeneration(['7th-a', '11th-b', 'live-esports-portfolio']) === 12);
+  check('labels follow the naming rule', labelFor(12, g.leagueMix, 'Web3Boss!', '0x149a9ec31ae097faa33b2f2ae8df659889c149d0') === '12th-cs2-web3boss-149a');
+  check('an unnamed wallet becomes anon', labelFor(12, g.leagueMix, '0xbFAB152aFA43741b41BE0f355F862be2630cf067-1779364275266', '0x149a9ec31ae097faa33b2f2ae8df659889c149d0') === '12th-cs2-anon-149a');
+  check('free slots skip taken and historied ones', lowestFreeSlots(1, 6, new Set([1, 2, 4]), 2).join(',') === '3,5');
+  const csv = parseCsv('rank,name,address\n1,"Comma, ""Quoted""",0xabc\n');
+  check('the CSV reader handles quoted commas', csv[0]?.name === 'Comma, "Quoted"' && csv[0]?.address === '0xabc', JSON.stringify(csv));
+}
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);
 process.exit(failures === 0 ? 0 : 1);

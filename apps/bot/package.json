@@ -19,6 +19,7 @@
     "preflight": "tsx src/scripts/preflight.ts",
     "check:targets": "tsx src/scripts/analyze-targets.ts",
     "rank:bots": "tsx src/scripts/rank-bots.ts",
+    "review": "tsx src/scripts/weekly-review.ts",
     "trace:deposit": "tsx src/scripts/trace-deposit.ts",
     "check:activity": "tsx src/scripts/activity.ts",
     "e2e": "tsx src/scripts/e2e.ts"
