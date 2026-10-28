@@ -7,8 +7,10 @@
  *   run_review   start the weekly review now
  *   live_stop    every live bot (or one) stops buying - at once, no confirmation
  *   live_remove  a live bot stops copying one target - at once
+ *   live_pause   one target stops buying, gates kept - at once
  *   live_set     add a live target or change its gates  } wait for an admin to
- *   live_resume  a stopped live bot buys again          } confirm by Telegram DM
+ *   live_resume  a stopped live bot (or, with a wallet,  } confirm by Telegram DM
+ *                one paused target) buys again          }
  *
  * The middleware already demands a session; this re-reads it for the name the
  * command is filed under, and refuses cross-site posts. A user still on the
@@ -66,16 +68,17 @@ export async function POST(req: Request): Promise<NextResponse> {
       payload = body.bot === undefined ? { reason } : { bot, reason };
       break;
     case 'live_remove':
+    case 'live_pause':
     case 'live_set':
     case 'live_resume': {
       if (!isLive(bot)) return bad('bot must be a live slot (100-110)');
-      if (body.kind === 'live_resume') {
+      if (body.kind === 'live_resume' && (body.wallet === undefined || body.wallet === null || body.wallet === '')) {
         payload = { bot, reason };
         break;
       }
       const wallet = typeof body.wallet === 'string' ? body.wallet.toLowerCase() : '';
       if (!ADDRESS.test(wallet)) return bad('wallet must be a 0x address');
-      if (body.kind === 'live_remove') {
+      if (body.kind === 'live_remove' || body.kind === 'live_pause' || body.kind === 'live_resume') {
         payload = { bot, wallet, reason };
         break;
       }
@@ -100,7 +103,7 @@ export async function POST(req: Request): Promise<NextResponse> {
   // Adding real money waits for a Telegram confirmation anyway; a user still
   // on the password published in git does not get to ask.
   if ((body.kind === 'live_set' || body.kind === 'live_resume') && (await mustChangePassword(session.username))) {
-    return bad('change the default password first (Pipeline → Security) - live requests are refused until then', 403);
+    return bad('change the default password first (Account, top right) - live requests are refused until then', 403);
   }
 
   const open = (await getCommands(200)).filter((c) => c.status === 'queued' || c.status === 'delivered');

@@ -30,6 +30,7 @@ export type CopySizeMode = 'usd' | 'share';
  * category, where none of the target analysis applies.
  */
 export type ExitMode = 'manual' | 'auto' | 'flip';
+export type TargetWatch = 'alert' | 'pause' | 'remove';
 
 export type MarketScope = 'esports' | 'sports' | 'both' | 'all';
 
@@ -161,6 +162,29 @@ export interface CopyBotConfig {
    * kind of bet none of its 1,442 graded positions was.
    */
   maxDaysToEnd: number;
+  /**
+   * Live only: stop buying (a live_stop through the registry queue) once the
+   * bot's realised P&L over the last `lossWindowDays` reaches −maxLossUsd.
+   * 0 = off. The spend limits cap what goes in, not what is lost: slot 100
+   * lost $11.40 and $12.28 on 2026-10-25/26, each inside its $60 daily limit.
+   * After a resume the window restarts, so the same losses do not stop it again.
+   */
+  maxLossUsd: number;
+  lossWindowDays: number;
+  /**
+   * Live only: what happens when a target's paper twin falls below the
+   * promotion bar (checked after every settlement sweep, so within minutes of
+   * the trade that moved it). 'alert' tells the admins; 'pause' also pauses
+   * the target (live_pause - gates kept, resume needs a Telegram confirm);
+   * 'remove' takes it off (live_remove). Both only reduce exposure.
+   */
+  targetWatch: TargetWatch;
+  /**
+   * Live targets paused one by one (registry live_pause): still in WALLETS with
+   * their gates, but no new buys from them; their open positions are held and
+   * a flip still sells. Runtime state from the live_paused table, never .env.
+   */
+  pausedTargets: Set<string>;
   /** Detect through polynode (pending trades) as well as the chain. On for the live block. */
   polynode: boolean;
   sizeUsd: number;
@@ -651,6 +675,10 @@ export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
     targets: new Map(),
     maxUsdPerOutcome: 0,
     maxDaysToEnd: 3,
+    maxLossUsd: 0,
+    lossWindowDays: 7,
+    targetWatch: 'alert',
+    pausedTargets: new Set(),
     polynode: false,
     sizeUsd: 1,
     sizeMode: pchoice('SIZE_MODE', 'usd' as CopySizeMode, ['usd', 'share']),
@@ -904,6 +932,11 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     targets,
     maxUsdPerOutcome: pnum('MAX_USD_PER_OUTCOME', 0, 0, 1_000_000),
     maxDaysToEnd: pnum('MAX_DAYS_TO_END', 0, 0, 3650),
+    maxLossUsd: pnum('MAX_LOSS_USD', 0, 0, 1_000_000),
+    lossWindowDays: pnum('LOSS_WINDOW_DAYS', 7, 1, 90),
+    // Not TARGET_WATCH: every COPY<N>_TARGET_<x> line is read as a target's gates.
+    targetWatch: pchoice('BELOW_BAR_ACTION', 'alert' as TargetWatch, ['alert', 'pause', 'remove']),
+    pausedTargets: new Set(),
     polynode: isLiveSlot(id) || pflag('POLYNODE', false),
     sizeUsd: pnum('SIZE_USD', 1, 0.1, 100_000),
     sizeMode: pchoice('SIZE_MODE', 'usd' as CopySizeMode, ['usd', 'share']),

@@ -2,7 +2,7 @@ import { CommandListener, type ModuleState } from './commands.js';
 import { type Config, ConfigError, loadConfig } from './config.js';
 import { CopyRunner } from './copy/runner.js';
 import { DashboardReporter } from './dashboard.js';
-import { applyLiveOverlay } from './registry.js';
+import { applyLiveOverlay, applyPausedTargets } from './registry.js';
 import { logger } from './logger.js';
 import { Store } from './store.js';
 import { TelegramNotifier } from './telegram.js';
@@ -107,6 +107,7 @@ async function main(): Promise<void> {
   // Live targets approved through the dashboard + Telegram DM are laid over
   // .env before anything reads the bots' wallets (feeds, polynode, promotion).
   for (const line of applyLiveOverlay(cfg, store.listLiveTargets())) log.info(`  live (approved): ${line}`);
+  for (const line of applyPausedTargets(cfg, store.listPausedTargets())) log.info(`  live (paused target): ${line}`);
 
   const copyRunner = new CopyRunner(cfg, store, notifier, modules);
   // Automatic paper bots (the registry) join before the feeds start, so they are

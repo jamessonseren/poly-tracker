@@ -1,10 +1,12 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { Suspense } from 'react';
 import { getMeta } from '@/lib/db';
 import { SESSION_COOKIE, readSessionToken } from '@/lib/auth';
 import { ago, feedHealth } from '@/lib/format';
 import { FeedBadge } from './live-badge';
 import { LogoutButton } from './logout-button';
+import { NavLoading } from './nav-loading';
 import { PushToggle } from './push-toggle';
 import { RefreshTimer, type SettleSchedule } from './refresh-timer';
 
@@ -47,17 +49,24 @@ export default async function DashLayout({ children }: { children: React.ReactNo
           <nav className="nav">
             <Link href="/">Overview</Link>
             <Link href="/trades">Trades</Link>
-            <Link href="/wallets">Wallets</Link>
             <Link href="/pipeline">Pipeline</Link>
           </nav>
           <span className="spacer" />
           <RefreshTimer settle={settle} serverNow={Date.now()} />
           <FeedBadge state={feed.state} label={feed.label} detail={detail} />
           <PushToggle />
+          {who ? (
+            <Link className="logout-btn" href="/account" title="Change password">
+              <span>Account</span>
+            </Link>
+          ) : null}
           {who ? <LogoutButton username={who} /> : null}
         </div>
       </header>
       <main>{children}</main>
+      <Suspense fallback={null}>
+        <NavLoading />
+      </Suspense>
     </>
   );
 }

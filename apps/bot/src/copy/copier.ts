@@ -622,6 +622,12 @@ export class Copier {
       return this.exit(signal, latencyMs, sourceHeld);
     }
 
+    // A target paused on its own (live_pause): no new buys, nothing deferred.
+    // Its sells were handled above, so a flip still closes what it holds.
+    if (this.bot.pausedTargets.has(signal.wallet.toLowerCase())) {
+      return { action: 'skipped', reason: 'this target is paused - no new buys from it', signal, latencyMs };
+    }
+
     // This target's own gates where the bot has per-target settings.
     const gates = gatesFor(this.bot, signal.wallet);
     if (signal.price > gates.maxBuyPrice) {
@@ -940,6 +946,10 @@ export class Copier {
    * and by deferred flushes that cleared gates hours earlier.
    */
   private async placeBuy(signal: CopySignal, market: MarketMeta, latencyMs: number): Promise<CopyDecision> {
+    // Again here: an entry deferred before the pause is flushed through this path.
+    if (this.bot.pausedTargets.has(signal.wallet.toLowerCase())) {
+      return { action: 'skipped', reason: 'this target is paused - no new buys from it', signal, latencyMs };
+    }
     const gates = gatesFor(this.bot, signal.wallet);
     // One entry per outcome PER TARGET: a second target backing the same
     // outcome is its own copy on its own book. A consensus bot enters once,

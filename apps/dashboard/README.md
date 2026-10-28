@@ -131,10 +131,11 @@ collapses into a single notification rather than one per trade.
 | `/` | How is everything doing? Live vs paper P&L, today's realised, daily bars, one row per bot |
 | `/bots/[id]` | How is *this* bot doing? Equity, ROI, max drawdown, 30-day edge on turnover, open positions, config, trades |
 | `/trades` | What has happened recently, across all bots, failures included |
-| `/wallets` | Which wallets are worth copying? Screening grades with pros / cons, each running bot's model vs paper result, candidates, rejects, dormant wallets and dropped bots |
+| `/pipeline` | What is the automation doing, and what needs me? Live bots and the kill switch, Telegram confirmations waiting, the weekly review's proposals, promotion candidates, paper bot controls, and the history of every request |
 
-The wallet page's screening numbers are bundled in `data/wallet-screening.json`
-(see `docs/WALLET-RANKING.md` to refresh it); its paper figures are live.
+The `/wallets` screening page was removed on 2026-10-28: its grades were a fee-free,
+flat-1¢-slippage snapshot from 2026-10-11. The weekly review (`docs/reviews/`, shown on
+`/pipeline`) grades wallets every Monday with fees and measured copy slippage.
 
 ## Local development
 

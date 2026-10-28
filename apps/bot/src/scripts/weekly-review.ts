@@ -7,10 +7,12 @@
  * why, and a person applies the ones they agree with. The decisions themselves
  * live in src/review.ts, where the selftest pins them.
  *
- *   1. discovery    esports-leaderboard.ts (top --top by 30-day P&L), filtered
- *                   as the 11th generation was: esports ≥60% of settled
- *                   positions, ≥30 held to resolution, prediction score ≥3,
- *                   active in the last 4 days, never graded or retired before
+ *   1. discovery    esports-leaderboard.ts (top --top, 1000, by 30-day P&L),
+ *                   every wallet passing R.discoverable (≥30 held to
+ *                   resolution, prediction score ≥3, active in the last 4
+ *                   days) that has no bot and never had one. All of them are
+ *                   graded, every week: a reject is graded again next week
+ *                   (its 30-day window has moved), and there is no cap
  *   2. grading      analyze-targets.ts --copy-slip at 3 s and 6 s, each bot at
  *                   its OWN filters (defer, max price, max days to end, scope)
  *   3. comparison   each paper bot's book against the grade at its gates;
@@ -26,7 +28,7 @@
  * Runs from apps/bot. Safe while the bot runs: it opens no polynode socket.
  */
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { autoBotConfig, autoRange, type CopyBotConfig, gatesFor, isLiveSlot, loadConfig, slotRange, SLOT_RANGES } from '../config.js';
 import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionGaps, type PaperRecord } from '../copy/promotion.js';
@@ -39,7 +41,8 @@ import { TelegramNotifier } from '../telegram.js';
 const argv = process.argv.slice(2);
 const flag = (n: string): string | undefined => argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
 const SKIP_DISCOVERY = argv.includes('--skip-discovery');
-const REUSE = argv.includes('--reuse');
+/** Also set for the one automatic retry, so it redoes only the steps that did not finish. */
+let REUSE = argv.includes('--reuse');
 const TELEGRAM = argv.includes('--telegram');
 /** For the schedule: pm2 runs a cron app once on start too, and that must not repeat a review. */
 const SKIP_IF_DONE = argv.includes('--skip-if-done');
@@ -50,18 +53,28 @@ const SKIP_IF_DONE = argv.includes('--skip-if-done');
 const APPLY = argv.includes('--apply');
 /** Who the queued actions are from: the schedule, or a dashboard user's "run now". */
 const ACTOR = `review ${new Date().toLocaleDateString('sv-SE')}${flag('actor') ? ` (${flag('actor')})` : ''}`;
-const TOP = Number(flag('top') ?? 500);
-const MAX_CANDIDATES = Number(flag('candidates') ?? 20);
+const TOP = Number(flag('top') ?? 1000);
+/** No cap by default: every wallet that passes is graded (~30 s each at both latencies). */
+const MAX_CANDIDATES = Number(flag('candidates') ?? Infinity);
 const DAYS = Number(flag('days') ?? 30);
-/** A wallet graded by a review this recently is not re-graded as a candidate. */
-const REGRADE_AFTER_DAYS = 28;
 const LATENCIES = [3, 6] as const;
 const DAY_MS = 86_400_000;
 
 const ROOT = process.cwd();
 const REPO = join(ROOT, '..', '..');
-/** Host-local date, so the Monday 01:00 JST run is not filed under Sunday (UTC). */
+/** Host-local date (the pm2 cron's clock, US Eastern on this host), so a run is filed under the day it started. */
 const DATE = new Date().toLocaleDateString('sv-SE');
+const STARTED = new Date();
+/**
+ * Which run this is. The schedule is the run started with --skip-if-done
+ * (pm2's cron); anything else - "Run review now" on the dashboard, a hand run -
+ * is manual. A scheduled report keeps the plain date name; a manual one adds
+ * its start time, so no run overwrites another (a Monday-afternoon "run now"
+ * used to replace that morning's scheduled report).
+ */
+const RUN_KIND: 'scheduled' | 'manual' = SKIP_IF_DONE ? 'scheduled' : 'manual';
+const RUN_ID = RUN_KIND === 'scheduled' ? DATE : `${DATE}_${STARTED.toTimeString().slice(0, 5).replace(':', '')}`;
+const RUN_ACTOR = flag('actor') ?? (RUN_KIND === 'scheduled' ? 'schedule' : 'console');
 const REPORTS = join(REPO, 'docs', 'reviews');
 const RAW = join(ROOT, '.analyze-cache', 'reviews', DATE);
 const TSX = join(REPO, 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -81,15 +94,24 @@ function run(script: string, args: string[], name: string): void {
 // ── grading profiles ───────────────────────────────────────────────────────
 
 /** The analyzer flags that mirror one bot's filters, so the grade is of what it runs. */
-function profile(sports: boolean, deferMs: number, maxPrice: number, maxDaysToEnd: number): string[] {
+function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: number): string[] {
   return [
     '--copy-slip', '--max-slip=99', `--days=${DAYS}`, `--defer=${deferMs}`, `--max-price=${maxPrice}`,
     ...(maxDaysToEnd > 0 ? [`--max-days-to-end=${maxDaysToEnd}`] : []),
-    ...(sports ? ['--scope=sports', '--fee=market'] : []),
+    ...(scope === 'sports' ? ['--scope=sports', '--fee=market'] : scope === 'esports' ? ['--scope=esports'] : []),
   ];
 }
-const isSportsBot = (b: CopyBotConfig): boolean =>
-  slotRange(b.id).category === 'sports' || (Array.isArray(b.scope) && b.scope.length > 0 && b.scope.every((s) => s === 'sports'));
+type Scope = 'esports' | 'sports' | undefined;
+/**
+ * The markets a bot copies, so its grade counts only those. An automatic E-bot
+ * copies esports only; graded on every trade, a wallet with a profitable
+ * politics book would have passed for an esports edge it may not have.
+ */
+const scopeOf = (b: CopyBotConfig): Scope => {
+  const only = (c: string) => Array.isArray(b.scope) && b.scope.length > 0 && b.scope.every((s) => s === c);
+  if (slotRange(b.id).category === 'sports' || only('sports')) return 'sports';
+  return only('esports') ? 'esports' : undefined;
+};
 
 interface Subject {
   kind: 'paper' | 'live' | 'candidate';
@@ -140,39 +162,12 @@ function addressesIn(file: string): Set<string> {
   return new Set((readFileSync(file, 'utf8').match(/0x[0-9a-fA-F]{40}/g) ?? []).map((a) => a.toLowerCase()));
 }
 
-/**
- * Wallets an earlier review settled within REGRADE_AFTER_DAYS: rejected
- * candidates, and anything now configured. A WATCH is re-graded every week.
- */
-function recentlyGraded(): Set<string> {
-  const out = new Set<string>();
-  if (!existsSync(REPORTS)) return out;
-  // Today's own snapshot is skipped: a --reuse rerun must pick the same candidates.
-  for (const f of readdirSync(REPORTS).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f) && !f.startsWith(DATE))) {
-    if (Date.now() - Date.parse(f.slice(0, 10)) > REGRADE_AFTER_DAYS * DAY_MS) continue;
-    const snap = JSON.parse(readFileSync(join(REPORTS, f), 'utf8')) as {
-      subjects?: { wallet: string; kind: string; proposal: { action: string } }[];
-    };
-    for (const s of snap.subjects ?? []) {
-      if (s.kind !== 'candidate' || s.proposal.action === 'REJECT') out.add(s.wallet.toLowerCase());
-    }
-  }
-  return out;
-}
-
 function discover(known: Set<string>): { wallet: string; name: string; predScore: number }[] {
   const csv = join(RAW, 'leaderboard.csv');
   if (!(REUSE && existsSync(csv))) run('esports-leaderboard.ts', [`--top=${TOP}`, `--out=${csv}`], 'leaderboard');
-  const cutoff = Date.now() - 4 * DAY_MS;
+  const now = Date.now();
   return R.parseCsv(readFileSync(csv, 'utf8'))
-    .filter(
-      (r) =>
-        Number(r.esports_share) >= 0.6 &&
-        Number(r.held_to_resolution) >= 30 &&
-        Number(r.prediction_score) >= 3 &&
-        Date.parse(r.last_active ?? '') >= cutoff &&
-        !known.has((r.address ?? '').toLowerCase()),
-    )
+    .filter((r) => R.discoverable(r, now) && !known.has((r.address ?? '').toLowerCase()))
     .map((r) => ({ wallet: r.address!.toLowerCase(), name: r.name ?? '', predScore: Number(r.prediction_score) }))
     .sort((a, b) => b.predScore - a.predScore)
     .slice(0, MAX_CANDIDATES);
@@ -279,7 +274,7 @@ async function main(): Promise<void> {
         wallet: b.wallets[0]!,
         bot: b,
         gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-        args: profile(isSportsBot(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
+        args: profile(scopeOf(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
       });
     }
   }
@@ -304,7 +299,7 @@ async function main(): Promise<void> {
       wallet: b.wallets[0]!,
       bot: b,
       gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-      args: profile(isSportsBot(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
+      args: profile(scopeOf(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
     });
   }
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
@@ -315,7 +310,7 @@ async function main(): Promise<void> {
         wallet: w,
         bot: live,
         gates: { minUsd: g.minCopyUsd, cap: g.maxSlippageCents },
-        args: profile(isSportsBot(live), live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd),
+        args: profile(scopeOf(live), live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd),
       });
     }
   }
@@ -328,7 +323,9 @@ async function main(): Promise<void> {
       ...cfg.copyWallets.map((w) => w.toLowerCase()),
       ...addressesIn(join(REPO, 'docs', 'SLOT-HISTORY.md')),
       ...addressesIn(join(ROOT, 'saved-bots.md')),
-      ...recentlyGraded(),
+      // Every automatic bot, retired ones too: one bot per wallet, and a retired
+      // wallet is not re-added by the next week's grade.
+      ...store.listAutoBots().map((b) => b.wallet.toLowerCase()),
     ]);
     candidates = discover(known);
     console.log(`  ${candidates.length} new candidate(s) pass the filters\n`);
@@ -340,7 +337,7 @@ async function main(): Promise<void> {
         wallet: c.wallet,
         name: c.name,
         gates: { minUsd: 0, cap: 99 },
-        args: profile(false, live?.deferUntilStartMs ?? 900_000, live?.maxBuyPrice ?? 0.9, 3),
+        args: profile('esports', live?.deferUntilStartMs ?? 900_000, live?.maxBuyPrice ?? 0.9, 3),
       });
     }
   }
@@ -433,12 +430,13 @@ async function main(): Promise<void> {
 
   // ── report ──
   const md = renderMarkdown(evaluated, skipped, candidates.length);
-  writeFileSync(join(REPORTS, `${DATE}.md`), md);
+  writeFileSync(join(REPORTS, `${RUN_ID}.md`), md);
   writeFileSync(
-    join(REPORTS, `${DATE}.json`),
+    join(REPORTS, `${RUN_ID}.json`),
     JSON.stringify(
       {
         generatedAt: new Date().toISOString(),
+        run: { id: RUN_ID, kind: RUN_KIND, actor: RUN_ACTOR, startedAt: STARTED.toISOString() },
         rule: R.REVIEW_RULE,
         promotionRule: PROMOTION_RULE,
         days: DAYS,
@@ -471,20 +469,20 @@ async function main(): Promise<void> {
     ),
   );
   const actionable = evaluated.filter((e) => ['RETIRE', 'REGATE', 'PROMOTE', 'DROP', 'ADD'].includes(e.proposal.action));
-  console.log(`\nreport → ${join(REPORTS, `${DATE}.md`)}\n${actionable.length} proposal(s)`);
+  console.log(`\nreport → ${join(REPORTS, `${RUN_ID}.md`)}\n${actionable.length} proposal(s)`);
   for (const e of actionable) console.log(`  ${e.proposal.action.padEnd(7)} ${e.slot ?? e.newSlot ?? ''} ${e.newLabel ?? e.label}: ${e.proposal.reasons.join('; ')}`);
 
   if (TELEGRAM) {
     const tg = new TelegramNotifier(cfg.telegramBotToken, cfg.telegramChatId, cfg.dryRun);
     const lines = [
-      `<b>Weekly review ${DATE}</b>`,
+      `<b>Weekly review ${DATE}</b>${RUN_KIND === 'manual' ? ` · manual run (${escapeHtml(RUN_ACTOR)})` : ''}`,
       `${evaluated.filter((e) => e.subject.kind === 'paper').length} paper bots · ${evaluated.filter((e) => e.subject.kind === 'live').length} live targets · ${candidates.length} candidates`,
       actionable.length ? '' : 'No proposals.',
       ...actionable.map(
         (e) => `<b>${e.proposal.action}</b> ${escapeHtml(`${e.slot ?? e.newSlot ?? ''} ${e.newLabel ?? e.label}`)} - ${escapeHtml(e.proposal.reasons.join('; '))}`,
       ),
       '',
-      `Report: docs/reviews/${DATE}.md`,
+      `Report: docs/reviews/${RUN_ID}.md · Pipeline → Review on the dashboard`,
     ];
     await tg.sendLong(lines.join('\n'));
   }
@@ -494,7 +492,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
   const by = (k: Subject['kind']) => ev.filter((e) => e.subject.kind === k);
   const actionable = ev.filter((e) => ['RETIRE', 'REGATE', 'PROMOTE', 'DROP', 'ADD'].includes(e.proposal.action));
   const out: string[] = [];
-  out.push(`# Weekly review ${DATE}`, '');
+  out.push(`# Weekly review ${DATE}${RUN_KIND === 'manual' ? ` (manual run ${STARTED.toTimeString().slice(0, 5)}, ${RUN_ACTOR})` : ''}`, '');
   out.push(
     `${by('paper').length} paper bots, ${by('live').length} live targets and ${nCandidates} new candidates graded over ${DAYS} days ` +
       `(\`analyze-targets --copy-slip\` at ${LATENCIES.join(' s and ')} s, each at its own bot's filters). ` +
@@ -608,13 +606,73 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
     `- Paper is judged against the grade's 95% range once it has ${R.REVIEW_RULE.minJudged} closed trades; a paper bot is proposed for retirement below that range only with ${R.REVIEW_RULE.minRetire}+ closed and a loss. A losing week alone proposes nothing.`,
     `- A re-gate is proposed only when the current gates earn under ${R.REVIEW_RULE.regateMargin * 100}% of the 90%-rule gates, because the best cap moves between overlapping windows.`,
     `- PROMOTE also needs the paper bar (≥${PROMOTION_RULE.minDays} days, ≥${PROMOTION_RULE.minClosed} closed, profitable overall and over the last ${PROMOTION_RULE.recentDays} days).`,
-    `- Rules: ${R.REVIEW_RULE.version}. Raw grades: \`apps/bot/.analyze-cache/reviews/${DATE}/\`. Snapshot: \`docs/reviews/${DATE}.json\`.`,
+    `- Rules: ${R.REVIEW_RULE.version}. Raw grades: \`apps/bot/.analyze-cache/reviews/${DATE}/\`. Snapshot: \`docs/reviews/${RUN_ID}.json\`.`,
     '',
   );
   return out.join('\n');
 }
 
-main()
+/**
+ * A failed run is said, and retried once. The run takes about two hours at
+ * top 1000; one that died on a network error was otherwise silent - no
+ * report, nothing queued - until the next Monday.
+ */
+const RETRY_AFTER_MS = 15 * 60_000;
+
+/** Scheduled and dashboard runs (--apply / --telegram) tell the channel; a hand run at the console does not. */
+async function alertFailure(text: string): Promise<void> {
+  if (!(TELEGRAM || APPLY)) return;
+  try {
+    const cfg = loadConfig();
+    await new TelegramNotifier(cfg.telegramBotToken, cfg.telegramChatId, cfg.dryRun).send(text);
+  } catch (err) {
+    console.error('could not send the failure alert', err);
+  }
+}
+
+/** The failed attempt's lock, so the retry (same pid) is not refused as "already running". */
+function releaseOwnLock(): void {
+  try {
+    const store = new Store(loadConfig().dbPath);
+    try {
+      if (reviewLock(store)?.pid === process.pid) clearReviewLock(store);
+    } finally {
+      store.close();
+    }
+  } catch (err) {
+    console.error('could not release the review lock', err);
+  }
+}
+
+const why = (err: unknown): string => escapeHtml((err instanceof Error ? err.message : String(err)).slice(0, 400));
+
+async function runWithRetry(): Promise<void> {
+  try {
+    await main();
+    return;
+  } catch (err) {
+    console.error(err);
+    releaseOwnLock();
+    await alertFailure(
+      `⚠️ <b>Weekly review ${DATE} failed</b>\n${why(err)}\n\nRetrying once in ${RETRY_AFTER_MS / 60_000} min; the steps that finished are reused.`,
+    );
+  }
+  await new Promise((r) => setTimeout(r, RETRY_AFTER_MS));
+  REUSE = true;
+  console.log('\nretrying the review');
+  try {
+    await main();
+    await alertFailure(`✅ <b>Weekly review ${DATE}</b> finished on the retry.`);
+  } catch (err) {
+    releaseOwnLock();
+    await alertFailure(
+      `🛑 <b>Weekly review ${DATE} failed again</b>\n${why(err)}\n\nNothing more was queued. Run it from the Pipeline page (Run review now) once the cause is fixed; log: apps/bot/logs/review-error.log`,
+    );
+    throw err;
+  }
+}
+
+runWithRetry()
   .then(() => process.exit(0))
   .catch((err) => {
     console.error(err);

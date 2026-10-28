@@ -29,6 +29,7 @@ import { FeedBadge, ModeBadge } from '../../live-badge';
 import { PnlChartSection } from '../../pnl-chart-section';
 import { RangeFilter } from '../../range-filter';
 import { SlotLabel } from '../../slot-label';
+import { BotControls } from './bot-controls';
 import { History, parseHistoryTab, parsePage, type HistoryTab } from './history';
 import { parseMonth, TargetInfo, TargetSkeleton } from './target-info';
 
@@ -152,6 +153,8 @@ export default async function BotPage({
           s={isoDay(bot.run_started_at) ? `since ${isoDay(bot.run_started_at)}` : 'unknown start'}
         />
       </div>
+
+      <BotControls bot={bot} />
 
       <PnlChartSection
         days={days}

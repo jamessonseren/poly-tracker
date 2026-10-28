@@ -9,17 +9,15 @@ again. This ranking is graded that way. The pregame-only grading from earlier to
 kept in `docs/screening-2026-10-11-pregame.json` for comparison;
 `NEW-TARGET-ANALYSIS.md` and `futurenews-top30-report.md` are older still.
 
-The same grades, plus each running bot's live paper result, are on the dashboard at
-`/wallets`.
+These grades were shown on the dashboard's `/wallets` page until 2026-10-28, when the page
+was removed: they are fee-free and assume a flat 1¢ slippage. Current grades come from the
+weekly review (`docs/reviews/`, on the dashboard's `/pipeline`).
 
 ```
 cd apps/bot
 npx tsx src/scripts/parse-leaderboard.ts ../../docs/<saved page>.txt ../../docs/<out>.csv
 npx tsx src/scripts/analyze-targets.ts <wallets> --days=90 --slip=1 --max-price=0.9 \
     --defer=900000 --max-slip=5 --out=../../docs/<screening>.json
-# refresh the dashboard's /wallets page, then redeploy
-npx tsx src/scripts/export-wallet-analysis.ts --screening=../../docs/<screening>.json \
-    --leaderboard=../../docs/<newest leaderboard>.csv,../../docs/futurenews-esports-30d.csv
 ```
 
 Full output: `docs/screening-2026-10-11-inplay.json`.

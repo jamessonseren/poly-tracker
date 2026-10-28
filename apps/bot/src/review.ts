@@ -258,6 +258,31 @@ export function proposeCandidate(
   return { action: 'WATCH', reasons: [letter === 'WATCH' ? 'too few trades to grade' : 'grade B: positive, not yet A'] };
 }
 
+// ── discovery ──────────────────────────────────────────────────────────────
+
+export const DISCOVERY_RULE = {
+  /** Settled positions held to resolution: a wallet that mostly trades out is not graded on its own exits. */
+  minHeld: 30,
+  /** esports-leaderboard's prediction score (CLV, win rates). */
+  minPredictionScore: 3,
+  /** A wallet idle this long has stopped, whatever its month was. */
+  activeWithinDays: 4,
+} as const;
+
+/**
+ * A leaderboard row worth grading. There is no esports-share floor (it was
+ * 60%, and dropped 23 of 132 on 2026-10-28): candidates are graded on their
+ * esports fills only (--scope=esports, what an E-bot copies), and the grade's
+ * 30 entries a month decides whether that part is enough.
+ */
+export function discoverable(r: Record<string, string>, now: number, rule = DISCOVERY_RULE): boolean {
+  return (
+    Number(r.held_to_resolution) >= rule.minHeld &&
+    Number(r.prediction_score) >= rule.minPredictionScore &&
+    Date.parse(r.last_active ?? '') >= now - rule.activeWithinDays * 86_400_000
+  );
+}
+
 // ── naming a new paper bot ─────────────────────────────────────────────────
 
 /** "cs2 78% · other 20% · lol 2%" → "cs2"; "lol 79% · dota2 18%" → "loldota". */

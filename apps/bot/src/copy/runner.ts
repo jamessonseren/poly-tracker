@@ -24,7 +24,8 @@ import {
   HOLDINGS_DUST,
 } from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
-import { checkLivePromotion, formatPromotion } from './promotion.js';
+import { checkLivePromotion, formatPromotion, twinOf } from './promotion.js';
+import { type BreakerState, breakerTrips, lossWindow, noteResume, watchChanges } from './guards.js';
 import { applyControl, approvalCallback, decideApproval, expireApprovals, type RegistryHost, setTargetInConfig } from '../registry.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
@@ -204,6 +205,16 @@ interface ChainFeed {
 
 /** An Alchemy-style URL carries its API key in the path. Never show it. */
 const redactRpc = (url: string): string => url.replace(/\/v2\/.+$/, '/v2/…');
+
+/** A meta value written by this module; anything unreadable counts as unset. */
+function parseJson<T>(raw: string | undefined): T | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
 
 export class CopyRunner {
   private readonly feeds: ChainFeed[];
@@ -490,6 +501,122 @@ export class CopyRunner {
   stopLive(who: string): void {
     this.store.enqueueControl(`telegram:${who}`, 'live_stop', { reason: 'Telegram /stoplive' });
     this.syncRegistry();
+  }
+
+  /**
+   * The live rails between weekly reviews (see guards.ts): the loss breaker
+   * and the target watch, for every live bot. Each failure is logged and
+   * left to the next sweep - a guard must never stop the maintenance loop.
+   */
+  private async guardLive(now = Date.now()): Promise<void> {
+    for (const bot of this.bots.filter((b) => !b.cfg.paper)) {
+      try {
+        await this.lossBreaker(bot, now);
+      } catch (err) {
+        log.error(`[${bot.cfg.label}] loss breaker check failed`, err);
+      }
+      try {
+        await this.watchTargets(bot, now);
+      } catch (err) {
+        log.error(`[${bot.cfg.label}] target watch failed`, err);
+      }
+    }
+  }
+
+  private async lossBreaker(bot: BotRuntime, now: number): Promise<void> {
+    const limit = bot.cfg.maxLossUsd;
+    if (!(limit > 0)) return;
+    const key = `loss_breaker_${bot.cfg.id}`;
+    const before = parseJson<BreakerState>(this.store.getMeta(key)) ?? {};
+    const enabled = this.isEnabled(bot);
+    const st = noteResume(before, enabled, now);
+    if (st !== before) {
+      this.store.setMeta(key, JSON.stringify(st));
+      log.info(`[${bot.cfg.label}] resumed after the loss breaker - its window restarts now`);
+    }
+    if (!enabled) return;
+    const w = lossWindow(this.store.closedTrades(bot.cfg.id, false), now, bot.cfg.lossWindowDays, st.resetAt);
+    if (!breakerTrips(w.pnl, limit)) return;
+    const since = w.from > now - bot.cfg.lossWindowDays * 86_400_000 ? 'since the last resume' : `over ${bot.cfg.lossWindowDays} days`;
+    const reason = `loss breaker: realised ${w.pnl < 0 ? '−' : ''}$${Math.abs(w.pnl).toFixed(2)} on ${w.closed} closed ${since} (limit −$${limit})`;
+    this.store.enqueueControl('loss-breaker', 'live_stop', { bot: bot.cfg.id, reason });
+    this.syncRegistry();
+    if (this.isEnabled(bot)) {
+      // Not stamped: the next sweep tries again rather than taking the bot for resumed.
+      log.error(`[${bot.cfg.label}] ${reason} - but the stop did not apply; retrying next sweep`);
+      return;
+    }
+    this.store.setMeta(key, JSON.stringify({ trippedAt: now }));
+    log.error(`[${bot.cfg.label}] ${reason} - live buying stopped`);
+    await this.notifier.send(
+      [
+        `🛑 <b>LOSS BREAKER</b> · ${escapeHtml(bot.cfg.label)}`,
+        '',
+        `Realised <b>${w.pnl < 0 ? '−' : ''}$${Math.abs(w.pnl).toFixed(2)}</b> on ${w.closed} closed trade(s) ${since}; the limit is −$${limit}.`,
+        'Live buying is stopped. Open positions are held to resolution; paper bots keep running.',
+        'Resume from the dashboard (bot page or Pipeline) - it asks for the usual Telegram confirmation, and the window then starts again.',
+      ].join('\n'),
+    );
+  }
+
+  private async watchTargets(bot: BotRuntime, now: number): Promise<void> {
+    const key = `target_watch_${bot.cfg.id}`;
+    const prev = parseJson<Record<string, boolean>>(this.store.getMeta(key));
+    const bots = this.bots.map((b) => b.cfg);
+    const gaps = new Map([...bot.wallets].map((w) => [w, twinOf(bots, this.store, w, now).gaps] as const));
+    const next = Object.fromEntries([...gaps].map(([w, g]) => [w, g.length === 0]));
+    this.store.setMeta(key, JSON.stringify(next));
+    const name = (w: string) => escapeHtml(walletLabel(w, this.cfg));
+    if (!prev) {
+      // First check ever: one summary, so a target already below the bar is said once.
+      const below = [...gaps].filter(([, g]) => g.length > 0);
+      if (below.length === 0) return;
+      await this.notifier.send(
+        [
+          `👀 <b>Target watch on</b> · ${escapeHtml(bot.cfg.label)}`,
+          '',
+          `${below.length} of ${gaps.size} live target(s) are below the paper bar now:`,
+          ...below.map(([w, g]) => `• ${name(w)}: ${escapeHtml(g.join(', '))}`),
+          '',
+          `From here on you are told when a target falls below the bar or clears it again${bot.cfg.targetWatch === 'alert' ? '' : `, and one that falls is ${bot.cfg.targetWatch === 'pause' ? 'paused' : 'removed'}`}.`,
+        ].join('\n'),
+      );
+      return;
+    }
+    for (const c of watchChanges(prev, next)) {
+      const g = gaps.get(c.wallet) ?? [];
+      if (c.became === 'back') {
+        log.info(`[${bot.cfg.label}] live target ${walletLabel(c.wallet, this.cfg)} clears the paper bar again`);
+        await this.notifier.send(`✅ <b>Target back above the bar</b> · ${escapeHtml(bot.cfg.label)}\n${name(c.wallet)}: its paper twin clears the promotion bar again.`);
+        continue;
+      }
+      log.warn(`[${bot.cfg.label}] live target ${walletLabel(c.wallet, this.cfg)} fell below the paper bar: ${g.join(', ')}`);
+      let action = 'Still copied. Pause or remove it on the Pipeline page (Live card) if you agree.';
+      if (bot.cfg.targetWatch === 'pause') {
+        const reason = `target watch: paper twin below the bar (${g.join(', ')})`;
+        const id = this.store.enqueueControl('target-watch', 'live_pause', { bot: bot.cfg.id, wallet: c.wallet, reason });
+        this.syncRegistry();
+        const done = this.store.getControl(id);
+        action =
+          done?.status === 'applied'
+            ? 'Paused: no new buys from it; its gates and open positions are kept. Resume it from the dashboard (Telegram confirmation).'
+            : `Not paused: ${done?.result ?? 'not applied yet'}.`;
+      } else if (bot.cfg.targetWatch === 'remove') {
+        const reason = `target watch: paper twin below the bar (${g.join(', ')})`;
+        const id = this.store.enqueueControl('target-watch', 'live_remove', { bot: bot.cfg.id, wallet: c.wallet, reason });
+        this.syncRegistry();
+        const done = this.store.getControl(id);
+        action = done?.status === 'applied' ? 'Removed from the bot: no new buys from it; its open positions are held.' : `Not removed: ${done?.result ?? 'not applied yet'}.`;
+      }
+      await this.notifier.send(
+        [
+          `⚠️ <b>Target below the paper bar</b> · ${escapeHtml(bot.cfg.label)}`,
+          '',
+          `${name(c.wallet)}: ${escapeHtml(g.join(', '))}`,
+          escapeHtml(action),
+        ].join('\n'),
+      );
+    }
   }
 
   /**
@@ -1237,6 +1364,8 @@ export class CopyRunner {
       }
     }
     for (const b of this.bots) b.tradeLog.flush();
+    // Right after the settlement sweep - when a live trade or a twin's closes.
+    if (due) await this.guardLive();
   }
 
   /**

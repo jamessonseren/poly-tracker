@@ -440,6 +440,17 @@ export class Store {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (bot, wallet)
       );
+      -- Live targets paused one by one (registry live_pause): the target and
+      -- its gates stay, new buys from it stop. Kept apart from live_targets so
+      -- pausing a .env target never turns its .env gates into stored ones.
+      CREATE TABLE IF NOT EXISTS live_paused (
+        bot    INTEGER NOT NULL,
+        wallet TEXT    NOT NULL,
+        actor  TEXT    NOT NULL,
+        reason TEXT    NOT NULL DEFAULT '',
+        at     INTEGER NOT NULL,
+        PRIMARY KEY (bot, wallet)
+      );
       -- One per live request waiting for a Telegram confirmation. The nonce
       -- rides the DM's buttons, so a button from another request, an old
       -- message or a forged callback matches nothing.
@@ -856,6 +867,29 @@ export class Store {
                 actor = excluded.actor, control_id = excluded.control_id, updated_at = excluded.updated_at`,
       )
       .run(row.bot, row.wallet, row.label, JSON.stringify(row.gates), row.status, row.actor, row.controlId, now);
+  }
+
+  listPausedTargets(): Array<{ bot: number; wallet: string; actor: string; reason: string; at: number }> {
+    return this.db.prepare('SELECT bot, wallet, actor, reason, at FROM live_paused ORDER BY bot, at').all() as Array<{
+      bot: number;
+      wallet: string;
+      actor: string;
+      reason: string;
+      at: number;
+    }>;
+  }
+
+  setTargetPaused(bot: number, wallet: string, paused: boolean, actor = '', reason = '', now = Date.now()): void {
+    if (paused) {
+      this.db
+        .prepare(
+          `INSERT INTO live_paused (bot, wallet, actor, reason, at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT (bot, wallet) DO UPDATE SET actor = excluded.actor, reason = excluded.reason, at = excluded.at`,
+        )
+        .run(bot, wallet, actor, reason, now);
+    } else {
+      this.db.prepare('DELETE FROM live_paused WHERE bot = ? AND wallet = ?').run(bot, wallet);
+    }
   }
 
   // ── meta ──────────────────────────────────────────────────────────────

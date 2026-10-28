@@ -6,7 +6,7 @@
  *
  *   npm run selftest
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
@@ -30,10 +30,11 @@ import {
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, nextGeneration, parseCsv,
+  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, nextGeneration, parseCsv,
   pickGates, proposeCandidate, proposeLive, proposePaper, rowAt, type WalletGrade as ReviewGrade,
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
+import { breakerTrips, lossWindow, noteResume, watchChanges } from '../copy/guards.js';
 import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
@@ -44,6 +45,7 @@ import {
   acceptDashboardCommands,
   applyControl,
   applyLiveOverlay,
+  applyPausedTargets,
   APPROVAL_TTL_MS,
   approvalCallback,
   clearReviewLock,
@@ -51,6 +53,10 @@ import {
   parseApprovalCallback,
   parseTargetGates,
   registrySnapshot,
+  latestReview,
+  readReview,
+  reviewFiles,
+  reviewKind,
   reviewLock,
   setReviewLock,
   slotCode,
@@ -92,6 +98,10 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     targets: new Map(),
     maxUsdPerOutcome: 0,
     maxDaysToEnd: 0,
+    maxLossUsd: 0,
+    lossWindowDays: 7,
+    targetWatch: 'alert',
+    pausedTargets: new Set(),
     polynode: false,
     signatureType: 3,
     ...over,
@@ -1133,6 +1143,11 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
     });
     const blocked = (r: { reason: string }, needle: string) => r.reason.includes(needle);
 
+    // ── a target paused on its own (live_pause) ─────────────────────────
+    const pausedBot = build({ pausedTargets: new Set([WALLET_C]) });
+    check('a paused target is not bought', blocked(await pausedBot.handle(sig(), 0), 'paused'));
+    check('another target of the same bot still is', !blocked(await pausedBot.handle(sig({ wallet: WALLET_B }), 0), 'paused'));
+
     // ── TAKER_ONLY ──────────────────────────────────────────────────────
     const off = build({ takerOnly: false });
     check('TAKER_ONLY off: a maker fill is not blocked', !blocked(await off.handle(sig({ isMaker: true }), 0), 'TAKER_ONLY'));
@@ -1592,7 +1607,8 @@ console.log('\nportfolio bots and the feed race');
     await wait(30);
     check('a dropped connection reconnects', sockets.length === before + 1 && current.closed);
     // A live target approved or removed: the list changes on the SAME watcher.
-    await wait(30);
+    // Opened at once: a further wait outlived the 30 ms connect timeout on a
+    // busy machine, which swapped in another socket and failed the next checks.
     sockets[sockets.length - 1]!.fire('open');
     const beforeSet = sockets.length;
     check('an unchanged wallet list does not reconnect', !pn.setWallets([WALLET_A]) && sockets.length === beforeSet);
@@ -3451,6 +3467,14 @@ console.log('\nweekly review rules');
   check('a B candidate is only watched', proposeCandidate('B', pick).action === 'WATCH');
   check('an A on 7.6 days of history is only watched', proposeCandidate('A', pick, 7.6).action === 'WATCH');
   check('an A on 28 days of history is added', proposeCandidate('A', pick, 28.8).action === 'ADD');
+  {
+    const now = Date.parse('2026-10-28T06:00:00Z');
+    const row = { held_to_resolution: '40', prediction_score: '3.5', last_active: '2026-10-27T10:00:00Z', esports_share: '0.2' };
+    check('discovery has no esports-share floor (the grade is esports-only)', discoverable(row, now));
+    check('discovery skips a wallet idle for 4+ days', !discoverable({ ...row, last_active: '2026-10-23T10:00:00Z' }, now));
+    check('discovery needs 30 held to resolution', !discoverable({ ...row, held_to_resolution: '29' }, now));
+    check('discovery skips a row with no activity date', !discoverable({ ...row, last_active: '' }, now));
+  }
 
   check('discipline tag keeps games at 15%+', disciplineTag('lol 79% · dota2 18% · other 3%') === 'loldota' && disciplineTag(g.leagueMix) === 'cs2');
   check('the next generation follows the highest prefix', nextGeneration(['7th-a', '11th-b', 'live-esports-portfolio']) === 12);
@@ -3620,6 +3644,28 @@ console.log('\nlive approval');
     check("a bot's last-but-one target can go", !live.wallets.includes(WALLET_B));
     check('its last target cannot - that is a stop', send(9, 'live_remove', { bot: 100, wallet: WALLET_C }).result.includes('last target'));
 
+    // One target paused: at once, gates kept; back only through a confirmation.
+    const gatesBefore = JSON.stringify(live.targets.get(WALLET_C));
+    check('pausing a target applies at once', send(20, 'live_pause', { bot: 100, wallet: WALLET_C }).status === 'applied' && live.pausedTargets.has(WALLET_C));
+    check('it stays a target, with its gates', live.wallets.includes(WALLET_C) && JSON.stringify(live.targets.get(WALLET_C)) === gatesBefore);
+    check('and is stored for the next start', s.listPausedTargets().some((r) => r.bot === 100 && r.wallet === WALLET_C));
+    check('pausing it twice is refused', send(21, 'live_pause', { bot: 100, wallet: WALLET_C }).result.includes('already paused'));
+    check('a wallet that is no target cannot be paused', send(22, 'live_pause', { bot: 100, wallet: WALLET_A }).status === 'rejected');
+    const unpause = send(23, 'live_resume', { bot: 100, wallet: WALLET_C });
+    check('resuming a target waits for a confirmation', unpause.status === 'awaiting' && live.pausedTargets.has(WALLET_C), unpause.result);
+    await runner.decideLive(unpause.id, s.getApproval(unpause.id)!.nonce, true, 'admin @boss');
+    check('and buys again once confirmed', ctl(23).status === 'applied' && !live.pausedTargets.has(WALLET_C) && s.listPausedTargets().length === 0, ctl(23).result);
+    check('resuming a target that is not paused is refused', send(24, 'live_resume', { bot: 100, wallet: WALLET_C }).result.includes('not paused'));
+    {
+      const pcfg: Config = { ...cfg, copyBots: [testBot({ id: 100, wallets: [WALLET_C], paper: false }), testBot({ id: 7, wallets: [WALLET_C] })] };
+      const notes = applyPausedTargets(pcfg, [
+        { bot: 100, wallet: WALLET_C, actor: 'x' },
+        { bot: 100, wallet: WALLET_A, actor: 'x' },
+        { bot: 7, wallet: WALLET_C, actor: 'x' },
+      ]);
+      check('a restart re-pauses its targets, and only live targets it still follows', pcfg.copyBots[0]!.pausedTargets.has(WALLET_C) && !pcfg.copyBots[1]!.pausedTargets.has(WALLET_C) && notes.filter((n) => n.startsWith('skipped')).length === 2, notes.join(' | '));
+    }
+
     check('stop live applies at once', send(10, 'live_stop', {}).status === 'applied' && !s.isModuleEnabled('copy100', true));
     check('the paper bots keep running', s.isModuleEnabled('copy7', true));
     const resume = send(11, 'live_resume', { bot: 100 });
@@ -3644,6 +3690,105 @@ console.log('\nlive approval');
     check('with no admin to ask, a live request is refused', ctl(12).status === 'rejected' && ctl(12).result.includes('TELEGRAM_ADMIN_IDS'), ctl(12).result);
   } finally {
     s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── live guards: the loss breaker and the target watch (copy/guards.ts) ──
+
+console.log('\nlive guards');
+{
+  const DAY = 86_400_000;
+  const now = Date.parse('2026-10-28T12:00:00Z');
+  const book = [
+    { pnl: -8, closedAt: now - 8 * DAY },
+    { pnl: -6, closedAt: now - 2 * DAY },
+    { pnl: -5, closedAt: now - 1 * DAY },
+    { pnl: 2, closedAt: now - 3_600_000 },
+  ];
+  const w = lossWindow(book, now, 7);
+  check('the loss window counts only its own days', w.closed === 3 && Math.abs(w.pnl + 9) < 1e-9, JSON.stringify(w));
+  check('a resume restarts the window', lossWindow(book, now, 7, now - 1.5 * DAY).pnl === -3);
+  check('the breaker trips at the limit, not before', breakerTrips(-9, 9) && !breakerTrips(-8.99, 9));
+  check('0 is off', !breakerTrips(-1000, 0));
+  check('a resume is stamped once, only after a trip', noteResume({ trippedAt: 5 }, true, 9).resetAt === 9 && noteResume({ trippedAt: 5, resetAt: 9 }, true, 20).resetAt === 9 && noteResume({ trippedAt: 5 }, false, 9).resetAt === undefined && noteResume({}, true, 9).resetAt === undefined);
+  const ch = watchChanges({ a: true, b: false, c: true }, { a: false, b: true, c: true, d: false });
+  check('the watch reports transitions only', JSON.stringify(ch) === '[{"wallet":"a","became":"below"},{"wallet":"b","became":"back"}]', JSON.stringify(ch));
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-guard-'));
+  const s = new Store(join(dir, 'g.db'));
+  try {
+    const live = testBot({ id: 100, label: 'live', wallets: [WALLET_A, WALLET_B], paper: false, maxLossUsd: 5, targetWatch: 'remove' });
+    const runCfg: Config = { ...cfg, copyBots: [live, testBot({ id: 7, wallets: [WALLET_A] })], copyWallets: [WALLET_A, WALLET_B], walletAliases: new Map() };
+    const modules: ModuleState = { alerts: false, copy: true, copyNotify: false, copyNotifyLive: false, copyNotifyPaper: false };
+    const runner = new CopyRunnerClass(runCfg, s, new TelegramNotifier('x', 'x', true), modules);
+    const guard = () => (runner as unknown as { guardLive(): Promise<void> }).guardLive();
+    const lose = (token: string, usd: number) => {
+      const row = { bot: 100, tokenId: token, conditionId: CONDITION, outcome: 'Yes', title: 't', eventSlug: 'e', sourcePrice: 0.5, fillPrice: 0.5, shares: 10, paper: false, status: 'filled' as const, detail: '' };
+      s.recordCopy({ ...row, sourceWallet: WALLET_A, side: 'BUY', usd: 5 });
+      s.recordCopy({ ...row, sourceWallet: 'resolution', side: 'SELL', usd: 5 - usd, fillPrice: 0 });
+    };
+    lose('t1', 3);
+    await guard();
+    check('a loss inside the limit keeps live buying', s.isModuleEnabled('copy100', true));
+    lose('t2', 2.5);
+    await guard();
+    check('the loss breaker stops live buying at the limit', !s.isModuleEnabled('copy100', true));
+    check('through the queue, logged as the breaker', s.recentControls(10).some((c) => c.actor === 'loss-breaker' && c.kind === 'live_stop' && c.status === 'applied'));
+    s.setModuleEnabled('copy100', true); // a confirmed resume
+    await guard();
+    check('after a resume the same losses do not stop it again', s.isModuleEnabled('copy100', true));
+
+    // The watch: first check silent (stored), then a target that cleared the bar falls.
+    s.setMeta('target_watch_100', '');
+    await guard();
+    check('the first watch records every target', Object.keys(JSON.parse(s.getMeta('target_watch_100') ?? '{}')).length === 2);
+    s.setMeta('target_watch_100', JSON.stringify({ [WALLET_A]: true, [WALLET_B]: false }));
+    await guard();
+    check('a target falling below the bar is removed when the watch says remove', !live.wallets.includes(WALLET_A) && live.wallets.includes(WALLET_B));
+    check('and the remove is in the queue as the watch', s.recentControls(10).some((c) => c.actor === 'target-watch' && c.kind === 'live_remove' && c.status === 'applied'));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── review history: every run kept and labelled (registry.ts) ──
+
+console.log('\nreview history');
+{
+  check('a Monday report without a label was the schedule', reviewKind('2026-11-02') === 'scheduled');
+  check('a weekday one was a manual run', reviewKind('2026-10-28') === 'manual');
+  check('a timed name is always manual', reviewKind('2026-11-02_1435') === 'manual');
+  check("a report's own word wins", reviewKind('2026-10-28', { kind: 'scheduled' }) === 'scheduled');
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-reviews-'));
+  try {
+    const subject = (action: string, queued: number | null) => ({
+      kind: 'candidate', wallet: WALLET_A, slot: null, label: 'anon', newLabel: '13th-cs2-anon-aaaa', letter: 'A', leagueMix: 'cs2 90%',
+      gates: null, r3: { cap: 2, roi: 0.2, ci: [0.05, 0.35], perMonth: 40, monthlyProfit: 8, winRate: 0.6, filled: 40, resolved: 40 },
+      r6: null, suggested: { minUsd: 100, cap: 2, row: { roi: 0.2, monthlyProfit: 8 } }, paper: null, gaps: [], daysSinceFill: 1,
+      proposal: { action, reasons: ['grade A'] }, queued,
+    });
+    writeFileSync(join(dir, '2026-11-02.json'), JSON.stringify({ generatedAt: 'a', days: 30, subjects: [subject('ADD', 7)] }));
+    writeFileSync(
+      join(dir, '2026-11-02_0030.json'),
+      JSON.stringify({ generatedAt: 'b', days: 30, run: { id: '2026-11-02_0030', kind: 'manual', actor: 'dashboard:rio', startedAt: 'x' }, subjects: [subject('WATCH', null)] }),
+    );
+    writeFileSync(join(dir, 'notes.json'), '{}');
+    // The 00:30 manual run was written before the 01:00 scheduled one.
+    utimesSync(join(dir, '2026-11-02_0030.json'), new Date('2026-11-02T05:00:00Z'), new Date('2026-11-02T05:00:00Z'));
+    utimesSync(join(dir, '2026-11-02.json'), new Date('2026-11-02T08:00:00Z'), new Date('2026-11-02T08:00:00Z'));
+    const files = reviewFiles(dir);
+    check('reports are listed by when they were written, not by name', files.map((f) => f.id).join(',') === '2026-11-02_0030,2026-11-02', files.map((f) => f.id).join(','));
+    check('other files in the folder are ignored', files.length === 2);
+    const run = readReview('2026-11-02_0030', dir);
+    check('a run says what it was and who started it', run?.kind === 'manual' && run.actor === 'dashboard:rio');
+    check('a subject keeps its grade, suggested gates and decision', run?.subjects[0]?.label === '13th-cs2-anon-aaaa' && run.subjects[0].suggested?.cap === 2 && run.subjects[0].r3?.ci[0] === 0.05 && run.subjects[0].action === 'WATCH');
+    check('a name outside the pattern is not read', readReview('../secrets', dir) === null);
+    const latest = latestReview(dir);
+    check('the latest is the last written', latest?.id === '2026-11-02' && latest.kind === 'scheduled' && latest.proposals[0]?.queued === 7);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }

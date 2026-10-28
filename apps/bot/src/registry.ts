@@ -20,7 +20,7 @@
  * reduce exposure, so they apply at once. The weekly review never queues live.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   AUTO_RANGES,
@@ -64,6 +64,8 @@ export interface LiveBotView {
     actor: string;
     since: number | null;
     twin: PaperRecord | null;
+    /** Paused on its own (live_pause): no new buys until a confirmed resume. */
+    paused: boolean;
     gaps: string[];
   }>;
   /** The bot's own gates, for the fields a target leaves unset. */
@@ -81,48 +83,172 @@ export interface CandidateView {
 }
 
 export interface ReviewSummary {
+  /** The report's name: the date for a scheduled run, date_HHMM for a manual one. */
+  id: string;
   date: string;
+  kind: ReviewKind;
+  actor: string;
   generatedAt: string;
   counts: Record<string, number>;
   proposals: { kind: string; slot: number | null; label: string; wallet: string; action: string; reasons: string[]; queued: number | null }[];
 }
 
+/**
+ * 'scheduled' is the Monday pm2 run; 'manual' a "Run review now" or a hand
+ * run. Reports written before 2026-10-28 carry no kind and read as manual
+ * unless their date is a Monday.
+ */
+export type ReviewKind = 'scheduled' | 'manual';
+
+/** One graded subject of a review, as the dashboard shows it. */
+export interface ReviewSubjectView {
+  kind: string;
+  wallet: string;
+  slot: number | null;
+  label: string;
+  letter: string | null;
+  leagueMix: string;
+  gates: { minUsd: number; cap: number } | null;
+  r3: ReviewCell | null;
+  r6: ReviewCell | null;
+  suggested: { minUsd: number; cap: number; roi: number; monthlyProfit: number } | null;
+  paper: { closed: number; staked: number; pnl: number; recentPnl: number; days: number } | null;
+  gaps: string[];
+  daysSinceFill: number | null;
+  action: string;
+  reasons: string[];
+  queued: number | null;
+}
+export interface ReviewCell {
+  roi: number;
+  ci: [number, number];
+  perMonth: number;
+  monthlyProfit: number;
+  winRate: number;
+}
+
+/** A whole review for the dashboard's history - every subject, cut to the fields it shows. */
+export interface ReviewRun {
+  id: string;
+  date: string;
+  kind: ReviewKind;
+  actor: string;
+  generatedAt: string;
+  startedAt: string | null;
+  days: number | null;
+  subjects: ReviewSubjectView[];
+}
+
 /** Where the weekly review writes (docs/reviews), from the bot's working directory (apps/bot). */
 const REVIEWS_DIR = join(process.cwd(), '..', '..', 'docs', 'reviews');
 const ACTIONABLE = new Set(['RETIRE', 'REGATE', 'PROMOTE', 'DROP', 'ADD']);
+/** 2026-11-02 (scheduled) or 2026-11-02_1435 (manual). */
+const REVIEW_FILE = /^(\d{4}-\d{2}-\d{2})(?:_\d{4})?\.json$/;
 
-/** The newest weekly review, cut to what the dashboard lists. Null when none can be read. */
-export function latestReview(dir = REVIEWS_DIR): ReviewSummary | null {
+/** Every review report, oldest first by when it was written (a manual run before 01:00 sorts by time, not name). */
+export function reviewFiles(dir = REVIEWS_DIR): { id: string; file: string; writtenAt: number }[] {
   try {
-    if (!existsSync(dir)) return null;
-    const file = readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f)).sort().at(-1);
-    if (!file) return null;
-    const snap = JSON.parse(readFileSync(join(dir, file), 'utf8')) as {
-      generatedAt?: string;
-      subjects?: { kind: string; slot: number | null; label: string; wallet: string; newLabel?: string | null; queued?: number | null; proposal: { action: string; reasons: string[] } }[];
-    };
-    const subjects = snap.subjects ?? [];
-    const counts: Record<string, number> = {};
-    for (const s of subjects) counts[s.kind] = (counts[s.kind] ?? 0) + 1;
+    if (!existsSync(dir)) return [];
+    return readdirSync(dir)
+      .filter((f) => REVIEW_FILE.test(f))
+      .map((f) => ({ id: f.slice(0, -5), file: join(dir, f), writtenAt: statSync(join(dir, f)).mtimeMs }))
+      .sort((a, b) => a.writtenAt - b.writtenAt);
+  } catch {
+    return [];
+  }
+}
+
+interface RawSubject {
+  kind: string;
+  wallet: string;
+  slot?: number | null;
+  label?: string;
+  newLabel?: string | null;
+  letter?: string | null;
+  leagueMix?: string;
+  gates?: { minUsd: number; cap: number } | null;
+  r3?: (ReviewCell & Record<string, unknown>) | null;
+  r6?: (ReviewCell & Record<string, unknown>) | null;
+  suggested?: { minUsd: number; cap: number; row?: { roi: number; monthlyProfit: number } } | null;
+  paper?: { closed: number; staked: number; pnl: number; recentPnl: number; days: number } | null;
+  gaps?: string[];
+  daysSinceFill?: number | null;
+  queued?: number | null;
+  proposal: { action: string; reasons: string[] };
+}
+interface RawReview {
+  generatedAt?: string;
+  days?: number;
+  run?: { id?: string; kind?: ReviewKind; actor?: string; startedAt?: string };
+  subjects?: RawSubject[];
+}
+
+/** Which run a report was: its own word, else (older reports) a Monday date means the schedule. */
+export function reviewKind(id: string, run?: { kind?: ReviewKind }): ReviewKind {
+  if (run?.kind === 'scheduled' || run?.kind === 'manual') return run.kind;
+  return !id.includes('_') && new Date(`${id.slice(0, 10)}T12:00:00Z`).getUTCDay() === 1 ? 'scheduled' : 'manual';
+}
+
+const cell = (c: RawSubject['r3']): ReviewCell | null =>
+  c ? { roi: c.roi, ci: c.ci, perMonth: c.perMonth, monthlyProfit: c.monthlyProfit, winRate: c.winRate } : null;
+
+/** One report, read in full and cut to what the dashboard shows. Null if unreadable. */
+export function readReview(id: string, dir = REVIEWS_DIR): ReviewRun | null {
+  if (!REVIEW_FILE.test(`${id}.json`)) return null;
+  try {
+    const snap = JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8')) as RawReview;
     return {
-      date: file.slice(0, 10),
+      id,
+      date: id.slice(0, 10),
+      kind: reviewKind(id, snap.run),
+      actor: snap.run?.actor ?? '',
       generatedAt: snap.generatedAt ?? '',
-      counts,
-      proposals: subjects
-        .filter((s) => ACTIONABLE.has(s.proposal.action))
-        .map((s) => ({
-          kind: s.kind,
-          slot: s.slot,
-          label: s.newLabel ?? s.label,
-          wallet: s.wallet,
-          action: s.proposal.action,
-          reasons: s.proposal.reasons,
-          queued: s.queued ?? null,
-        })),
+      startedAt: snap.run?.startedAt ?? null,
+      days: snap.days ?? null,
+      subjects: (snap.subjects ?? []).map((s) => ({
+        kind: s.kind,
+        wallet: s.wallet,
+        slot: s.slot ?? null,
+        label: s.newLabel ?? s.label ?? '',
+        letter: s.letter ?? null,
+        leagueMix: s.leagueMix ?? '',
+        gates: s.gates ?? null,
+        r3: cell(s.r3),
+        r6: cell(s.r6),
+        suggested: s.suggested?.row
+          ? { minUsd: s.suggested.minUsd, cap: s.suggested.cap, roi: s.suggested.row.roi, monthlyProfit: s.suggested.row.monthlyProfit }
+          : null,
+        paper: s.paper ?? null,
+        gaps: s.gaps ?? [],
+        daysSinceFill: s.daysSinceFill ?? null,
+        action: s.proposal.action,
+        reasons: s.proposal.reasons,
+        queued: s.queued ?? null,
+      })),
     };
   } catch {
     return null;
   }
+}
+
+/** The newest weekly review, cut to what the dashboard lists. Null when none can be read. */
+export function latestReview(dir = REVIEWS_DIR): ReviewSummary | null {
+  const last = reviewFiles(dir).at(-1);
+  const run = last ? readReview(last.id, dir) : null;
+  if (!run) return null;
+  const counts: Record<string, number> = {};
+  for (const s of run.subjects) counts[s.kind] = (counts[s.kind] ?? 0) + 1;
+  return {
+    id: run.id,
+    date: run.date,
+    kind: run.kind,
+    actor: run.actor,
+    generatedAt: run.generatedAt,
+    counts,
+    proposals: run.subjects
+      .filter((s) => ACTIONABLE.has(s.action))
+      .map((s) => ({ kind: s.kind, slot: s.slot, label: s.label, wallet: s.wallet, action: s.action, reasons: s.reasons, queued: s.queued })),
+  };
 }
 
 export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' | 'isEnabled'>, now = Date.now()): RegistrySnapshot {
@@ -148,6 +274,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         actor: mine?.actor ?? '',
         since: mine?.updatedAt ?? null,
         twin: twin ?? null,
+        paused: b.pausedTargets.has(wallet),
         gaps,
       };
     }),
@@ -224,7 +351,7 @@ export function clearReviewLock(store: Store, pid = process.pid): void {
 // ── commands from the dashboard ───────────────────────────────────────────
 
 /** What the dashboard may ask for. The live ones go through applyControl's live rules. */
-export const DASHBOARD_KINDS = ['set_status', 'run_review', 'live_stop', 'live_remove', 'live_set', 'live_resume'] as const;
+export const DASHBOARD_KINDS = ['set_status', 'run_review', 'live_stop', 'live_remove', 'live_pause', 'live_set', 'live_resume'] as const;
 
 /**
  * Queue the commands a dashboard reply carried. Each has the dashboard's own
@@ -380,8 +507,26 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     if (!host.setLiveTarget) return reject('this process cannot change live targets');
     store.upsertLiveTarget({ bot: bot.id, wallet, label: '', gates: {}, status: 'removed', actor: item.actor, controlId: item.id }, now);
     host.setLiveTarget(bot.id, wallet, null);
+    // Re-adding it later starts unpaused, through its own confirmation.
+    store.setTargetPaused(bot.id, wallet, false);
+    bot.pausedTargets.delete(wallet);
     store.addRegistryEvent({ bot: bot.id, wallet, action: 'live target removed', detail: `open positions held · ${reason}`, actor: item.actor }, now);
     return { status: 'applied', result: `bot ${bot.id}: ${wallet} removed - no new buys from it; its open positions are held` };
+  }
+
+  // One target of a live bot stops buying; the others go on. Applies at once,
+  // like a stop - it only reduces exposure. The last target can be paused too
+  // (unlike removed): the bot then simply buys nothing.
+  if (item.kind === 'live_pause') {
+    const bot = liveBot(host, p.bot);
+    if (typeof bot === 'string') return reject(bot);
+    const wallet = str(p.wallet).toLowerCase();
+    if (!bot.wallets.includes(wallet)) return reject(`${wallet} is not a target of bot ${bot.id}`);
+    if (bot.pausedTargets.has(wallet)) return reject(`${wallet} is already paused on bot ${bot.id}`);
+    store.setTargetPaused(bot.id, wallet, true, item.actor, reason, now);
+    bot.pausedTargets.add(wallet);
+    store.addRegistryEvent({ bot: bot.id, wallet, action: 'live target paused', detail: `open positions held · ${reason}`, actor: item.actor }, now);
+    return { status: 'applied', result: `bot ${bot.id}: ${wallet} paused - no new buys from it; its gates and open positions are kept` };
   }
 
   if (item.kind === 'live_set' || item.kind === 'live_resume') {
@@ -436,6 +581,8 @@ interface LiveSetCheck {
 interface LiveResumeCheck {
   kind: 'live_resume';
   bot: CopyBotConfig;
+  /** Set: resume this one paused target. Unset: the whole bot (after a stop). */
+  wallet?: string;
 }
 
 function liveBot(host: RegistryHost, raw: unknown): CopyBotConfig | string {
@@ -496,6 +643,12 @@ function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCh
 function checkLiveResume(host: RegistryHost, p: Record<string, unknown>): LiveResumeCheck | string {
   const bot = liveBot(host, p.bot);
   if (typeof bot === 'string') return bot;
+  if (p.wallet !== undefined && p.wallet !== null && p.wallet !== '') {
+    const wallet = str(p.wallet).toLowerCase();
+    if (!bot.wallets.includes(wallet)) return `${wallet} is not a target of bot ${bot.id}`;
+    if (!bot.pausedTargets.has(wallet)) return `${wallet} is not paused on bot ${bot.id}`;
+    return { kind: 'live_resume', bot, wallet };
+  }
   if (host.isEnabled?.(bot.id)) return `bot ${bot.id} is already buying`;
   return { kind: 'live_resume', bot };
 }
@@ -506,14 +659,25 @@ const usd = (v: number): string => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(
 function describeLive(store: Store, host: RegistryHost, item: ControlItem, check: LiveSetCheck | LiveResumeCheck, now: number): string[] {
   const head = `Bot ${check.bot.id} ${check.bot.label} (LIVE)`;
   const by = `Asked by ${item.actor} · request #${item.id} · expires in ${APPROVAL_TTL_MS / 60_000} min`;
-  if (check.kind === 'live_resume') {
+  if (check.kind === 'live_resume' && !check.wallet) {
     return ['Resume live buying?', head, 'It starts copying its targets with real money again.', by];
   }
-  const { twin, gaps } = twinOf(host.bots(), store, check.wallet, now);
+  const { twin, gaps } = twinOf(host.bots(), store, check.wallet!, now);
   const roi = twin && twin.staked > 0 ? ` (ROI ${((twin.pnl / twin.staked) * 100).toFixed(1)}%)` : '';
   const evidence = twin
     ? `Paper twin: bot ${twin.bot} ${twin.label} · ${twin.closed} closed · ${usd(twin.pnl)}${roi} · last 7 days ${usd(twin.recentPnl)}`
     : 'Paper twin: none - this wallet has no paper record';
+  if (check.kind === 'live_resume') {
+    return [
+      'Resume a paused live target?',
+      head,
+      `Target: ${check.wallet}`,
+      `Gates: ${formatGates(check.bot.targets.get(check.wallet!) ?? {}) || "the bot's defaults"} (unchanged)`,
+      evidence,
+      gaps.length === 0 ? 'Clears the paper bar.' : `BELOW THE PAPER BAR: ${gaps.join(', ')}`,
+      by,
+    ];
+  }
   const now_ = check.before ? ` (now: ${formatGates(check.before) || "the bot's defaults"})` : '';
   return [
     check.before ? "Change a live target's gates?" : 'Add a live target?',
@@ -571,6 +735,14 @@ export function decideApproval(
     return { status: 'rejected', result, item };
   }
   const actor = `${item.actor}, confirmed by ${who}`;
+  if (check.kind === 'live_resume' && check.wallet) {
+    store.setTargetPaused(check.bot.id, check.wallet, false);
+    check.bot.pausedTargets.delete(check.wallet);
+    store.addRegistryEvent({ bot: check.bot.id, wallet: check.wallet, action: 'live target resumed', detail: reason, actor }, now);
+    const result = `bot ${check.bot.id}: ${check.wallet} buying again (confirmed by ${who})`;
+    store.finishControl(controlId, 'applied', result, now);
+    return { status: 'applied', result, item };
+  }
   if (check.kind === 'live_resume') {
     host.setEnabled(check.bot.id, true);
     store.addRegistryEvent({ bot: check.bot.id, action: 'live resumed', detail: reason, actor }, now);
@@ -654,6 +826,25 @@ export function applyLiveOverlay(cfg: Config, rows: LiveTargetRow[]): string[] {
     }
     setTargetInConfig(cfg, bot, r.wallet, { gates, label: r.label });
     notes.push(`bot ${r.bot}: ${r.label || r.wallet} ${formatGates(gates)} (${r.actor})`);
+  }
+  return notes;
+}
+
+/**
+ * Mark the targets paused one by one (live_paused), after applyLiveOverlay so
+ * an approved target is in WALLETS first. A row for a wallet the bot no longer
+ * follows is skipped (and said); re-adding that wallet starts unpaused.
+ */
+export function applyPausedTargets(cfg: Config, rows: Array<{ bot: number; wallet: string; actor: string }>): string[] {
+  const notes: string[] = [];
+  for (const r of rows) {
+    const bot = cfg.copyBots.find((b) => b.id === r.bot);
+    if (!bot || bot.paper || !bot.wallets.includes(r.wallet)) {
+      notes.push(`skipped ${r.wallet}: not a target of live bot ${r.bot}`);
+      continue;
+    }
+    bot.pausedTargets.add(r.wallet);
+    notes.push(`bot ${r.bot}: ${r.wallet} paused (${r.actor})`);
   }
   return notes;
 }

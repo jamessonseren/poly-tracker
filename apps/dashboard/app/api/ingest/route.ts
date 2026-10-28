@@ -8,6 +8,7 @@
  */
 import { NextResponse } from 'next/server';
 import { settleCommands, takeOpenCommands } from '@/lib/commands';
+import { reviewIds, storeReviews } from '@/lib/reviews';
 import { ensureSchema, sql } from '@/lib/db';
 import { notifyNewTrades } from '@/lib/push';
 
@@ -50,6 +51,8 @@ interface Incoming {
   settle?: { lastAt: number; nextAt: number; intervalMs: number };
   /** The registry (automatic bots, event log, control queue, latest review); from 2026-10-28. Shown on /pipeline. */
   registry?: unknown;
+  /** Whole weekly review reports this dashboard lacks, one per push (lib/reviews.ts). */
+  reviews?: unknown;
 }
 
 /**
@@ -238,5 +241,15 @@ export async function POST(req: Request): Promise<NextResponse> {
     commands = [];
   }
 
-  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, fresh: fresh.length, notified, commands });
+  // The review history: keep what came, and say what is held so the bot sends
+  // the rest. Never fails the push - the history is not trading data.
+  let reviews: string[] | undefined;
+  try {
+    await storeReviews(body.reviews);
+    reviews = await reviewIds();
+  } catch {
+    reviews = undefined;
+  }
+
+  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, fresh: fresh.length, notified, commands, reviews });
 }

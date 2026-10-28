@@ -18,7 +18,7 @@ import { logger } from './logger.js';
 import type { Store } from './store.js';
 import { formatDay, startOfDayMs } from './time.js';
 import type { CopyRunner } from './copy/runner.js';
-import { acceptDashboardCommands, registrySnapshot, type RegistrySnapshot } from './registry.js';
+import { acceptDashboardCommands, readReview, registrySnapshot, reviewFiles, type RegistrySnapshot, type ReviewRun } from './registry.js';
 
 const log = logger('dashboard');
 
@@ -119,6 +119,8 @@ export interface DashboardTarget extends TargetResult {
     /** True when a COPY<N>_TARGET_ line overrides the bot's defaults. */
     custom: boolean;
   } | null;
+  /** Paused on its own (live_pause): kept, with its gates, but no new buys. */
+  paused?: boolean;
 }
 
 /**
@@ -144,6 +146,7 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
         dailyLimitUsd: g.targetDailyLimitUsd,
         custom: bot.targets.has(wallet.toLowerCase()),
       },
+      paused: bot.pausedTargets.has(wallet.toLowerCase()),
     };
   });
   const followedSet = new Set(bot.wallets.map((w) => w.toLowerCase()));
@@ -180,7 +183,16 @@ export interface DashboardSnapshot {
   }>;
   /** Automatic bots, event log, control queue and latest weekly review, for /pipeline. */
   registry: RegistrySnapshot;
+  /**
+   * Whole review reports the dashboard said it lacks, one per push (each is
+   * ~250 KB at top 1000). It keeps them, so the Review tab can show every run
+   * week by week; the bot keeps no record of what was sent - the reply says.
+   */
+  reviews?: ReviewRun[];
 }
+
+/** Reports per push: the history fills in over a few pushes rather than one large body. */
+const REVIEWS_PER_PUSH = 1;
 
 /** `2026-08-29` in the operator's zone, so an evening's fixtures stay on one day. */
 function dayKey(ms: number): string {
@@ -194,6 +206,8 @@ export class DashboardReporter {
   private pollFailures = 0;
   /** Where the resync cursor moves once this push lands; 'done' clears it. */
   private pendingCursor: string | null = null;
+  /** Review ids the dashboard holds, from its last reply; null until it has said (an older dashboard never does). */
+  private dashboardReviews: Set<string> | null = null;
   /**
    * The push in flight, and the one forced push queued behind it. Two at once
    * raced on the dashboard: the 2-min timer and the post-sweep push met every
@@ -321,7 +335,26 @@ export class DashboardReporter {
       detail: t.detail ?? '',
     }));
 
-    return { at: Date.now(), timezone: this.cfg.timezone, settle: this.runner.settleSchedule, bots, trades, registry: registrySnapshot(this.store, this.registryView()) };
+    // Newest first, so a new report shows up on the next push even while old ones fill in.
+    const reviews: ReviewRun[] = [];
+    if (this.dashboardReviews) {
+      for (const r of reviewFiles().reverse()) {
+        if (reviews.length >= REVIEWS_PER_PUSH) break;
+        if (this.dashboardReviews.has(r.id)) continue;
+        const run = readReview(r.id);
+        if (run) reviews.push(run);
+      }
+    }
+
+    return {
+      at: Date.now(),
+      timezone: this.cfg.timezone,
+      settle: this.runner.settleSchedule,
+      bots,
+      trades,
+      registry: registrySnapshot(this.store, this.registryView()),
+      ...(reviews.length ? { reviews } : {}),
+    };
   }
 
   /** What the registry snapshot reads from the running bot: its bots and their switches. */
@@ -429,7 +462,10 @@ export class DashboardReporter {
       // from the dashboard: it rides the bot's own outbound push, so the bot
       // still listens on no port. They go into the registry queue like any
       // other request and are validated there; a bad body is ignored.
-      const reply = (await res.json().catch(() => null)) as { commands?: unknown } | null;
+      const reply = (await res.json().catch(() => null)) as { commands?: unknown; reviews?: unknown } | null;
+      if (Array.isArray(reply?.reviews)) {
+        this.dashboardReviews = new Set(reply.reviews.filter((r): r is string => typeof r === 'string'));
+      }
       if (reply?.commands !== undefined) {
         const accepted = acceptDashboardCommands(this.store, reply.commands);
         if (accepted > 0) {
