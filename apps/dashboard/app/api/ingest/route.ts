@@ -47,6 +47,8 @@ interface Incoming {
   at: number; timezone: string; bots: IncomingBot[]; trades: IncomingTrade[];
   /** The bot's settlement sweep schedule; absent from bots older than 2026-10-22. */
   settle?: { lastAt: number; nextAt: number; intervalMs: number };
+  /** The registry (automatic bots, event log, control queue, latest review); from 2026-10-28. Shown on /pipeline. */
+  registry?: unknown;
 }
 
 /**
@@ -203,6 +205,13 @@ export async function POST(req: Request): Promise<NextResponse> {
         bot = EXCLUDED.bot, label = EXCLUDED.label`,
     ),
   );
+
+  // Replaced whole each push: the bot holds the history, this is its latest view.
+  if (body.registry) {
+    await db`
+      INSERT INTO meta (k, v) VALUES ('registry', ${JSON.stringify(body.registry)})
+      ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
+  }
 
   await db`
     INSERT INTO meta (k, v) VALUES ('last_snapshot', ${JSON.stringify({ at: body.at, timezone: body.timezone, bots: body.bots.length, settle: body.settle ?? null })})

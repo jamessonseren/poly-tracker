@@ -28,7 +28,7 @@
 import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type CopyBotConfig, gatesFor, isLiveSlot, loadConfig, slotRange, SLOT_RANGES } from '../config.js';
+import { autoBotConfig, autoRange, type CopyBotConfig, gatesFor, isLiveSlot, loadConfig, slotRange, SLOT_RANGES } from '../config.js';
 import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionGaps, type PaperRecord } from '../copy/promotion.js';
 import { escapeHtml, walletLabel } from '../format.js';
 import * as R from '../review.js';
@@ -42,6 +42,11 @@ const REUSE = argv.includes('--reuse');
 const TELEGRAM = argv.includes('--telegram');
 /** For the schedule: pm2 runs a cron app once on start too, and that must not repeat a review. */
 const SKIP_IF_DONE = argv.includes('--skip-if-done');
+/**
+ * Queue the paper actions (new paper bots, retirements, automatic bots'
+ * re-gates) for the running bot instead of only reporting them. Live never.
+ */
+const APPLY = argv.includes('--apply');
 const TOP = Number(flag('top') ?? 500);
 const MAX_CANDIDATES = Number(flag('candidates') ?? 20);
 const DAYS = Number(flag('days') ?? 30);
@@ -207,6 +212,8 @@ interface Evaluated {
   /** For an ADD: the slot and label it would take. */
   newSlot?: number;
   newLabel?: string;
+  /** With --apply: the control_queue id this proposal was queued as. */
+  queued?: number;
 }
 
 function evaluate(s: Subject): Omit<Evaluated, 'slot' | 'label' | 'paper' | 'gaps' | 'proposal'> {
@@ -264,6 +271,30 @@ async function main(): Promise<void> {
         args: profile(isSportsBot(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
       });
     }
+  }
+  // The registry's automatic paper bots: active ones are reviewed like any
+  // other; paused and retired ones are left alone.
+  for (const row of store.listAutoBots()) {
+    if (row.status !== 'active') continue;
+    let b: CopyBotConfig;
+    try {
+      b = autoBotConfig(row);
+    } catch (err) {
+      skipped.push(`${row.id} ${row.label}: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
+    if (slotRange(b.id).category === 'weather' || b.scope?.includes('weather')) {
+      skipped.push(`${b.id} ${b.label}: weather is graded by its own model, not this review`);
+      continue;
+    }
+    cfg.copyBots.push(b);
+    subjects.push({
+      kind: 'paper',
+      wallet: b.wallets[0]!,
+      bot: b,
+      gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
+      args: profile(isSportsBot(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
+    });
   }
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
     for (const w of live.wallets) {
@@ -353,11 +384,38 @@ async function main(): Promise<void> {
       if (st.filled + st.skipped + st.failed + st.unconfirmed > 0) taken.add(id);
     }
     const free = R.lowestFreeSlots(block.first, block.last, taken, adds.length);
-    const gen = R.nextGeneration(cfg.copyBots.map((b) => b.label));
+    const gen = R.nextGeneration([...cfg.copyBots, ...store.listAutoBots()].map((b) => b.label));
     adds.forEach((e, j) => {
-      e.newSlot = free[j];
+      // With --apply the registry numbers it (AUTO_RANGES); without, an .env slot is suggested.
+      if (!APPLY) e.newSlot = free[j];
       e.newLabel = R.labelFor(gen, e.leagueMix, e.subject.name ?? '', e.subject.wallet);
     });
+  }
+
+  // --apply: queue the paper actions for the running bot, which validates and
+  // applies them within a minute (src/registry.ts). Live stays a proposal - real
+  // money needs the user's approval. Nothing is queued on a wallet the grade
+  // could not read: missing data is never a reason to act.
+  if (APPLY) {
+    const actor = `review ${DATE}`;
+    for (const e of evaluated) {
+      const why = e.proposal.reasons.join('; ');
+      if (!gradeOf(e.subject, 3)) continue;
+      if (e.subject.kind === 'candidate' && e.proposal.action === 'ADD' && e.newLabel) {
+        e.queued = store.enqueueControl(actor, 'add_paper', {
+          category: 'esports', wallet: e.subject.wallet, label: e.newLabel,
+          minCopyUsd: e.proposal.gates!.minUsd, maxSlippageCents: e.proposal.gates!.cap, reason: why,
+        });
+      } else if (e.subject.kind === 'paper' && e.proposal.action === 'RETIRE') {
+        e.queued = store.enqueueControl(actor, 'set_status', { bot: e.slot, status: 'retired', reason: why });
+      } else if (e.subject.kind === 'paper' && e.proposal.action === 'REGATE' && autoRange(e.slot ?? 0)) {
+        e.queued = store.enqueueControl(actor, 'regate', {
+          bot: e.slot, minCopyUsd: e.proposal.gates!.minUsd, maxSlippageCents: e.proposal.gates!.cap, reason: why,
+        });
+      }
+    }
+    const n = evaluated.filter((e) => e.queued !== undefined).length;
+    console.log(`queued ${n} paper action(s) for the running bot`);
   }
   store.close();
 
@@ -393,6 +451,7 @@ async function main(): Promise<void> {
           proposal: e.proposal,
           newSlot: e.newSlot ?? null,
           newLabel: e.newLabel ?? null,
+          queued: e.queued ?? null,
         })),
       },
       null,
@@ -427,19 +486,22 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
   out.push(
     `${by('paper').length} paper bots, ${by('live').length} live targets and ${nCandidates} new candidates graded over ${DAYS} days ` +
       `(\`analyze-targets --copy-slip\` at ${LATENCIES.join(' s and ')} s, each at its own bot's filters). ` +
-      'Nothing here has been applied: each proposal needs your decision.',
+      (APPLY
+        ? 'Paper actions marked *queued* went to the running bot, which applies them within a minute (new paper bots, retirements, re-gates of automatic bots); everything else - live above all - needs your decision.'
+        : 'Nothing here has been applied: each proposal needs your decision.'),
     '',
   );
 
   out.push('## Proposals', '');
   if (!actionable.length) out.push('None this week.', '');
   else {
-    out.push('| Action | Slot | Bot / wallet | Why |', '|---|---|---|---|');
+    out.push('| Action | Slot | Bot / wallet | Why | Status |', '|---|---|---|---|---|');
     for (const e of actionable) {
-      out.push(`| **${e.proposal.action}** | ${e.slot ?? e.newSlot ?? '—'} | ${e.newLabel ?? e.label} | ${e.proposal.reasons.join('; ')} |`);
+      const status = e.queued !== undefined ? `queued #${e.queued}` : 'your decision';
+      out.push(`| **${e.proposal.action}** | ${e.slot ?? e.newSlot ?? '—'} | ${e.newLabel ?? e.label} | ${e.proposal.reasons.join('; ')} | ${status} |`);
     }
     out.push('');
-    for (const e of actionable.filter((e) => e.proposal.action === 'REGATE')) {
+    for (const e of actionable.filter((e) => e.proposal.action === 'REGATE' && e.queued === undefined)) {
       const g = e.proposal.gates!;
       out.push(
         `Re-gate ${e.label}:`,
@@ -451,7 +513,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
         '',
       );
     }
-    for (const e of actionable.filter((e) => e.proposal.action === 'ADD')) {
+    for (const e of actionable.filter((e) => e.proposal.action === 'ADD' && e.queued === undefined && !APPLY)) {
       const g = e.proposal.gates!;
       const n = e.newSlot;
       if (n === undefined) {

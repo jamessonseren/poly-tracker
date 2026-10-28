@@ -25,8 +25,12 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 | 51–70 | weather | `POLYGON_RPC_URL_2` | `weather` |
 | 71–99 | sports | `POLYGON_RPC_URL_3` | `sports` |
 | 100–110 | live | polynode, with `POLYGON_RPC_URL_4` as fallback | follows `MARKET_SCOPE` |
+| 1000–3999 | esports, automatic | `POLYGON_RPC_URL` | `esports` |
+| 4000–5999 | sports, automatic | `POLYGON_RPC_URL_3` | `sports` |
+| 6000–6999 | weather, automatic | `POLYGON_RPC_URL_2` | `weather` |
 
-- Add a new bot in its category's block: esports from 1, weather from 51, sports from 71, live from 100. Take the lowest free slot in the block.
+- **Automatic paper bots (1000+) live in the registry, not `.env`** (`src/registry.ts`, tables `auto_bots`, `registry_events`, `control_queue`). The weekly review (`--apply`, pm2 `poly-review`) and later the dashboard QUEUE requests; the running bot is the only writer and applies them within a minute without a restart (`CopyRunner.syncRegistry`). Their numbers are never reused (a retired bot keeps its number and book), so they never need `slot-admin`. They are always paper, never on polynode (paper uses the Alchemy feed only; polynode is for live), take the shared `COPY_*` baseline, and are shown as E-/S-/W-<number>. The queue never touches live bots (100–110): adding a live target needs the user's approval.
+- Add a new manual bot in its category's block: esports from 1, weather from 51, sports from 71, live from 100. Take the lowest free slot in the block.
 - Real-money bots live in 100–110 and paper bots never do. A bot set `COPY<N>_PAPER=false` outside 100–110 runs but logs a warning; graduating a paper bot means a new live slot (or `slot-admin.ts move`), not flipping its flag in place.
 - Bot labels carry a generation prefix (`7th-`, `8th-`, ...) for the screening round that produced them, then discipline, wallet name and the wallet's first 4 hex characters, e.g. `8th-cs2-web3boss-149a`.
 - The slot number is the bot's key in the database: its paper book follows the number, not the label. A slot with history is reused only after it is archived in `docs/SLOT-HISTORY.md` and cleared with `scripts/slot-admin.ts clean`; a bot changes number only with `scripts/slot-admin.ts move`, which carries its book. Both need the bot stopped and the database backed up, and both make the dashboard re-receive its trade history.

@@ -14,6 +14,64 @@ const EVENT_CACHE_TTL_MS = 14 * 86_400_000;
 /** Below this a remaining position is rounding dust rather than a holding. */
 const OPEN_DUST_SHARES = 0.01;
 
+/** One automatic paper bot in the registry. `status`: active, paused or retired. */
+export interface AutoBotRow {
+  id: number;
+  category: string;
+  wallet: string;
+  label: string;
+  minCopyUsd: number;
+  maxSlippageCents: number;
+  status: string;
+  reason: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RegistryEvent {
+  id: number;
+  at: number;
+  bot: number | null;
+  wallet: string;
+  action: string;
+  detail: string;
+  actor: string;
+}
+
+interface ControlRow {
+  id: number;
+  at: number;
+  actor: string;
+  kind: string;
+  payload: string;
+  status: string;
+  result: string;
+  done_at: number | null;
+}
+
+/** A requested registry change, waiting for the running bot (or already handled). */
+export interface ControlItem {
+  id: number;
+  at: number;
+  actor: string;
+  kind: string;
+  payload: Record<string, unknown>;
+  status: string;
+  result: string;
+  doneAt: number | null;
+}
+
+function toControl(r: ControlRow): ControlItem {
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = JSON.parse(r.payload) as Record<string, unknown>;
+  } catch {
+    // A malformed payload is rejected by the applier with the raw text in view.
+    payload = { raw: r.payload };
+  }
+  return { id: r.id, at: r.at, actor: r.actor, kind: r.kind, payload, status: r.status, result: r.result, doneAt: r.done_at };
+}
+
 export interface OpenPosition {
   tokenId: string;
   conditionId: string;
@@ -306,6 +364,45 @@ export class Store {
         wallet         TEXT PRIMARY KEY,
         tracking_since INTEGER NOT NULL
       );
+
+      -- The registry (src/registry.ts). Automatic paper bots live here, not in
+      -- .env: the weekly review creates them and the running bot picks them up
+      -- without a restart. Numbered from AUTO_RANGES and never reused, so a
+      -- retired bot keeps its number and its book for good.
+      CREATE TABLE IF NOT EXISTS auto_bots (
+        id                 INTEGER PRIMARY KEY,
+        category           TEXT    NOT NULL,
+        wallet             TEXT    NOT NULL,
+        label              TEXT    NOT NULL,
+        min_copy_usd       REAL    NOT NULL,
+        max_slippage_cents REAL    NOT NULL,
+        status             TEXT    NOT NULL,
+        reason             TEXT    NOT NULL DEFAULT '',
+        created_at         INTEGER NOT NULL,
+        updated_at         INTEGER NOT NULL
+      );
+      -- Append-only: every change the registry makes, and who asked for it.
+      CREATE TABLE IF NOT EXISTS registry_events (
+        id     INTEGER PRIMARY KEY AUTOINCREMENT,
+        at     INTEGER NOT NULL,
+        bot    INTEGER,
+        wallet TEXT    NOT NULL DEFAULT '',
+        action TEXT    NOT NULL,
+        detail TEXT    NOT NULL DEFAULT '',
+        actor  TEXT    NOT NULL
+      );
+      -- Requested changes, applied by the running bot - the one writer of the
+      -- registry - so the review and the dashboard never change it directly.
+      CREATE TABLE IF NOT EXISTS control_queue (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        at      INTEGER NOT NULL,
+        actor   TEXT    NOT NULL,
+        kind    TEXT    NOT NULL,
+        payload TEXT    NOT NULL,
+        status  TEXT    NOT NULL DEFAULT 'pending',
+        result  TEXT    NOT NULL DEFAULT '',
+        done_at INTEGER
+      );
     `);
 
     this.migrateCopyToBots();
@@ -554,6 +651,86 @@ export class Store {
         DELETE FROM meta WHERE k IN ('paper_balance', 'paper_start_balance', 'paper_realized_pnl');
       `);
     })();
+  }
+
+  // ── registry (src/registry.ts) ────────────────────────────────────────
+
+  listAutoBots(): AutoBotRow[] {
+    return this.db
+      .prepare(
+        `SELECT id, category, wallet, label, min_copy_usd AS minCopyUsd, max_slippage_cents AS maxSlippageCents,
+                status, reason, created_at AS createdAt, updated_at AS updatedAt
+           FROM auto_bots ORDER BY id`,
+      )
+      .all() as AutoBotRow[];
+  }
+
+  /**
+   * Insert an automatic bot at the next number of its block, never reusing one:
+   * the next id is past the highest ever issued there, retired bots included.
+   * Null when the block is full.
+   */
+  insertAutoBot(
+    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt'>,
+    block: { first: number; last: number },
+    now = Date.now(),
+  ): number | null {
+    return this.db.transaction(() => {
+      const top = this.db
+        .prepare('SELECT MAX(id) AS id FROM auto_bots WHERE id BETWEEN ? AND ?')
+        .get(block.first, block.last) as { id: number | null };
+      const id = top.id === null ? block.first : top.id + 1;
+      if (id > block.last) return null;
+      this.db
+        .prepare(
+          `INSERT INTO auto_bots (id, category, wallet, label, min_copy_usd, max_slippage_cents, status, reason, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(id, row.category, row.wallet, row.label, row.minCopyUsd, row.maxSlippageCents, row.status, row.reason, now, now);
+      return id;
+    })();
+  }
+
+  updateAutoBot(id: number, change: { status?: string; minCopyUsd?: number; maxSlippageCents?: number; reason?: string }, now = Date.now()): void {
+    this.db
+      .prepare(
+        `UPDATE auto_bots SET status = COALESCE(?, status), min_copy_usd = COALESCE(?, min_copy_usd),
+                max_slippage_cents = COALESCE(?, max_slippage_cents), reason = COALESCE(?, reason), updated_at = ?
+          WHERE id = ?`,
+      )
+      .run(change.status ?? null, change.minCopyUsd ?? null, change.maxSlippageCents ?? null, change.reason ?? null, now, id);
+  }
+
+  addRegistryEvent(e: { bot?: number; wallet?: string; action: string; detail?: string; actor: string }, now = Date.now()): void {
+    this.db
+      .prepare('INSERT INTO registry_events (at, bot, wallet, action, detail, actor) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(now, e.bot ?? null, e.wallet ?? '', e.action, e.detail ?? '', e.actor);
+  }
+
+  registryEvents(limit = 200): RegistryEvent[] {
+    return this.db
+      .prepare('SELECT id, at, bot, wallet, action, detail, actor FROM registry_events ORDER BY id DESC LIMIT ?')
+      .all(limit) as RegistryEvent[];
+  }
+
+  enqueueControl(actor: string, kind: string, payload: unknown, now = Date.now()): number {
+    return Number(
+      this.db
+        .prepare('INSERT INTO control_queue (at, actor, kind, payload) VALUES (?, ?, ?, ?)')
+        .run(now, actor, kind, JSON.stringify(payload)).lastInsertRowid,
+    );
+  }
+
+  pendingControls(): ControlItem[] {
+    return (this.db.prepare(`SELECT * FROM control_queue WHERE status = 'pending' ORDER BY id`).all() as ControlRow[]).map(toControl);
+  }
+
+  recentControls(limit = 100): ControlItem[] {
+    return (this.db.prepare('SELECT * FROM control_queue ORDER BY id DESC LIMIT ?').all(limit) as ControlRow[]).map(toControl);
+  }
+
+  finishControl(id: number, status: 'applied' | 'rejected' | 'failed', result: string, now = Date.now()): void {
+    this.db.prepare('UPDATE control_queue SET status = ?, result = ?, done_at = ? WHERE id = ?').run(status, result, now, id);
   }
 
   // ── meta ──────────────────────────────────────────────────────────────

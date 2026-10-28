@@ -48,6 +48,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
             <Link href="/">Overview</Link>
             <Link href="/trades">Trades</Link>
             <Link href="/wallets">Wallets</Link>
+            <Link href="/pipeline">Pipeline</Link>
           </nav>
           <span className="spacer" />
           <RefreshTimer settle={settle} serverNow={Date.now()} />

@@ -215,6 +215,8 @@ const PROBE_INTERVAL_MS = 60_000;
 const BLIND_AFTER_MS = 5 * 60_000;
 /** Backoff between resubscribe attempts, so a dead RPC is not hammered. */
 const RESUBSCRIBE_DELAY_MS = 5_000;
+/** How long the old subscription stays open after a wallet change (setWallets). */
+const OVERLAP_MS = 10_000;
 
 export class OnChainWatcher {
   private unwatch: (() => void) | null = null;
@@ -228,12 +230,44 @@ export class OnChainWatcher {
 
   constructor(
     private readonly rpcUrl: string,
-    private readonly wallets: string[],
+    private wallets: string[],
     private readonly onSignal: (signal: CopySignal) => void,
   ) {}
 
   get isRunning(): boolean {
     return this.started;
+  }
+
+  /** The wallets this feed is subscribed to, lowercased. */
+  get watching(): string[] {
+    return this.wallets.map((w) => w.toLowerCase());
+  }
+
+  /**
+   * Change the subscribed wallets without a restart - the registry adds and
+   * pauses automatic bots while the bot runs.
+   *
+   * Make-before-break: the new subscription is opened before the old one is
+   * closed, so no fill falls into a gap. A fill both deliver in the overlap is
+   * the same (tx, log index), which the runner's claimFill drops the second time.
+   * Not started yet = just remembered, for start().
+   */
+  setWallets(next: string[]): boolean {
+    const want = [...new Set(next.map((w) => w.toLowerCase()))].sort();
+    const have = [...new Set(this.watching)].sort();
+    if (want.join() === have.join()) return false;
+    this.wallets = want;
+    if (!this.started) return true;
+    if (want.length === 0) {
+      this.stop();
+      return true;
+    }
+    const old = this.unwatch;
+    this.unwatch = null;
+    this.subscribe();
+    const close = setTimeout(() => old?.(), OVERLAP_MS);
+    close.unref();
+    return true;
   }
 
   /**

@@ -18,6 +18,7 @@ import { logger } from './logger.js';
 import type { Store } from './store.js';
 import { formatDay, startOfDayMs } from './time.js';
 import type { CopyRunner } from './copy/runner.js';
+import { registrySnapshot, type RegistrySnapshot } from './registry.js';
 
 const log = logger('dashboard');
 
@@ -177,6 +178,8 @@ export interface DashboardSnapshot {
     sourceWallet: string;
     detail: string;
   }>;
+  /** Automatic bots, event log, control queue and latest weekly review, for /pipeline. */
+  registry: RegistrySnapshot;
 }
 
 /** `2026-08-29` in the operator's zone, so an evening's fixtures stay on one day. */
@@ -316,7 +319,7 @@ export class DashboardReporter {
       detail: t.detail ?? '',
     }));
 
-    return { at: Date.now(), timezone: this.cfg.timezone, settle: this.runner.settleSchedule, bots, trades };
+    return { at: Date.now(), timezone: this.cfg.timezone, settle: this.runner.settleSchedule, bots, trades, registry: registrySnapshot(this.store) };
   }
 
   /**

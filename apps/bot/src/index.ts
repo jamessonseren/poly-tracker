@@ -8,6 +8,8 @@ import { TelegramNotifier } from './telegram.js';
 import { Tracker } from './tracker.js';
 
 const log = logger('main');
+/** How often queued registry changes (weekly review, dashboard) are applied. */
+const REGISTRY_SYNC_MS = 60_000;
 
 /** Which tag lists the configured scope actually consults. */
 function scopeTags(cfg: Config): string {
@@ -102,6 +104,11 @@ async function main(): Promise<void> {
   tracker.setModules(modules);
 
   const copyRunner = new CopyRunner(cfg, store, notifier, modules);
+  // Automatic paper bots (the registry) join before the feeds start, so they are
+  // watched from the first block; queued changes are then picked up every minute.
+  copyRunner.syncRegistry();
+  const registryTimer = setInterval(() => copyRunner.syncRegistry(), REGISTRY_SYNC_MS);
+  registryTimer.unref();
   /** Look a bot up by slot, throwing rather than silently acting on the wrong one. */
   const bot = (id: number) => {
     const found = copyRunner.find(id);
@@ -188,6 +195,7 @@ async function main(): Promise<void> {
 
   shutdownHooks.push(() => {
     clearInterval(dashboardTimer);
+    clearInterval(registryTimer);
     clearInterval(markTimer);
     commands.stop();
     copyRunner.stop();

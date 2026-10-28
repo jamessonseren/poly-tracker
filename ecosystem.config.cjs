@@ -35,13 +35,14 @@ module.exports = {
       merge_logs: true,
     },
     {
-      // The weekly review (src/scripts/weekly-review.ts): grades, compares and
-      // PROPOSES - it never edits .env or restarts the bot. Mondays 01:00 host
+      // The weekly review (src/scripts/weekly-review.ts): grades and compares; with
+      // --apply it queues its PAPER actions for the running bot (src/registry.ts).
+      // Live is never touched - it needs the user's approval. Mondays 01:00 host
       // time; pm2 also runs a cron app once on start, which --skip-if-done turns
       // into a no-op when that day's report already exists.
       name: 'poly-review',
       script: path.join(__dirname, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
-      args: 'src/scripts/weekly-review.ts --telegram --skip-if-done',
+      args: 'src/scripts/weekly-review.ts --apply --telegram --skip-if-done',
       cwd: botDir,
       instances: 1,
       exec_mode: 'fork',

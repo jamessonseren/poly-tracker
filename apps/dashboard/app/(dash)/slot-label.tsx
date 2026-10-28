@@ -1,4 +1,4 @@
-import { CATEGORY_SHORT, categoryOf } from '@/lib/category';
+import { CATEGORY_SHORT, categoryOf, slotCode } from '@/lib/category';
 
 /**
  * A bot as the pages name it: a slot badge, its category badge, then its label.
@@ -9,7 +9,7 @@ export function SlotLabel({ slot, label }: { slot: number; label: string }) {
   return (
     <>
       <span className="slot-badge" title={`slot ${slot}`}>
-        {slot}
+        {slotCode(slot)}
       </span>
       {category && (
         <span className={`cat-badge cat-${category}`} title={category}>

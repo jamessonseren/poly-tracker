@@ -13,7 +13,7 @@ import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } f
 import { mapLimit } from '../concurrency.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
-import { type Config, gatesFor, isLiveSlot, slotRange } from '../config.js';
+import { autoBotConfig, type Config, gatesFor, isLiveSlot, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { fetchResolution, takerFee } from '../polymarket.js';
@@ -39,8 +39,9 @@ import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
 import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
 import { DashboardReporter, portfolioTargets } from '../dashboard.js';
-import type { CopyRunner } from '../copy/runner.js';
-import { fitTelegramHtml, splitTelegramMessage } from '../telegram.js';
+import { CopyRunner as CopyRunnerClass, type CopyRunner } from '../copy/runner.js';
+import { applyControl, slotCode } from '../registry.js';
+import { fitTelegramHtml, splitTelegramMessage, TelegramNotifier } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
 
@@ -3402,6 +3403,77 @@ console.log('\nweekly review rules');
   check('free slots skip taken and historied ones', lowestFreeSlots(1, 6, new Set([1, 2, 4]), 2).join(',') === '3,5');
   const csv = parseCsv('rank,name,address\n1,"Comma, ""Quoted""",0xabc\n');
   check('the CSV reader handles quoted commas', csv[0]?.name === 'Comma, "Quoted"' && csv[0]?.address === '0xabc', JSON.stringify(csv));
+}
+
+// ── registry: automatic paper bots, applied by the running bot ──────────
+
+console.log('\nregistry: automatic paper bots');
+{
+  check('automatic blocks are E/S/W from 1000/4000/6000', slotCode(1000) === 'E-1000' && slotCode(4000) === 'S-4000' && slotCode(6999) === 'W-6999' && slotCode(5) === '5');
+  const spec = { id: 1000, category: 'esports', wallet: WALLET_C.toUpperCase().replace('0X', '0x'), label: '12th-cs2-anon-cccc', minCopyUsd: 100, maxSlippageCents: 2, status: 'active' };
+  const auto = autoBotConfig(spec);
+  check('an automatic bot is paper, off polynode, scoped to its block', auto.paper && !auto.polynode && JSON.stringify(auto.scope) === '["esports"]');
+  check('its paper limits never bind and outrights are skipped', auto.maxOpenPositions === 1000 && auto.dailySpendLimitUsd >= 1_000_000 && auto.maxDaysToEnd === 3);
+  check('its wallet is lowercased and its gates are its own', auto.wallets[0] === WALLET_C && auto.minCopyUsd === 100 && auto.maxSlippageCents === 2);
+  check('a weather bot is never deferred', autoBotConfig({ ...spec, id: 6000, category: 'weather' }).deferUntilStartMs === 0);
+  let threw = false;
+  try {
+    autoBotConfig({ ...spec, id: 4000 });
+  } catch {
+    threw = true;
+  }
+  check('a bot outside its category block is refused', threw);
+
+  const w = new OnChainWatcher('wss://example.invalid', [WALLET_A], () => undefined);
+  check('a feed takes a new wallet list before it starts', w.setWallets([WALLET_A, WALLET_B]) && w.watching.length === 2);
+  check('and ignores an unchanged one', !w.setWallets([WALLET_B.toUpperCase().replace('0X', '0x'), WALLET_A]));
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-registry-'));
+  const s = new Store(join(dir, 'r.db'));
+  try {
+    const envPaper = testBot({ id: 7, label: 'env-paper', wallets: [WALLET_A] });
+    const envLive = testBot({ id: 100, label: 'live', wallets: [WALLET_B], paper: false });
+    const runCfg: Config = { ...cfg, copyBots: [envPaper, envLive], copyWallets: [WALLET_A, WALLET_B], walletAliases: new Map(cfg.walletAliases) };
+    const modules: ModuleState = { alerts: false, copy: false, copyNotify: false, copyNotifyLive: false, copyNotifyPaper: false };
+    const runner = new CopyRunnerClass(runCfg, s, new TelegramNotifier('x', 'x', true), modules);
+    const feedWallets = (): string[] =>
+      ((runner as unknown as { feeds: { watcher: OnChainWatcher }[] }).feeds).flatMap((f) => f.watcher.watching);
+
+    s.enqueueControl('selftest', 'add_paper', { category: 'esports', wallet: WALLET_C, label: '12th-cs2-anon-cccc', minCopyUsd: 100, maxSlippageCents: 2, reason: 'grade A' });
+    s.enqueueControl('selftest', 'add_paper', { category: 'esports', wallet: WALLET_C, label: '12th-cs2-dupe-cccc', minCopyUsd: 0, maxSlippageCents: 1 });
+    s.enqueueControl('selftest', 'add_paper', { category: 'esports', wallet: WALLET_A, label: 'dupe-of-env', minCopyUsd: 0, maxSlippageCents: 1 });
+    s.enqueueControl('selftest', 'set_status', { bot: 100, status: 'paused' });
+    runner.syncRegistry();
+    const done = s.recentControls().reverse();
+    check('a queued paper bot is created as E-1000', done[0]?.status === 'applied' && runner.find(1000)?.cfg.label === '12th-cs2-anon-cccc', done[0]?.result);
+    check('a second bot on the same wallet is refused', done[1]?.status === 'rejected' && done[1].result.includes('E-1000'), done[1]?.result);
+    check('a wallet an .env paper bot copies is refused', done[2]?.status === 'rejected' && done[2].result.includes('bot 7'), done[2]?.result);
+    check('a live bot is never changed through the queue', done[3]?.status === 'rejected' && done[3].result.includes('approval'), done[3]?.result);
+    check("the new bot's wallet joins the chain feed", feedWallets().includes(WALLET_C));
+    check('and the event log says who added it', s.registryEvents()[0]?.action === 'added' && s.registryEvents()[0]?.actor === 'selftest');
+
+    s.enqueueControl('selftest', 'regate', { bot: 1000, minCopyUsd: 250, maxSlippageCents: 1, reason: '90% rule' });
+    s.enqueueControl('selftest', 'set_status', { bot: 1000, status: 'paused', reason: 'below its range' });
+    s.enqueueControl('selftest', 'set_status', { bot: 7, status: 'retired', reason: 'no edge' });
+    runner.syncRegistry();
+    const bot1000 = runner.find(1000)!;
+    check('a re-gate reaches the running copier without a restart', bot1000.cfg.minCopyUsd === 250 && bot1000.cfg.maxSlippageCents === 1);
+    check('a paused automatic bot stops being watched', !feedWallets().includes(WALLET_C));
+    check('and stays in the roster, so its book stays on the dashboard', runner.roster.some((b) => b.cfg.id === 1000));
+    check('an .env paper bot is switched off, not deleted', !s.isModuleEnabled('copy7', true) && runner.find(7) !== undefined);
+
+    s.enqueueControl('selftest', 'set_status', { bot: 1000, status: 'retired' });
+    s.enqueueControl('selftest', 'set_status', { bot: 1000, status: 'active' });
+    s.enqueueControl('selftest', 'add_paper', { category: 'esports', wallet: WALLET_C, label: '13th-cs2-again-cccc', minCopyUsd: 0, maxSlippageCents: 2 });
+    runner.syncRegistry();
+    const last = s.recentControls(3).reverse();
+    check('a retired bot is not reinstated by the queue', last[1]?.status === 'rejected' && last[1].result.includes('retired'), last[1]?.result);
+    check('a retired number is never reused: the next bot is E-1001', last[2]?.status === 'applied' && runner.find(1001) !== undefined, last[2]?.result);
+    check('a malformed request is rejected, not applied', applyControl(s, { bots: () => [], setEnabled: () => undefined }, { id: 0, at: 0, actor: 't', kind: 'add_paper', payload: { category: 'esports', wallet: 'nope' }, status: 'pending', result: '', doneAt: null }).status === 'rejected');
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

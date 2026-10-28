@@ -587,6 +587,88 @@ export function slotRange(id: number): (typeof SLOT_RANGES)[number] {
 }
 
 /**
+ * Automatic paper bots: created by the weekly review through the registry
+ * (src/registry.ts), never in .env. Each block takes its category's chain feed.
+ * A number is never reused - a retired bot keeps it and its book - so no slot
+ * ever needs `slot-admin clean`. Shown in the dashboard as E-1000, S-4000, W-6000.
+ *
+ * Paper only, and never on polynode: paper bots measure on the Alchemy chain
+ * feed alone, and polynode stays for the live block (user, 2026-10-28).
+ */
+export const AUTO_RANGES = [
+  { first: 1000, last: 3999, category: 'esports', rpcKey: 'POLYGON_RPC_URL', letter: 'E' },
+  { first: 4000, last: 5999, category: 'sports', rpcKey: 'POLYGON_RPC_URL_3', letter: 'S' },
+  { first: 6000, last: 6999, category: 'weather', rpcKey: 'POLYGON_RPC_URL_2', letter: 'W' },
+] as const satisfies ReadonlyArray<{ first: number; last: number; category: MarketCategory; rpcKey: string; letter: string }>;
+
+export const autoRange = (id: number): (typeof AUTO_RANGES)[number] | undefined =>
+  AUTO_RANGES.find((r) => id >= r.first && id <= r.last);
+export const autoBlock = (category: string): (typeof AUTO_RANGES)[number] | undefined =>
+  AUTO_RANGES.find((r) => r.category === category);
+
+/** The registry's view of an automatic bot - the fields a CopyBotConfig is built from. */
+export interface AutoBotSpec {
+  id: number;
+  category: string;
+  wallet: string;
+  label: string;
+  minCopyUsd: number;
+  maxSlippageCents: number;
+  status: string;
+}
+
+/**
+ * An automatic bot's full config: its own wallet and gates, everything else
+ * from the shared `COPY_*` baseline, and the paper rules CLAUDE.md sets -
+ * limits that never bind (MAX_OPEN_POSITIONS 1000, no daily cap), no deferral
+ * for weather (its gameStartTime is local midnight), no season outrights.
+ */
+export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
+  const range = autoRange(spec.id);
+  if (!range) throw new ConfigError(`bot ${spec.id} is outside the automatic blocks`);
+  if (range.category !== spec.category) {
+    throw new ConfigError(`bot ${spec.id} is in the ${range.category} block but registered as ${spec.category}`);
+  }
+  const wallet = spec.wallet.toLowerCase();
+  if (!ADDRESS_RE.test(wallet)) throw new ConfigError(`bot ${spec.id}: "${spec.wallet}" is not a wallet address`);
+  const { pnum, pchoice } = readers('');
+  const weather = range.category === 'weather';
+  return {
+    id: spec.id,
+    label: spec.label,
+    mode: 'mirror',
+    enabled: spec.status === 'active',
+    wallets: [wallet],
+    scope: [range.category],
+    maxBuyPrice: pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
+    rpcUrl: range.rpcKey === 'POLYGON_RPC_URL' ? undefined : raw(range.rpcKey),
+    targets: new Map(),
+    maxUsdPerOutcome: 0,
+    maxDaysToEnd: 3,
+    polynode: false,
+    sizeUsd: 1,
+    sizeMode: pchoice('SIZE_MODE', 'usd' as CopySizeMode, ['usd', 'share']),
+    minCopyUsd: spec.minCopyUsd,
+    minCopyWindowMs: pnum('MIN_COPY_WINDOW_MS', 900_000, 1_000, 6 * 3_600_000),
+    maxOpenPositions: 1000,
+    dailySpendLimitUsd: 1_000_000,
+    maxSlippageCents: spec.maxSlippageCents,
+    exitMode: 'manual',
+    takerOnly: false,
+    deferUntilStartMs: weather ? 0 : pnum('DEFER_UNTIL_START_MS', 0, 0, 7 * 24 * 3_600_000),
+    deferMaxPending: pnum('DEFER_MAX_PENDING', 8, 1, 100),
+    paper: true,
+    paperStartBalance: 100,
+    consensusCount: 2,
+    consensusWindowMs: 1_800_000,
+    consensusScope: 'token',
+    privateKey: undefined,
+    funder: undefined,
+    signatureType: 3,
+  };
+}
+
+/**
  * Read `COPY<N>_*` into one bot per slot that defines wallets.
  *
  * Every value falls back to the bare `COPY_*` setting, so a bot only spells out
@@ -692,7 +774,8 @@ function parseCopyScope(key: string, value: string): CopyScope {
   return [...new Set(parts as MarketCategory[])];
 }
 
-function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
+/** The value readers behind every per-bot setting, for `COPY<N>_` (prefix) or the shared baseline (''). */
+function readers(prefix: string) {
   /** `COPY<N>_KEY`, else the shared `COPY_KEY`, else the bare legacy name. */
   const pick = (key: string): string | undefined => {
     const shared = raw(`COPY_${key}`) ?? (LEGACY_SHARED_KEYS.has(key) ? raw(key) : undefined);
@@ -721,6 +804,11 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     }
     return v as T;
   };
+  return { pick, pnum, pflag, pchoice };
+}
+
+function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
+  const { pick, pnum, pflag, pchoice } = readers(prefix);
 
   const walletKey = prefix ? `${prefix}WALLETS` : 'COPY_WALLETS';
   const wallets = parseCopyWallets(tracked, walletKey);

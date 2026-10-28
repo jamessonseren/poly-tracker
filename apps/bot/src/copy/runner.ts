@@ -1,7 +1,7 @@
 import type { ModuleState } from '../commands.js';
 import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
-import { type Config, type CopyBotConfig, formatCopyScope } from '../config.js';
+import { autoBotConfig, autoRange, type Config, type CopyBotConfig, formatCopyScope } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
@@ -22,6 +22,7 @@ import {
 } from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
 import { checkLivePromotion, formatPromotion } from './promotion.js';
+import { applyControl, type RegistryHost } from '../registry.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
 import { FeedRace, PolynodeWatcher } from './polynode.js';
@@ -275,9 +276,43 @@ export class CopyRunner {
       livePerFunder.set(f, (livePerFunder.get(f) ?? 0) + 1);
     }
 
-    this.bots = cfg.copyBots.map((bot) => {
-      const sharedAccount =
-        !bot.paper && !!bot.funder && (livePerFunder.get(bot.funder.toLowerCase()) ?? 0) > 1;
+    this.bots = cfg.copyBots.map((bot) =>
+      this.buildRuntime(bot, !bot.paper && !!bot.funder && (livePerFunder.get(bot.funder.toLowerCase()) ?? 0) > 1),
+    );
+
+    for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
+    for (const placer of new Set(this.placers.values())) {
+      placer.onDelayedSettled = (orderId, outcome) => this.settleDelayedSafe(orderId, outcome);
+    }
+
+    const walletsByUrl = new Map<string, Set<string>>();
+    for (const bot of cfg.copyBots) {
+      const url = this.feedUrl(bot);
+      const wallets = walletsByUrl.get(url) ?? new Set<string>();
+      for (const w of bot.wallets) wallets.add(w.toLowerCase());
+      walletsByUrl.set(url, wallets);
+    }
+    this.feeds = [...walletsByUrl].map(([url, wallets]) => ({
+      url,
+      watcher: new OnChainWatcher(url, [...wallets], (signal) => this.onChainSignal(signal)),
+      lastHealthy: true,
+    }));
+
+    const pnWallets = this.polynodeWalletsOf(cfg);
+    this.polynodeWallets = new Set(pnWallets);
+    this.polynode =
+      cfg.polynodeApiKey && pnWallets.length > 0
+        ? new PolynodeWatcher(cfg.polynodeApiKey, pnWallets, (signal) => this.onPolynodeSignal(signal))
+        : null;
+    if (!cfg.polynodeApiKey && pnWallets.length > 0) {
+      log.warn('POLYNODE_API_KEY is not set - live-block bots are detected on the chain alone');
+    }
+  }
+
+  /** One bot's runtime: its ledger, trade log and copier. Used at boot and by the registry. */
+  private buildRuntime(bot: CopyBotConfig, sharedAccount: boolean): BotRuntime {
+    const { cfg, store } = this;
+    {
       const collateral = this.collaterals.get(bot.id);
       // Dedicated live: feed the on-chain reader into the ledger.
       // Shared live: ledger attributes via PAPER_START_BALANCE; collateral is
@@ -335,35 +370,127 @@ export class CopyRunner {
         log.info(`[${bot.label}] deferred entries restored: ${restored}${expired ? ` · ${expired} dropped (kickoff passed while down)` : ''}`);
       }
       return runtime;
-    });
-
-    for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
-    for (const placer of new Set(this.placers.values())) {
-      placer.onDelayedSettled = (orderId, outcome) => this.settleDelayedSafe(orderId, outcome);
     }
+  }
 
-    const walletsByUrl = new Map<string, Set<string>>();
-    for (const bot of cfg.copyBots) {
-      const url = this.feedUrl(bot);
-      const wallets = walletsByUrl.get(url) ?? new Set<string>();
-      for (const w of bot.wallets) wallets.add(w.toLowerCase());
-      walletsByUrl.set(url, wallets);
-    }
-    this.feeds = [...walletsByUrl].map(([url, wallets]) => ({
-      url,
-      watcher: new OnChainWatcher(url, [...wallets], (signal) => this.onChainSignal(signal)),
-      lastHealthy: true,
-    }));
+  // ── registry: automatic paper bots, added and paused without a restart ──
 
-    const pnWallets = this.polynodeWalletsOf(cfg);
-    this.polynodeWallets = new Set(pnWallets);
-    this.polynode =
-      cfg.polynodeApiKey && pnWallets.length > 0
-        ? new PolynodeWatcher(cfg.polynodeApiKey, pnWallets, (signal) => this.onPolynodeSignal(signal))
-        : null;
-    if (!cfg.polynodeApiKey && pnWallets.length > 0) {
-      log.warn('POLYNODE_API_KEY is not set - live-block bots are detected on the chain alone');
+  /**
+   * Apply queued registry changes, then bring the automatic bots in line with
+   * the registry. Runs at boot (before the feeds start) and every minute.
+   * The running bot is the registry's only writer, so the weekly review and
+   * the dashboard queue requests rather than change anything themselves.
+   */
+  syncRegistry(): void {
+    try {
+      for (const item of this.store.pendingControls()) {
+        const outcome = applyControl(this.store, this.registryHost(), item);
+        this.store.finishControl(item.id, outcome.status, outcome.result);
+        const line = `${outcome.status === 'applied' ? '✅' : '⛔'} registry ${item.kind} (${item.actor}): ${outcome.result}`;
+        if (outcome.status === 'applied') log.info(line);
+        else log.warn(line);
+        void this.notifier.send(escapeHtml(line));
+      }
+      this.loadAutoBots();
+    } catch (err) {
+      log.warn('registry sync failed - nothing changed this round', err);
     }
+  }
+
+  private registryHost(): RegistryHost {
+    return {
+      bots: () => this.bots.map((b) => b.cfg),
+      setEnabled: (id, on) => {
+        const b = this.find(id);
+        if (b) this.setEnabled(b, on);
+      },
+    };
+  }
+
+  /** New registry rows become bots; changed gates are taken over in place. */
+  private loadAutoBots(): void {
+    for (const row of this.store.listAutoBots()) {
+      const existing = this.find(row.id);
+      if (!existing) {
+        let bot: CopyBotConfig;
+        try {
+          bot = autoBotConfig(row);
+        } catch (err) {
+          log.warn(`registry bot ${row.id} skipped: ${err instanceof Error ? err.message : String(err)}`);
+          continue;
+        }
+        this.addBot(bot);
+        continue;
+      }
+      // The copier reads its gates from this object on every signal.
+      const c = existing.cfg as { -readonly [K in keyof CopyBotConfig]: CopyBotConfig[K] };
+      if (c.minCopyUsd !== row.minCopyUsd || c.maxSlippageCents !== row.maxSlippageCents) {
+        log.info(`[${c.label}] gates ${c.minCopyUsd}/${c.maxSlippageCents}¢ → ${row.minCopyUsd}/${row.maxSlippageCents}¢ (registry)`);
+        c.minCopyUsd = row.minCopyUsd;
+        c.maxSlippageCents = row.maxSlippageCents;
+      }
+      c.enabled = row.status === 'active';
+    }
+    this.refreshFeeds();
+  }
+
+  /** Register a bot built after boot. Paper only - live bots never arrive this way. */
+  private addBot(bot: CopyBotConfig): void {
+    if (!bot.paper) throw new Error(`bot ${bot.id} is live - the registry only adds paper bots`);
+    this.bots.push(this.buildRuntime(bot, false));
+    // Kept in the config too: promotion twins, the startup roster and the
+    // maintenance gate on copyWallets all read it.
+    if (!this.cfg.copyBots.some((b) => b.id === bot.id)) this.cfg.copyBots.push(bot);
+    for (const w of bot.wallets) {
+      if (!this.cfg.copyWallets.includes(w)) this.cfg.copyWallets.push(w);
+      if (!this.cfg.walletAliases.has(w)) this.cfg.walletAliases.set(w, bot.label);
+    }
+    log.info(`[registry] ${bot.label} (bot ${bot.id}) loaded · ${bot.wallets.join(', ')} · min ${bot.minCopyUsd} / ${bot.maxSlippageCents}¢`);
+  }
+
+  /**
+   * Point every chain feed at the wallets it should watch now. .env bots are
+   * watched as at boot; an automatic bot only while it is active, so paused and
+   * retired ones cost the Alchemy feed nothing. A URL seen for the first time
+   * gets its own feed, started if the module is running.
+   */
+  private refreshFeeds(): void {
+    const byUrl = new Map<string, Set<string>>();
+    for (const b of this.bots) {
+      const url = this.feedUrl(b.cfg);
+      const set = byUrl.get(url) ?? new Set<string>();
+      byUrl.set(url, set);
+      if (autoRange(b.cfg.id) && !this.store.isModuleEnabled(`copy${b.cfg.id}`, b.cfg.enabled)) continue;
+      for (const w of b.wallets) set.add(w);
+    }
+    const running = this.modules.copy && this.feeds.some((f) => f.watcher.isRunning);
+    for (const [url, wallets] of byUrl) {
+      const feed = this.feeds.find((f) => f.url === url);
+      if (!feed) {
+        const added: ChainFeed = {
+          url,
+          watcher: new OnChainWatcher(url, [...wallets], (signal) => this.onChainSignal(signal)),
+          lastHealthy: true,
+        };
+        this.feeds.push(added);
+        log.info(`[registry] new chain feed ${redactRpc(url)} · ${wallets.size} wallet(s)`);
+        if (running) void this.startFeed(added);
+        continue;
+      }
+      if (feed.watcher.setWallets([...wallets])) {
+        log.info(`[registry] chain feed ${redactRpc(url)} now watches ${wallets.size} wallet(s)`);
+        if (running && !feed.watcher.isRunning && wallets.size > 0) void this.startFeed(feed);
+      }
+    }
+  }
+
+  private async startFeed(feed: ChainFeed): Promise<void> {
+    const check = await feed.watcher.verifyChain();
+    if (!check.ok) {
+      log.error(`chain feed ${redactRpc(feed.url)} refused: ${check.detail}`);
+      return;
+    }
+    feed.watcher.start();
   }
 
   /** Construct-time half of the polynode wiring; called from the constructor. */
