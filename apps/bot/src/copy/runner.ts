@@ -21,6 +21,7 @@ import {
   HOLDINGS_DUST,
 } from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
+import { checkLivePromotion, formatPromotion } from './promotion.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
 import { FeedRace, PolynodeWatcher } from './polynode.js';
@@ -644,6 +645,15 @@ export class CopyRunner {
           `${b.cfg.rpcUrl ? `feed ${redactRpc(b.cfg.rpcUrl)} · ` : ''}` +
           `${this.isEnabled(b) ? 'on' : 'off'} · ${b.tradeLog.file}`,
       );
+    }
+    // Every restart restates which live targets went in below the paper bar
+    // (see promotion.ts), so one added in a hurry is not forgotten.
+    try {
+      for (const c of checkLivePromotion(this.cfg, this.store)) {
+        if (c.gaps.length > 0) log.warn(formatPromotion(c, (w) => walletLabel(w, this.cfg)));
+      }
+    } catch (err) {
+      log.warn('could not check live targets against their paper twins', err);
     }
   }
 

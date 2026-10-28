@@ -28,6 +28,7 @@ import {
   startOfDayMs,
 } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
+import { checkLivePromotion, formatPromotion, promotionGaps } from '../copy/promotion.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
 import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
@@ -3277,6 +3278,51 @@ console.log('\nmanual-exit holdings sync');
 
   const dust = allocateMissingShares([{ botId: 1, shares: 5 }], 4.995);
   check('dust remainder is ignored', dust.length === 0);
+}
+
+// ── promotion: a live target's paper twin must clear the bar ────────────
+//
+// 8d9f went live one day after its paper slot opened (2026-10-22) and lost.
+
+console.log('\npromotion: live targets vs their paper twins');
+{
+  const now = Date.now();
+  const rec = { bot: 3, label: 't', startedAt: now - 10 * 86_400_000, closed: 40, pnl: 5, recentClosed: 12, recentPnl: 1 };
+  check('a 10-day, 40-closed, profitable twin clears the bar', promotionGaps(rec, now).length === 0, promotionGaps(rec, now).join('; '));
+  const young = promotionGaps({ ...rec, startedAt: now - 86_400_000, closed: 5 }, now);
+  check('one day and 5 closed fails on both', young.length === 2 && young[0]!.includes('days on paper') && young[1]!.includes('5 closed'), young.join('; '));
+  check('a losing whole run fails', promotionGaps({ ...rec, pnl: -1 }, now).some((g) => g.startsWith('whole run')));
+  check('a losing last week fails though the run is up', promotionGaps({ ...rec, recentPnl: -0.5 }, now).some((g) => g.startsWith('last 7 days')));
+  check('a twin that closed nothing this week fails', promotionGaps({ ...rec, recentClosed: 0, recentPnl: 0 }, now).some((g) => g.includes('nothing closed')));
+  check('a twin that never filled fails', promotionGaps({ ...rec, startedAt: undefined, closed: 0, pnl: 0, recentClosed: 0, recentPnl: 0 }, now).length >= 2);
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-promo-'));
+  const s = new Store(join(dir, 'p.db'));
+  try {
+    const WALLET_C = '0xcccc000000000000000000000000000000000003';
+    const trips = (bot: number, n: number, win: boolean): void => {
+      for (let i = 0; i < n; i++) {
+        const row = { bot, tokenId: `p${bot}-${i}`, conditionId: '0xc', outcome: 'Y', title: 't', eventSlug: 'e', sourceWallet: WALLET_A, paper: true, status: 'filled' };
+        s.recordCopy({ ...row, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5, usd: 1, shares: 2 });
+        s.recordCopy({ ...row, side: 'SELL', sourcePrice: win ? 1 : 0, fillPrice: win ? 1 : 0, usd: win ? 2 : 0, shares: 2 });
+      }
+    };
+    trips(3, 35, true); // seasoned twin of A
+    s.setRunStartedAt(3, true, now - 10 * 86_400_000);
+    trips(8, 4, true); // fresh twin of B
+    const live = testBot({ id: 100, paper: false, wallets: [WALLET_A, WALLET_B, WALLET_C] });
+    const bots = [live, testBot({ id: 3, label: 'twin-a', wallets: [WALLET_A] }), testBot({ id: 8, label: 'twin-b', wallets: [WALLET_B] })];
+    const checks = checkLivePromotion({ ...cfg, copyBots: bots }, s, now);
+    const by = (w: string) => checks.find((c) => c.wallet === w)!;
+    check('target A clears the bar on its seasoned twin', by(WALLET_A).gaps.length === 0 && by(WALLET_A).twin?.bot === 3, by(WALLET_A).gaps.join('; '));
+    check('target B is flagged on its 4-trade twin', by(WALLET_B).gaps.length > 0 && by(WALLET_B).twin?.bot === 8);
+    check('target C has no twin and says so', by(WALLET_C).twin === undefined && by(WALLET_C).gaps[0] === 'no paper twin mirrors this wallet');
+    check('paper bots are never judged themselves', checks.every((c) => c.liveBot.id === 100) && checks.length === 3);
+    check('the warning names the twin and the gap', formatPromotion(by(WALLET_B)).includes('paper 8 twin-b') && formatPromotion(by(WALLET_B)).includes('4 closed'), formatPromotion(by(WALLET_B)));
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 

@@ -17,6 +17,9 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { ConfigError, loadConfig } from '../config.js';
 import { COLLATERAL_TOKEN } from '../copy/collateral.js';
 import { EXCHANGE_ADDRESSES } from '../copy/onchain.js';
+import { checkLivePromotion, formatPromotion, PROMOTION_RULE } from '../copy/promotion.js';
+import { walletLabel } from '../format.js';
+import { Store } from '../store.js';
 
 /**
  * What Polymarket ACTUALLY settles in today: "Polymarket USD" (pUSD), 6dp.
@@ -395,6 +398,25 @@ async function main(): Promise<void> {
     `watching ${cfg.copyWallets.length} wallet(s) on-chain`,
     `across ${EXCHANGE_ADDRESSES.length} exchange(s): ${EXCHANGE_ADDRESSES.map((a) => `${a.slice(0, 10)}…`).join(' + ')}`,
   );
+
+  // ── 6. each live target's paper record (promotion.ts) ─────────────
+  if (live.length > 0) {
+    console.log(
+      `\nPAPER RECORD (≥${PROMOTION_RULE.minDays} days, ≥${PROMOTION_RULE.minClosed} closed, ` +
+        `profitable overall and over the last ${PROMOTION_RULE.recentDays} days)`,
+    );
+    // Read-only use of the bot's database; safe while the bot runs (WAL).
+    const store = new Store(cfg.dbPath);
+    try {
+      for (const c of checkLivePromotion(cfg, store)) {
+        const line = formatPromotion(c, (w) => walletLabel(w, cfg));
+        if (c.gaps.length === 0) ok(line);
+        else warn(line, 'Copied live anyway - this warns, it does not block.');
+      }
+    } finally {
+      store.close();
+    }
+  }
 
   // ── verdict ─────────────────────────────────────────────────────────
   console.log('\n═════════════════════════════════════════════════════════════════');
