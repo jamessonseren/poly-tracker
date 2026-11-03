@@ -343,6 +343,25 @@ export function reviewLock(store: Store): ReviewLock | null {
   }
 }
 
+/**
+ * A lock left by a review that is no longer running, removed so it is
+ * reported once. A finished or failed review clears its own lock, so this is
+ * one that was killed (a bot restart took the 2026-11-03 manual run with it).
+ */
+export function takeAbandonedReviewLock(store: Store, isAlive: (pid: number) => boolean = alive): ReviewLock | null {
+  const raw = store.getMeta(REVIEW_LOCK_KEY);
+  if (!raw) return null;
+  let lock: ReviewLock | null = null;
+  try {
+    lock = JSON.parse(raw) as ReviewLock;
+  } catch {
+    // Unreadable: blocks nothing (reviewLock ignores it), so only cleared.
+  }
+  if (lock && Number.isInteger(lock.pid) && isAlive(lock.pid)) return null;
+  store.deleteMeta(REVIEW_LOCK_KEY);
+  return lock && Number.isInteger(lock.pid) ? lock : null;
+}
+
 export function setReviewLock(store: Store, actor: string, pid = process.pid, now = Date.now()): void {
   store.setMeta(REVIEW_LOCK_KEY, JSON.stringify({ pid, startedAt: now, actor }));
 }

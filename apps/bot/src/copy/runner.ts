@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { closeSync, existsSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ModuleState } from '../commands.js';
@@ -26,7 +25,17 @@ import {
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
 import { checkLivePromotion, formatPromotion, twinOf } from './promotion.js';
 import { type BreakerState, breakerTrips, lossWindow, noteResume, watchChanges } from './guards.js';
-import { applyControl, approvalCallback, decideApproval, expireApprovals, type RegistryHost, setTargetInConfig } from '../registry.js';
+import {
+  applyControl,
+  approvalCallback,
+  decideApproval,
+  expireApprovals,
+  type RegistryHost,
+  setTargetInConfig,
+  takeAbandonedReviewLock,
+} from '../registry.js';
+import { spawnOrphan } from '../orphan.js';
+import { formatDateTime } from '../time.js';
 import { TradeLog } from './tradelog.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
 import { FeedRace, PolynodeWatcher } from './polynode.js';
@@ -662,12 +671,28 @@ export class CopyRunner {
   }
 
   /**
-   * Start the weekly review (with --apply) as a detached child, for the
+   * Start the weekly review (with --apply) as its own process, for the
    * dashboard's "run review now". It takes an hour or two and only reads
    * public data, so it runs beside the bot, never inside it; its paper actions
    * come back through the queue like the scheduled run's. Its own lock
-   * (review_running) stops a second run, whoever starts it.
+   * (review_running) stops a second run, whoever starts it. Started through
+   * spawnOrphan so a bot restart does not kill it (see orphan.ts).
    */
+  /**
+   * At boot: a review whose process is gone but whose lock is still set was
+   * killed before it finished (its failure handler clears the lock and alerts
+   * on its own), so nobody was told. Says so once, and drops the lock.
+   */
+  reportInterruptedReview(): void {
+    const lock = takeAbandonedReviewLock(this.store);
+    if (!lock) return;
+    const line = `the weekly review started ${formatDateTime(lock.startedAt)} (${lock.actor}) stopped before it finished - its process is gone and no report was written`;
+    log.warn(line);
+    void this.notifier.send(
+      ['⚠️ <b>Weekly review interrupted</b>', '', escapeHtml(line) + '.', '', 'Run it again from Pipeline → Review.'].join('\n'),
+    );
+  }
+
   private startReview(actor: string): { status: 'applied' | 'rejected'; result: string } {
     const root = process.cwd();
     const tsx = join(root, '..', '..', 'node_modules', 'tsx', 'dist', 'cli.mjs');
@@ -677,14 +702,8 @@ export class CopyRunner {
     try {
       // The bot's own trust flag (pm2 node_args) - the review talks to the same hosts.
       const node = process.execArgv.filter((a) => a === '--use-system-ca');
-      const child = spawn(process.execPath, [...node, tsx, script, '--apply', '--telegram', `--actor=${actor}`], {
-        cwd: root,
-        detached: true,
-        stdio: ['ignore', log, log],
-        env: process.env,
-      });
-      child.unref();
-      return { status: 'applied', result: `weekly review started (pid ${child.pid}) - results in about 1-2 hours, log: review-manual.log` };
+      spawnOrphan(process.execPath, [...node, tsx, script, '--apply', '--telegram', `--actor=${actor}`], { cwd: root, stdout: log });
+      return { status: 'applied', result: 'weekly review started - results in about 1-2 hours, log: review-manual.log' };
     } finally {
       closeSync(log);
     }

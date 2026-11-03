@@ -121,6 +121,7 @@ async function main(): Promise<void> {
   // Automatic paper bots (the registry) join before the feeds start, so they are
   // watched from the first block; queued changes are then picked up every minute.
   copyRunner.syncRegistry();
+  copyRunner.reportInterruptedReview();
   const registryTimer = setInterval(() => copyRunner.syncRegistry(), REGISTRY_SYNC_MS);
   registryTimer.unref();
   /** Look a bot up by slot, throwing rather than silently acting on the wrong one. */

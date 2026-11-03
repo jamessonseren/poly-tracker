@@ -450,10 +450,18 @@ export class ApiMeter {
       const saved = JSON.parse(store.getMeta(META_KEY) ?? '{}') as {
         meters?: Record<string, Meter>;
         alchemy?: Record<string, Record<string, number>>;
+        alchemyLast?: Record<string, AlchemyAccount>;
       };
       for (const [account, days] of Object.entries(saved.alchemy ?? {})) {
         // A read made before attach is newer than anything saved for its day.
         this.alchemyHistory.set(account, { ...days, ...(this.alchemyHistory.get(account) ?? {}) });
+      }
+      // The last good summary carries over a restart: on 2026-11-03 every card
+      // read "Not read yet" (with a wrong hint about the key's scope) for the
+      // minute between boot and the first read. Saved by feed set, never by key.
+      for (const account of this.alchemyAccounts.values()) {
+        const last = saved.alchemyLast?.[account.feeds.join('+')];
+        if (!account.summary && last?.ok) account.summary = last;
       }
       for (const [id, m] of Object.entries(saved.meters ?? {})) {
         const mine = this.meter(id);
@@ -483,9 +491,11 @@ export class ApiMeter {
     if (!this.store) return;
     try {
       this.prune();
+      const alchemyLast: Record<string, AlchemyAccount> = {};
+      for (const a of this.alchemyAccounts.values()) if (a.summary?.ok) alchemyLast[a.feeds.join('+')] = a.summary;
       this.store.setMeta(
         META_KEY,
-        JSON.stringify({ v: 1, meters: Object.fromEntries(this.meters), alchemy: Object.fromEntries(this.alchemyHistory) }),
+        JSON.stringify({ v: 1, meters: Object.fromEntries(this.meters), alchemy: Object.fromEntries(this.alchemyHistory), alchemyLast }),
       );
     } catch (err) {
       log.warn('could not save API usage', err);

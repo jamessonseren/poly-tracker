@@ -418,10 +418,21 @@ function AlchemyCard({ usage, rows }: { usage: ApiUsage; rows: Row[] }) {
               return (
                 <div className="api-acct" key={a.feeds.join()}>
                   {head}
-                  <p className="api-hint api-err">
-                    {a.summary ? `The usage API answered ${a.summary.error}.` : 'Not read yet.'} The access key needs the{' '}
-                    <b>Usage</b> scope - it is not the key in the RPC URL.
-                  </p>
+                  {/* No summary at all is a bot that has not read the account since it started
+                      (it reads at boot, then every 15 min), not a bad key: only a refusal names the scope. */}
+                  {a.summary ? (
+                    <p className="api-hint api-err">
+                      The usage API answered {a.summary.error}.
+                      {/HTTP 40[13]/.test(a.summary.error ?? '') ? (
+                        <>
+                          {' '}
+                          The access key needs the <b>Usage</b> scope - it is not the key in the RPC URL.
+                        </>
+                      ) : null}
+                    </p>
+                  ) : (
+                    <p className="api-hint">Waiting for the first reading since the bot restarted - it arrives within a minute or two.</p>
+                  )}
                 </div>
               );
             }

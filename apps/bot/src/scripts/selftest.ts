@@ -6,7 +6,8 @@
  *
  *   npm run selftest
  */
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
@@ -72,7 +73,9 @@ import {
   reviewLock,
   setReviewLock,
   slotCode,
+  takeAbandonedReviewLock,
 } from '../registry.js';
+import { LAUNCHER, spawnOrphan } from '../orphan.js';
 import { fitTelegramHtml, splitTelegramMessage, TelegramNotifier } from '../telegram.js';
 import { alertCutoffMs, planAlert } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -3600,6 +3603,66 @@ console.log('\nweekly review rules');
   check('the CSV reader handles quoted commas', csv[0]?.name === 'Comma, "Quoted"' && csv[0]?.address === '0xabc', JSON.stringify(csv));
 }
 
+// ── orphan launch: the manual review outlives a bot restart ──────────────
+
+console.log('\norphan launch');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-orphan-'));
+  const out = join(dir, 'pid.json');
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const until = async (ok: () => boolean, ms: number): Promise<boolean> => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (ok()) return true;
+    return ok();
+  };
+  const readPids = (): { pid: number; ppid: number } | null => {
+    try {
+      return JSON.parse(readFileSync(out, 'utf8')) as { pid: number; ppid: number };
+    } catch {
+      return null;
+    }
+  };
+  // A stand-in for the review: records its parent, then idles.
+  const sleeper = `require('node:fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify({ pid: process.pid, ppid: process.ppid })); setTimeout(() => {}, 20000);`;
+  let child = 0;
+  try {
+    const launcher = spawnOrphan(process.execPath, ['-e', sleeper], { cwd: tmpdir(), stdout: 'ignore' });
+    const exited = new Promise<number | null>((r) => launcher.once('exit', (code) => r(code)));
+    const code = await Promise.race([exited, new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 10_000))]);
+    const got = (await until(() => readPids() !== null, 10_000)) ? readPids() : null;
+    child = got?.pid ?? 0;
+    check('the launcher exits at once, cleanly', code === 0, String(code));
+    check("the process it started is the launcher's child", got !== null && got.ppid === launcher.pid, JSON.stringify(got));
+    check('and is still running after the launcher is gone', child > 0 && alive(child));
+    if (process.platform === 'win32') {
+      // pm2's stop on Windows is taskkill /T on the app's pid. A stand-in bot
+      // starts a sleeper through the launcher and stays up; the tree kill
+      // must take the bot and leave the sleeper.
+      rmSync(out, { force: true });
+      const cmd = JSON.stringify([process.execPath, '-e', sleeper]);
+      const bot = spawn(
+        process.execPath,
+        ['-e', `require('node:child_process').spawn(process.execPath, ['-e', process.env.L], { detached: true, windowsHide: true, stdio: 'ignore', env: { ...process.env, POLY_ORPHAN_CMD: process.env.C } }).unref(); setTimeout(() => {}, 20000);`],
+        { stdio: 'ignore', windowsHide: true, env: { ...process.env, L: LAUNCHER, C: cmd } },
+      );
+      const started = (await until(() => readPids() !== null, 10_000)) ? readPids() : null;
+      spawnSync('taskkill', ['/T', '/F', '/PID', String(bot.pid)], { stdio: 'ignore' });
+      const botGone = await until(() => !alive(bot.pid!), 5_000);
+      check("a tree kill of the bot's process does not reach it", started !== null && botGone && alive(started.pid), JSON.stringify(started));
+      if (started && alive(started.pid)) process.kill(started.pid);
+    }
+  } finally {
+    if (child > 0 && alive(child)) process.kill(child);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ── registry: automatic paper bots, applied by the running bot ──────────
 
 console.log('\nregistry: automatic paper bots');
@@ -3686,6 +3749,20 @@ console.log('\nregistry: automatic paper bots');
     setReviewLock(s, 'test', 2_147_483_000);
     check("a dead process's lock does not block", reviewLock(s) === null);
     clearReviewLock(s, 2_147_483_000);
+
+    // A review killed with the bot (2026-11-03) left its lock and told no one.
+    setReviewLock(s, 'test', process.pid);
+    check("a running review's lock is not taken for abandoned", takeAbandonedReviewLock(s) === null && reviewLock(s)?.pid === process.pid);
+    setReviewLock(s, 'review 2026-11-03 (dashboard:rio)', 2_147_483_000, Date.UTC(2026, 10, 3, 8, 46));
+    const sent: string[] = [];
+    const reporter = new CopyRunnerClass(runCfg, s, { send: async (t: string) => { sent.push(t); return 1; } } as never, modules);
+    reporter.reportInterruptedReview();
+    check('a dead review is reported at boot, naming who started it', sent.length === 1 && sent[0]!.includes('interrupted') && sent[0]!.includes('dashboard:rio'), sent[0]);
+    check('its lock is dropped, so it is reported once', s.getMeta('review_running') === undefined);
+    reporter.reportInterruptedReview();
+    check('and a boot with no lock says nothing', sent.length === 1);
+    s.setMeta('review_running', '{not json');
+    check('an unreadable lock is cleared without a report', takeAbandonedReviewLock(s) === null && s.getMeta('review_running') === undefined);
     const noHost = applyControl(s, { bots: () => [], setEnabled: () => undefined }, { id: 0, at: 0, actor: 't', kind: 'run_review', payload: {}, status: 'pending', result: '', doneAt: null });
     check('a process that cannot start the review says so', noHost.status === 'rejected');
 
