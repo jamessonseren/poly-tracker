@@ -17,7 +17,8 @@ import { shouldCopyNotify } from '../copy-notify.js';
 import { autoBotConfig, type Config, gatesFor, isLiveSlot, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
-import { fetchResolution, takerFee } from '../polymarket.js';
+import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, takerFee } from '../polymarket.js';
+import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from '../dataapi.js';
 import { Store } from '../store.js';
 import {
   configureTimezone,
@@ -4062,6 +4063,148 @@ console.log('\nAPI usage meters');
   check('and its socket shows as connected', pnRow?.live.connected === true && pnRow.live.wallets === 1);
   pnw.stop();
   check('stopping it shows it down', apiMeter.snapshot().services.find((s) => s.id === 'polynode')?.live.connected === false);
+}
+
+// ── Data API v2 (dataapi.ts): v1 retired 2026-11-02 with 410 Gone ──
+
+console.log('\nData API v2');
+{
+  const v2Trade: V2Trade = {
+    proxy_wallet: '0xabc0000000000000000000000000000000000001',
+    side: 'BUY',
+    token_id: '777',
+    condition_id: '0xcond',
+    size: 32.654162,
+    price: 0.4469999873,
+    timestamp: 1793678451,
+    title: 'LoL: A vs B',
+    slug: 'lol-a-b',
+    event_slug: 'lol-a-b-2026-11-03',
+    outcome: 'A',
+    outcome_index: 0,
+    name: 'n',
+    pseudonym: 'p',
+    transaction_hash: '0xTX',
+  };
+  const t = fromV2Trade(v2Trade);
+  check(
+    'a v2 trade maps onto the v1 RawTrade fields',
+    t.asset === '777' && t.conditionId === '0xcond' && t.eventSlug === 'lol-a-b-2026-11-03' && t.outcomeIndex === 0 && t.transactionHash === '0xTX' && t.proxyWallet === v2Trade.proxy_wallet,
+    JSON.stringify(t),
+  );
+  check(
+    "and keeps the chain feed's fill key, so a fill both feeds saw is alerted once",
+    restFillKey(t) === fillKey('0xtx', v2Trade.proxy_wallet.toUpperCase(), '777', 'BUY', 32.654162),
+  );
+  check('an unlabelled outcome reads 999, as v1 sent it', fromV2Trade({ ...v2Trade, outcome_index: undefined }).outcomeIndex === 999);
+
+  const p = fromV2Position({
+    proxy_wallet: '0xw', token_id: '9', condition_id: '0xc', current_size: 10, total_size: 25, avg_price: 0.4,
+    current_price: 0, current_value: 0, entry_cost_usdc: 4, unrealized_pnl: -4, realized_pnl: 1.5, percent_pnl: -100,
+    percent_realized_pnl: -100, redeemable: true, status: 'REDEEMABLE', end_date: '2026-10-30', last_event_at: 1793325427,
+  });
+  check(
+    "a v2 position's current_size is the holding and total_size what was ever bought",
+    p.size === 10 && p.totalBought === 25 && p.initialValue === 4 && p.cashPnl === -4 && p.realizedPnl === 1.5 && p.redeemable && p.asset === '9',
+    JSON.stringify(p),
+  );
+  check('and carries its end date and last event', p.endDate === '2026-10-30' && p.lastEventAt === 1793325427);
+
+  const throws = (body: unknown): boolean => {
+    try {
+      v2Rows(body, 'x');
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  check('a v1-shaped bare array is refused, never read as "no rows"', throws([{ asset: '1' }]));
+  check('so is an error body', throws({ error: 'Data API v1 has been retired' }));
+  check('data: null is a documented miss: no rows, no next page', v2Rows({ data: null }, 'x').rows.length === 0 && v2Rows({ data: null }, 'x').next === null);
+  check(
+    'next_cursor is the next page; null ends the walk',
+    v2Rows({ data: [], pagination: { next_cursor: 'c1' } }, 'x').next === 'c1' && v2Rows({ data: [], pagination: { next_cursor: null } }, 'x').next === null,
+  );
+  const url = new URL(v2Url('trades', { user: '0xw', limit: 100, taker_only: false, cursor: undefined, offset: undefined }));
+  check(
+    'a v2 URL leaves unset parameters out (v2 answers 400 to any offset, 0 included)',
+    url.pathname === '/v2/trades' && !url.searchParams.has('cursor') && !url.searchParams.has('offset') && url.searchParams.get('taker_only') === 'false',
+    url.toString(),
+  );
+
+  // The walk: follows the cursor, sends the filters again with it, maps each page.
+  const pages: Record<string, { data: Array<{ ts: number }>; pagination: { next_cursor: string | null } }> = {
+    '': { data: [{ ts: 30 }, { ts: 29 }], pagination: { next_cursor: 'A' } },
+    A: { data: [{ ts: 20 }, { ts: 19 }], pagination: { next_cursor: 'B' } },
+    B: { data: [{ ts: 10 }], pagination: { next_cursor: null } },
+  };
+  const asked: URL[] = [];
+  const get = async (u: string) => {
+    const parsed = new URL(u);
+    asked.push(parsed);
+    return pages[parsed.searchParams.get('cursor') ?? ''];
+  };
+  const all = await v2Walk<{ ts: number }, number>(get, 'trades', { user: '0xw' }, { maxPages: 10, map: (r) => r.ts });
+  check('a walk reads every page to the end', all.exhausted && all.rows.join(',') === '30,29,20,19,10', JSON.stringify(all));
+  check('and sends the filters again with each cursor', asked.every((u) => u.searchParams.get('user') === '0xw') && asked[2]?.searchParams.get('cursor') === 'B');
+  asked.length = 0;
+  const cut = await v2Walk<{ ts: number }>(get, 'trades', { user: '0xw' }, { maxPages: 10, stop: (page) => (page.at(-1)?.ts ?? 0) < 30 });
+  check('a walk stops once a page reaches back past the window', !cut.exhausted && cut.rows.length === 2 && asked.length === 1);
+  const capped = await v2Walk<{ ts: number }>(get, 'trades', { user: '0xw' }, { maxPages: 2 });
+  check('and a page cap is reported as not exhausted', !capped.exhausted && capped.rows.length === 4);
+
+  // The bot's fetchers, against a stubbed fetch.
+  const realFetch = globalThis.fetch;
+  const urls: URL[] = [];
+  let reply: (u: URL) => unknown = () => ({ data: [v2Trade], pagination: { next_cursor: 'N' } });
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    urls.push(u);
+    return new Response(JSON.stringify(reply(u)), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const page = await fetchTradesPage('0xw', 100);
+    const first = urls.at(-1)!;
+    check(
+      "the alert poller reads v2 trades with resting fills included (taker_only=false)",
+      first.pathname === '/v2/trades' && first.searchParams.get('taker_only') === 'false' && !first.searchParams.has('offset') && first.searchParams.has('_'),
+      first.toString(),
+    );
+    check('and gets RawTrade rows and the next cursor', page.rows[0]?.asset === '777' && page.next === 'N');
+    await fetchTradesPage('0xw', 100, 'N');
+    check('a cursor page carries the cursor and no cache-buster', urls.at(-1)!.searchParams.get('cursor') === 'N' && !urls.at(-1)!.searchParams.has('_'));
+
+    urls.length = 0;
+    const posRow = { proxy_wallet: '0xw', token_id: '9', condition_id: '0xc', current_size: 3 };
+    reply = (u) => ({ data: [posRow], pagination: { next_cursor: u.searchParams.get('cursor') ? null : 'P2' } });
+    const held = await fetchPositions('0xw', '0xc');
+    check(
+      'positions follow the cursor (v1 silently stopped at 500) and narrow by condition',
+      held.length === 2 && urls.length === 2 && urls[0]!.pathname === '/v2/positions' && urls[0]!.searchParams.get('condition') === '0xc' && !urls[0]!.searchParams.has('market'),
+      urls.map((u) => u.toString()).join(' '),
+    );
+    reply = () => ({ data: [posRow], pagination: { next_cursor: 'again' } });
+    let threw = false;
+    try {
+      await fetchPositions('0xw');
+    } catch {
+      threw = true;
+    }
+    check('a position list past the page cap throws rather than reading as "sold"', threw);
+    reply = () => [{ asset: '9', size: 3 }];
+    threw = false;
+    try {
+      await fetchPositions('0xw');
+    } catch (err) {
+      threw = err instanceof PolymarketApiError;
+    }
+    check('a v1-shaped body throws PolymarketApiError, which the holdings sync skips on', threw);
+    reply = () => ({ data: [{ type: 'REDEEM', condition_id: '0xC', token_id: '9', size: 1, usdc_size: 1, timestamp: 5 }] });
+    const redeems = await fetchRedeems('0xw');
+    check('redeems come from v2 activity, mapped', redeems[0]?.conditionId === '0xC' && urls.at(-1)!.pathname === '/v2/activity' && urls.at(-1)!.searchParams.get('type') === 'REDEEM');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

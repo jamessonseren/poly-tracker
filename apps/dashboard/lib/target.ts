@@ -9,15 +9,15 @@
 const DATA_API = 'https://data-api.polymarket.com';
 const GAMMA_API = 'https://gamma-api.polymarket.com';
 const TIMEOUT_MS = 8_000;
-/** Closed positions read for the win rate, newest first. */
+/** Closed positions read for the win rate, newest first (one v2 page). */
 const WIN_RATE_SAMPLE = 500;
-const PAGE = 50;
 /** A page view re-reads at most this often per wallet (per warm instance). */
 const CACHE_MS = 3 * 60_000;
 
 export interface PeriodPnl {
   pnl: number;
-  vol: number;
+  /** Shares traded, both sides: Data API v2's leaderboard volume is never USD. */
+  volShares: number;
   rank: number | null;
 }
 
@@ -56,14 +56,21 @@ async function getJson<T>(url: string): Promise<T | null> {
   }
 }
 
-async function period(address: string, timePeriod: 'DAY' | 'WEEK' | 'MONTH' | 'ALL'): Promise<PeriodPnl | null> {
-  const rows = await getJson<Array<{ pnl: number; vol: number; rank: string; userName?: string }>>(
-    `${DATA_API}/v1/leaderboard?timePeriod=${timePeriod}&orderBy=PNL&limit=1&user=${address}`,
+/**
+ * Data API v2 (v1 was retired on 2026-11-02 and answers 410 Gone): every body
+ * is `{ data, pagination? }` with snake_case rows, and a miss is `data: null`.
+ */
+type V2<T> = { data?: T | null };
+const v2List = <T,>(body: V2<T[]> | null): T[] | null => (body ? (Array.isArray(body.data) ? body.data : []) : null);
+
+async function period(address: string, timePeriod: 'day' | 'week' | 'month' | 'all'): Promise<PeriodPnl | null> {
+  const body = await getJson<V2<{ pnl: number; volume: number; rank_pnl: number }>>(
+    `${DATA_API}/v2/leaderboard?time_period=${timePeriod}&sort_by=PNL&user=${address}`,
   );
-  const r = rows?.[0];
+  const r = body?.data;
   if (!r) return null;
-  const rank = Number(r.rank);
-  return { pnl: Number(r.pnl) || 0, vol: Number(r.vol) || 0, rank: Number.isFinite(rank) && rank > 0 ? rank : null };
+  const rank = Number(r.rank_pnl);
+  return { pnl: n(r.pnl), volShares: n(r.volume), rank: Number.isFinite(rank) && rank > 0 ? rank : null };
 }
 
 interface PnlPoint {
@@ -149,15 +156,19 @@ function summarize(points: PnlPoint[]): Pick<TargetStats, 'last30' | 'daily' | '
  */
 async function rewardPayouts(address: string): Promise<TargetStats['rewards']> {
   const [rewards, rebates] = await Promise.all(
-    ['REWARD', 'MAKER_REBATE'].map((type) =>
-      getJson<Array<{ timestamp: number; usdcSize: number }>>(`${DATA_API}/activity?user=${address}&type=${type}&limit=500`),
+    ['REWARD', 'MAKER_REBATE'].map(async (type) =>
+      v2List(
+        await getJson<V2<Array<{ timestamp: number; usdc_size: number }>>>(
+          `${DATA_API}/v2/activity?user=${address}&type=${type}&limit=500`,
+        ),
+      ),
     ),
   );
   if (rewards === null && rebates === null) return null;
   const since = Date.now() - 30 * 86_400_000;
   const todayStart = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
-  const sum = (rows: Array<{ timestamp: number; usdcSize: number }> | null, from: number) =>
-    (rows ?? []).filter((r) => r.timestamp * 1000 >= from).reduce((a, r) => a + n(r.usdcSize), 0);
+  const sum = (rows: Array<{ timestamp: number; usdc_size: number }> | null, from: number) =>
+    (rows ?? []).filter((r) => r.timestamp * 1000 >= from).reduce((a, r) => a + n(r.usdc_size), 0);
   return { last30: sum(rewards, since), today: sum(rewards, todayStart), rebates30: sum(rebates, since) };
 }
 
@@ -189,34 +200,45 @@ async function cashBalance(address: string): Promise<number | null> {
   return balances.reduce<number>((a, b) => a + (b ?? 0), 0);
 }
 
+/**
+ * The last closed positions (v2's `status=CLOSED`, which replaced
+ * `/closed-positions`), plus the settled losers the wallet still holds.
+ *
+ * A loser pays nothing to redeem, so most are never redeemed and never show as
+ * closed: wallet 9c56 read 46W / 0L on closed positions alone, with 22 losing
+ * positions sitting unredeemed. `REDEEMABLE_LOST` serves exactly those; the
+ * ones older than the closed sample are left out so both cover the same span.
+ */
 async function winRate(address: string): Promise<TargetStats['winRate']> {
-  const pages = await Promise.all(
-    Array.from({ length: WIN_RATE_SAMPLE / PAGE }, (_, i) =>
-      getJson<Array<{ realizedPnl: number }>>(
-        `${DATA_API}/closed-positions?user=${address}&limit=${PAGE}&offset=${i * PAGE}&sortBy=TIMESTAMP&sortDirection=DESC`,
-      ),
-    ),
-  );
-  if (pages.every((p) => p === null)) return null;
+  type Row = { realized_pnl: number; last_event_at: number };
+  const [closed, heldLost] = await Promise.all([
+    getJson<V2<Row[]>>(
+      `${DATA_API}/v2/positions?user=${address}&status=CLOSED&sort_by=TIMESTAMP&sort_direction=DESC&limit=${WIN_RATE_SAMPLE}`,
+    ).then(v2List),
+    getJson<V2<Row[]>>(
+      `${DATA_API}/v2/positions?user=${address}&status=REDEEMABLE_LOST&sort_by=TIMESTAMP&sort_direction=DESC&limit=${WIN_RATE_SAMPLE}`,
+    ).then(v2List),
+  ]);
+  if (closed === null) return null;
+  // A full page is a sample, not the whole record: start where it starts.
+  const from = closed.length >= WIN_RATE_SAMPLE ? Math.min(...closed.map((r) => n(r.last_event_at))) : 0;
   let wins = 0;
-  let losses = 0;
-  for (const p of pages) {
-    for (const r of p ?? []) {
-      if (r.realizedPnl > 0) wins++;
-      else if (r.realizedPnl < 0) losses++;
-    }
+  let losses = (heldLost ?? []).filter((r) => n(r.last_event_at) >= from).length;
+  for (const r of closed) {
+    if (r.realized_pnl > 0) wins++;
+    else if (r.realized_pnl < 0) losses++;
   }
   return { wins, losses, sample: wins + losses };
 }
 
 async function load(address: string): Promise<TargetStats> {
   const [day, week, month, all, value, activity, profile, points, win, cash, rewards] = await Promise.all([
-    period(address, 'DAY'),
-    period(address, 'WEEK'),
-    period(address, 'MONTH'),
-    period(address, 'ALL'),
-    getJson<Array<{ value: number }>>(`${DATA_API}/value?user=${address}`),
-    getJson<Array<{ timestamp: number }>>(`${DATA_API}/activity?user=${address}&limit=1`),
+    period(address, 'day'),
+    period(address, 'week'),
+    period(address, 'month'),
+    period(address, 'all'),
+    getJson<V2<{ value: number }>>(`${DATA_API}/v2/value?user=${address}`),
+    getJson<V2<Array<{ timestamp: number }>>>(`${DATA_API}/v2/activity?user=${address}&limit=1`).then(v2List),
     getJson<{ name?: string; pseudonym?: string; createdAt?: string; takerTierName?: string }>(
       `${GAMMA_API}/public-profile?address=${address}`,
     ),
@@ -225,7 +247,7 @@ async function load(address: string): Promise<TargetStats> {
     cashBalance(address),
     rewardPayouts(address),
   ]);
-  const positionsValue = value?.[0] ? n(value[0].value) : null;
+  const positionsValue = value?.data ? n(value.data.value) : null;
   return {
     address,
     name: profile?.name || profile?.pseudonym || null,

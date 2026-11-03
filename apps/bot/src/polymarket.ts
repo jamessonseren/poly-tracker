@@ -1,9 +1,9 @@
 import { logger } from './logger.js';
 import type { GammaEvent, GammaMarket, RawPosition, RawTrade } from './types.js';
+import { fromV2Activity, fromV2Position, fromV2Trade, v2Rows, v2Url, type V2Activity, type V2Position, type V2Trade } from './dataapi.js';
 
 const log = logger('polymarket');
 
-const DATA_API = 'https://data-api.polymarket.com';
 const GAMMA_API = 'https://gamma-api.polymarket.com';
 
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -109,44 +109,67 @@ function cacheBucket(): string {
 
 const CACHE_BUCKET_MS = 5_000;
 
-/**
- * Recent trades for one proxy wallet, newest first.
- *
- * `takerOnly=false` is essential: the endpoint otherwise reports only fills
- * where the wallet crossed the spread, hiding every resting limit order that
- * got hit - which is how large accounts usually build a position.
- */
-export async function fetchTrades(wallet: string, limit: number, offset = 0): Promise<RawTrade[]> {
-  const params = new URLSearchParams({
-    user: wallet,
-    limit: String(limit),
-    offset: String(offset),
-    takerOnly: 'false',
-    _: cacheBucket(),
-  });
-  const rows = await getJson<RawTrade[]>(`${DATA_API}/trades?${params.toString()}`);
-  if (!Array.isArray(rows)) {
-    throw new PolymarketApiError(`trades response for ${wallet} was not an array`);
+/** A v2 envelope's rows, or the PolymarketApiError the callers already catch. */
+function rowsOf<T>(body: unknown, what: string): { rows: T[]; next: string | null } {
+  try {
+    return v2Rows<T>(body, what);
+  } catch (err) {
+    throw new PolymarketApiError(err instanceof Error ? err.message : String(err));
   }
-  return rows;
 }
 
 /**
- * Open positions for a wallet, optionally narrowed to one market.
+ * One page of a proxy wallet's trades, newest first, and the cursor to the
+ * page behind it (null at the end of its history).
+ *
+ * `taker_only=false` is essential: the endpoint otherwise reports only fills
+ * where the wallet crossed the spread, hiding every resting limit order that
+ * got hit - which is how large accounts usually build a position. Only the
+ * first page needs the cache-buster; a cursor page is its own URL.
+ */
+export async function fetchTradesPage(
+  wallet: string,
+  limit: number,
+  cursor?: string,
+): Promise<{ rows: RawTrade[]; next: string | null }> {
+  const body = await getJson<unknown>(
+    v2Url('trades', { user: wallet, limit, taker_only: false, cursor, _: cursor ? undefined : cacheBucket() }),
+  );
+  const { rows, next } = rowsOf<V2Trade>(body, `trades for ${wallet}`);
+  return { rows: rows.map(fromV2Trade), next };
+}
+
+/** Recent trades for one proxy wallet, newest first (the first page). */
+export async function fetchTrades(wallet: string, limit: number): Promise<RawTrade[]> {
+  return (await fetchTradesPage(wallet, limit)).rows;
+}
+
+/** Pages read for one wallet's positions: 10,000 open positions is no wallet we follow. */
+const POSITION_PAGES = 10;
+
+/**
+ * Open positions for a wallet (settled-but-unredeemed ones included, as v1
+ * returned them), optionally narrowed to one market.
  *
  * Passing `conditionId` turns this into a single-row lookup, which is how the
  * sell path asks "what is left of this position?" without pulling the wallet's
- * entire book.
+ * entire book. v1 read one page of 500 and silently dropped the rest; this
+ * follows the cursor. `filter_amount` matches `HOLDINGS_DUST` rather than v2's
+ * 0.1-share default floor, so a small remainder still reads as held.
  */
 export async function fetchPositions(wallet: string, conditionId?: string): Promise<RawPosition[]> {
-  const params = new URLSearchParams({ user: wallet, limit: '500' });
-  if (conditionId) params.set('market', conditionId);
-
-  const rows = await getJson<RawPosition[]>(`${DATA_API}/positions?${params.toString()}`);
-  if (!Array.isArray(rows)) {
-    throw new PolymarketApiError(`positions response for ${wallet} was not an array`);
+  const params = { user: wallet, condition: conditionId, limit: 1000, filter_amount: 0.01 };
+  const out: RawPosition[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < POSITION_PAGES; page++) {
+    const body: unknown = await getJson<unknown>(v2Url('positions', cursor ? { ...params, cursor } : params));
+    const { rows, next }: { rows: V2Position[]; next: string | null } = rowsOf<V2Position>(body, `positions for ${wallet}`);
+    out.push(...rows.map(fromV2Position));
+    if (!next || rows.length === 0) return out;
+    cursor = next;
   }
-  return rows;
+  // A partial list would read as "sold" for every position past it.
+  throw new PolymarketApiError(`positions for ${wallet} run past ${POSITION_PAGES} pages`);
 }
 
 /** One REDEEM from a wallet's activity feed: a settled position paid out (or zeroed). */
@@ -159,14 +182,10 @@ export interface RawRedeem {
   timestamp: number;
 }
 
-/** A wallet's most recent redemptions, newest first. */
+/** A wallet's most recent redemptions (automatic ones included), newest first. */
 export async function fetchRedeems(wallet: string, limit = 100): Promise<RawRedeem[]> {
-  const params = new URLSearchParams({ user: wallet, type: 'REDEEM', limit: String(limit) });
-  const rows = await getJson<RawRedeem[]>(`${DATA_API}/activity?${params.toString()}`);
-  if (!Array.isArray(rows)) {
-    throw new PolymarketApiError(`activity response for ${wallet} was not an array`);
-  }
-  return rows;
+  const body = await getJson<unknown>(v2Url('activity', { user: wallet, type: 'REDEEM', limit }));
+  return rowsOf<V2Activity>(body, `activity for ${wallet}`).rows.map(fromV2Activity);
 }
 
 /**

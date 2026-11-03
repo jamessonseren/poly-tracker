@@ -46,6 +46,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
 import { loadClassifier } from './market-class.js';
+import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 
 configureTimezone(DEFAULT_TIMEZONE, 'JST');
 
@@ -108,6 +109,12 @@ const DUMP_ENTRIES = argv.includes('--dump-entries');
 const COPY_SLIP = argv.includes('--copy-slip');
 const LATENCY_S = Number(flag('latency') ?? 2);
 const SLIP_WINDOW_S = Number(flag('slip-window') ?? 60);
+/**
+ * Pages of 1,000 taker trades read back per market to reach an entry. A Worlds
+ * BO3 series market was 3 pages (2,489 trades) for its whole life; 100 covers
+ * the busiest markets, and an entry past it is left unmeasured.
+ */
+const SLIP_MARKET_PAGES = 100;
 /** MAX_SLIPPAGE_CENTS values swept when --copy-slip is on. */
 /** Float margin, as the copier: (0.78 - 0.77) * 100 > 1, so a 1-tick slip failed a 1c cap. */
 const SLIP_EPS = 1e-6;
@@ -126,7 +133,6 @@ const MIN_ENTRIES_PER_MONTH = 30;
 
 // ── http ──────────────────────────────────────────────────────────────────
 
-const DATA_API = 'https://data-api.polymarket.com';
 const GAMMA_API = 'https://gamma-api.polymarket.com';
 const CLOB_API = 'https://clob.polymarket.com';
 
@@ -215,6 +221,23 @@ interface RawTrade {
   transactionHash: string;
 }
 
+function slimTrade(r: V2Trade): RawTrade {
+  const t = fromV2Trade(r);
+  return {
+    side: t.side,
+    asset: t.asset,
+    conditionId: t.conditionId,
+    size: t.size,
+    price: t.price,
+    timestamp: t.timestamp,
+    title: t.title,
+    slug: t.slug,
+    eventSlug: t.eventSlug,
+    outcome: t.outcome,
+    transactionHash: t.transactionHash,
+  };
+}
+
 interface Fill {
   wallet: string;
   tokenId: string;
@@ -278,41 +301,18 @@ interface Entry {
 
 // ── history ───────────────────────────────────────────────────────────────
 
-const PAGE = 500;
-/** Hard stop, so a pathological wallet cannot spin forever. */
-const MAX_PAGES = 400;
-
-async function fetchPage(
-  wallet: string,
-  offset: number,
-  takerOnly: boolean,
-  endSec?: number,
-): Promise<RawTrade[]> {
-  const params = new URLSearchParams({
-    user: wallet,
-    limit: String(PAGE),
-    offset: String(offset),
-    takerOnly: String(takerOnly),
-  });
-  if (endSec !== undefined) params.set('end', String(endSec));
-  const rows = await getJson<RawTrade[]>(`${DATA_API}/trades?${params}`);
-  return Array.isArray(rows) ? rows : [];
-}
+const PAGE = 1000;
+/** Hard stop, so a pathological wallet cannot spin forever (200k trades). */
+const MAX_PAGES = 200;
 
 /**
  * Every trade back to `sinceSec`, newest first.
  *
- * Offset paging alone cannot do this. The data API refuses `offset` past 10,000
- * ("max historical trades offset exceeded"), and the wallets worth analysing
- * are exactly the ones that blow through it - one of these hit the ceiling
- * after FIVE DAYS, which would have had the entries-per-month figure
- * extrapolated from a single busy week.
- *
- * So paging walks backwards in time instead: page by offset until the cap, then
- * restart at offset 0 with `end` set to the oldest timestamp seen. The cursor
- * strictly decreases, so the window always advances and the ceiling never
- * binds. Rows are deduplicated because an `end` boundary is inclusive and
- * several fills routinely share one second.
+ * v1 refused `offset` past 10,000 and this re-anchored on `end` to get past
+ * it - one wallet hit the ceiling after FIVE DAYS, which would have had the
+ * entries-per-month figure extrapolated from a single busy week. v2's cursor
+ * has no ceiling and `start` bounds the window server-side, so the walk simply
+ * runs to the end. Rows are still deduplicated, as before.
  */
 async function fetchHistory(
   wallet: string,
@@ -323,37 +323,20 @@ async function fetchHistory(
   const hit = cacheRead<{ trades: RawTrade[]; truncated: boolean }>(key);
   if (hit) return hit;
 
+  const walk = await v2Walk<V2Trade, RawTrade>(
+    (url) => getJson(url),
+    'trades',
+    { user: wallet, limit: PAGE, taker_only: takerOnly, start: sinceSec },
+    { maxPages: MAX_PAGES, stop: (page) => (page[page.length - 1]?.timestamp ?? 0) < sinceSec, map: slimTrade },
+  );
   const byKey = new Map<string, RawTrade>();
-  let cursor: number | undefined;
-  let offset = 0;
-  let truncated = true;
   let oldest = Number.POSITIVE_INFINITY;
-
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const rows = await fetchPage(wallet, offset, takerOnly, cursor);
-    for (const r of rows) {
-      byKey.set(`${r.transactionHash}|${r.asset}|${r.size}|${r.price}|${r.timestamp}`, r);
-      oldest = Math.min(oldest, r.timestamp);
-    }
-
-    // Ran out of history entirely - this is the wallet's whole life.
-    if (rows.length < PAGE) {
-      truncated = false;
-      break;
-    }
-    if (oldest < sinceSec) {
-      truncated = false;
-      break;
-    }
-
-    offset += PAGE;
-    // Approaching the offset ceiling: re-anchor the window on the oldest row
-    // seen and start counting again.
-    if (offset >= 10_000 - PAGE) {
-      cursor = oldest;
-      offset = 0;
-    }
+  for (const r of walk.rows) {
+    byKey.set(`${r.transactionHash}|${r.asset}|${r.size}|${r.price}|${r.timestamp}`, r);
+    oldest = Math.min(oldest, r.timestamp);
   }
+  // Not truncated if it reached the window's start, or the wallet's whole life.
+  const truncated = !walk.exhausted && oldest >= sinceSec;
 
   const out = {
     trades: [...byKey.values()].filter((t) => t.timestamp >= sinceSec).sort((a, b) => b.timestamp - a.timestamp),
@@ -963,32 +946,53 @@ interface MarketTrade {
  */
 async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): Promise<void> {
   const immediate = entries.filter((e) => !e.deferAt && e.copySlip === undefined);
-  await pool(immediate, 8, async (e) => {
+  const windows = new Map<Entry, MarketTrade[]>();
+  const need = new Map<string, Array<{ e: Entry; ts: number; key: string }>>();
+  for (const e of immediate) {
     const ts = Math.floor(e.at / 1000);
     const key = `cslip-${e.conditionId}-${ts}-${LATENCY_S}-${SLIP_WINDOW_S}`;
-    let trades = cacheRead<MarketTrade[]>(key);
-    if (!trades) {
-      try {
-        const qs = new URLSearchParams({
-          market: e.conditionId,
-          takerOnly: 'true',
-          limit: '200',
-          start: String(ts),
-          end: String(ts + LATENCY_S + SLIP_WINDOW_S),
-        });
-        const rows = await getJson<MarketTrade[]>(`${DATA_API}/trades?${qs}`);
-        trades = (Array.isArray(rows) ? rows : []).map((r) => ({
-          asset: r.asset,
-          side: r.side,
-          price: Number(r.price),
-          timestamp: r.timestamp,
-        }));
-        cacheWrite(key, trades);
-      } catch {
-        e.copySlip = null;
-        return;
-      }
+    const hit = cacheRead<MarketTrade[]>(key);
+    if (hit) windows.set(e, hit);
+    else need.set(e.conditionId, [...(need.get(e.conditionId) ?? []), { e, ts, key }]);
+  }
+
+  // One walk per market, back to its earliest uncached entry: v2 ignores
+  // `start`/`end` on a market-anchored read, so a window can only be cut from
+  // the market's trades newest-first. Each entry's window is then cached under
+  // the key the v1 per-entry query used, so caches from before carry over.
+  await pool([...need.entries()], 4, async ([conditionId, wanted]) => {
+    const earliest = Math.min(...wanted.map((w) => w.ts));
+    let trades: MarketTrade[];
+    try {
+      const walk = await v2Walk<V2Trade, MarketTrade>(
+        (url) => getJson(url),
+        'trades',
+        { condition: conditionId, taker_only: true, limit: 1000 },
+        {
+          maxPages: SLIP_MARKET_PAGES,
+          stop: (page) => (page[page.length - 1]?.timestamp ?? 0) < earliest,
+          map: (r) => ({ asset: r.token_id, side: r.side, price: Number(r.price), timestamp: r.timestamp }),
+        },
+      );
+      const oldest = walk.rows[walk.rows.length - 1]?.timestamp ?? Number.POSITIVE_INFINITY;
+      // Ran out of pages before reaching the entry: unmeasured, not "no trades".
+      if (!walk.exhausted && oldest >= earliest) throw new Error('market history past the page cap');
+      trades = walk.rows;
+    } catch {
+      for (const w of wanted) w.e.copySlip = null;
+      return;
     }
+    for (const w of wanted) {
+      const window = trades.filter((t) => t.timestamp >= w.ts && t.timestamp <= w.ts + LATENCY_S + SLIP_WINDOW_S);
+      cacheWrite(w.key, window);
+      windows.set(w.e, window);
+    }
+  });
+
+  for (const e of immediate) {
+    const trades = windows.get(e);
+    if (!trades) continue;
+    const ts = Math.floor(e.at / 1000);
     const opposite = Object.keys(markets.get(e.conditionId)?.settle ?? {}).find((t) => t !== e.tokenId);
     const ask = trades
       .filter((t) => t.timestamp >= ts + LATENCY_S)
@@ -1002,7 +1006,7 @@ async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): 
       )
       .find((p): p is number => p !== null && p > 0 && p < 1);
     e.copySlip = ask === undefined ? null : (ask - e.signalPrice) * 100;
-  });
+  }
 }
 
 interface CapRow {

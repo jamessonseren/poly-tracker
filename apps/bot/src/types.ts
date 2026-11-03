@@ -3,7 +3,8 @@
 export type Side = 'BUY' | 'SELL';
 
 /**
- * One row from `GET https://data-api.polymarket.com/trades?user=<proxyWallet>`.
+ * One trade, in the v1 `/trades?user=<proxyWallet>` shape (`fromV2Trade` maps
+ * the v2 row onto it; `dataapi.ts`).
  *
  * A single user order almost always produces MANY of these - the matching
  * engine fills against each resting order separately, so one "position open"
@@ -140,7 +141,10 @@ export interface MarketPeer {
   ts: number;
 }
 
-/** One row from `GET https://data-api.polymarket.com/positions?user=…`. */
+/**
+ * One position, in the v1 `/positions` shape (`fromV2Position` maps the v2
+ * row onto it; `dataapi.ts`).
+ */
 export interface RawPosition {
   proxyWallet: string;
   asset: string;
@@ -164,6 +168,10 @@ export interface RawPosition {
   eventSlug: string;
   outcome: string;
   outcomeIndex: number;
+  /** v2 only: market end date, `YYYY-MM-DD` (`1970-01-01` when Gamma has none). */
+  endDate?: string;
+  /** v2 only: the position's last economics event, unix seconds. */
+  lastEventAt?: number;
 }
 
 /** One recorded order by a wallet on one outcome. */

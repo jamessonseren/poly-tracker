@@ -25,7 +25,7 @@
 import { ConfigError, inScope, loadConfig } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { cents, shortAddress, walletLabel } from '../format.js';
-import { PolymarketApiError, fetchResolution, fetchTrades } from '../polymarket.js';
+import { fetchResolution, fetchTradesPage } from '../polymarket.js';
 import { Store } from '../store.js';
 import type { RawTrade } from '../types.js';
 
@@ -37,10 +37,10 @@ const COUNTS = [2, 3, 4];
 const MAX_RESOLVE = 2000;
 
 /**
- * The data API refuses `offset` past this, so a wallet trading more than this
- * inside the lookback simply cannot be read all the way back.
+ * Pages of 1,000 trades read per wallet. A wallet trading more than this inside
+ * the lookback is reported truncated rather than read forever.
  */
-const MAX_HISTORY_OFFSET = 10_000;
+const MAX_HISTORY_PAGES = 100;
 
 interface Fill {
   wallet: string;
@@ -109,43 +109,23 @@ const GENERIC = new Set(['yes', 'no', 'over', 'under', 'draw', 'other', 'tie']);
 /**
  * Every trade for a wallet back to `since`, newest first.
  *
- * The data API caps a page well below the history we need, so this pages
- * through until it runs past the cutoff or the wallet runs out of trades.
+ * Follows the v2 cursor until a page reaches past the cutoff or the wallet
+ * runs out of trades. `truncated` means the page cap bound first: v2 has no
+ * offset ceiling.
  */
 async function fetchHistory(wallet: string, sinceSec: number): Promise<{ trades: RawTrade[]; truncated: boolean }> {
   const all: RawTrade[] = [];
-  let pageSize = 500;
-  let offset = 0;
-  let truncated = false;
+  let cursor: string | undefined;
+  let truncated = true;
 
-  for (let page = 0; page < 100; page++) {
-    if (offset >= MAX_HISTORY_OFFSET) {
-      truncated = true;
+  for (let page = 0; page < MAX_HISTORY_PAGES; page++) {
+    const { rows, next } = await fetchTradesPage(wallet, 1000, cursor);
+    all.push(...rows);
+    if (!next || rows.length === 0 || (rows[rows.length - 1]?.timestamp ?? 0) < sinceSec) {
+      truncated = false;
       break;
     }
-    let rows: RawTrade[];
-    try {
-      rows = await fetchTrades(wallet, Math.min(pageSize, MAX_HISTORY_OFFSET - offset), offset);
-    } catch (err) {
-      // Some deployments cap `limit`; drop to the conservative page size once
-      // and carry on rather than losing the whole wallet.
-      if (pageSize > 100 && err instanceof PolymarketApiError) {
-        pageSize = 100;
-        continue;
-      }
-      // A wallet busy enough to hit the offset ceiling still gives us its most
-      // recent history - a shorter window is worth far more than dropping it.
-      if (err instanceof PolymarketApiError && err.status === 400) {
-        truncated = true;
-        break;
-      }
-      throw err;
-    }
-
-    all.push(...rows);
-    if (rows.length < pageSize) break;
-    if ((rows[rows.length - 1]?.timestamp ?? 0) < sinceSec) break;
-    offset += rows.length;
+    cursor = next;
   }
 
   return { trades: all.filter((t) => t.timestamp >= sinceSec), truncated };
@@ -330,7 +310,7 @@ async function main(): Promise<void> {
     const span = oldest ? ((Date.now() / 1000 - oldest) / 86_400).toFixed(0) : '0';
     console.log(
       `${trades.length} trades / ${buys.length} buys / ${priced} under cap / ${esports} esports · ${span}d span` +
-        (history.truncated ? '  ⚠️ TRUNCATED at the API offset ceiling — this wallet covers less time than the rest' : ''),
+        (history.truncated ? '  ⚠️ TRUNCATED at the page cap — this wallet covers less time than the rest' : ''),
     );
   }
 

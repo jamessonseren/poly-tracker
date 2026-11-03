@@ -6,7 +6,7 @@ import { type PositionContext, type StartupState, renderAlert, renderProvisional
 import { logger } from './logger.js';
 import { findConsensus } from './overlap.js';
 import { type CopySignal, OnChainWatcher } from './copy/onchain.js';
-import { fetchMarketByTokenId, fetchTrades } from './polymarket.js';
+import { fetchMarketByTokenId, fetchTrades, fetchTradesPage } from './polymarket.js';
 import { PositionTracker } from './positions.js';
 import type { Store } from './store.js';
 import type { TelegramNotifier } from './telegram.js';
@@ -383,8 +383,9 @@ export class Tracker {
     const fresh: RawTrade[] = [];
     const label = walletLabel(wallet, this.cfg);
 
+    let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES_PER_POLL; page++) {
-      const rows = await fetchTrades(wallet, this.cfg.tradesPageLimit, page * this.cfg.tradesPageLimit);
+      const { rows, next } = await fetchTradesPage(wallet, this.cfg.tradesPageLimit, cursor);
       if (rows.length === 0) break;
 
       let newOnPage = 0;
@@ -415,7 +416,8 @@ export class Tracker {
       // Rows only get older further back, so there is nothing left worth reading.
       if (reachedCutoff) break;
       // Any known trade on this page means we have caught up with history.
-      if (newOnPage < rows.length || rows.length < this.cfg.tradesPageLimit) break;
+      if (newOnPage < rows.length || !next) break;
+      cursor = next;
       log.debug(`${label}: page ${page + 1} was entirely new, paging further back`);
     }
 

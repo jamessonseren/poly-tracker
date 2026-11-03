@@ -20,6 +20,7 @@ import Database from 'better-sqlite3';
 import { resolve } from 'node:path';
 import { loadConfig } from '../config.js';
 import { RESYNC_CURSOR_KEY } from '../dashboard.js';
+import { fromV2Activity, v2Walk, type V2Activity } from '../dataapi.js';
 
 const argv = process.argv.slice(2);
 const APPLY = argv.includes('--apply');
@@ -49,15 +50,17 @@ interface Row {
 }
 
 async function fetchActivity(user: string): Promise<Activity[]> {
-  const out: Activity[] = [];
-  for (let offset = 0; offset < 10_000; offset += 500) {
-    const res = await fetch(`https://data-api.polymarket.com/activity?user=${user}&type=TRADE&limit=500&offset=${offset}`);
-    if (!res.ok) throw new Error(`activity ${res.status}`);
-    const page = (await res.json()) as Activity[];
-    out.push(...page);
-    if (page.length < 500) break;
-  }
-  return out;
+  const walk = await v2Walk<V2Activity, Activity>(
+    async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`activity ${res.status}`);
+      return res.json();
+    },
+    'activity',
+    { user, type: 'TRADE', limit: 1000, start: 1 },
+    { maxPages: 100, map: fromV2Activity },
+  );
+  return walk.rows;
 }
 
 /** Shift the first signed dollar amount in a detail ("+$1.56") by delta. */

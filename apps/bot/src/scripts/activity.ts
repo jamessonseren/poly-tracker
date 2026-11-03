@@ -14,6 +14,7 @@
 import { loadConfig } from '../config.js';
 import { walletLabel } from '../format.js';
 import { formatDay } from '../time.js';
+import { v2Walk, type V2Trade } from '../dataapi.js';
 
 const argv = process.argv.slice(2);
 const DAYS = Number(argv.find((a) => a.startsWith('--days='))?.slice(7) ?? 21);
@@ -29,37 +30,31 @@ interface Trade {
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-async function getJson(url: string): Promise<Trade[]> {
+async function getJson(url: string): Promise<unknown> {
   for (let i = 0; i < 4; i++) {
     try {
       const res = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(30_000) });
-      if (res.ok) {
-        const rows = (await res.json()) as Trade[];
-        return Array.isArray(rows) ? rows : [];
-      }
+      if (res.ok) return await res.json();
     } catch {
       // fall through to the backoff
     }
     await sleep(400 * 2 ** i);
   }
-  return [];
+  throw new Error(`GET ${url.slice(0, 120)} failed`);
 }
 
-/** Every trade back to `sinceSec`, paging on the `end` cursor. */
+/** Every trade back to `sinceSec`, on the v2 cursor (an unreadable wallet reads as none). */
 async function history(wallet: string, sinceSec: number): Promise<Trade[]> {
-  const out: Trade[] = [];
-  let cursor: number | undefined;
-  for (let page = 0; page < 60; page++) {
-    const q = new URLSearchParams({ user: wallet, limit: '500', takerOnly: 'false' });
-    if (cursor !== undefined) q.set('end', String(cursor));
-    const rows = await getJson(`https://data-api.polymarket.com/trades?${q}`);
-    if (rows.length === 0) break;
-    out.push(...rows);
-    const oldest = Math.min(...rows.map((r) => r.timestamp));
-    if (oldest < sinceSec || rows.length < 500) break;
-    cursor = oldest;
-  }
-  return out.filter((t) => t.timestamp >= sinceSec);
+  const walk = await v2Walk<V2Trade, Trade>(
+    getJson,
+    'trades',
+    { user: wallet, limit: 1000, taker_only: false, start: sinceSec },
+    {
+      maxPages: 60,
+      map: (r) => ({ timestamp: r.timestamp, side: r.side, size: r.size, price: r.price, title: r.title ?? '', eventSlug: r.event_slug ?? '' }),
+    },
+  ).catch(() => ({ rows: [] as Trade[] }));
+  return walk.rows.filter((t) => t.timestamp >= sinceSec);
 }
 
 /** Log-ish scale: one wallet does 1,000 trades a day and another does 5. */

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { count } from '@/lib/apis';
 import { ago, compactUsd, shortAddress, tone } from '@/lib/format';
 import { futureNewsUrl, getTargetStats, type PeriodPnl, type TargetStats } from '@/lib/target';
 import { CopyAddress } from './copy-address';
@@ -130,7 +131,7 @@ function TargetCard({
             k="Total PnL"
             v={all ? compactUsd(all.pnl, true) : '—'}
             t={all ? tone(all.pnl) : 'flat'}
-            sub={all ? `${ofVolume(all)} of ${compactUsd(all.vol)} volume` : undefined}
+            sub={all ? volumeText(all) : undefined}
           />
           <Stat
             k="30D realized PnL"
@@ -141,7 +142,7 @@ function TargetCard({
           <Stat
             k="Win rate"
             v={s?.winRate && s.winRate.sample > 0 ? `${Math.round((100 * s.winRate.wins) / s.winRate.sample)}%` : '—'}
-            sub={s?.winRate ? `${s.winRate.wins}W / ${s.winRate.losses}L · last ${s.winRate.sample} closed` : undefined}
+            sub={s?.winRate ? `${s.winRate.wins}W / ${s.winRate.losses}L · last ${s.winRate.sample} settled` : undefined}
           />
           <Stat
             k="30D rewards"
@@ -162,7 +163,7 @@ function TargetCard({
             <div key={label} className="target-period">
               <div className="k">{label} PnL</div>
               <div className={`v ${p ? tone(p.pnl) : ''}`}>{p ? compactUsd(p.pnl, true) : '—'}</div>
-              <div className="s">{p ? `${ofVolume(p)} · vol ${compactUsd(p.vol)}` : 'no data'}</div>
+              <div className="s">{p ? volumeText(p) : 'no data'}</div>
             </div>
           ))}
         </div>
@@ -187,7 +188,12 @@ function Stat({ k, v, sub, t = 'flat' }: { k: string; v: string; sub?: string; t
 }
 
 const pctText = (r: number): string => `${r >= 0 ? '+' : '−'}${Math.abs(r * 100).toFixed(2)}%`;
-const ofVolume = (p: PeriodPnl): string => (p.vol > 0 ? pctText(p.pnl / p.vol) : '—');
+/**
+ * Rank and shares traded. Since Data API v2 the leaderboard reports volume in
+ * shares, never USD, so P&L is no longer shown as a share of it.
+ */
+const volumeText = (p: PeriodPnl): string =>
+  `${p.rank ? `#${p.rank.toLocaleString('en-US')} · ` : ''}${count(p.volShares)} sh traded`;
 
 /** One month of daily realised P&L net of fees, Sunday first, in UTC like the source. */
 function Calendar({
