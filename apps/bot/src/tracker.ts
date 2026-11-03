@@ -157,11 +157,16 @@ export class Tracker {
     private readonly notifier: TelegramNotifier,
   ) {
     this.aggregator = new FillAggregator(cfg.aggregationWindowMs);
-    this.chain = new OnChainWatcher(cfg.polygonRpcUrl, cfg.targetWallets, (signal) => {
-      this.chainQueue = this.chainQueue
-        .then(() => this.onChainFill(signal))
-        .catch((err) => log.error('chain fill failed', err));
-    });
+    this.chain = new OnChainWatcher(
+      cfg.polygonRpcUrl,
+      cfg.targetWallets,
+      (signal) => {
+        this.chainQueue = this.chainQueue
+          .then(() => this.onChainFill(signal))
+          .catch((err) => log.error('chain fill failed', err));
+      },
+      'alerts',
+    );
     this.classifier = new MarketClassifier(cfg, store);
     this.bootMuted = new Set(cfg.alertMutedWallets.map((w) => w.toLowerCase()));
   }

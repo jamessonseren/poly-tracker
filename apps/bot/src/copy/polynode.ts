@@ -1,3 +1,4 @@
+import { apiMeter } from '../apiusage.js';
 import { logger } from '../logger.js';
 import { EXCHANGE_TAKERS, type CopySignal } from './onchain.js';
 
@@ -283,6 +284,8 @@ export class PolynodeWatcher {
 
   stop(): void {
     this.stopped = true;
+    apiMeter.setConnected('polynode', false);
+    apiMeter.setWallets('polynode', 'live', 0);
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.dropSocket();
@@ -310,6 +313,7 @@ export class PolynodeWatcher {
       this.connectTimer = null;
       if (this.ws !== ws || ws.readyState === SOCKET_OPEN) return;
       log.warn(`polynode not open after ${this.connectTimeoutMs / 1000}s - abandoning the attempt and retrying (chain feed still copying)`);
+      apiMeter.call('polynode', 'connect', { ok: false, err: { name: 'TimeoutError' } });
       this.dropSocket();
       this.scheduleReconnect(true);
     }, this.connectTimeoutMs);
@@ -320,6 +324,9 @@ export class PolynodeWatcher {
       this.connectTimer = null;
       this.attempt = 0;
       this.connectedAt = Date.now();
+      apiMeter.call('polynode', 'connect', { ok: true, ms: this.connectedAt - this.lastAttemptAt });
+      apiMeter.setConnected('polynode', true);
+      apiMeter.setWallets('polynode', 'live', this.walletSet.size);
       // snapshot_count 0: a reconnect must not replay fills as if they were new.
       ws.send(
         JSON.stringify({
@@ -333,9 +340,12 @@ export class PolynodeWatcher {
     ws.addEventListener('message', (ev) => {
       if (this.ws !== ws) return;
       this.lastMessageAt = Date.now();
+      // polynode bills delivered payload bytes: a text frame's UTF-8 length.
+      const text = String(ev.data);
+      apiMeter.event('polynode', 1, Buffer.byteLength(text), 'messages');
       let msg: { type?: string; data?: PolynodeFill; events?: unknown; error?: string; message?: string };
       try {
-        msg = JSON.parse(String(ev.data));
+        msg = JSON.parse(text);
       } catch {
         return;
       }
@@ -349,6 +359,9 @@ export class PolynodeWatcher {
     });
     ws.addEventListener('close', () => {
       if (this.ws !== ws) return;
+      // Closed before it ever opened: the handshake was refused.
+      if (this.connectedAt < this.lastAttemptAt) apiMeter.call('polynode', 'connect', { ok: false, err: { name: 'Refused' } });
+      apiMeter.setConnected('polynode', false);
       this.dropSocket();
       this.scheduleReconnect();
     });

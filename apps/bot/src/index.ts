@@ -1,3 +1,4 @@
+import { apiMeter, installAxiosMeter, installFetchMeter } from './apiusage.js';
 import { CommandListener, type ModuleState } from './commands.js';
 import { type Config, ConfigError, loadConfig } from './config.js';
 import { CopyRunner } from './copy/runner.js';
@@ -26,6 +27,10 @@ function scopeTags(cfg: Config): string {
 
 async function main(): Promise<void> {
   const cfg = loadConfig();
+  // Before the first outside call (the Telegram check below), so every one is counted.
+  apiMeter.configure(cfg);
+  installFetchMeter();
+  await installAxiosMeter();
 
   log.info('─'.repeat(60));
   log.info('Polymarket esports tracker');
@@ -52,6 +57,8 @@ async function main(): Promise<void> {
   }
 
   const store = new Store(cfg.dbPath);
+  apiMeter.attach(store);
+  apiMeter.startAlchemy();
   const tracker = new Tracker(cfg, store, notifier);
 
   const shutdownHooks: Array<() => void> = [];
@@ -71,6 +78,7 @@ async function main(): Promise<void> {
       await tracker.shutdown();
       await notifier.flush();
     } finally {
+      apiMeter.stop();
       store.close();
       process.exit(0);
     }

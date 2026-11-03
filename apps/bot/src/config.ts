@@ -394,6 +394,24 @@ export interface Config {
    * primary = act on whichever feed reports a fill first.
    */
   polynodeMode: 'shadow' | 'primary';
+  /**
+   * The polynode plan, for its monthly allowance on the dashboard's APIs page.
+   * polynode has no usage API, so the bot measures the delivered bytes itself.
+   */
+  polynodePlan?: 'free' | 'starter' | 'growth' | 'enterprise';
+  /**
+   * Alchemy access keys with the Usage scope (Alchemy dashboard → Security), NOT
+   * RPC app keys, by the feed they cover: POLYGON_RPC_URL takes
+   * ALCHEMY_ACCESS_KEY, POLYGON_RPC_URL_<n> takes ALCHEMY_ACCESS_KEY_<n> and
+   * falls back to ALCHEMY_ACCESS_KEY (one account holding every feed's app).
+   * A feed without one shows the bot's own counts only on the APIs page.
+   */
+  alchemyAccessKeys: Record<string, string>;
+  /**
+   * CU a month each Alchemy account may use, for the APIs page's gauges when an
+   * account sets no hard cap: the free tier's 30M (support.alchemy.com, 2026-10).
+   */
+  alchemyMonthlyCu: number;
   /** Telegram user ids allowed to run commands. Empty = commands disabled. */
   telegramAdminIds: Set<number>;
   /**
@@ -431,6 +449,21 @@ export interface Config {
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 class ConfigError extends Error {}
+
+/**
+ * Each chain feed's Alchemy access key, by its RPC variable. The four feeds run
+ * on four Alchemy keys, which may be four accounts: each account needs its own
+ * access key, or the APIs page would show one account's units as the total.
+ */
+function alchemyAccessKeys(): Record<string, string> {
+  const shared = raw('ALCHEMY_ACCESS_KEY');
+  const out: Record<string, string> = {};
+  for (const n of ['', '_2', '_3', '_4']) {
+    const key = n === '' ? shared : (raw(`ALCHEMY_ACCESS_KEY${n}`) ?? shared);
+    if (key) out[`POLYGON_RPC_URL${n}`] = key;
+  }
+  return out;
+}
 
 function raw(key: string): string | undefined {
   const v = process.env[key];
@@ -1073,6 +1106,12 @@ export function loadConfig(): Config {
     polygonRpcUrl: str('POLYGON_RPC_URL', 'https://polygon-bor-rpc.publicnode.com'),
     polynodeApiKey: raw('POLYNODE_API_KEY'),
     polynodeMode: choice('POLYNODE_MODE', 'shadow', ['shadow', 'primary']),
+    polynodePlan:
+      raw('POLYNODE_PLAN') === undefined
+        ? undefined
+        : choice<'free' | 'starter' | 'growth' | 'enterprise'>('POLYNODE_PLAN', 'starter', ['free', 'starter', 'growth', 'enterprise']),
+    alchemyAccessKeys: alchemyAccessKeys(),
+    alchemyMonthlyCu: num('ALCHEMY_MONTHLY_CU', 30_000_000, 1, 1e13),
     telegramAdminIds: parseAdminIds(),
     // Off by default: a channel post carries no user id, so allowing it trusts
     // everyone who can post there. /kill, /stoplive, /status and /help are

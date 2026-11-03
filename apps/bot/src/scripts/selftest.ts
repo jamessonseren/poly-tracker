@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
+import { ApiMeter, apiMeter, installFetchMeter, parseAlchemySummary } from '../apiusage.js';
 import { mapLimit } from '../concurrency.js';
 import { CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
@@ -144,6 +145,8 @@ const cfg: Config = {
   limitFillWaitMs: 5_000,
   polygonRpcUrl: 'https://polygon-bor-rpc.publicnode.com',
   polynodeMode: 'shadow',
+  alchemyAccessKeys: {},
+  alchemyMonthlyCu: 30_000_000,
   telegramAdminIds: new Set<number>([1]),
   telegramAllowChannelCommands: true,
   pollIntervalMs: 10_000,
@@ -3903,6 +3906,162 @@ console.log('\nreview history');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// ── API usage meters (apiusage.ts, the dashboard's APIs page) ──
+
+console.log('\nAPI usage meters');
+{
+  const KEY = 'alchemySecretKey0123456789';
+  const TOKEN = '123456789:AAHsecretTelegramToken';
+  let clock = Date.parse('2026-11-02T10:00:00Z');
+  const meter = new ApiMeter(() => clock);
+  const cfg = {
+    polygonRpcUrl: `wss://polygon-mainnet.g.alchemy.com/v2/${KEY}`,
+    dashboardUrl: 'http://10.0.0.5:3500',
+    polynodeApiKey: 'pn_live_x',
+    polynodePlan: 'starter',
+    alchemyAccessKey: undefined,
+  } as unknown as Config;
+  meter.configure(cfg, { POLYGON_RPC_URL_3: `https://polygon-mainnet.g.alchemy.com/v2/${KEY}3` });
+
+  const tg = meter.tagUrl(`https://api.telegram.org/bot${TOKEN}/sendMessage`, 'POST');
+  check('a Telegram call is filed by its method, not its path', tg?.id === 'telegram' && tg.endpoints[0] === 'sendMessage', JSON.stringify(tg));
+  const gamma = meter.tagUrl('https://gamma-api.polymarket.com/markets/123456?closed=true', 'GET');
+  check('a REST call is filed by service and endpoint, ids folded', gamma?.id === 'gamma' && gamma.endpoints[0] === 'GET /markets', JSON.stringify(gamma));
+  const rpc = meter.tagUrl(`https://polygon-mainnet.g.alchemy.com/v2/${KEY}3`, 'POST', JSON.stringify([{ method: 'eth_getFilterChanges' }, { method: 'eth_blockNumber' }]));
+  check('an http RPC call is filed under its feed, one count per batched method', rpc?.id === 'rpc3' && rpc.endpoints.join() === 'eth_getFilterChanges,eth_blockNumber', JSON.stringify(rpc));
+  check('a websocket feed is named by its block', meter.rpcId(cfg.polygonRpcUrl) === 'rpc1');
+  const auth = meter.tagUrl('https://clob.polymarket.com/auth/api-key', 'POST')!;
+  meter.finish(auth, 50, 400);
+  const clobRow = meter.snapshot().services.find((s) => s.id === 'clob');
+  check("the CLOB client's create-then-derive 400 is its normal sign-in, not an error", auth.endpoints[0] === 'POST /auth/api-key' && clobRow?.daily.at(-1)?.errors === 0, JSON.stringify(clobRow?.daily));
+  check('the Alchemy usage call keeps its path', meter.tagUrl('https://admin-api.alchemy.com/v1/usage/summary', 'GET')?.endpoints[0] === 'GET /v1/usage/summary');
+
+  meter.finish(tg!, 120, 200);
+  meter.finish(gamma!, 80, 429);
+  meter.finish(gamma!, 40, 0, Object.assign(new Error(`connect failed https://x/${KEY}`), { cause: { code: 'ECONNRESET' } }));
+  meter.event('polynode', 2, 1500, 'messages');
+  let snap = meter.snapshot();
+  const svc = (id: string) => snap.services.find((s) => s.id === id);
+  const g = svc('gamma')?.daily.at(-1);
+  check('errors and 429s are counted apart', g?.calls === 2 && g.errors === 2 && g.limited === 1 && g.ms === 120, JSON.stringify(g));
+  check('the last error names the endpoint and a short reason', svc('gamma')?.live.lastError === 'GET /markets · ECONNRESET', svc('gamma')?.live.lastError);
+  check('stream bytes are counted (polynode bills on them)', svc('polynode')?.daily.at(-1)?.bytes === 1500 && svc('polynode')?.daily.at(-1)?.events === 2);
+  check('configured feeds are listed before their first call', Boolean(svc('rpc1')) && Boolean(svc('rpc3')) && Boolean(svc('dashboard')));
+  check("a plan's allowance comes along", snap.accounts.polynode.allowanceBytes === 250e9);
+  check('an Alchemy feed without an access key is listed as unlinked', snap.accounts.alchemy.unlinked.join() === 'POLYGON_RPC_URL,POLYGON_RPC_URL_3');
+  // Four keys on two accounts: feeds 1 and 3 share one, feed 2 has its own.
+  const multi = new ApiMeter(() => clock);
+  multi.configure(
+    { ...cfg, alchemyAccessKeys: { POLYGON_RPC_URL: 'acctA', POLYGON_RPC_URL_2: 'acctB', POLYGON_RPC_URL_3: 'acctA' } } as unknown as Config,
+    { POLYGON_RPC_URL_2: `wss://polygon-mainnet.g.alchemy.com/v2/${KEY}2`, POLYGON_RPC_URL_3: `wss://polygon-mainnet.g.alchemy.com/v2/${KEY}3` },
+  );
+  const accts = multi.snapshot().accounts.alchemy;
+  check(
+    'each Alchemy account is read once and says which feeds it holds',
+    accts.accounts.map((a) => a.feeds.join('+')).join(' | ') === 'POLYGON_RPC_URL+POLYGON_RPC_URL_3 | POLYGON_RPC_URL_2' && accts.unlinked.length === 0,
+    JSON.stringify(accts),
+  );
+  check('and no access key leaves the meter', !JSON.stringify(accts).includes('acct'));
+  check('the free tier is the default allowance', accts.allowanceCu === 30_000_000);
+
+  // The free plan's API has no daily series: the bot keeps each day's last month-to-date read.
+  {
+    const summary = (cu: number) => new Response(JSON.stringify({ data: { billingPeriod: {}, totals: { monthToDate: { amount: String(cu) } }, freshness: {} } }), { status: 200 });
+    const reads = [1000, 1500, 4000];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => summary(reads.shift() ?? 0)) as typeof fetch;
+    let t = Date.parse('2026-11-02T23:00:00Z');
+    const hist = new ApiMeter(() => t);
+    hist.configure({ ...cfg, alchemyAccessKeys: { POLYGON_RPC_URL: 'acctA' } } as unknown as Config, {});
+    const read = () => (hist as unknown as { readAlchemy(k: string): Promise<void> }).readAlchemy('acctA');
+    await read();
+    t += 30 * 60_000; // same UTC day: the later read wins
+    await read();
+    t += 2 * 3600_000; // next UTC day
+    await read();
+    globalThis.fetch = realFetch;
+    const h = hist.snapshot().accounts.alchemy.accounts[0]?.history ?? [];
+    check('each UTC day keeps its last month-to-date read', JSON.stringify(h) === JSON.stringify([{ day: '2026-11-02', cu: 1500 }, { day: '2026-11-03', cu: 4000 }]), JSON.stringify(h));
+    const histMeta = new Map<string, string>();
+    hist.attach({ getMeta: (k: string) => histMeta.get(k), setMeta: (k: string, v: string) => void histMeta.set(k, v) } as unknown as Store);
+    hist.stop();
+    const reloaded = new ApiMeter(() => t);
+    reloaded.configure({ ...cfg, alchemyAccessKeys: { POLYGON_RPC_URL: 'acctA' } } as unknown as Config, {});
+    reloaded.attach({ getMeta: (k: string) => histMeta.get(k), setMeta: () => {} } as unknown as Store);
+    reloaded.stop();
+    check('and the history survives a restart', reloaded.snapshot().accounts.alchemy.accounts[0]?.history.length === 2);
+    check('no access key is saved with it', ![...histMeta.values()].some((v) => v.includes('acctA')));
+  }
+  const wire = JSON.stringify(snap);
+  check('no RPC key, bot token or URL ever leaves the meter', !wire.includes(KEY) && !wire.includes('AAHsecret') && !wire.includes('/v2/'), wire.slice(0, 200));
+
+  clock += 86_400_000;
+  meter.finish(tg!, 100, 200);
+  snap = meter.snapshot();
+  check('a new day starts a new bucket', svc('telegram')?.daily.length === 2 && svc('telegram')?.daily.at(-1)?.calls === 1);
+
+  const meta = new Map<string, string>();
+  const fakeStore = { getMeta: (k: string) => meta.get(k), setMeta: (k: string, v: string) => void meta.set(k, v) } as unknown as Store;
+  meter.attach(fakeStore);
+  meter.stop();
+  const again = new ApiMeter(() => clock);
+  again.configure(cfg, {});
+  again.finish(again.tagUrl('https://gamma-api.polymarket.com/events', 'GET')!, 10, 200);
+  again.attach(fakeStore);
+  again.stop();
+  const g2 = again.snapshot().services.find((s) => s.id === 'gamma');
+  check('a restart keeps the counts and adds what came before it', g2?.daily.reduce((a, d) => a + d.calls, 0) === 3, JSON.stringify(g2?.daily));
+
+  const alchemy = parseAlchemySummary(
+    {
+      data: {
+        billingPeriod: { startTime: '2026-11-01T00:00:00Z', endTime: '2026-12-01T00:00:00Z' },
+        totals: {
+          last30Days: { amount: '9000000', unit: 'ALCHEMY_COMPUTE_UNIT' },
+          last7Days: { amount: '2000000', unit: 'ALCHEMY_COMPUTE_UNIT' },
+          monthToDate: { amount: '600000', unit: 'ALCHEMY_COMPUTE_UNIT', usd: '0.27' },
+        },
+        usageLimit: { unit: 'CU', limit: '30000000', used: '600000', remaining: '29400000', percentUsed: 2 },
+        freshness: { dataThrough: '2026-11-02T09:59:00Z', containsPartialToday: true, updateCadence: 'minute' },
+      },
+    },
+    clock,
+  );
+  check("Alchemy's summary is read: month to date, limit", alchemy.ok && alchemy.monthToDate?.cu === 600000 && alchemy.monthToDate.usd === 0.27 && alchemy.limit?.percentUsed === 2);
+  check('an unexpected Alchemy reply is an error, not zeros', !parseAlchemySummary({ nope: 1 }, clock).ok);
+
+  // The fetch wrapper: counted, and the response handed back untouched.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('{"ok":true}', { status: 200 })) as typeof fetch;
+  const viaFetch = new ApiMeter(() => clock);
+  installFetchMeter(viaFetch);
+  const res = await fetch('https://clob.polymarket.com/book?token_id=1');
+  check('a metered fetch returns the same response', res.status === 200 && ((await res.json()) as { ok?: boolean }).ok === true);
+  check('and counts it', viaFetch.snapshot().services.find((s) => s.id === 'clob')?.daily.at(-1)?.calls === 1);
+  globalThis.fetch = realFetch;
+
+  // polynode: the watcher reports its own connection and payload bytes.
+  apiMeter.configure(cfg, {});
+  const before = apiMeter.snapshot().services.find((s) => s.id === 'polynode')?.daily.at(-1)?.bytes ?? 0;
+  const listeners = new Map<string, Array<(ev: { data?: unknown }) => void>>();
+  const socket: PolynodeSocket = {
+    readyState: 0,
+    addEventListener: (type: string, l: (ev: { data?: unknown }) => void) => void listeners.set(type, [...(listeners.get(type) ?? []), l]),
+    send: () => {},
+    close: () => {},
+  } as unknown as PolynodeSocket;
+  const pnw = new PolynodeWatcher('k', [WALLET_A], () => {}, { createSocket: () => socket, connectTimeoutMs: 60_000 });
+  pnw.start();
+  (socket as { readyState: number }).readyState = 1;
+  for (const l of listeners.get('open') ?? []) l({});
+  for (const l of listeners.get('message') ?? []) l({ data: '{"type":"subscribed","note":"é"}' });
+  const pnRow = apiMeter.snapshot().services.find((s) => s.id === 'polynode');
+  check("polynode's payload is metered in UTF-8 bytes", (pnRow?.daily.at(-1)?.bytes ?? 0) - before === Buffer.byteLength('{"type":"subscribed","note":"é"}'), JSON.stringify(pnRow?.daily.at(-1)));
+  check('and its socket shows as connected', pnRow?.live.connected === true && pnRow.live.wallets === 1);
+  pnw.stop();
+  check('stopping it shows it down', apiMeter.snapshot().services.find((s) => s.id === 'polynode')?.live.connected === false);
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

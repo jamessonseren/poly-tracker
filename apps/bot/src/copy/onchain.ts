@@ -1,5 +1,6 @@
 import { createPublicClient, http, parseAbiItem, webSocket } from 'viem';
 import { polygon } from 'viem/chains';
+import { apiMeter } from '../apiusage.js';
 import { logger } from '../logger.js';
 
 const log = logger('onchain');
@@ -232,7 +233,28 @@ export class OnChainWatcher {
     private readonly rpcUrl: string,
     private wallets: string[],
     private readonly onSignal: (signal: CopySignal) => void,
+    /** Which watcher this is on the APIs page: the copy feed and the alert feed can share an endpoint. */
+    private readonly role = 'copy',
   ) {}
+
+  /** This endpoint's meter (rpc1-rpc4 by its POLYGON_RPC_URL key). */
+  private get meterId(): string {
+    return apiMeter.rpcId(this.rpcUrl);
+  }
+
+  /** A websocket call made by hand; over http the fetch meter already counts it. */
+  private async metered<T>(method: string, run: () => Promise<T>): Promise<T> {
+    if (!this.rpcUrl.startsWith('ws')) return run();
+    const t0 = Date.now();
+    try {
+      const out = await run();
+      apiMeter.call(this.meterId, method, { ok: true, ms: Date.now() - t0 });
+      return out;
+    } catch (err) {
+      apiMeter.call(this.meterId, method, { ok: false, ms: Date.now() - t0, err });
+      throw err;
+    }
+  }
 
   get isRunning(): boolean {
     return this.started;
@@ -307,7 +329,7 @@ export class OnChainWatcher {
    */
   async verifyChain(): Promise<{ ok: boolean; chainId?: number; detail: string }> {
     try {
-      const id = await this.client().client.getChainId();
+      const id = await this.metered('eth_chainId', () => this.client().client.getChainId());
       if (id === polygon.id) return { ok: true, chainId: id, detail: `Polygon (${id})` };
       return {
         ok: false,
@@ -357,6 +379,8 @@ export class OnChainWatcher {
     }
 
     const targets = this.wallets.map((w) => w.toLowerCase() as `0x${string}`);
+    apiMeter.setWallets(this.meterId, this.role, targets.length);
+    if (useWs) apiMeter.call(this.meterId, 'eth_subscribe', { ok: true });
 
     // One subscription, on `maker`: every fill of a wallet's own order - resting
     // or taker - is logged with the wallet as maker. Logs naming it as `taker`
@@ -372,6 +396,7 @@ export class OnChainWatcher {
         ...(useWs ? {} : { poll: true as const, pollingInterval: 2_000 }),
         onLogs: (logs) => {
           this.lastEventAt = Date.now();
+          apiMeter.event(this.meterId, logs.length, 0, 'logs delivered');
           this.consecutiveErrors = 0;
           for (const entry of logs) {
             const args = entry.args as RawFilled;
@@ -415,6 +440,7 @@ export class OnChainWatcher {
    */
   private onWatchError(role: string, err: unknown): void {
     this.consecutiveErrors++;
+    apiMeter.call(this.meterId, 'subscription error', { ok: false, err });
     log.error(`watch(${role}) error ${this.consecutiveErrors}/${ERRORS_BEFORE_RESUBSCRIBE}`, err);
     if (this.consecutiveErrors < ERRORS_BEFORE_RESUBSCRIBE || this.resubscribeTimer) return;
 
@@ -433,16 +459,20 @@ export class OnChainWatcher {
 
   private async checkAlive(): Promise<void> {
     if (!this.started) return;
+    const ws = this.rpcUrl.startsWith('ws');
     try {
-      await this.client().client.getBlockNumber();
+      await this.metered('eth_blockNumber', () => this.client().client.getBlockNumber());
       this.lastBlockAt = Date.now();
+      if (ws) apiMeter.setConnected(this.meterId, true);
     } catch (err) {
+      if (ws) apiMeter.setConnected(this.meterId, false);
       log.warn('rpc liveness probe failed', err);
     }
   }
 
   stop(): void {
     this.started = false;
+    apiMeter.setWallets(this.meterId, this.role, 0);
     if (this.probe) clearInterval(this.probe);
     if (this.resubscribeTimer) clearTimeout(this.resubscribeTimer);
     this.probe = null;

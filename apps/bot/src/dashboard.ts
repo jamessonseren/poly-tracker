@@ -11,6 +11,7 @@
  * warning: a dashboard that is down, slow or misconfigured must not delay a
  * copy decision or crash the process. It is telemetry, not a dependency.
  */
+import { apiMeter, type ApiUsageSnapshot } from './apiusage.js';
 import { type Config, type CopyBotConfig, gatesFor } from './config.js';
 import { walletLabel } from './format.js';
 import { mapLimit } from './concurrency.js';
@@ -189,6 +190,8 @@ export interface DashboardSnapshot {
    * week by week; the bot keeps no record of what was sent - the reply says.
    */
   reviews?: ReviewRun[];
+  /** Every outside service's usage (apiusage.ts), for the APIs page. */
+  apis: ApiUsageSnapshot;
 }
 
 /** Reports per push: the history fills in over a few pushes rather than one large body. */
@@ -354,6 +357,7 @@ export class DashboardReporter {
       trades,
       registry: registrySnapshot(this.store, this.registryView()),
       ...(reviews.length ? { reviews } : {}),
+      apis: apiMeter.snapshot(),
     };
   }
 
