@@ -42,11 +42,21 @@
  *     --scope=sports --fee=market --latency=1 --max-days-to-end=3
  *                                                         (a live sports slot on polynode, as configured)
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
 import { loadClassifier } from './market-class.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
+import {
+  freshHistory,
+  historyPlan,
+  historySpanDays,
+  inWindow,
+  isFinal,
+  mergeHistory,
+  topupStart,
+  type WalletHistory,
+} from '../history-cache.js';
 
 configureTimezone(DEFAULT_TIMEZONE, 'JST');
 
@@ -181,14 +191,10 @@ async function pool<T, R>(items: T[], width: number, fn: (item: T, i: number) =>
 // Settled markets never change, so a re-run with different filters costs
 // nothing. Only the fetch is cached; nothing derived is.
 //
-// A wallet's trade history DOES change: it grows. It used to be cached with no
-// expiry, so a wallet was graded on whatever the first run fetched - the
-// 2026-11-02 weekly review graded bot 1005's wallet (9c56) on its trades to
-// 10-28, read by the 10-28 run, and missed the five days since. History now
-// expires after HISTORY_MAX_AGE_MS: long enough for one review's 3 s and 6 s
-// passes to share it, short of the next run.
-
-const HISTORY_MAX_AGE_MS = 6 * 3_600_000;
+// A wallet's trade history grows: each wallet keeps one, and a run downloads
+// only what is new since the last read (history-cache.ts). A read about a past
+// moment - a kickoff price, the trades just after an entry - is kept only once
+// that moment is over (`cacheReadFinal`).
 
 function cacheRead<T>(key: string): T | null {
   const file = join(CACHE_DIR, `${key}.json`);
@@ -200,9 +206,35 @@ function cacheRead<T>(key: string): T | null {
   }
 }
 
+/** When a cache file was written, unix ms; 0 when there is none. */
+function cacheWrittenAt(key: string): number {
+  try {
+    return statSync(join(CACHE_DIR, `${key}.json`)).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
 function cacheWrite(key: string, value: unknown): void {
   if (!existsSync(CACHE_DIR)) mkdirSync(CACHE_DIR, { recursive: true });
-  writeFileSync(join(CACHE_DIR, `${key}.json`), JSON.stringify(value));
+  // Written aside and renamed, so a run stopped mid-write leaves the old file, not a torn one.
+  const file = join(CACHE_DIR, `${key}.json`);
+  writeFileSync(`${file}.tmp`, JSON.stringify(value));
+  renameSync(`${file}.tmp`, file);
+}
+
+/**
+ * A cached read about the moment `momentMs`, only if it was written after that
+ * moment was over. A review that ran before a deferred entry's kickoff priced
+ * it at the market of the day and kept that as its kickoff price for good.
+ */
+function cacheReadFinal<T>(key: string, momentMs: number): T | null {
+  return isFinal(cacheWrittenAt(key), momentMs) ? cacheRead<T>(key) : null;
+}
+
+/** Kept only once `momentMs` is over; until then every run reads it again. */
+function cacheWriteFinal(key: string, value: unknown, momentMs: number): void {
+  if (isFinal(Date.now(), momentMs)) cacheWrite(key, value);
 }
 
 // ── shapes ────────────────────────────────────────────────────────────────
@@ -315,46 +347,72 @@ const PAGE = 1000;
 const MAX_PAGES = 200;
 
 /**
- * Every trade back to `sinceSec`, newest first.
+ * Every trade back to `sinceSec`, newest first, and when that history was read.
+ *
+ * Each wallet keeps one history per side (all fills / taker only), whatever
+ * the window: a run uses it as it stands when read in the last 6 h, else
+ * downloads only the trades since its newest one (history-cache.ts). Only a
+ * wallet seen for the first time, or a window reaching further back than its
+ * history, is read in full.
  *
  * v1 refused `offset` past 10,000 and this re-anchored on `end` to get past
  * it - one wallet hit the ceiling after FIVE DAYS, which would have had the
  * entries-per-month figure extrapolated from a single busy week. v2's cursor
- * has no ceiling and `start` bounds the window server-side, so the walk simply
- * runs to the end. Rows are still deduplicated, as before.
+ * has no ceiling and `start` bounds the read server-side.
  */
 async function fetchHistory(
   wallet: string,
   sinceSec: number,
   takerOnly: boolean,
-): Promise<{ trades: RawTrade[]; truncated: boolean }> {
-  const key = `trades-v2-${wallet}-${takerOnly ? 'taker' : 'all'}-${DAYS}`;
-  const hit = cacheRead<{ trades: RawTrade[]; truncated: boolean; fetchedAt?: number }>(key);
-  // Files from before the expiry carry no fetchedAt, so they are refetched.
-  if (hit && Date.now() - (hit.fetchedAt ?? 0) < HISTORY_MAX_AGE_MS) return hit;
+): Promise<{ trades: RawTrade[]; truncated: boolean; fetchedAt: number }> {
+  const side = takerOnly ? 'taker' : 'all';
+  const key = `hist-${wallet}-${side}`;
+  const now = Date.now();
+  const cached = cacheRead<WalletHistory<RawTrade>>(key) ?? legacyHistory(wallet, side);
+  const walkFrom = (start: number) =>
+    v2Walk<V2Trade, RawTrade>(
+      (url) => getJson(url),
+      'trades',
+      { user: wallet, limit: PAGE, taker_only: takerOnly, start },
+      { maxPages: MAX_PAGES, map: slimTrade },
+    );
 
-  const walk = await v2Walk<V2Trade, RawTrade>(
-    (url) => getJson(url),
-    'trades',
-    { user: wallet, limit: PAGE, taker_only: takerOnly, start: sinceSec },
-    { maxPages: MAX_PAGES, stop: (page) => (page[page.length - 1]?.timestamp ?? 0) < sinceSec, map: slimTrade },
-  );
-  const byKey = new Map<string, RawTrade>();
-  let oldest = Number.POSITIVE_INFINITY;
-  for (const r of walk.rows) {
-    byKey.set(`${r.transactionHash}|${r.asset}|${r.size}|${r.price}|${r.timestamp}`, r);
-    oldest = Math.min(oldest, r.timestamp);
+  const plan = historyPlan(cached, sinceSec, now);
+  let history: WalletHistory<RawTrade> | null = plan === 'use' ? cached : null;
+  if (plan === 'topup' && cached) {
+    const walk = await walkFrom(topupStart(cached));
+    // More new trades than the page cap leaves a gap: read the window afresh.
+    if (walk.exhausted) {
+      history = mergeHistory(cached, walk.rows, now);
+      cacheWrite(key, history);
+    }
   }
-  // Not truncated if it reached the window's start, or the wallet's whole life.
-  const truncated = !walk.exhausted && oldest >= sinceSec;
+  let truncated = false;
+  if (!history) {
+    const walk = await walkFrom(sinceSec);
+    truncated = !walk.exhausted;
+    history = freshHistory(walk.rows, sinceSec, false, now);
+    // A truncated read covers less than its window, so it is not kept as one.
+    if (!truncated) cacheWrite(key, history);
+  }
+  return { trades: inWindow(history, sinceSec), truncated, fetchedAt: history.fetchedAt };
+}
 
-  const out = {
-    trades: [...byKey.values()].filter((t) => t.timestamp >= sinceSec).sort((a, b) => b.timestamp - a.timestamp),
-    truncated,
-    fetchedAt: Date.now(),
-  };
-  cacheWrite(key, out);
-  return out;
+/**
+ * The per-window file the cache kept before histories were shared, as a
+ * history to top up: the first run after the change downloads only what is
+ * new instead of every wallet in full. Its read time is the file's (v1 files
+ * carry no fetchedAt; v1 and v2 rows are the same fills - 4,729 of 4,729 for
+ * 9c56). A truncated one is not used.
+ */
+function legacyHistory(wallet: string, side: 'all' | 'taker'): WalletHistory<RawTrade> | null {
+  const key = `trades-v2-${wallet}-${side}-${DAYS}`;
+  const old = cacheRead<{ trades: RawTrade[]; truncated: boolean; fetchedAt?: number }>(key);
+  if (!old || old.truncated || !Array.isArray(old.trades)) return null;
+  const fetchedAt = old.fetchedAt ?? cacheWrittenAt(key);
+  if (!fetchedAt) return null;
+  // It covered its window back from (at the latest) the moment it was read.
+  return { trades: old.trades, fetchedAt, fromSec: Math.floor(fetchedAt / 1000) - DAYS * 86_400, complete: false };
 }
 
 /**
@@ -589,14 +647,15 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
 async function priceAt(tokenId: string, atMs: number): Promise<number | null> {
   const ts = Math.floor(atMs / 1000);
   const key = `defer-${tokenId}-${ts}`;
-  const hit = cacheRead<{ p: number | null }>(key);
+  const hit = cacheReadFinal<{ p: number | null }>(key, atMs);
   if (hit) return hit.p;
   try {
     const url = `${CLOB_API}/prices-history?market=${tokenId}&startTs=${ts - 6 * 3600}&endTs=${ts}&fidelity=5`;
     const res = await getJson<{ history?: { t: number; p: number }[] }>(url);
     const last = (res.history ?? []).filter((h) => h.t <= ts).at(-1);
     const p = last && Number.isFinite(last.p) ? last.p : null;
-    cacheWrite(key, { p });
+    // Read before the kickoff, this is today's price, not the kickoff's: not kept.
+    cacheWriteFinal(key, { p }, atMs);
     return p;
   } catch {
     return null;
@@ -912,7 +971,9 @@ async function measureDrift(entries: Entry[], sampleSize = 60): Promise<{ median
   const moves = await pool(sample, 4, async (entry) => {
     const ts = Math.floor(entry.at / 1000);
     const key = `drift-${entry.tokenId}-${ts}`;
-    const hit = cacheRead<number | null>(key);
+    // The window ends 180 s after their fill; read before then it is incomplete.
+    const windowEnd = (ts + 180) * 1000;
+    const hit = cacheReadFinal<number | null>(key, windowEnd);
     if (hit !== null) return hit;
     try {
       const url = `${CLOB_API}/prices-history?market=${entry.tokenId}&startTs=${ts - 120}&endTs=${ts + 180}&fidelity=1`;
@@ -921,11 +982,11 @@ async function measureDrift(entries: Entry[], sampleSize = 60): Promise<{ median
       const before = [...hist].reverse().find((p) => p.t <= ts);
       const after = hist.find((p) => p.t >= ts + 45);
       if (!before || !after) {
-        cacheWrite(key, null);
+        cacheWriteFinal(key, null, windowEnd);
         return null;
       }
       const move = after.p - before.p;
-      cacheWrite(key, move);
+      cacheWriteFinal(key, move, windowEnd);
       return move;
     } catch {
       return null;
@@ -964,7 +1025,7 @@ async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): 
   for (const e of immediate) {
     const ts = Math.floor(e.at / 1000);
     const key = `cslip-${e.conditionId}-${ts}-${LATENCY_S}-${SLIP_WINDOW_S}`;
-    const hit = cacheRead<MarketTrade[]>(key);
+    const hit = cacheReadFinal<MarketTrade[]>(key, (ts + LATENCY_S + SLIP_WINDOW_S) * 1000);
     if (hit) windows.set(e, hit);
     else need.set(e.conditionId, [...(need.get(e.conditionId) ?? []), { e, ts, key }]);
   }
@@ -997,7 +1058,8 @@ async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): 
     }
     for (const w of wanted) {
       const window = trades.filter((t) => t.timestamp >= w.ts && t.timestamp <= w.ts + LATENCY_S + SLIP_WINDOW_S);
-      cacheWrite(w.key, window);
+      // An entry in the last minute has trades still to come in its window.
+      cacheWriteFinal(w.key, window, (w.ts + LATENCY_S + SLIP_WINDOW_S) * 1000);
       windows.set(w.e, window);
     }
   });
@@ -1223,7 +1285,8 @@ async function main(): Promise<void> {
 
     const oldest = fills[0]?.at ?? Date.now();
     const newest = fills[fills.length - 1]?.at ?? Date.now();
-    const spanDays = Math.max(1, Math.min(DAYS, (Date.now() - oldest) / 86_400_000));
+    // To the moment the history was read, not to now (historySpanDays).
+    const spanDays = historySpanDays(oldest, Math.min(all.fetchedAt, taker.fetchedAt), DAYS);
     byWallet.set(wallet, { fills, truncated: all.truncated, spanDays });
 
     // A wallet whose history simply starts inside the window is a NEW account,

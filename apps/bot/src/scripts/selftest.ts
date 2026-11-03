@@ -19,6 +19,16 @@ import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, re
 import { findConsensus } from '../overlap.js';
 import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, takerFee } from '../polymarket.js';
 import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from '../dataapi.js';
+import {
+  HISTORY_KEEP_DAYS,
+  TOPUP_OVERLAP_S,
+  historyPlan,
+  historySpanDays,
+  inWindow,
+  isFinal,
+  mergeHistory,
+  topupStart,
+} from '../history-cache.js';
 import { Store } from '../store.js';
 import {
   configureTimezone,
@@ -3998,6 +4008,16 @@ console.log('\nAPI usage meters');
     reloaded.attach({ getMeta: (k: string) => histMeta.get(k), setMeta: () => {} } as unknown as Store);
     reloaded.stop();
     check('and the history survives a restart', reloaded.snapshot().accounts.alchemy.accounts[0]?.history.length === 2);
+    const kept = reloaded.snapshot().accounts.alchemy.accounts[0]?.summary;
+    check('so does the last summary, until the first read after boot', kept?.ok === true && kept.monthToDate?.cu === 4000, JSON.stringify(kept));
+    // A refusal is not carried over: the next boot reads the key again before saying anything.
+    globalThis.fetch = (async () => new Response('{}', { status: 401 })) as typeof fetch;
+    await (reloaded as unknown as { readAlchemy(k: string): Promise<void> }).readAlchemy('acctA');
+    globalThis.fetch = realFetch;
+    const refusedMeta = new Map<string, string>();
+    reloaded.attach({ getMeta: () => undefined, setMeta: (k: string, v: string) => void refusedMeta.set(k, v) } as unknown as Store);
+    reloaded.stop();
+    check('a refused read replaces the kept summary and is not saved', JSON.stringify(JSON.parse(refusedMeta.get('api_usage') ?? '{}').alchemyLast) === '{}', refusedMeta.get('api_usage')?.slice(-80));
     check('no access key is saved with it', ![...histMeta.values()].some((v) => v.includes('acctA')));
   }
   const wire = JSON.stringify(snap);
@@ -4210,6 +4230,57 @@ console.log('\nData API v2');
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+// ── screening cache: one growing history per wallet (history-cache.ts) ──
+
+console.log('\nScreening history cache');
+{
+  const H = 3_600_000;
+  const now = Date.parse('2026-11-03T12:00:00Z');
+  const nowS = Math.floor(now / 1000);
+  const row = (ts: number, tx: string, price = 0.447) => ({ transactionHash: tx, asset: 'A', side: 'BUY', size: 10, price, timestamp: ts });
+  const since30 = nowS - 30 * 86_400;
+  const cache = { trades: [row(nowS - 8 * H / 1000, '0xB'), row(nowS - 10 * 86_400, '0xA')], fetchedAt: now - 8 * H, fromSec: nowS - 31 * 86_400, complete: false };
+
+  check('no history yet: read the window in full', historyPlan(null, since30, now) === 'full');
+  check('a history read 2 h ago is used as it stands (the 6-hour rule)', historyPlan({ ...cache, fetchedAt: now - 2 * H }, since30, now) === 'use');
+  check('one read 8 h ago is topped up, not read again', historyPlan(cache, since30, now) === 'topup');
+  check('a 90-day window past a 31-day history is read in full', historyPlan(cache, nowS - 90 * 86_400, now) === 'full');
+  check('a complete history covers any window', historyPlan({ ...cache, complete: true }, nowS - 90 * 86_400, now) === 'topup');
+  check('a top-up starts an hour before the newest trade on record', topupStart(cache) === nowS - 8 * 3600 - TOPUP_OVERLAP_S);
+
+  // The overlap brings 0xB again, its price written another way; 0xC is new.
+  const merged = mergeHistory(cache, [row(nowS - 60, '0xC'), row(nowS - 8 * 3600, '0xb', 0.4469999873)], now);
+  check(
+    'a top-up adds the new fills and counts the overlap once, however a price is written',
+    merged.trades.length === 3 && merged.trades.map((t) => t.transactionHash.toLowerCase()).join(',') === '0xc,0xb,0xa' && merged.fetchedAt === now,
+    JSON.stringify(merged.trades.map((t) => t.transactionHash)),
+  );
+  check('a window takes only its part of the history', inWindow(merged, nowS - 86_400).length === 2);
+  const old = mergeHistory(
+    { ...cache, complete: true, fromSec: nowS - 300 * 86_400, trades: [...cache.trades, row(nowS - 200 * 86_400, '0xOLD')] },
+    [],
+    now,
+  );
+  check(
+    `fills older than ${HISTORY_KEEP_DAYS} days are dropped, and the history no longer claims the whole life`,
+    old.trades.length === 2 && !old.complete && old.fromSec === nowS - HISTORY_KEEP_DAYS * 86_400,
+  );
+
+  // Entries per month: span to the read, not to now (bot 1005 on 2026-11-02).
+  const oldest = Date.parse('2026-10-21T00:00:00Z');
+  check(
+    "a new account's span runs to when its history was read",
+    Math.abs(historySpanDays(oldest, Date.parse('2026-10-28T00:00:00Z'), 30) - 7) < 1e-9 &&
+      historySpanDays(oldest, Date.parse('2026-12-30T00:00:00Z'), 30) === 30,
+  );
+
+  // A past moment's data is kept only once that moment is over.
+  const kickoff = Date.parse('2026-11-04T10:00:00Z');
+  check("a kickoff price read before the kickoff is not final (it is the day's price)", !isFinal(kickoff - H, kickoff));
+  check('nor in the minutes just after it', !isFinal(kickoff + 5 * 60_000, kickoff));
+  check('read well after it, it is', isFinal(kickoff + 11 * 60_000, kickoff));
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);
