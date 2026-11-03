@@ -103,20 +103,10 @@ function LoginForm() {
       <div className="login-aura" aria-hidden />
       <div className="login-card">
         <div className="login-brand">
-          <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
-            <rect width="64" height="64" rx="14" fill="currentColor" opacity=".14" />
-            <path
-              d="M12 44 L24 30 L34 38 L52 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <circle cx="52" cy="16" r="5" fill="currentColor" />
-          </svg>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a 96px static logo needs no optimiser */}
+          <img src="/logo.png" width={44} height={44} alt="" />
           <div>
-            <h1>poly-bot</h1>
+            <h1>Prowl</h1>
             <p>Secure dashboard access</p>
           </div>
         </div>

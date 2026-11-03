@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import {
@@ -6,8 +7,14 @@ import {
   readSessionToken,
 } from "@/lib/auth";
 import { getCommands, type CommandRow } from "@/lib/commands";
-import { getBots, type BotRow } from "@/lib/db";
-import { ago, formatStamp, shortAddress, signed } from "@/lib/format";
+import { getBots, getDaily, type BotRow } from "@/lib/db";
+import {
+  ago,
+  calendarDay,
+  formatStamp,
+  shortAddress,
+  signed,
+} from "@/lib/format";
 import {
   CONTROL_PILL,
   describeCommand,
@@ -20,18 +27,18 @@ import { CommandButton } from "../command-button";
 import { LiveTargetForm } from "../live-target-form";
 import { Bar, TargetPause, TwinRecord } from "../registry-view";
 import { SlotLabel } from "../slot-label";
+import { Sparkline } from "../sparkline";
 import {
   getReview,
   listReviews,
   type ReviewListItem,
   type ReviewRun,
 } from "@/lib/reviews";
+import { tabTitle } from "@/lib/title";
 import { ReviewHistory } from "./review-history";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
-
-export const metadata = { title: "Pipeline · poly-bot" };
 
 /**
  * The automated workflow, as the bot last reported it (`registry` in each
@@ -74,10 +81,26 @@ function gateText(g: Gates, d: LiveBot["defaults"]): string {
   return parts.join(" · ");
 }
 
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}): Promise<Metadata> {
+  const { tab } = await searchParams;
+  const t = TABS.find((x) => x.key === tab && x.key !== "overview");
+  return { title: tabTitle("Pipeline", t?.label) };
+}
+
 export default async function PipelinePage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; status?: string; review?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    status?: string;
+    review?: string;
+    sort?: string;
+    dir?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const tab: Tab = TABS.some((t) => t.key === sp.tab)
@@ -105,14 +128,23 @@ export default async function PipelinePage({
   // The review history (lib/reviews.ts), read only for its tab: the newest run unless one is picked.
   let reviewList: ReviewListItem[] = [];
   let reviewRun: ReviewRun | null = null;
+  // The run before the one shown, for the candidates' "Last run" column.
+  let previousRun: ReviewRun | null = null;
   if (tab === "review") {
     reviewList = await listReviews().catch(() => []);
     const pick =
       sp.review && reviewList.some((r) => r.id === sp.review)
         ? sp.review
         : reviewList[0]?.id;
-    reviewRun = pick ? await getReview(pick).catch(() => null) : null;
+    const before = reviewList[reviewList.findIndex((r) => r.id === pick) + 1]?.id;
+    [reviewRun, previousRun] = await Promise.all([
+      pick ? getReview(pick).catch(() => null) : null,
+      before ? getReview(before).catch(() => null) : null,
+    ]);
   }
+  // Each paper bot's last 30 days of realised P&L, for its 7d / 30d sparklines.
+  const recent =
+    tab === "paper" ? recentDays(await getDaily(30).catch(() => [])) : null;
 
   if (!reg) {
     return (
@@ -451,7 +483,15 @@ export default async function PipelinePage({
                   Paper actions are applied automatically; the rest is your
                   decision.
                 </p>
-                <ReviewHistory list={reviewList} run={reviewRun} />
+                <ReviewHistory
+                  list={reviewList}
+                  run={reviewRun}
+                  previous={previousRun}
+                  bots={bots}
+                  commands={commands}
+                  sort={sp.sort}
+                  dir={sp.dir}
+                />
               </>
             ) : (
               <>
@@ -622,6 +662,9 @@ export default async function PipelinePage({
           reg={reg}
           statusOf={statusOf}
           filter={sp.status}
+          recent={recent ?? new Map()}
+          sort={sp.sort}
+          dir={sp.dir}
         />
       ) : null}
 
@@ -630,23 +673,138 @@ export default async function PipelinePage({
   );
 }
 
+const RECENT_DAYS = 30;
+
+/**
+ * bot → realised P&L per day for the last 30 JST days, oldest first, today
+ * last. A day with nothing settled is 0, so every sparkline has the same span.
+ */
+function recentDays(
+  rows: { bot: number; day: string; realized: number }[],
+): Map<number, number[]> {
+  const keys = Array.from({ length: RECENT_DAYS }, (_, i) =>
+    calendarDay(Date.now() - (RECENT_DAYS - 1 - i) * 86_400_000),
+  );
+  const index = new Map(keys.map((k, i) => [k, i]));
+  const out = new Map<number, number[]>();
+  for (const r of rows) {
+    const i = index.get(r.day);
+    if (i === undefined) continue;
+    let days = out.get(r.bot);
+    if (!days) out.set(r.bot, (days = new Array<number>(RECENT_DAYS).fill(0)));
+    days[i]! += Number(r.realized);
+  }
+  return out;
+}
+
+type Dir = "asc" | "desc";
+const STATUS_ORDER: Record<string, number> = { active: 0, paused: 1, retired: 2 };
+const sum = (xs: number[]): number => xs.reduce((s, x) => s + x, 0);
+
+/**
+ * The paper bots table's sortable columns: what each sorts by, and which way a
+ * first click goes - money and counts biggest first, the rest in reading order.
+ * A .env bot has no "added" time and sorts as the oldest.
+ */
+const PAPER_SORTS = {
+  bot: { label: "Bot", first: "asc", right: false },
+  status: { label: "Status", first: "asc", right: false },
+  min: { label: "Min $", first: "desc", right: true },
+  slip: { label: "Slip", first: "desc", right: true },
+  pnl: { label: "P&L", first: "desc", right: true },
+  d7: { label: "7d", first: "desc", right: false },
+  d30: { label: "30d", first: "desc", right: false },
+  open: { label: "Open", first: "desc", right: true },
+  added: { label: "Added", first: "desc", right: false },
+} as const satisfies Record<string, { label: string; first: Dir; right: boolean }>;
+type PaperSort = keyof typeof PAPER_SORTS;
+
 /** Every paper bot - automatic (E-/S-/W-) and .env - with its switch. */
 function PaperBots({
   bots,
   reg,
   statusOf,
   filter,
+  recent,
+  sort: sortParam,
+  dir: dirParam,
 }: {
   bots: BotRow[];
   reg: Registry;
   statusOf: (b: BotRow) => string;
   filter?: string;
+  recent: Map<number, number[]>;
+  sort?: string;
+  dir?: string;
 }) {
+  const none = new Array<number>(RECENT_DAYS).fill(0);
   const auto = new Map(reg.autoBots.map((b) => [b.id, b]));
+  const sort: PaperSort =
+    sortParam && sortParam in PAPER_SORTS ? (sortParam as PaperSort) : "bot";
+  const dir: Dir =
+    dirParam === "asc" || dirParam === "desc"
+      ? dirParam
+      : PAPER_SORTS[sort].first;
+  const valueOf = (b: BotRow): number => {
+    const a = auto.get(b.bot);
+    const days = recent.get(b.bot) ?? none;
+    switch (sort) {
+      case "bot":
+        return b.bot;
+      case "status":
+        return STATUS_ORDER[statusOf(b)] ?? 9;
+      case "min":
+        return Number(a?.minCopyUsd ?? b.min_copy_usd);
+      case "slip":
+        return Number(a?.maxSlippageCents ?? b.max_slippage_cents);
+      case "pnl":
+        return Number(b.total_pnl);
+      case "d7":
+        return sum(days.slice(-7));
+      case "d30":
+        return sum(days);
+      case "open":
+        return Number(b.open_positions);
+      case "added":
+        return a?.createdAt ?? -Infinity;
+    }
+  };
+  const sign = dir === "asc" ? 1 : -1;
   const shown = [...bots]
     .filter((b) => !filter || statusOf(b) === filter)
-    .sort((a, b) => a.bot - b.bot);
+    .map((b) => ({ b, v: valueOf(b) }))
+    // Ties keep slot order, whichever way the column runs.
+    .sort((x, y) => sign * (x.v - y.v || 0) || x.b.bot - y.b.bot)
+    .map((x) => x.b);
   const n = (s: string) => bots.filter((b) => statusOf(b) === s).length;
+  const href = (next: { status?: string; sort?: PaperSort; dir?: Dir }) => {
+    const q = new URLSearchParams({ tab: "paper" });
+    const st = "status" in next ? next.status : filter;
+    if (st) q.set("status", st);
+    const so = next.sort ?? sort;
+    const di = next.dir ?? dir;
+    if (so !== "bot" || di !== PAPER_SORTS.bot.first) {
+      q.set("sort", so);
+      q.set("dir", di);
+    }
+    return `/pipeline?${q}`;
+  };
+  const Th = ({ k }: { k: PaperSort }) => {
+    const col = PAPER_SORTS[k];
+    const on = sort === k;
+    const next: Dir = on ? (dir === "asc" ? "desc" : "asc") : col.first;
+    return (
+      <th
+        className={col.right ? "r" : undefined}
+        aria-sort={on ? (dir === "asc" ? "ascending" : "descending") : undefined}
+      >
+        <Link className="th-sort" data-active={on} href={href({ sort: k, dir: next })}>
+          {col.label}
+          <span className="th-sort-arrow">{on ? (dir === "asc" ? "▲" : "▼") : "↕"}</span>
+        </Link>
+      </th>
+    );
+  };
   return (
     <section className="card">
       <div className="card-head">
@@ -658,9 +816,7 @@ function PaperBots({
               key={s || "all"}
               className="mode-filter-btn"
               data-active={(filter ?? "") === s}
-              href={
-                s ? `/pipeline?tab=paper&status=${s}` : "/pipeline?tab=paper"
-              }
+              href={href({ status: s || undefined })}
             >
               {s || "all"} {s ? n(s) : bots.length}
             </Link>
@@ -678,13 +834,15 @@ function PaperBots({
           <table>
             <thead>
               <tr>
-                <th>Bot</th>
-                <th>Status</th>
-                <th className="r">Min $</th>
-                <th className="r">Slip</th>
-                <th className="r">P&amp;L</th>
-                <th className="r">Open</th>
-                <th>Added</th>
+                <Th k="bot" />
+                <Th k="status" />
+                <Th k="min" />
+                <Th k="slip" />
+                <Th k="pnl" />
+                <Th k="d7" />
+                <Th k="d30" />
+                <Th k="open" />
+                <Th k="added" />
                 <th>Control</th>
               </tr>
             </thead>
@@ -711,6 +869,20 @@ function PaperBots({
                     </td>
                     <td className={`r n ${pnl >= 0 ? "up" : "down"}`}>
                       {signed(pnl)}
+                    </td>
+                    <td>
+                      <Sparkline
+                        id={`${b.bot}-7`}
+                        days={(recent.get(b.bot) ?? none).slice(-7)}
+                        label="7 days"
+                      />
+                    </td>
+                    <td>
+                      <Sparkline
+                        id={`${b.bot}-30`}
+                        days={recent.get(b.bot) ?? none}
+                        label="30 days"
+                      />
                     </td>
                     <td className="r n">{b.open_positions}</td>
                     <td title={a?.reason}>

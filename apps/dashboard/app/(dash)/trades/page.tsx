@@ -1,13 +1,24 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { getBots, getTrades } from '@/lib/db';
 import { categoryStamp, filterByCategory, parseCategory } from '@/lib/category';
 import { modeLabel, parseMode } from '@/lib/mode';
+import { categoryName, modeName, tabTitle } from '@/lib/title';
 import { CategoryFilter } from '../category-filter';
 import { ModeFilter } from '../mode-filter';
 import { TradeTable } from '../trade-table';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<{ mode?: string; cat?: string }>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  return { title: tabTitle('Trades', categoryName(parseCategory(sp.cat)), modeName(parseMode(sp.mode))) };
+}
 
 export default async function TradesPage({
   searchParams,

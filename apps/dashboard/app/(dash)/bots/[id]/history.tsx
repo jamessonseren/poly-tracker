@@ -112,9 +112,13 @@ function ActivityTable({ rows, name }: { rows: ActivityRow[]; name?: (wallet: st
             const avgSell = r.sell_shares > 0 ? r.amount / r.sell_shares : null;
             const pnl = r.amount - r.bet;
             const pct = r.bet > 0 ? (pnl / r.bet) * 100 : 0;
+            // event_slug is in the key: prop titles repeat across matches.
             return (
-              <tr key={`${r.title}|${r.outcome}`}>
-                <td style={{ maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <tr key={`${r.event_slug}|${r.title}|${r.outcome}`}>
+                <td
+                  style={{ maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                  title={r.event_slug ? `${r.title}\n${r.event_slug}` : r.title}
+                >
                   {url ? (
                     <a href={url} target="_blank" rel="noreferrer">
                       {r.title}
@@ -122,6 +126,11 @@ function ActivityTable({ rows, name }: { rows: ActivityRow[]; name?: (wallet: st
                   ) : (
                     r.title
                   )}
+                  {r.event_slug ? (
+                    <div className="faint" style={{ fontSize: '0.85em', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {r.event_slug}
+                    </div>
+                  ) : null}
                 </td>
                 <td>{r.outcome}</td>
                 <td className="n">{r.buy_shares.toFixed(2)}</td>

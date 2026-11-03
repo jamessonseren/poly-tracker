@@ -119,9 +119,20 @@ a:hover {
   color: var(--accent);
 }
 
-.brand svg {
+.brand {
+  font-size: 16px;
+  gap: 8px;
+}
+
+.brand img,
+.login-brand img {
   display: block;
-  color: var(--accent);
+  flex: none;
+  transition: transform 0.15s ease;
+}
+
+.brand:hover img {
+  transform: rotate(-6deg) scale(1.06);
 }
 
 .nav {
@@ -144,9 +155,26 @@ a:hover {
   color: var(--ink);
 }
 
+.nav a {
+  position: relative;
+}
+
 .nav a[data-active='true'] {
   background: var(--accent-dim);
   color: var(--accent);
+  font-weight: 600;
+}
+
+/* A bar on the header's bottom edge under the current page (56px bar, ~32px link). */
+.nav a[data-active='true']::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -12px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
 }
 
 .topbar .spacer {
@@ -1910,29 +1938,133 @@ table.activity td.n {
 
 /* ── Login / session ─────────────────────────────────────────────────── */
 
-.logout-btn {
+/* ── user menu (user-menu.tsx): account settings and sign-out behind one button ── */
+.user-menu {
+  position: relative;
+  margin-left: 4px;
+}
+
+.user-menu-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  margin-left: 6px;
-  padding: 5px 10px;
-  border-radius: 8px;
+  padding: 3px 9px 3px 3px;
+  border-radius: 999px;
   border: 1px solid var(--rule);
   background: var(--raised);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 550;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.user-menu-btn:hover,
+.user-menu-btn[aria-expanded='true'] {
+  color: var(--ink);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.user-menu-btn[data-active='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.user-avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.user-chevron {
+  transition: transform 0.15s ease;
+}
+
+.user-menu-btn[aria-expanded='true'] .user-chevron {
+  transform: rotate(180deg);
+}
+
+.user-menu-pop {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  min-width: 210px;
+  padding: 6px;
+  border-radius: var(--radius);
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  z-index: 20;
+}
+
+.user-menu-head {
+  padding: 8px 10px 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.user-menu-head b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.user-menu-pop a,
+.user-menu-out {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
   cursor: pointer;
 }
 
-.logout-btn:hover {
-  color: var(--ink);
-  border-color: rgba(248, 113, 113, 0.35);
+.user-menu-pop a:hover,
+.user-menu-pop a[data-active='true'] {
+  background: var(--raised);
 }
 
-.logout-user {
-  color: var(--faint);
-  font-family: ui-monospace, Menlo, Consolas, monospace;
+.user-menu-pop a[data-active='true'] {
+  color: var(--accent);
+}
+
+.user-menu-out {
+  color: #f87171;
+}
+
+.user-menu-out:hover {
+  background: rgba(248, 113, 113, 0.1);
+}
+
+.user-menu-rule {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--rule);
+}
+
+@media (max-width: 640px) {
+  .user-name,
+  .user-chevron {
+    display: none;
+  }
+
+  .user-menu-btn {
+    padding: 3px;
+  }
 }
 
 .login-shell {
@@ -2253,4 +2385,926 @@ ul.needs .pill {
 details.card-note > summary {
   cursor: pointer;
   padding: 4px 0;
+}
+
+/* 7d / 30d sparklines (Pipeline → Paper bots): line, then its total. */
+.spark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.spark svg {
+  display: block;
+  flex: none;
+}
+.spark .n {
+  min-width: 52px;
+  text-align: right;
+}
+.spark-zero {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+
+/* Sortable table headers (Pipeline → Paper bots): the sort lives in the URL. */
+.th-sort {
+  color: inherit;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.th-sort:hover,
+.th-sort[data-active="true"] {
+  color: var(--ink);
+}
+.th-sort-arrow {
+  font-size: 0.8em;
+  opacity: 0.45;
+}
+.th-sort[data-active="true"] .th-sort-arrow {
+  opacity: 1;
+  color: var(--accent);
+}
+
+/* Overview → Bots: a dozen columns, so tighter cells than the default 10px 16px
+   and narrow sparklines - it fits a desktop window without a scroll bar. */
+.bots-table th,
+.bots-table td {
+  padding: 8px 9px;
+}
+.bots-table th:first-child,
+.bots-table td:first-child {
+  padding-left: 16px;
+}
+.bots-table th:last-child,
+.bots-table td:last-child {
+  padding-right: 16px;
+}
+.bots-table th {
+  letter-spacing: 0.04em;
+}
+.bots-table .spark {
+  gap: 5px;
+}
+.bots-table .spark .n {
+  min-width: 44px;
+}
+.bots-table .cell-sub .pill {
+  font-size: 9.5px;
+  padding: 1px 6px;
+}
+
+/* Bots page: twelve columns with no sideways scroll. Fixed layout keeps the
+   widths whatever the figures are; a long label is cut (full on hover), and a
+   figure too wide for its cell wraps at the slash. */
+.fleet-table {
+  table-layout: fixed;
+  font-size: 12px;
+}
+.fleet-table th,
+.fleet-table td {
+  padding: 7px 5px;
+  vertical-align: top;
+}
+.fleet-table th {
+  letter-spacing: 0.02em;
+  font-size: 10.5px;
+}
+.fleet-table th:first-child,
+.fleet-table td:first-child {
+  padding-left: 14px;
+}
+.fleet-table th:last-child,
+.fleet-table td:last-child {
+  padding-right: 14px;
+}
+.fleet-table .fleet-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fleet-table .fleet-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.fleet-table .fleet-tags .pill {
+  font-size: 9.5px;
+  padding: 1px 6px;
+}
+.fleet-table .fleet-pnl {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.fleet-table .fleet-pnl svg {
+  display: block;
+  margin: 3px 0 0 auto;
+  max-width: 100%;
+}
+.fleet-table .fleet-n {
+  color: var(--faint);
+}
+/* The longest heading: it wraps rather than running past the card's edge. */
+.fleet-table th:last-child .th-sort {
+  white-space: normal;
+}
+/* Narrower windows give the charts' room back to the figures. */
+@media (max-width: 1100px) {
+  .fleet-table {
+    font-size: 11px;
+  }
+  .fleet-table .fleet-pnl svg {
+    display: none;
+  }
+}
+/* A phone cannot hold twelve columns: each bot becomes a card, its name across
+   the top and the figures in a grid, each under its own heading. */
+@media (max-width: 760px) {
+  .fleet-table,
+  .fleet-table tbody {
+    display: block;
+  }
+  .fleet-table colgroup,
+  .fleet-table thead {
+    display: none;
+  }
+  .fleet-table tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .fleet-table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .fleet-table td,
+  .fleet-table td:first-child,
+  .fleet-table td:last-child {
+    display: block;
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+  .fleet-table td.fleet-bot {
+    grid-column: 1 / -1;
+  }
+  .fleet-table td.fleet-wide {
+    grid-column: span 2;
+  }
+  .fleet-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 10px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: 2px;
+  }
+}
+
+/* Pipeline → Review graded tables: names cut to one line (full on hover),
+   ranges and reasons under their figure, wrapped - no sideways scroll. */
+.review-table th,
+.review-table td {
+  padding: 7px 8px;
+  vertical-align: top;
+}
+.review-table th:first-child,
+.review-table td:first-child {
+  padding-left: 14px;
+}
+.review-table th {
+  letter-spacing: 0.04em;
+}
+.review-table .who-name {
+  display: inline-block;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.review-table .review-why {
+  white-space: normal;
+  min-width: 180px;
+  max-width: 300px;
+}
+.review-table .cmd {
+  white-space: normal;
+}
+.review-table .cmd-note {
+  display: block;
+  max-width: 180px;
+}
+.review-table td > .review-why:first-child {
+  display: block;
+  max-width: 520px;
+}
+/* Bots page and candidates: plain lines that move with the sort - amber
+   under the top 10, green where the rows making money end, double when both
+   fall on the same row. (--accent is the same green as --up, so it cannot
+   tell the two apart.) */
+tr.line-top > td {
+  border-top: 2px solid var(--warn);
+}
+tr.line-profit > td {
+  border-top: 2px solid var(--up);
+}
+tr.line-top.line-profit > td {
+  border-top: 4px double var(--up);
+}
+@media (max-width: 760px) {
+  /* The Bots page's rows are cards on a phone; the line goes on the card. */
+  .fleet-table tr.line-top {
+    border-top: 2px solid var(--warn);
+  }
+  .fleet-table tr.line-profit {
+    border-top: 2px solid var(--up);
+  }
+  .fleet-table tr.line-top.line-profit {
+    border-top: 4px double var(--up);
+  }
+}
+/* Paper bot: as wide as its button or note, no wider - the rest goes to Wallet. */
+.review-table .review-add {
+  width: 1%;
+}
+.review-table .review-add .btn {
+  white-space: nowrap;
+}
+
+/* ── APIs page (apis/page.tsx) ────────────────────────────── */
+.api-stamp {
+  padding-top: 8px;
+}
+
+.tile.api-tile-ok::before {
+  background: linear-gradient(90deg, transparent, var(--up), transparent);
+}
+
+.tile.api-tile-warn::before {
+  background: linear-gradient(90deg, transparent, var(--warn), transparent);
+  opacity: 0.6;
+}
+
+.tile.api-tile-down::before {
+  background: linear-gradient(90deg, transparent, var(--down), transparent);
+  opacity: 0.7;
+}
+
+.api-group-note {
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+.api-accounts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.api-account {
+  display: flex;
+  flex-direction: column;
+}
+
+.api-account-body {
+  padding: 16px 18px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+}
+
+.api-big {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.api-big .n {
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+
+.api-big-unit {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.api-meter-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.api-meter {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--raised);
+  border: 1px solid var(--rule-soft);
+  overflow: hidden;
+}
+
+.api-meter span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.55), var(--up));
+}
+
+.api-meter[data-level='mid'] span {
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.55), var(--warn));
+}
+
+.api-meter[data-level='high'] span {
+  background: linear-gradient(90deg, rgba(248, 113, 113, 0.55), var(--down));
+}
+
+.api-meter-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.api-kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 18px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.api-kv dt {
+  color: var(--faint);
+}
+
+.api-kv dd {
+  margin: 0;
+  text-align: right;
+}
+
+.api-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.api-hint code,
+.api-local code {
+  font-size: 12px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--raised);
+  border: 1px solid var(--rule-soft);
+}
+
+.api-local {
+  margin: auto 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule-soft);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.api-local a {
+  color: var(--link);
+}
+
+.api-accounts .n,
+.api-table .n,
+.api-kv .n {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.api-table td {
+  vertical-align: top;
+}
+
+.api-table td.api-service {
+  white-space: normal;
+  min-width: 300px;
+  max-width: 440px;
+}
+
+.api-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.api-name b {
+  font-weight: 620;
+  color: var(--ink);
+}
+
+.api-provider {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--raised);
+}
+
+.api-purpose {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.api-meta {
+  margin-top: 3px;
+  color: var(--faint);
+  font-size: 11.5px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+
+.api-methods {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.api-methods summary {
+  cursor: pointer;
+  color: var(--link);
+  list-style: none;
+  width: fit-content;
+}
+
+.api-methods summary::-webkit-details-marker {
+  display: none;
+}
+
+.api-methods summary::before {
+  content: '▸ ';
+  color: var(--faint);
+}
+
+.api-methods[open] summary::before {
+  content: '▾ ';
+}
+
+.api-methods ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  border: 1px solid var(--rule-soft);
+  display: grid;
+  gap: 5px;
+}
+
+.api-methods li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 70px 52px;
+  align-items: center;
+  gap: 10px;
+}
+
+.api-methods code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 11.5px;
+}
+
+.api-method-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--rule-soft);
+  overflow: hidden;
+}
+
+.api-method-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+.api-methods .n {
+  text-align: right;
+  color: var(--muted);
+}
+
+.api-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.api-status i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.api-status.ok {
+  color: var(--up);
+}
+
+.api-status.ok i {
+  animation: feed-pulse 1.8s ease-out infinite;
+}
+
+.api-status.warn {
+  color: var(--warn);
+}
+
+.api-status.down {
+  color: var(--down);
+}
+
+.api-status.idle {
+  color: var(--faint);
+}
+
+.api-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--faint);
+}
+
+.api-err {
+  color: var(--down);
+}
+
+.api-sub.api-err {
+  color: color-mix(in srgb, var(--down) 75%, var(--faint));
+}
+
+.api-bars {
+  display: block;
+  margin-top: 2px;
+}
+
+.api-bars .day {
+  fill: var(--accent);
+  opacity: 0.45;
+}
+
+.api-bars .today {
+  fill: var(--accent);
+}
+
+.api-bars .empty {
+  fill: var(--rule);
+}
+
+.api-bars .err {
+  fill: var(--down);
+}
+
+.api-footnote {
+  color: var(--faint);
+  font-size: 12px;
+  margin: -12px 0 0;
+}
+
+@media (max-width: 640px) {
+  .api-accounts {
+    grid-template-columns: 1fr;
+  }
+
+  .api-table td.api-service {
+    min-width: 240px;
+  }
+}
+
+/* One block per Alchemy account (AlchemyCard). */
+.api-acct {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--rule-soft);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.api-acct-unlinked {
+  border-style: dashed;
+}
+
+.api-acct-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.api-feed-chip {
+  font-size: 11px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-dim);
+  border: 1px solid rgba(52, 211, 153, 0.22);
+}
+
+.api-feed-chip.off {
+  color: var(--muted);
+  background: var(--raised);
+  border-color: var(--rule);
+}
+
+.api-acct-key {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+
+.api-acct-local {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.api-acct-local b {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.api-big-sm .n {
+  font-size: 20px;
+}
+
+/* Plan usage: gauges, pace and the period chart (apis/usage-visuals.tsx). */
+.api-wide {
+  grid-column: 1 / -1;
+}
+
+.api-period {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.api-period-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+
+.api-period-text b {
+  font-weight: 620;
+}
+
+.api-period-left {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.api-period-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--raised);
+  overflow: hidden;
+}
+
+.api-period-bar span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(110, 231, 183, 0.25), rgba(110, 231, 183, 0.6));
+}
+
+.api-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+
+.api-acct-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 12px;
+}
+
+.api-acct-main {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.api-gauge {
+  width: 104px;
+  height: 104px;
+  flex: none;
+}
+
+.api-gauge .track {
+  fill: none;
+  stroke: var(--raised);
+  stroke-width: 9;
+}
+
+.api-gauge .arc {
+  fill: none;
+  stroke-width: 9;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
+}
+
+.api-gauge.ok .arc {
+  stroke: var(--up);
+}
+
+.api-gauge.warn .arc {
+  stroke: var(--warn);
+}
+
+.api-gauge.down .arc {
+  stroke: var(--down);
+}
+
+.api-gauge .pct {
+  fill: var(--ink);
+  font-size: 17px;
+  font-weight: 680;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+
+.api-gauge .cap {
+  fill: var(--faint);
+  font-size: 9.5px;
+  text-anchor: middle;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.api-gauge-none {
+  width: 104px;
+  height: 104px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  border-radius: 50%;
+  border: 9px solid var(--raised);
+  color: var(--faint);
+  font-size: 11px;
+  padding: 6px;
+}
+
+.api-pace {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 12.5px;
+  flex: 1;
+  min-width: 190px;
+}
+
+.api-pace dt {
+  color: var(--faint);
+}
+
+.api-pace dd {
+  margin: 0;
+  text-align: right;
+}
+
+.api-warn {
+  color: var(--warn);
+}
+
+.api-runout {
+  font-size: 11.5px;
+  color: var(--down);
+}
+
+.api-warn-text {
+  color: var(--warn);
+  font-size: 12px;
+}
+
+.api-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.api-chart .bar {
+  fill: var(--accent);
+  opacity: 0.28;
+}
+
+.api-chart .bar.today {
+  opacity: 0.55;
+}
+
+.api-chart .limit {
+  stroke: var(--down);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+  opacity: 0.7;
+}
+
+.api-chart .limit-label {
+  fill: var(--down);
+  font-size: 8.5px;
+  text-anchor: end;
+  opacity: 0.85;
+}
+
+.api-chart .today-line {
+  stroke: var(--rule);
+  stroke-width: 1;
+}
+
+.api-chart .cum {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.api-chart .cum.gap {
+  stroke-dasharray: 1 3;
+  opacity: 0.6;
+}
+
+.api-chart .proj {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  opacity: 0.6;
+}
+
+.api-chart .proj.over {
+  stroke: var(--warn);
+  opacity: 0.9;
+}
+
+.api-chart .dot {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.api-chart .axis {
+  stroke: var(--rule);
+}
+
+.api-chart .tick {
+  fill: var(--faint);
+  font-size: 8.5px;
+}
+
+.api-acct-solo {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+@media (max-width: 640px) {
+  .api-acct-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .api-period-left {
+    margin-left: 0;
+  }
 }

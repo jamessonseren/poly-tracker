@@ -406,6 +406,58 @@ export async function getClosedRecords(sinceDay: string | null = null): Promise<
   return out;
 }
 
+/** One JST day of a paper bot's settled positions. */
+export interface SettledDay {
+  bot: number;
+  day: string;
+  pnl: number;
+  entries: number;
+  /** Bought on those same positions: the ROI's denominator. */
+  staked: number;
+}
+
+/**
+ * Paper bots' closed positions per bot and JST day, for the Bots page. Same
+ * closed rule and grouping as getClosedRecords, dated by the last fill.
+ *
+ * Not bot_daily: that dates P&L by settlement but entries by purchase, so
+ * "P&L / entries" would pair a day's result with other days' bets. Here both
+ * figures describe the same positions.
+ */
+export async function getSettledDays(): Promise<SettledDay[]> {
+  await ensureSchema();
+  const rows = await sql()`
+    WITH closes AS (
+      SELECT t.bot,
+             SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
+             SUM(CASE WHEN t.side = 'BUY' THEN t.usd ELSE 0 END) AS staked,
+             MAX(t.at) AS closed_at
+        FROM trades t
+        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+       WHERE t.status = 'filled'
+         AND b.paper
+         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+       GROUP BY t.bot, t.event_slug, t.title, t.outcome
+      HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+         AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+    )
+    SELECT bot,
+           to_char(closed_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') AS day,
+           SUM(pnl) AS pnl,
+           COUNT(*)::int AS entries,
+           SUM(staked) AS staked
+      FROM closes
+     GROUP BY 1, 2
+     ORDER BY 2`;
+  return (rows as unknown as SettledDay[]).map((r) => ({
+    bot: Number(r.bot),
+    day: r.day,
+    pnl: Number(r.pnl),
+    entries: Number(r.entries),
+    staked: Number(r.staked),
+  }));
+}
+
 /**
  * Daily realised / spent buckets. Pass `null` for every stored day (chart "all");
  * otherwise only the last `days` calendar days.
@@ -459,8 +511,13 @@ export async function getTradesPage(bot: number, page: number, perPage = 100): P
 
 /**
  * One position per row - what the bot bought of an outcome and what it got
- * back - for the bot page's Activity tab. Grouped by market and outcome: the
- * trades table carries no token id, and the pair names one token.
+ * back - for the bot page's Activity tab.
+ *
+ * Grouped by event_slug + title + outcome (same key as getClosedRecords).
+ * Title alone is not enough: prop markets reuse the question across matches
+ * ("Total Kills Over/Under 27.5 in Game 1?", "Games Total: O/U 2.5"), and
+ * grouping without the slug merged those into one Activity row with the wrong
+ * link, bet, and P&L (slot 8, 2026-10-26).
  */
 export interface ActivityRow {
   title: string;
@@ -482,7 +539,7 @@ export async function getActivityPage(bot: number, page: number, perPage = 100):
   const offset = Math.max(0, page - 1) * perPage;
   const [rows, count] = await Promise.all([
     db`
-      SELECT title, outcome, MIN(event_slug) AS event_slug,
+      SELECT title, outcome, event_slug,
              COALESCE(SUM(shares) FILTER (WHERE side = 'BUY'), 0) AS buy_shares,
              COALESCE(SUM(shares) FILTER (WHERE side = 'SELL'), 0) AS sell_shares,
              COALESCE(SUM(usd) FILTER (WHERE side = 'BUY'), 0) AS bet,
@@ -493,11 +550,11 @@ export async function getActivityPage(bot: number, page: number, perPage = 100):
              COALESCE(ARRAY_AGG(DISTINCT source_wallet) FILTER (WHERE side = 'BUY' AND source_wallet <> ''), '{}') AS sources
         FROM trades
        WHERE bot = ${bot} AND status = 'filled'
-       GROUP BY title, outcome
+       GROUP BY event_slug, title, outcome
       HAVING COUNT(*) FILTER (WHERE side = 'BUY') > 0
        ORDER BY COALESCE(MAX(at) FILTER (WHERE side = 'SELL'), MAX(at)) DESC
        LIMIT ${perPage} OFFSET ${offset}`,
-    db`SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM trades WHERE bot = ${bot} AND status = 'filled' AND side = 'BUY' GROUP BY title, outcome) g`,
+    db`SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM trades WHERE bot = ${bot} AND status = 'filled' AND side = 'BUY' GROUP BY event_slug, title, outcome) g`,
   ]);
   const list = (rows as unknown as ActivityRow[]).map((r) => ({
     ...r,

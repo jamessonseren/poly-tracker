@@ -1,7 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { signed, tone } from '@/lib/format';
+import { ZeroSplit } from './zero-split';
 
 /** One day of the bot and its target, each as a return on what it traded. */
 export interface CompareRow {
@@ -102,6 +103,7 @@ function Panel({
   target?: boolean;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const strokeId = `compare-stroke-${useId().replace(/:/g, '')}`;
   const isBar = variant === 'daily';
   const present = values.filter((v): v is number => v !== null);
   // Symmetric about zero, so a gain and a loss of the same size look the same.
@@ -125,7 +127,6 @@ function Panel({
     path += `${pen ? 'L' : 'M'} ${xLine(i).toFixed(2)} ${yAt(v).toFixed(2)} `;
     pen = true;
   });
-  const last = present.at(-1) ?? 0;
 
   function onMove(clientX: number) {
     const el = svgRef.current;
@@ -154,6 +155,9 @@ function Panel({
         onTouchStart={(e) => onMove(e.touches[0]?.clientX ?? 0)}
         onTouchMove={(e) => onMove(e.touches[0]?.clientX ?? 0)}
       >
+        <defs>
+          <ZeroSplit id={strokeId} zeroY={zeroY} height={H} />
+        </defs>
         <line x1={PAD.l} x2={W - PAD.r} y1={zeroY} y2={zeroY} className="pnl-chart-zero" />
         <text x={PAD.l - 6} y={yAt(peak / 1.1) + 4} className="pnl-chart-axis-label" textAnchor="end">
           {pctText(peak / 1.1)}
@@ -185,7 +189,7 @@ function Panel({
               <path
                 d={path}
                 fill="none"
-                stroke={last >= 0 ? 'var(--up)' : 'var(--down)'}
+                stroke={`url(#${strokeId})`}
                 strokeWidth="2"
                 strokeDasharray={target ? '5 4' : undefined}
                 vectorEffect="non-scaling-stroke"

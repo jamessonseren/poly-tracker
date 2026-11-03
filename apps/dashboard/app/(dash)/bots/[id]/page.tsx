@@ -1,6 +1,8 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Suspense } from 'react';
+import { cache, Suspense } from 'react';
+import { slotCode } from '@/lib/category';
 import { getBot, getClosedRecords, getDaily } from '@/lib/db';
 import {
   ago,
@@ -31,17 +33,28 @@ import { RangeFilter } from '../../range-filter';
 import { SlotLabel } from '../../slot-label';
 import { BotControls } from './bot-controls';
 import { History, parseHistoryTab, parsePage, type HistoryTab } from './history';
+import { parsePortfolioTab, Portfolio, type PortfolioTab } from './portfolio';
 import { parseMonth, TargetInfo, TargetSkeleton } from './target-info';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
+
+// One lookup per request, shared by the tab title and the page.
+const loadBot = cache(getBot);
+
+/** "E-1003 m01-dota-yadens-6e55": the slot as the badge shows it, then the label. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const botId = Number((await params).id);
+  const bot = Number.isInteger(botId) ? await loadBot(botId).catch(() => null) : null;
+  return { title: bot ? `${slotCode(bot.bot)} ${bot.label}` : 'Bot' };
+}
 
 export default async function BotPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ range?: string; tm?: string; h?: string; p?: string }>;
+  searchParams: Promise<{ range?: string; tm?: string; h?: string; p?: string; pt?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -49,11 +62,12 @@ export default async function BotPage({
   const targetMonth = parseMonth(sp.tm);
   const historyTab = parseHistoryTab(sp.h);
   const historyPage = parsePage(sp.p);
+  const portfolioTab = parsePortfolioTab(sp.pt);
   const sinceDay = rangeStartDay(range);
   const botId = Number(id);
   if (!Number.isInteger(botId)) notFound();
 
-  const bot = await getBot(botId);
+  const bot = await loadBot(botId);
   if (!bot) notFound();
 
   const [daily, records] = await Promise.all([getDaily(null, bot.bot), getClosedRecords(sinceDay)]);
@@ -88,10 +102,21 @@ export default async function BotPage({
     const q = new URLSearchParams();
     if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
     if (sp.tm) q.set('tm', sp.tm);
+    if (portfolioTab !== 'active') q.set('pt', portfolioTab);
     if (tab !== 'activity') q.set('h', tab);
     if (page > 1) q.set('p', String(page));
     const qs = q.toString();
     return `/bots/${bot.bot}${qs ? `?${qs}` : ''}#history`;
+  };
+  const portfolioHref = (tab: PortfolioTab): string => {
+    const q = new URLSearchParams();
+    if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
+    if (sp.tm) q.set('tm', sp.tm);
+    if (tab !== 'active') q.set('pt', tab);
+    if (historyTab !== 'activity') q.set('h', historyTab);
+    if (historyPage > 1) q.set('p', String(historyPage));
+    const qs = q.toString();
+    return `/bots/${bot.bot}${qs ? `?${qs}` : ''}#portfolio`;
   };
 
   return (
@@ -205,7 +230,7 @@ export default async function BotPage({
                         <td>
                           <span className="pill deferred">defer</span> {d.outcome}
                         </td>
-                        <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }} title={d.title}>
                           {url ? (
                             <a href={url} target="_blank" rel="noreferrer">
                               {d.title}
@@ -272,7 +297,7 @@ export default async function BotPage({
                     return (
                       <tr key={p.tokenId}>
                         <td>{p.outcome}</td>
-                        <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        <td style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis' }} title={p.title}>
                           {url ? (
                             <a href={url} target="_blank" rel="noreferrer">
                               {p.title}
@@ -304,90 +329,7 @@ export default async function BotPage({
         )}
       </section>
 
-      {portfolio && (
-        <section className="card">
-          <div className="card-head">
-            <h2>Portfolio ({bot.targets.filter((t) => t.gates !== null).length} targets)</h2>
-            <span className="spacer" />
-            <span className="stamp">each target is copied under its own gates · results are settled positions</span>
-          </div>
-          <div className="scroll">
-            <table className="portfolio">
-              <thead>
-                <tr className="group">
-                  <th />
-                  <th colSpan={5}>Copy settings</th>
-                  <th colSpan={5}>Results</th>
-                </tr>
-                <tr>
-                  <th>Target</th>
-                  <th className="r sep" title="Copied only once they commit at least this much on the outcome within the window">
-                    Min copy
-                  </th>
-                  <th className="r" title="Most we pay above their price, in cents">
-                    Slippage
-                  </th>
-                  <th className="r">Size</th>
-                  <th className="r" title="No buys above this price">
-                    Max buy
-                  </th>
-                  <th className="r" title="This target's own daily spend limit, inside the bot's">
-                    Daily cap
-                  </th>
-                  <th className="r sep">Entries</th>
-                  <th className="r">Open</th>
-                  <th className="r">Win rate</th>
-                  <th className="r">Realised</th>
-                  <th className="r">ROI</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bot.targets.map((t) => {
-                  const staked = Number(t.staked);
-                  const realized = Number(t.realized);
-                  const closedStake = staked * (Number(t.closed) / Math.max(1, Number(t.entries)));
-                  // undefined = a bot older than per-target gates; null = no longer followed.
-                  const g = t.gates ?? null;
-                  const former = t.gates === null;
-                  return (
-                    <tr key={t.wallet} className={former ? 'former' : undefined}>
-                      <td>
-                        <a href={`https://future.news/address/${t.wallet}`} target="_blank" rel="noreferrer" title={t.wallet}>
-                          {t.name ?? shortAddress(t.wallet)}
-                        </a>
-                        {(former || g !== null) && (
-                          <span className="stamp">
-                            {' · '}
-                            {former ? 'no longer followed' : g?.custom ? 'own gates' : 'bot defaults'}
-                          </span>
-                        )}
-                      </td>
-                      {g ? (
-                        <>
-                          <td className="n sep">{g.minCopyUsd === 0 ? 'any' : money(g.minCopyUsd)}</td>
-                          <td className="n">{g.maxSlippageCents}¢</td>
-                          <td className="n">{money(g.sizeUsd)}</td>
-                          <td className="n">{Math.round(g.maxBuyPrice * 100)}¢</td>
-                          <td className="n">{g.dailyLimitUsd === 0 ? 'bot cap' : money(g.dailyLimitUsd)}</td>
-                        </>
-                      ) : (
-                        <td className="n muted sep" colSpan={5}>
-                          —
-                        </td>
-                      )}
-                      <td className="n sep">{t.entries}</td>
-                      <td className="n">{t.open}</td>
-                      <td className="n">{winRateLabel(Number(t.wins), Number(t.closed) - Number(t.wins))}</td>
-                      <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
-                      <td className={`n ${tone(realized)}`}>{roiLabel(realized, closedStake)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+      {portfolio && <Portfolio targets={bot.targets} tab={portfolioTab} href={portfolioHref} />}
 
       <section className="card">
         <div className="card-head">

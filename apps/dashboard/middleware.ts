@@ -3,6 +3,9 @@ import { jwtVerify } from 'jose';
 
 const SESSION_COOKIE = 'poly_dash_session';
 
+/** Icons and the logo: the login page shows them before anyone is signed in. */
+const BRAND_FILES = new Set(['/favicon.ico', '/icon.png', '/apple-icon.png', '/logo.png']);
+
 /** Public paths — bot ingest and auth APIs stay open. */
 function isPublic(pathname: string): boolean {
   if (pathname === '/login') return true;
@@ -12,7 +15,7 @@ function isPublic(pathname: string): boolean {
   if (pathname === '/api/commands/sync') return true;
   // Static / Next internals
   if (pathname.startsWith('/_next')) return true;
-  if (pathname === '/favicon.ico') return true;
+  if (BRAND_FILES.has(pathname)) return true;
   return false;
 }
 
@@ -47,5 +50,5 @@ export async function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|logo.png).*)'],
 };

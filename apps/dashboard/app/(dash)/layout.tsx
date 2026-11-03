@@ -5,10 +5,11 @@ import { getMeta } from '@/lib/db';
 import { SESSION_COOKIE, readSessionToken } from '@/lib/auth';
 import { ago, feedHealth } from '@/lib/format';
 import { FeedBadge } from './live-badge';
-import { LogoutButton } from './logout-button';
+import { NavLinks } from './nav-links';
 import { NavLoading } from './nav-loading';
 import { PushToggle } from './push-toggle';
 import { RefreshTimer, type SettleSchedule } from './refresh-timer';
+import { UserMenu } from './user-menu';
 
 export default async function DashLayout({ children }: { children: React.ReactNode }) {
   let feed = feedHealth(null);
@@ -32,35 +33,16 @@ export default async function DashLayout({ children }: { children: React.ReactNo
       <header className="topbar">
         <div className="topbar-inner">
           <Link className="brand" href="/">
-            <svg width="20" height="20" viewBox="0 0 64 64" aria-hidden="true">
-              <rect width="64" height="64" rx="14" fill="currentColor" opacity=".12" />
-              <path
-                d="M12 44 L24 30 L34 38 L52 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="52" cy="16" r="5" fill="currentColor" />
-            </svg>
-            poly-bot
+            {/* eslint-disable-next-line @next/next/no-img-element -- a 96px static logo needs no optimiser */}
+            <img src="/logo.png" width={28} height={28} alt="" />
+            Prowl
           </Link>
-          <nav className="nav">
-            <Link href="/">Overview</Link>
-            <Link href="/trades">Trades</Link>
-            <Link href="/pipeline">Pipeline</Link>
-          </nav>
+          <NavLinks />
           <span className="spacer" />
           <RefreshTimer settle={settle} serverNow={Date.now()} />
           <FeedBadge state={feed.state} label={feed.label} detail={detail} />
           <PushToggle />
-          {who ? (
-            <Link className="logout-btn" href="/account" title="Change password">
-              <span>Account</span>
-            </Link>
-          ) : null}
-          {who ? <LogoutButton username={who} /> : null}
+          {who ? <UserMenu username={who} /> : null}
         </div>
       </header>
       <main>{children}</main>

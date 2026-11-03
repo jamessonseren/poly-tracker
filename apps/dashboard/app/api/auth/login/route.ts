@@ -38,7 +38,7 @@ export async function POST(req: Request): Promise<NextResponse> {
 
   const when = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
   const msg =
-    `<b>poly-bot dashboard login</b>\n` +
+    `<b>Prowl dashboard login</b>\n` +
     `Code: <code>${code}</code>\n` +
     `User: <code>${username}</code>\n` +
     `IP: <code>${escapeHtml(ip)}</code>\n` +

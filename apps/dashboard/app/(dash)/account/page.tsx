@@ -5,7 +5,7 @@ import { PasswordForm } from '../password-form';
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-export const metadata = { title: 'Account · poly-bot' };
+export const metadata = { title: 'Account' };
 
 /** Your login: change the password. Linked from the header. */
 export default async function AccountPage() {

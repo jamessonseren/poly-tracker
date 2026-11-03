@@ -57,7 +57,7 @@ export function TradeTable({
                   <span className={`pill ${t.side === 'BUY' ? 'buy' : 'sell'}`}>{t.side}</span>
                 </td>
                 <td>{t.outcome}</td>
-                <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <td style={{ maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis' }} title={t.title}>
                   {url ? (
                     <a href={url} target="_blank" rel="noreferrer">
                       {t.title}

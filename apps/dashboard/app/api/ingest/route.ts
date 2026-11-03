@@ -53,6 +53,8 @@ interface Incoming {
   registry?: unknown;
   /** Whole weekly review reports this dashboard lacks, one per push (lib/reviews.ts). */
   reviews?: unknown;
+  /** Every outside service's usage, from the bot's meters (lib/apis.ts); from 2026-11-03. Shown on /apis. */
+  apis?: unknown;
 }
 
 /**
@@ -214,6 +216,12 @@ export async function POST(req: Request): Promise<NextResponse> {
   if (body.registry) {
     await db`
       INSERT INTO meta (k, v) VALUES ('registry', ${JSON.stringify(body.registry)})
+      ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
+  }
+  // Also replaced whole: the bot keeps the counts, this is its latest view.
+  if (body.apis) {
+    await db`
+      INSERT INTO meta (k, v) VALUES ('api_usage', ${JSON.stringify(body.apis)})
       ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
   }
 

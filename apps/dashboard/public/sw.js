@@ -1,14 +1,14 @@
 // Service worker for web push. Deliberately minimal: it shows what the server
 // sent and focuses an existing tab rather than opening a new one each time.
 self.addEventListener('push', (event) => {
-  let data = { title: 'poly-bot', body: '', url: '/' };
+  let data = { title: 'Prowl', body: '', url: '/' };
   try { data = { ...data, ...event.data.json() }; } catch { /* keep defaults */ }
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icon.svg',
-      badge: '/icon.svg',
-      tag: 'poly-bot',
+      icon: '/logo.png',
+      badge: '/logo.png',
+      tag: 'prowl',
       renotify: true,
       data: { url: data.url },
     }),

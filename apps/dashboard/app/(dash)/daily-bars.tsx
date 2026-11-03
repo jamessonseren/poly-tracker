@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useRef, useState } from 'react';
 import { dayLabel, signed, tone } from '@/lib/format';
+import { ZeroSplit } from './zero-split';
 
 type DayPoint = { day: string; daily: number; cumulative: number };
 export type PnlChartVariant = 'cumulative' | 'daily';
@@ -60,11 +61,9 @@ export function DailyBars({
     .join(' ');
   const area = `${line} L ${xAt(points.length - 1).toFixed(2)} ${zeroY.toFixed(2)} L ${xAt(0).toFixed(2)} ${zeroY.toFixed(2)} Z`;
 
-  const endVal = valueAt(points.at(-1)!);
-  const stroke = endVal >= 0 ? 'var(--up)' : 'var(--down)';
-  const fillUpId = `chart-fill-up-${uid}`;
-  const fillDownId = `chart-fill-down-${uid}`;
-  const fillId = endVal >= 0 ? fillUpId : fillDownId;
+  // Green above zero and red below, along the line itself (zero-split.tsx).
+  const strokeId = `chart-stroke-${uid}`;
+  const fillId = `chart-fill-${uid}`;
 
   /** Map pointer X → day index using the same geometry as the drawn series. */
   function onMove(clientX: number) {
@@ -123,14 +122,8 @@ export function DailyBars({
       >
         {!isBar && (
           <defs>
-            <linearGradient id={fillUpId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--up)" stopOpacity="0.35" />
-              <stop offset="100%" stopColor="var(--up)" stopOpacity="0" />
-            </linearGradient>
-            <linearGradient id={fillDownId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--down)" stopOpacity="0" />
-              <stop offset="100%" stopColor="var(--down)" stopOpacity="0.35" />
-            </linearGradient>
+            <ZeroSplit id={strokeId} zeroY={zeroY} height={h} />
+            <ZeroSplit id={fillId} zeroY={zeroY} height={h} fill />
           </defs>
         )}
 
@@ -175,7 +168,7 @@ export function DailyBars({
             <path
               d={line}
               fill="none"
-              stroke={stroke}
+              stroke={`url(#${strokeId})`}
               strokeWidth="2.5"
               vectorEffect="non-scaling-stroke"
             />
@@ -186,7 +179,7 @@ export function DailyBars({
           <>
             <line x1={tipX} x2={tipX} y1={pad.t} y2={h - pad.b} className="pnl-chart-cross" />
             {!isBar && (
-              <circle cx={tipX} cy={tipY} r="5" className="pnl-chart-dot" stroke={stroke} />
+              <circle cx={tipX} cy={tipY} r="5" className="pnl-chart-dot" stroke={activeVal >= 0 ? 'var(--up)' : 'var(--down)'} />
             )}
           </>
         )}
