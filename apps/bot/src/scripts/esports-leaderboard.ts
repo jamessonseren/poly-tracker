@@ -16,6 +16,9 @@
  *   prediction score       mean of (settlement − average entry) × 100 over
  *                          those: cents of value bought per share, -100..100.
  *                          0 = no better than the price; >0 = predictive.
+ *   prediction SE          the score's standard error (each position settles
+ *                          at 0 or 1, so ~3c at 200 held); the weekly review
+ *                          grades a wallet whose score is ≥ 1 SE above 0.
  *   CLV                    market price just before kickoff minus the wallet's
  *                          average pre-kickoff buy price, in cents, per outcome
  *                          (from its most recent --clv-fills fills)
@@ -35,6 +38,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type MarketClassifier, loadClassifier } from './market-class.js';
 import { fromV2Position, fromV2Trade, v2Rows, v2Url, type V2Position, type V2Trade } from '../dataapi.js';
+import { predictionScore } from '../review.js';
 
 const argv = process.argv.slice(2);
 const flag = (name: string): string | undefined => argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -370,6 +374,8 @@ interface Result {
   heldPct: number | null;
   resWinRate: number | null;
   predScore: number | null;
+  /** The score's standard error (review.ts `predictionScore`): discovery wants score ≥ 1 SE. */
+  predSe: number | null;
   lastActive: string;
 }
 
@@ -392,6 +398,7 @@ async function analyse(row: LbRow): Promise<Result> {
     ...esOpen.map((p) => ({ avg: p.avgPrice, cur: p.curPrice, won: p.curPrice === 1, held: p.size >= 0.94 * p.totalBought })),
   ];
   const held = settled.filter((p) => p.held);
+  const pred = predictionScore(held);
   const allCount = positions.length + unredeemed.length;
   const c = await clv(fills, since);
   const last = fills.reduce((m, f) => Math.max(m, f.timestamp), 0);
@@ -411,7 +418,8 @@ async function analyse(row: LbRow): Promise<Result> {
     held: held.length,
     heldPct: settled.length ? held.length / settled.length : null,
     resWinRate: held.length ? held.filter((p) => p.cur === 1).length / held.length : null,
-    predScore: held.length ? held.reduce((a, p) => a + (p.cur - p.avg) * 100, 0) / held.length : null,
+    predScore: pred?.score ?? null,
+    predSe: pred?.se ?? null,
     lastActive: last ? new Date(last * 1000).toISOString() : '',
   };
 }
@@ -437,7 +445,7 @@ async function main(): Promise<void> {
   const header = [
     'rank', 'name', 'address', 'pnl_total', 'pnl_30d', 'pnl_7d', 'vol_30d_shares', 'clv_cents', 'clv_n',
     `${KIND}_settled_positions`, `${KIND}_share`, 'win_rate', 'held_to_resolution', 'held_pct',
-    'resolution_win_rate', 'prediction_score', 'last_active', 'profile_url',
+    'resolution_win_rate', 'prediction_score', 'prediction_se', 'last_active', 'profile_url',
   ];
   const lines = [header.join(',')];
   for (const r of results) {
@@ -446,7 +454,7 @@ async function main(): Promise<void> {
       [
         r.rank, JSON.stringify(r.name), r.address, num(r.pnlAll), num(r.pnl30), num(r.pnl7), num(r.vol30),
         num(r.clv), r.clvN, r.closed, num(r.esportsShare, 3), num(r.winRate, 3), r.held, num(r.heldPct, 3),
-        num(r.resWinRate, 3), num(r.predScore), r.lastActive, `https://future.news/address/${r.address}`,
+        num(r.resWinRate, 3), num(r.predScore), num(r.predSe), r.lastActive, `https://future.news/address/${r.address}`,
       ].join(','),
     );
   }

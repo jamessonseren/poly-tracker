@@ -262,11 +262,58 @@ export function proposeCandidate(
 export const DISCOVERY_RULE = {
   /** Settled positions held to resolution: a wallet that mostly trades out is not graded on its own exits. */
   minHeld: 30,
-  /** esports-leaderboard's prediction score (CLV, win rates). */
-  minPredictionScore: 3,
+  /**
+   * The prediction score must sit this many standard errors above 0.
+   *
+   * It was a flat score ≥ 3c, a copier's rough break-even (≈1c slippage + the
+   * 5% taker fee, up to 1.25c a share) - but each held position settles at 0
+   * or 1, so the score of a typical wallet (209 held, 2026-11-02) carries a
+   * standard error of ~3c: 3.0 was about one standard error of evidence, and
+   * the grades showed no step at 3 (score 0-3: 11% grade A, +5.4% median ROI;
+   * 3-5: 17%, +6.0%). Replayed on the 2026-11-02 leaderboard, one SE grades 248
+   * wallets where the flat 3 graded 222: 198 in both, 50 with a small but
+   * well-measured edge added, 24 inside their own noise dropped. The grade,
+   * with measured slippage, fees and a 95% range, decides.
+   */
+  minPredictionSe: 1,
   /** A wallet idle this long has stopped, whatever its month was. */
   activeWithinDays: 4,
 } as const;
+
+/**
+ * The prediction score and its standard error, from a wallet's positions held
+ * to resolution: the mean of (settlement − average entry) × 100, in cents a
+ * share.
+ *
+ * The SE is the one the question needs - "better than the price?" - so it is
+ * taken under no edge: a position bought at p then settles at 1 with
+ * probability p, a spread of √(p(1−p)) per share. Entry price and outcome move
+ * together (favourites win), so a coin-flip spread from the win rate overstated
+ * it, and the wallets' own scatter is no test of zero (thirty winners bought at
+ * 95c scatter by nothing).
+ */
+export function predictionScore(held: { avg: number; cur: number }[]): { score: number; se: number } | null {
+  const n = held.length;
+  if (n === 0) return null;
+  const score = (held.reduce((a, p) => a + (p.cur - p.avg), 0) / n) * 100;
+  const variance = held.reduce((a, p) => a + Math.min(Math.max(p.avg, 0), 1) * (1 - Math.min(Math.max(p.avg, 0), 1)), 0);
+  return { score, se: (100 * Math.sqrt(variance)) / n };
+}
+
+/**
+ * The score's standard error from a leaderboard row: its `prediction_se`, or -
+ * for a CSV from before that column, which has no entry prices - the coarser
+ * coin-flip spread of its resolution win rate.
+ */
+export function predictionSe(r: Record<string, string>): number {
+  const se = Number(r.prediction_se);
+  if (r.prediction_se && Number.isFinite(se) && se > 0) return se;
+  const n = Number(r.held_to_resolution);
+  const w = Number(r.resolution_win_rate);
+  if (!(n > 0) || !Number.isFinite(w)) return Number.POSITIVE_INFINITY;
+  const ws = (w * n + 1) / (n + 2);
+  return (100 * Math.sqrt(ws * (1 - ws))) / Math.sqrt(n);
+}
 
 /**
  * A leaderboard row worth grading. There is no esports-share floor (it was
@@ -275,9 +322,10 @@ export const DISCOVERY_RULE = {
  * 30 entries a month decides whether that part is enough.
  */
 export function discoverable(r: Record<string, string>, now: number, rule = DISCOVERY_RULE): boolean {
+  const score = r.prediction_score === '' || r.prediction_score === undefined ? Number.NaN : Number(r.prediction_score);
   return (
     Number(r.held_to_resolution) >= rule.minHeld &&
-    Number(r.prediction_score) >= rule.minPredictionScore &&
+    score >= rule.minPredictionSe * predictionSe(r) &&
     Date.parse(r.last_active ?? '') >= now - rule.activeWithinDays * 86_400_000
   );
 }

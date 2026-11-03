@@ -43,7 +43,7 @@ import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, promotionGaps } from '../copy/promotion.js';
 import {
   type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, parseCsv, runPrefix,
-  pickGates, proposeCandidate, proposeLive, proposePaper, rowAt, type WalletGrade as ReviewGrade,
+  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, rowAt, type WalletGrade as ReviewGrade,
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
 import { breakerTrips, lossWindow, noteResume, watchChanges } from '../copy/guards.js';
@@ -3551,11 +3551,34 @@ console.log('\nweekly review rules');
   check('an A on 28 days of history is added', proposeCandidate('A', pick, 28.8).action === 'ADD');
   {
     const now = Date.parse('2026-10-28T06:00:00Z');
-    const row = { held_to_resolution: '40', prediction_score: '3.5', last_active: '2026-10-27T10:00:00Z', esports_share: '0.2' };
+    const row = { held_to_resolution: '40', prediction_score: '3.5', prediction_se: '2.0', last_active: '2026-10-27T10:00:00Z', esports_share: '0.2' };
     check('discovery has no esports-share floor (the grade is esports-only)', discoverable(row, now));
     check('discovery skips a wallet idle for 4+ days', !discoverable({ ...row, last_active: '2026-10-23T10:00:00Z' }, now));
     check('discovery needs 30 held to resolution', !discoverable({ ...row, held_to_resolution: '29' }, now));
     check('discovery skips a row with no activity date', !discoverable({ ...row, last_active: '' }, now));
+    // The score must be 1 SE above 0, not a flat 3c (DISCOVERY_RULE.minPredictionSe).
+    check('a score of 3.5 inside its own noise (SE 4) is not graded', !discoverable({ ...row, prediction_se: '4.0' }, now));
+    check('a well-measured 2.5 (SE 1) is graded, where the flat 3 dropped it', discoverable({ ...row, prediction_score: '2.5', prediction_se: '1.0' }, now));
+    check('a negative score never is', !discoverable({ ...row, prediction_score: '-0.5', prediction_se: '0.1' }, now));
+    check('nor a row with no score', !discoverable({ ...row, prediction_score: '' }, now));
+    const old = { held_to_resolution: '200', resolution_win_rate: '0.500', last_active: row.last_active };
+    check(
+      'a CSV from before prediction_se estimates it from the win rate (~3.5c at 200 held)',
+      Math.abs(predictionSe(old) - 3.53) < 0.01 && !discoverable({ ...old, prediction_score: '3.0' }, now) && discoverable({ ...old, prediction_score: '4.0' }, now),
+      String(predictionSe(old)),
+    );
+    // (60 − 70) / 2 = −5c; SE under no edge = √(0.4·0.6 + 0.7·0.3) / 2 = 33.5c.
+    const ps = predictionScore([{ avg: 0.4, cur: 1 }, { avg: 0.7, cur: 0 }])!;
+    check('the score is cents of settlement over entry, with its no-edge standard error', Math.abs(ps.score + 5) < 1e-9 && Math.abs(ps.se - 33.54) < 0.01, JSON.stringify(ps));
+    const fav = predictionScore(Array.from({ length: 100 }, (_, i) => ({ avg: 0.8, cur: i < 84 ? 1 : 0 })))!;
+    const flip = predictionScore(Array.from({ length: 100 }, (_, i) => ({ avg: 0.5, cur: i < 54 ? 1 : 0 })))!;
+    check(
+      "a favourite-buyer's +4c is measured tighter than a coin-flipper's (40c vs 50c a share)",
+      Math.abs(fav.score - 4) < 1e-9 && Math.abs(flip.score - 4) < 1e-9 && fav.se < flip.se && Math.abs(fav.se - 4) < 1e-9 && Math.abs(flip.se - 5) < 1e-9,
+      JSON.stringify({ fav, flip }),
+    );
+    const same = predictionScore(Array.from({ length: 30 }, () => ({ avg: 0.95, cur: 1 })))!;
+    check('thirty winners bought at 95c are still tested against zero, not their own scatter', same.se > 3 && same.score / same.se < 2, JSON.stringify(same));
   }
 
   check('discipline tag keeps games at 15%+', disciplineTag('lol 79% · dota2 18% · other 3%') === 'loldota' && disciplineTag(g.leagueMix) === 'cs2');

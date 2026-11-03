@@ -9,7 +9,7 @@
  *
  *   1. discovery    esports-leaderboard.ts (top --top, 1000, by 30-day P&L),
  *                   every wallet passing R.discoverable (≥30 held to
- *                   resolution, prediction score ≥3, active in the last 4
+ *                   resolution, prediction score ≥1 SE above 0, active in the last 4
  *                   days) that has no bot and never had one. All of them are
  *                   graded, every week: a reject is graded again next week
  *                   (its 30-day window has moved), and there is no cap
