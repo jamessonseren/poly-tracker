@@ -15,7 +15,6 @@
  *     because the best cap moves between overlapping windows (6918: 5¢ on
  *     10-25, 1¢ on 10-28).
  */
-import { ordinal } from './format.js';
 
 /** Mirrors analyze-targets: a row is only usable with this many entries a month and resolved. */
 export const MIN_PER_MONTH = 30;
@@ -297,18 +296,28 @@ export function disciplineTag(leagueMix: string): string {
   return parts.length ? parts.map((p) => p.name).join('') : 'esports';
 }
 
-/** The next screening generation: one past the highest `7th-`/`11th-` prefix in use. */
-export function nextGeneration(labels: string[]): number {
-  const gens = labels.map((l) => Number(l.match(/^(\d+)(?:st|nd|rd|th)-/)?.[1] ?? 0));
-  return Math.max(0, ...gens) + 1;
+/**
+ * The prefix an automatic bot's label starts with: `m01` for the first review
+ * run started by hand that added bots, `a01` for the first scheduled one. Every
+ * bot a run adds shares it, and the count moves only when a run adds a bot, so
+ * it is one past the highest in use - retired bots included, since their labels
+ * stay. .env bots keep the screening generations (`7th-`, `13th-`).
+ */
+export function runPrefix(kind: 'manual' | 'scheduled', labels: string[]): string {
+  const letter = kind === 'manual' ? 'm' : 'a';
+  const re = new RegExp(`^${letter}(\\d+)-`);
+  const used = labels.map((l) => Number(l.match(re)?.[1] ?? 0));
+  return `${letter}${String(Math.max(0, ...used) + 1).padStart(2, '0')}`;
 }
 
-/** `12th-cs2-somename-ab12`, as CLAUDE.md names bots. */
-export function labelFor(gen: number, leagueMix: string, name: string, address: string): string {
+/**
+ * `m01-cs2-somename-ab12`. A wallet with no Polymarket name has no name part
+ * (`m01-cs2-ab12`): Polymarket shows such a wallet as `0x<address>-<ms>`.
+ */
+export function labelFor(prefix: string, leagueMix: string, name: string, address: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
-  // Unnamed wallets show Polymarket's default `0x<address>-<ms>` as a name.
-  const named = slug && !/^0x/i.test(name) ? slug : 'anon';
-  return `${ordinal(gen)}-${disciplineTag(leagueMix)}-${named}-${address.slice(2, 6).toLowerCase()}`;
+  const named = slug && !/^0x/i.test(name) ? [slug] : [];
+  return [prefix, disciplineTag(leagueMix), ...named, address.slice(2, 6).toLowerCase()].join('-');
 }
 
 /** The lowest slot in [first, last] that is neither configured nor carrying history. */

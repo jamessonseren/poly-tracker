@@ -9,6 +9,9 @@
  *
  * What the queue may do, and what it may not:
  *   add_paper   a new automatic PAPER bot in its category's block (AUTO_RANGES)
+ *   add_candidate  the same, for a candidate of a review report the dashboard
+ *               names (run + wallet): gates and label come from the report on
+ *               disk, never from the request
  *   set_status  active / paused / retired - for automatic bots, and on/off for
  *               .env paper bots (their runtime switch, as /copy<N> off)
  *   regate      MIN_COPY_USD / MAX_SLIPPAGE_CENTS of an automatic bot
@@ -33,6 +36,7 @@ import {
   type TargetSettings,
 } from './config.js';
 import { type PaperRecord, twinOf } from './copy/promotion.js';
+import { labelFor, runPrefix } from './review.js';
 import type { AutoBotRow, ControlItem, LiveTargetRow, RegistryEvent, Store } from './store.js';
 
 /** What the dashboard's /pipeline page shows, sent with every snapshot. */
@@ -351,7 +355,7 @@ export function clearReviewLock(store: Store, pid = process.pid): void {
 // ── commands from the dashboard ───────────────────────────────────────────
 
 /** What the dashboard may ask for. The live ones go through applyControl's live rules. */
-export const DASHBOARD_KINDS = ['set_status', 'run_review', 'live_stop', 'live_remove', 'live_pause', 'live_set', 'live_resume'] as const;
+export const DASHBOARD_KINDS = ['set_status', 'run_review', 'add_candidate', 'live_stop', 'live_remove', 'live_pause', 'live_set', 'live_resume'] as const;
 
 /**
  * Queue the commands a dashboard reply carried. Each has the dashboard's own
@@ -397,6 +401,8 @@ export interface RegistryHost {
    * waiting for no one.
    */
   requestApproval?(item: ControlItem, nonce: string, lines: string[]): boolean;
+  /** Where add_candidate reads review reports; docs/reviews when unset (the self-test points it elsewhere). */
+  reviewsDir?: string;
 }
 
 export interface ControlOutcome {
@@ -421,29 +427,46 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
   const reason = str(p.reason).slice(0, 500);
 
   if (item.kind === 'add_paper') {
-    const category = str(p.category);
-    const block = autoBlock(category);
-    if (!block) return reject(`unknown category "${category}" - one of ${AUTO_RANGES.map((r) => r.category).join(', ')}`);
+    return addPaper(store, host, item.actor, {
+      category: str(p.category),
+      wallet: str(p.wallet),
+      label: str(p.label),
+      min: num(p.minCopyUsd),
+      cap: num(p.maxSlippageCents),
+      reason,
+    }, now);
+  }
+
+  if (item.kind === 'add_candidate') {
+    const id = str(p.review);
+    if (!REVIEW_FILE.test(`${id}.json`)) return reject(`"${id}" is not a review run`);
     const wallet = str(p.wallet).toLowerCase();
     if (!ADDRESS_RE.test(wallet)) return reject(`"${str(p.wallet)}" is not a wallet address`);
-    const label = str(p.label).toLowerCase();
-    if (!LABEL_RE.test(label)) return reject(`label "${str(p.label)}" must be 3-48 of a-z, 0-9 and -`);
-    const min = num(p.minCopyUsd);
-    const cap = num(p.maxSlippageCents);
-    if (min === null || min < 0 || min > 1_000_000) return reject('minCopyUsd must be 0-1,000,000');
-    if (cap === null || cap < 0 || cap > 100) return reject('maxSlippageCents must be 0-100');
-    // One bot per wallet and category: a second would double-count its signals.
-    const auto = store.listAutoBots().find((b) => b.wallet === wallet && b.category === category && b.status === 'active');
-    if (auto) return reject(`${wallet} is already copied by ${slotCode(auto.id)} ${auto.label}`);
-    const manual = host
-      .bots()
-      .find((b) => b.paper && !isLiveSlot(b.id) && !autoRange(b.id) && b.enabled && b.wallets.includes(wallet));
-    if (manual) return reject(`${wallet} is already copied by bot ${manual.id} ${manual.label}`);
-    const id = store.insertAutoBot({ category, wallet, label, minCopyUsd: min, maxSlippageCents: cap, status: 'active', reason }, block, now);
-    if (id === null) return reject(`the ${category} block ${block.first}-${block.last} is full`);
-    store.setModuleEnabled(`copy${id}`, true);
-    store.addRegistryEvent({ bot: id, wallet, action: 'added', detail: `min ${min} / ${cap}¢ · ${reason}`, actor: item.actor }, now);
-    return { status: 'applied', result: `added ${slotCode(id)} ${label} (paper, min ${min} / ${cap}¢)` };
+    const dir = host.reviewsDir ?? REVIEWS_DIR;
+    let raw: RawReview;
+    try {
+      raw = JSON.parse(readFileSync(join(dir, `${id}.json`), 'utf8')) as RawReview;
+    } catch {
+      return reject(`review ${id} cannot be read`);
+    }
+    const subject = (raw.subjects ?? []).find((x) => x.kind === 'candidate' && x.wallet.toLowerCase() === wallet);
+    if (!subject) return reject(`${wallet} is not a candidate of review ${id}`);
+    const g = subject.suggested;
+    if (!g || !Number.isFinite(g.minUsd) || !Number.isFinite(g.cap)) {
+      return reject(`review ${id} found no gates for ${wallet} (no profitable slippage cap) - nothing to copy it with`);
+    }
+    const prefix = reviewPrefix(store, id, reviewKind(id, raw.run), raw.subjects ?? []);
+    // A candidate is stored under its Polymarket name, or the address's start when it has none.
+    const label = labelFor(prefix, subject.leagueMix ?? '', subject.label ?? '', wallet);
+    const graded = `grade ${subject.letter ?? '?'} (${subject.proposal.action}): ${subject.proposal.reasons.join('; ')}`;
+    return addPaper(store, host, item.actor, {
+      category: 'esports',
+      wallet,
+      label,
+      min: g.minUsd,
+      cap: g.cap,
+      reason: `${reviewMark(id)} ${graded} · ${reason}`.slice(0, 500),
+    }, now);
   }
 
   if (item.kind === 'set_status') {
@@ -552,6 +575,63 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
   }
 
   return reject(`unknown request "${item.kind}"`);
+}
+
+/** A new automatic paper bot - add_paper (the weekly review) and add_candidate (the dashboard). */
+function addPaper(
+  store: Store,
+  host: RegistryHost,
+  actor: string,
+  req: { category: string; wallet: string; label: string; min: number | null; cap: number | null; reason: string },
+  now: number,
+): ControlOutcome {
+  const reject = (result: string): ControlOutcome => ({ status: 'rejected', result });
+  const { category } = req;
+  const block = autoBlock(category);
+  if (!block) return reject(`unknown category "${category}" - one of ${AUTO_RANGES.map((r) => r.category).join(', ')}`);
+  const wallet = req.wallet.toLowerCase();
+  if (!ADDRESS_RE.test(wallet)) return reject(`"${req.wallet}" is not a wallet address`);
+  const label = req.label.toLowerCase();
+  if (!LABEL_RE.test(label)) return reject(`label "${req.label}" must be 3-48 of a-z, 0-9 and -`);
+  const { min, cap, reason } = req;
+  if (min === null || min < 0 || min > 1_000_000) return reject('minCopyUsd must be 0-1,000,000');
+  if (cap === null || cap < 0 || cap > 100) return reject('maxSlippageCents must be 0-100');
+  // One bot per wallet and category: a second would double-count its signals.
+  const auto = store.listAutoBots().find((b) => b.wallet === wallet && b.category === category && b.status === 'active');
+  if (auto) return reject(`${wallet} is already copied by ${slotCode(auto.id)} ${auto.label}`);
+  const manual = host
+    .bots()
+    .find((b) => b.paper && !isLiveSlot(b.id) && !autoRange(b.id) && b.enabled && b.wallets.includes(wallet));
+  if (manual) return reject(`${wallet} is already copied by bot ${manual.id} ${manual.label}`);
+  const id = store.insertAutoBot({ category, wallet, label, minCopyUsd: min, maxSlippageCents: cap, status: 'active', reason }, block, now);
+  if (id === null) return reject(`the ${category} block ${block.first}-${block.last} is full`);
+  store.setModuleEnabled(`copy${id}`, true);
+  store.addRegistryEvent({ bot: id, wallet, action: 'added', detail: `min ${min} / ${cap}¢ · ${reason}`, actor }, now);
+  return { status: 'applied', result: `added ${slotCode(id)} ${label} (paper, min ${min} / ${cap}¢)` };
+}
+
+/** Put in an added bot's reason, so later adds from the same run find its prefix. */
+const reviewMark = (id: string): string => `[review ${id}]`;
+
+/**
+ * The label prefix of a review run (m01, a02, ...), so a candidate added from
+ * its report later is named with the bots that run added. Found through those
+ * bots' current labels (by wallet - so a rename such as 13th- → m01- of
+ * 2026-10-29 carries over), else a bot added from the report before; a run that
+ * added nothing gets the next number of its kind, the same as a new run.
+ */
+export function reviewPrefix(store: Store, id: string, kind: ReviewKind, subjects: { kind: string; wallet: string; proposal?: { action: string }; queued?: number | null }[]): string {
+  const auto = store.listAutoBots();
+  const prefixOf = (label: string): string | null => /^([am]\d{2,})-/.exec(label)?.[1] ?? null;
+  const added = new Set(
+    subjects.filter((x) => x.kind === 'candidate' && x.proposal?.action === 'ADD' && x.queued != null).map((x) => x.wallet.toLowerCase()),
+  );
+  const mark = reviewMark(id);
+  for (const b of auto) {
+    const pre = prefixOf(b.label);
+    if (pre && (added.has(b.wallet) || b.reason.startsWith(mark))) return pre;
+  }
+  return runPrefix(kind, auto.map((b) => b.label));
 }
 
 // ── live: the approval flow ───────────────────────────────────────────────

@@ -392,11 +392,12 @@ async function main(): Promise<void> {
       if (st.filled + st.skipped + st.failed + st.unconfirmed > 0) taken.add(id);
     }
     const free = R.lowestFreeSlots(block.first, block.last, taken, adds.length);
-    const gen = R.nextGeneration([...cfg.copyBots, ...store.listAutoBots()].map((b) => b.label));
+    // m01, m02 for runs started by hand; a01, a02 for the scheduled Monday run.
+    const prefix = R.runPrefix(RUN_KIND, store.listAutoBots().map((b) => b.label));
     adds.forEach((e, j) => {
       // With --apply the registry numbers it (AUTO_RANGES); without, an .env slot is suggested.
       if (!APPLY) e.newSlot = free[j];
-      e.newLabel = R.labelFor(gen, e.leagueMix, e.subject.name ?? '', e.subject.wallet);
+      e.newLabel = R.labelFor(prefix, e.leagueMix, e.subject.name ?? '', e.subject.wallet);
     });
   }
 

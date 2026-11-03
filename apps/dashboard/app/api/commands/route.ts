@@ -5,6 +5,8 @@
  *
  *   set_status   pause / resume / retire a PAPER bot (live bots are refused)
  *   run_review   start the weekly review now
+ *   add_candidate  a review candidate becomes a PAPER bot; only the run and the
+ *                wallet are sent - the bot takes gates and name from the report
  *   live_stop    every live bot (or one) stops buying - at once, no confirmation
  *   live_remove  a live bot stops copying one target - at once
  *   live_pause   one target stops buying, gates kept - at once
@@ -33,7 +35,18 @@ const GATES = ['min', 'slip', 'size', 'maxbuy', 'daily'];
 /** Open commands at once - a stuck bot should not collect an unbounded backlog. */
 const MAX_OPEN = 30;
 
-type Body = { kind?: unknown; bot?: unknown; status?: unknown; wallet?: unknown; label?: unknown; gates?: unknown };
+/** 2026-11-02 (scheduled) or 2026-11-02_1435 (manual), as the bot names its reports. */
+const REVIEW_ID = /^\d{4}-\d{2}-\d{2}(?:_\d{4})?$/;
+
+type Body = {
+  kind?: unknown;
+  bot?: unknown;
+  status?: unknown;
+  wallet?: unknown;
+  label?: unknown;
+  gates?: unknown;
+  review?: unknown;
+};
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 export async function POST(req: Request): Promise<NextResponse> {
@@ -63,6 +76,13 @@ export async function POST(req: Request): Promise<NextResponse> {
     case 'run_review':
       payload = { reason };
       break;
+    case 'add_candidate': {
+      const wallet = typeof body.wallet === 'string' ? body.wallet.toLowerCase() : '';
+      if (!ADDRESS.test(wallet)) return bad('wallet must be a 0x address');
+      if (typeof body.review !== 'string' || !REVIEW_ID.test(body.review)) return bad('review must be a run id such as 2026-11-02_1435');
+      payload = { review: body.review, wallet, reason };
+      break;
+    }
     case 'live_stop':
       if (body.bot !== undefined && !isLive(bot)) return bad('bot must be a live slot (100-110)');
       payload = body.bot === undefined ? { reason } : { bot, reason };

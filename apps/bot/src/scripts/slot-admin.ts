@@ -10,6 +10,14 @@
  *   npx tsx src/scripts/slot-admin.ts clean 2,3,8 --apply
  *   npx tsx src/scripts/slot-admin.ts move 21:51,22:52      dry run
  *   npx tsx src/scripts/slot-admin.ts move 21:51,22:52 --apply
+ *   npx tsx src/scripts/slot-admin.ts relabel 1001:m01-cs2lol-e32a      dry run
+ *   npx tsx src/scripts/slot-admin.ts relabel 1001:m01-cs2lol-e32a --apply
+ *
+ * relabel renames automatic bots (1000+, the registry's auto_bots) - e.g. to
+ * the m01/a01 naming of 2026-10-29. A bot's book follows its number, so nothing
+ * else moves; the bot reads the new label at its next start, its text trade log
+ * starts a new file under it, and the dashboard takes it from the next push.
+ * .env bots are renamed in .env.
  *
  * Stop the bot first - it holds the database open and writes to these rows.
  * Archive what a cleaned slot was (wallets, results) in docs/SLOT-HISTORY.md
@@ -71,6 +79,35 @@ function clean(slots: number[]): void {
   for (const s of slots) console.log(`slot ${s} after: ${describe(s)}`);
 }
 
+const LABEL_RE = /^[a-z0-9]+(?:-[a-z0-9]+)+$/;
+
+function relabel(pairs: Array<[number, string]>): void {
+  const rows = db.prepare('SELECT id, wallet, label FROM auto_bots').all() as { id: number; wallet: string; label: string }[];
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const after = new Map(rows.map((r) => [r.id, r.label]));
+  for (const [id, label] of pairs) {
+    const row = byId.get(id);
+    if (!row) throw new Error(`bot ${id} is not an automatic bot - .env bots are renamed in .env`);
+    if (!LABEL_RE.test(label) || label.length > 64) throw new Error(`"${label}" is not a label (lower-case words joined by -)`);
+    after.set(id, label);
+    console.log(`bot ${id}: ${row.label} → ${label}`);
+  }
+  const labels = [...after.values()];
+  const dup = labels.find((l, i) => labels.indexOf(l) !== i);
+  if (dup) throw new Error(`two automatic bots would both be called ${dup}`);
+  if (!APPLY) return;
+  const now = Date.now();
+  db.transaction(() => {
+    for (const [id, label] of pairs) {
+      const row = byId.get(id)!;
+      db.prepare('UPDATE auto_bots SET label = ?, updated_at = ? WHERE id = ?').run(label, now, id);
+      db.prepare('INSERT INTO registry_events (at, bot, wallet, action, detail, actor) VALUES (?, ?, ?, ?, ?, ?)').run(
+        now, id, row.wallet, 'relabeled', `${row.label} → ${label}`, 'slot-admin',
+      );
+    }
+  })();
+}
+
 function move(pairs: Array<[number, number]>): void {
   for (const [from, to] of pairs) {
     console.log(`slot ${from} → ${to}`);
@@ -97,10 +134,18 @@ try {
     const pairs = (spec ?? '').split(',').map((p) => p.split(':').map(Number) as [number, number]);
     parseSlots(pairs.flat().join(','));
     move(pairs);
+  } else if (command === 'relabel') {
+    relabel((spec ?? '').split(',').map((p) => {
+      const at = p.indexOf(':');
+      return [Number(p.slice(0, at)), p.slice(at + 1).trim()] as [number, string];
+    }));
   } else {
-    throw new Error('usage: slot-admin.ts clean <slots> | move <from:to,...> [--apply]');
+    throw new Error('usage: slot-admin.ts clean <slots> | move <from:to,...> | relabel <id:label,...> [--apply]');
   }
-  if (APPLY) {
+  // A label is not part of any trade's key, so only clean and move re-send history.
+  if (APPLY && command === 'relabel') {
+    console.log('\nwritten · the bot reads the new labels at its next start');
+  } else if (APPLY) {
     const max = (db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM copy_positions').get() as { m: number }).m;
     db.prepare('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').run(
       RESYNC_CURSOR_KEY,

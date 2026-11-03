@@ -131,6 +131,7 @@ export function describeCommand(c: Pick<CommandRow, 'kind' | 'payload'>): string
   if (p.bot !== undefined) parts.push(String(p.bot));
   if (typeof p.wallet === 'string') parts.push(shortAddress(p.wallet));
   if (typeof p.status === 'string') parts.push(`→ ${p.status}`);
+  if (typeof p.review === 'string') parts.push(`from review ${p.review}`);
   if (p.gates && typeof p.gates === 'object') {
     parts.push(Object.entries(p.gates as Record<string, unknown>).map(([k, v]) => `${k} ${String(v)}`).join(' '));
   }

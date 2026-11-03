@@ -6,7 +6,7 @@
  *
  *   npm run selftest
  */
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
@@ -30,7 +30,7 @@ import {
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, nextGeneration, parseCsv,
+  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, parseCsv, runPrefix,
   pickGates, proposeCandidate, proposeLive, proposePaper, rowAt, type WalletGrade as ReviewGrade,
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
@@ -3545,9 +3545,19 @@ console.log('\nweekly review rules');
   }
 
   check('discipline tag keeps games at 15%+', disciplineTag('lol 79% · dota2 18% · other 3%') === 'loldota' && disciplineTag(g.leagueMix) === 'cs2');
-  check('the next generation follows the highest prefix', nextGeneration(['7th-a', '11th-b', 'live-esports-portfolio']) === 12);
-  check('labels follow the naming rule', labelFor(12, g.leagueMix, 'Web3Boss!', '0x149a9ec31ae097faa33b2f2ae8df659889c149d0') === '12th-cs2-web3boss-149a');
-  check('an unnamed wallet becomes anon', labelFor(12, g.leagueMix, '0xbFAB152aFA43741b41BE0f355F862be2630cf067-1779364275266', '0x149a9ec31ae097faa33b2f2ae8df659889c149d0') === '12th-cs2-anon-149a');
+  check('a first manual run is m01, a first scheduled one a01', runPrefix('manual', ['13th-cs2-x-ab12']) === 'm01' && runPrefix('scheduled', []) === 'a01');
+  check(
+    'manual and scheduled runs count apart, retired labels included',
+    runPrefix('manual', ['m01-cs2-x-ab12', 'm02-dota-ab13', 'a07-lol-y-ab14']) === 'm03' &&
+      runPrefix('scheduled', ['m01-cs2-x-ab12', 'a07-lol-y-ab14', '13th-cs2-z-ab15']) === 'a08',
+  );
+  check('the run number widens past 99', runPrefix('scheduled', ['a99-cs2-ab12']) === 'a100');
+  check('labels follow the naming rule', labelFor('m01', g.leagueMix, 'Web3Boss!', '0x149a9ec31ae097faa33b2f2ae8df659889c149d0') === 'm01-cs2-web3boss-149a');
+  check(
+    'an unnamed wallet has no name part',
+    labelFor('a03', g.leagueMix, '0xbFAB152aFA43741b41BE0f355F862be2630cf067-1779364275266', '0x149a9ec31ae097faa33b2f2ae8df659889c149d0') === 'a03-cs2-149a' &&
+      labelFor('a03', g.leagueMix, '', '0x149a9ec31ae097faa33b2f2ae8df659889c149d0') === 'a03-cs2-149a',
+  );
   check('free slots skip taken and historied ones', lowestFreeSlots(1, 6, new Set([1, 2, 4]), 2).join(',') === '3,5');
   const csv = parseCsv('rank,name,address\n1,"Comma, ""Quoted""",0xabc\n');
   check('the CSV reader handles quoted commas', csv[0]?.name === 'Comma, "Quoted"' && csv[0]?.address === '0xabc', JSON.stringify(csv));
@@ -3643,6 +3653,40 @@ console.log('\nregistry: automatic paper bots');
     check('a process that cannot start the review says so', noHost.status === 'rejected');
 
     check('a malformed request is rejected, not applied', applyControl(s, { bots: () => [], setEnabled: () => undefined }, { id: 0, at: 0, actor: 't', kind: 'add_paper', payload: { category: 'esports', wallet: 'nope' }, status: 'pending', result: '', doneAt: null }).status === 'rejected');
+
+    // add_candidate: the dashboard names a review run and a wallet; gates and
+    // label come from the report on disk, never from the request.
+    const reviews = join(dir, 'reviews');
+    mkdirSync(reviews);
+    const W_D = '0xdddd000000000000000000000000000000000004';
+    const W_E = '0xeeee000000000000000000000000000000000005';
+    const W_F = '0xffff000000000000000000000000000000000006';
+    const W_G = '0xabcd000000000000000000000000000000000007';
+    const cand = (wallet: string, label: string, leagueMix: string, suggested: { minUsd: number; cap: number } | null) => ({
+      kind: 'candidate', wallet, label, letter: 'B', leagueMix, suggested, queued: null, proposal: { action: 'WATCH', reasons: ['grade B'] },
+    });
+    writeFileSync(join(reviews, '2026-11-03_1200.json'), JSON.stringify({ run: { kind: 'manual' }, subjects: [
+      cand(W_D, 'Bravo!', 'cs2 80% · lol 20%', { minUsd: 50, cap: 2 }),
+      cand(W_E, W_E.slice(0, 10), 'cs2 100%', null),
+      cand(W_F, W_F.slice(0, 10), 'dota2 100%', { minUsd: 0, cap: 3 }),
+    ] }));
+    writeFileSync(join(reviews, '2026-11-04_1200.json'), JSON.stringify({ run: { kind: 'manual' }, subjects: [cand(W_G, 'golf', 'lol 100%', { minUsd: 10, cap: 1 })] }));
+    const host = { bots: () => [envPaper], setEnabled: () => undefined, reviewsDir: reviews };
+    const addC = (review: string, wallet: string) =>
+      applyControl(s, host, { id: 0, at: 0, actor: 'dashboard:rio', kind: 'add_candidate', payload: { review, wallet, reason: 'from the dashboard by rio' }, status: 'pending', result: '', doneAt: null });
+    const autoBy = (w: string) => s.listAutoBots().find((b) => b.wallet === w);
+    const d = addC('2026-11-03_1200', W_D);
+    check("a review's candidate is added with the report's gates", d.status === 'applied' && autoBy(W_D)?.minCopyUsd === 50 && autoBy(W_D)?.maxSlippageCents === 2, d.result);
+    check('and named like a run that added it: m01, discipline, name, address', autoBy(W_D)?.label === 'm01-cs2lol-bravo-dddd', autoBy(W_D)?.label);
+    addC('2026-11-03_1200', W_F);
+    check('a second add from the same run keeps its prefix, and an unnamed wallet gets no name part', autoBy(W_F)?.label === 'm01-dota-ffff', autoBy(W_F)?.label);
+    addC('2026-11-04_1200', W_G);
+    check('an add from another run gets the next prefix', autoBy(W_G)?.label === 'm02-lol-golf-abcd', autoBy(W_G)?.label);
+    check('a candidate the review found no gates for is refused', addC('2026-11-03_1200', W_E).status === 'rejected' && !autoBy(W_E));
+    check('a wallet the report does not grade is refused', addC('2026-11-04_1200', W_D.replace('dddd', 'dddf')).status === 'rejected');
+    check('an unknown or malformed review is refused', addC('2026-11-05_1200', W_D).status === 'rejected' && addC('../../x', W_D).status === 'rejected');
+    check('a candidate already copied is refused', addC('2026-11-03_1200', W_D).result.includes('already copied'));
+    check('the dashboard may send add_candidate', acceptDashboardCommands(s, [{ ref: 20, kind: 'add_candidate', payload: { review: '2026-11-03_1200', wallet: W_D }, username: 'rio' }]) === 1);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
