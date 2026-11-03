@@ -414,8 +414,10 @@ export class ApiMeter {
     if (fixed) {
       // The token is the path's first segment (/bot<token>/sendMessage): the method is the last.
       if (fixed.id === 'telegram') return { id: 'telegram', endpoints: [url.pathname.split('/').pop() || 'call'] };
-      // Deep enough to tell /auth/api-key from /auth/derive-api-key, /v1/usage from /v1/apps.
-      const depth = fixed.id === 'alchemy-admin' ? 3 : fixed.id === 'polymarket-web' || fixed.id === 'clob' ? 2 : 1;
+      // Deep enough to tell /auth/api-key from /auth/derive-api-key, /v1/usage from /v1/apps,
+      // and the Data API's /v2/trades from /v2/positions (every route sits under /v2 since v1's retirement).
+      const depth =
+        fixed.id === 'alchemy-admin' ? 3 : fixed.id === 'polymarket-web' || fixed.id === 'clob' || fixed.id === 'data' ? 2 : 1;
       return { id: fixed.id, endpoints: [endpointOf(method, url, depth)] };
     }
     if (this.dashboardHost && url.hostname === this.dashboardHost) {

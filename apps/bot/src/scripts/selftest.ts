@@ -3938,6 +3938,11 @@ console.log('\nAPI usage meters');
   const clobRow = meter.snapshot().services.find((s) => s.id === 'clob');
   check("the CLOB client's create-then-derive 400 is its normal sign-in, not an error", auth.endpoints[0] === 'POST /auth/api-key' && clobRow?.daily.at(-1)?.errors === 0, JSON.stringify(clobRow?.daily));
   check('the Alchemy usage call keeps its path', meter.tagUrl('https://admin-api.alchemy.com/v1/usage/summary', 'GET')?.endpoints[0] === 'GET /v1/usage/summary');
+  check(
+    'Data API v2 routes stay apart, not all "GET /v2"',
+    meter.tagUrl('https://data-api.polymarket.com/v2/trades?user=0xw', 'GET')?.endpoints[0] === 'GET /v2/trades' &&
+      meter.tagUrl('https://data-api.polymarket.com/v2/positions?user=0xw', 'GET')?.endpoints[0] === 'GET /v2/positions',
+  );
 
   meter.finish(tg!, 120, 200);
   meter.finish(gamma!, 80, 429);

@@ -159,7 +159,12 @@ export function healthOf(s: ApiService, w: Windows, at: number): { state: Health
   const recentError = s.live.lastErrorAt > 0 && at - s.live.lastErrorAt < RECENT_ERROR_MS;
   const rate = w.today.calls > 0 ? w.today.errors / w.today.calls : 0;
   if (recentError && (rate > 0.2 || s.live.lastErrorAt > s.live.lastOkAt)) {
-    return { state: 'warn', label: w.today.limited > 0 ? 'Rate-limited' : 'Errors' };
+    // Rate-limited only when 429s are the bulk of it: on 2026-11-03 the Data
+    // API read "Rate-limited" on 4 429s among 58,669 errors that were all
+    // 410 Gone (v1 retired), which pointed at the wrong problem.
+    if (w.today.errors > 0 && w.today.limited / w.today.errors >= 0.5) return { state: 'warn', label: 'Rate-limited' };
+    const kind = s.live.lastError.split(' · ').pop()?.trim();
+    return { state: 'warn', label: kind ? `Errors · ${kind}` : 'Errors' };
   }
   if (rate > 0.05) return { state: 'warn', label: `${(rate * 100).toFixed(0)}% errors` };
   if (w.today.calls + w.today.events === 0 && at - s.live.lastOkAt > 86_400_000) return { state: 'idle', label: 'Idle' };

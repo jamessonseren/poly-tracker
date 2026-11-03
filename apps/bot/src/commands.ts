@@ -156,8 +156,19 @@ export class CommandListener {
           `${this.base}/getUpdates?timeout=${POLL_TIMEOUT_S}&offset=${this.offset}&allowed_updates=["message","channel_post","callback_query"]`,
           { signal: AbortSignal.timeout((POLL_TIMEOUT_S + 10) * 1000) },
         );
-        const body = (await res.json()) as { ok: boolean; result?: TelegramUpdate[] };
-        if (!body.ok || !body.result) continue;
+        const body = (await res.json()) as {
+          ok: boolean;
+          result?: TelegramUpdate[];
+          parameters?: { retry_after?: number };
+        };
+        if (!body.ok || !body.result) {
+          // An error answer comes back at once, so going straight round again
+          // turns one refusal into a burst: 41 of the 427 getUpdates errors on
+          // 2026-11-03 were 429s. Wait as long as Telegram asks, else 5s.
+          const waitS = Math.min(body.parameters?.retry_after ?? 5, 60);
+          await new Promise((r) => setTimeout(r, waitS * 1000));
+          continue;
+        }
 
         for (const update of body.result) {
           this.offset = Math.max(this.offset, update.update_id + 1);
