@@ -14,6 +14,15 @@ Only needed if you restore the matching bot below.
 
 | Alias | Address | Was bot |
 |---|---|---|
+| 9th-cs2-maaarek-3e0b | `0x3e0ba8c4853c66a049cb548932d3aac3fe84253c` | COPY6 · retired 2026-11-02 · paper −$8.36 / 54 (25W) |
+| 7th-dota-excen-23cb | `0x23cb737291afa36d7e8e1a23e3fd37b667da80d0` | COPY12 · retired 2026-11-02 · paper −$1.89 / 58 (38W) |
+| 8th-cs2-diceking-3db4 | `0x3db4c677e267cba4982c8d286c5544c72220d69b` | COPY17 · retired 2026-11-02 · paper −$3.87 / 64 (31W) |
+| 7th-cs2-dsasd-1e52 | `0x1e52bbdf389526f57abc62641d518868f4c5eb43` | COPY4 · retired 2026-11-02 · paper −$0.88 / 55 (30W); live −$3.33 / 15 in slot 100 |
+| 5th-lol-geiye-cae6 | `0xcae693bcf9696a2ebf0a62de767719b45f354f85` | COPY19 · retired 2026-11-02 · paper +$0.36 / 87 (45W) |
+| 8th-lol-whatyouknow-8d9f | `0x8d9f8127677a6c64219b1ba5ecd126043551787a` | COPY3 · retired 2026-10-29 · paper −$6.05 / 8 (1W); live −$2.83 / 5 in slot 100 |
+| 7th-lol-momij-1c01 | `0x1c0180ddfa25ce792b1efb724215cd7cd012e7d0` | COPY7 · retired 2026-10-29 · paper −$7.23 / 29 (10W) |
+| 10th-soccer-sisioc-1e49 | `0x1e49f16ab8c96836fbc3a5b8b0c233e99f125166` | COPY72 · retired 2026-10-29 · paper −$6.74 / 25 (11W) |
+| 8th-dota-anon-e1d3 | `0xe1d3e9a9a5f95c537b44fdd44f2c461f9e69b8de` | COPY14 · retired 2026-10-26 · paper −$14.87 / 25 (7W) |
 | 1st-hold-c65 | `0xc65ca4755436f82d8eb461e65781584b8cadea39` | COPY1 solo-c65 |
 | 3rd-hold-mlbufc-823 | `0x82398835fe16616214d928ba87127e28fc1cd9a3` | COPY6 |
 | 3rd-hold-tennis-e30 | `0xe30e74595517de48f1fb19f4553dd3d9f1e96b87` | COPY7 |
@@ -46,6 +55,172 @@ Only needed if you restore the matching bot below.
 | 2 | consensus3-fast | 2026-10-11 · no entries since 09-24; voter `0x292f` stopped trading 09-06, the other two graded reject |
 | 4 | 3rd-hold-soccer-c72 | 2026-10-11 · source stopped trading 2026-09-15, no entries since |
 | 5 | 3rd-hold-soccer-04d | 2026-10-11 · source stopped trading 2026-09-07, no entries since |
+
+---
+
+## COPY6 — 9th-cs2-maaarek-3e0b (retired 2026-11-02)
+
+Paper −$8.36 on 54 closed (25W), −15.5%, below its grade's range (−4.6…+22.3%) in the 2026-11-02 review. Slot cleaned.
+
+```env
+# grade B - steady halves, profit spread out, but under 3 weeks of history and the 95% range dips below 0.
+# 6 — maAarek · cs2 100% · 99% pre-match · +13.1% (−1..+29) at min 0 / 5c · ~500 copies/mo · halves +11/+13%
+COPY6_LABEL=9th-cs2-maaarek-3e0b
+COPY6_WALLETS=0x3e0ba8c4853c66a049cb548932d3aac3fe84253c
+COPY6_MODE=mirror
+COPY6_PAPER=true
+COPY6_MIN_COPY_USD=0   # 2026-10-24 measured copy slip
+COPY6_MAX_SLIPPAGE_CENTS=5   # 2026-10-24 measured copy slip
+COPY6_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY6_PAPER_START_BALANCE=100
+COPY6_ENABLED=true
+COPY6_MAX_DAYS_TO_END=3   # as live slot 100 and the grade: no season outrights or undated markets (2026-10-28)
+```
+
+## COPY12 — 7th-dota-excen-23cb (retired 2026-11-02)
+
+Paper −$1.89 on 58 closed (38W), −3.3%, below its grade's range (+3.6…+43.9%) in the 2026-11-02 review. Slot cleaned.
+
+```env
+# LB #38 Excentrico | dota2 94% · ufc 6% | 11.8c breakeven | 55 entries/mo | +19.6% @1c
+COPY12_LABEL=7th-dota-excen-23cb
+COPY12_WALLETS=0x23cb737291afa36d7e8e1a23e3fd37b667da80d0
+COPY12_MODE=mirror
+COPY12_PAPER=true
+COPY12_MIN_COPY_USD=2000   # 2026-10-21 measured copy slip
+COPY12_MAX_SLIPPAGE_CENTS=1   # 2026-10-21 measured copy slip
+COPY12_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY12_PAPER_START_BALANCE=100
+COPY12_ENABLED=true
+COPY12_MAX_DAYS_TO_END=3   # as live slot 100 and the grade: no season outrights or undated markets (2026-10-28)
+```
+
+## COPY17 — 8th-cs2-diceking-3db4 (retired 2026-11-02)
+
+Paper −$3.87 on 64 closed (31W), −6.0%, below its grade's range (−3.6…+29.9%) in the 2026-11-02 review. Slot cleaned.
+
+```env
+# 17 — diceking · cs2 · +9.4% (+0..+19) · 140/mo
+COPY17_LABEL=8th-cs2-diceking-3db4
+COPY17_WALLETS=0x3db4c677e267cba4982c8d286c5544c72220d69b
+COPY17_MODE=mirror
+COPY17_PAPER=true
+COPY17_MIN_COPY_USD=0   # 2026-10-25 re-grade (was 500)
+COPY17_MAX_SLIPPAGE_CENTS=2   # 2026-10-25 re-grade: keeps 98% of the best (was 1)
+COPY17_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY17_PAPER_START_BALANCE=100
+COPY17_ENABLED=true
+COPY17_MAX_DAYS_TO_END=3   # as live slot 100 and the grade: no season outrights or undated markets (2026-10-28)
+```
+
+## COPY4 — 7th-cs2-dsasd-1e52 (retired 2026-11-02)
+
+Paper −$0.88 on 55 closed (30W), −1.6%; paused by the 2026-10-28 review, below its grade's range. Dropped from live slot 100 on 2026-10-28 (−$3.33 on 15). Slot cleaned.
+
+```env
+# LB #4 dsasdaas | cs2 76% · other 17% | 8.2c breakeven | 128 entries/mo | +14.7% @1c
+COPY4_LABEL=7th-cs2-dsasd-1e52
+COPY4_WALLETS=0x1e52bbdf389526f57abc62641d518868f4c5eb43
+COPY4_MODE=mirror
+COPY4_PAPER=true
+COPY4_MIN_COPY_USD=100   # 2026-10-21 measured copy slip
+COPY4_MAX_SLIPPAGE_CENTS=1   # 2026-10-21 measured copy slip
+COPY4_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY4_PAPER_START_BALANCE=100
+COPY4_ENABLED=false   # paused weekly review 2026-10-28: paper -1.6% on 55 closed, below its grade's 95% range (+8..+42%); book kept
+COPY4_MAX_DAYS_TO_END=3   # as live slot 100 and the grade: no season outrights or undated markets (2026-10-28)
+```
+
+## COPY19 — 5th-lol-geiye-cae6 (retired 2026-11-02)
+
+Paper +$0.36 on 87 closed (45W), +0.4%; paused by the 2026-10-28 review: no profitable gate at 6 s (flip exits not modelled). Slot cleaned.
+
+```env
+# 19 — lol
+COPY19_LABEL=5th-lol-geiye-cae6
+COPY19_WALLETS=0xcae693bcf9696a2ebf0a62de767719b45f354f85
+COPY19_MODE=mirror
+COPY19_PAPER=true
+COPY19_MIN_COPY_USD=0   # 2026-10-25 re-grade (was 100)
+COPY19_MAX_SLIPPAGE_CENTS=2   # 2026-10-21 measured copy slip
+COPY19_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY19_DAILY_SPEND_LIMIT_USD=1000   # paper: not a constraint (2026-10-25, was 20)
+COPY19_PAPER_START_BALANCE=100
+COPY19_EXIT_MODE=flip   # 2026-10-23: sell the old side when this target flips (28 settled flips: ~$7-10 better than holding both)
+COPY19_ENABLED=false   # paused weekly review 2026-10-28: no profitable gate at 6s (flip exits not modelled); paper +0.4% on 87; book kept
+COPY19_MAX_DAYS_TO_END=3   # as live slot 100 and the grade: no season outrights or undated markets (2026-10-28)
+```
+
+## COPY3 — 8th-lol-whatyouknow-8d9f (retired 2026-10-29)
+
+Paper −$6.05 on 8 closed (1W), −75.6%, against a grade of +22% (B). Lost −$2.83 live in slot 100 earlier. Slot cleaned.
+
+```env
+# 3 — whatyouknowboutlove · lol · +24.6% (+6..+44) · 79/mo
+COPY3_LABEL=8th-lol-whatyouknow-8d9f
+COPY3_WALLETS=0x8d9f8127677a6c64219b1ba5ecd126043551787a
+COPY3_MODE=mirror
+COPY3_PAPER=true
+COPY3_MIN_COPY_USD=0   # 2026-10-21 measured copy slip
+COPY3_MAX_SLIPPAGE_CENTS=6   # 2026-10-21 measured copy slip
+COPY3_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY3_PAPER_START_BALANCE=100
+COPY3_ENABLED=true
+COPY3_MAX_DAYS_TO_END=3   # as live slot 100 and the grade: no season outrights or undated markets (2026-10-28)
+```
+
+## COPY7 — 7th-lol-momij-1c01 (retired 2026-10-29)
+
+Paper −$7.23 on 29 closed (10W), −24.9%, against a grade of +2.6% (B, 95% −39…+48). Slot cleaned.
+
+```env
+# LB #34 momijidan | lol 77% · dota2 23% | 11.9c breakeven | 53 entries/mo | +23.8% @1c
+COPY7_LABEL=7th-lol-momij-1c01
+COPY7_WALLETS=0x1c0180ddfa25ce792b1efb724215cd7cd012e7d0
+COPY7_MODE=mirror
+COPY7_PAPER=true
+COPY7_MIN_COPY_USD=2000   # 2026-10-21 measured copy slip
+COPY7_MAX_SLIPPAGE_CENTS=2   # 2026-10-25 re-grade (was 4)
+COPY7_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY7_PAPER_START_BALANCE=100
+COPY7_ENABLED=true
+COPY7_MAX_DAYS_TO_END=3   # as live slot 100 and the grade: no season outrights or undated markets (2026-10-28)
+```
+
+## COPY72 — 10th-soccer-sisioc-1e49 (retired 2026-10-29)
+
+Paper −$6.74 on 25 closed (11W), −27.0%; graded REJECT at these gates in the 2026-10-28 review. Slot cleaned.
+
+```env
+# 72 — sisioc-74: in-play soccer · 205/mo · +9.3% at 6s (+0..+19) · slip median 8.6c: the one whose edge depends on speed
+COPY72_LABEL=10th-soccer-sisioc-1e49
+COPY72_WALLETS=0x1e49f16ab8c96836fbc3a5b8b0c233e99f125166
+COPY72_MODE=mirror
+COPY72_PAPER=true
+COPY72_MIN_COPY_USD=0   # 2026-10-23 measured copy slip, 6s
+COPY72_MAX_SLIPPAGE_CENTS=10   # 2026-10-23 measured copy slip, 6s
+COPY72_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY72_DAILY_SPEND_LIMIT_USD=1000   # paper: not a constraint
+COPY72_DEFER_MAX_PENDING=100   # paper: not a constraint
+COPY72_PAPER_START_BALANCE=1000
+COPY72_ENABLED=true
+```
+
+## COPY14 — 8th-dota-anon-e1d3 (retired 2026-10-26)
+
+Paper −$14.87 on 25 closed (7W), −59.5% after the 10-25 re-gate to min 250 / 1¢. Slot cleaned.
+
+```env
+COPY14_LABEL=8th-dota-anon-e1d3
+COPY14_WALLETS=0xe1d3e9a9a5f95c537b44fdd44f2c461f9e69b8de
+COPY14_MODE=mirror
+COPY14_PAPER=true
+COPY14_MIN_COPY_USD=250
+COPY14_MAX_SLIPPAGE_CENTS=1
+COPY14_MAX_OPEN_POSITIONS=1000
+COPY14_PAPER_START_BALANCE=100
+COPY14_ENABLED=true
+```
 
 ---
 

@@ -125,6 +125,14 @@ in as paper bots. Gates follow the 90%-of-best-monthly-profit rule.
 | 20 | 11th-lol-am999-ace0 | `0xace0b6b22a4df23d66cbc5535491971e900d7d43` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 2 | +24.4% at 2¢ (best +22.5% at 5¢, 95% −1…+51), ~200/mo; LoL 100%; first half −6%, second +26% |
 | 77 | 11th-soccer-coockroach1-d6f2 | `0xd6f2a8289a6854a5ec1c24dfa55f1efded4de013` | sports scope, MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 6 | Sports grade (`--scope=sports --fee=market`, 3s and 6s alike): +2.4% (95% −40…+48), 32/mo. A measurement slot: the 10-22 esports grade's +195% came from longshots in other markets |
 
+## Retired 2026-10-26 (paper slot 14)
+
+| Slot | Label | Mode | Wallet | Settings | Active | Positions (closed) | Wins | Staked | Realised P&L | ROI | Why |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 14 | 8th-dota-anon-e1d3 | paper | `0xe1d3e9a9a5f95c537b44fdd44f2c461f9e69b8de` | MIN_COPY_USD 250, MAX_SLIPPAGE_CENTS 1 | 2026-10-21 → 10-26 | 25 (25) | 7 | $25 | **−$14.87** | −59.5% | Paper lost hard after the 10-25 re-gate (was min 0 / 6¢ at −63%; new gates still −59%). No open. Slot cleaned |
+
+Wallet removed from `TARGET_WALLETS` and `WALLET_ALIASES` (not in `ALERT_MUTED_WALLETS`). Slot 14 cleaned with `slot-admin clean`. Config parked in `apps/bot/saved-bots.md`.
+
 ## Dropped from live portfolio 2026-10-26 (slot 100 targets only)
 
 All three removed from `COPY100_WALLETS` and their `COPY100_TARGET_*` lines. Paper twins stay on. Live books kept.
@@ -152,3 +160,85 @@ Paper books mix results from before and after these changes; judge the new setti
 | 14 | 8th-dota-anon-e1d3 | min 0 → 250, slip 6 → 1¢ | paper −63% at min 0 / 6¢; grade +25.7% (95% +1…+50) at min 250 / 1¢ |
 | 17 | 8th-cs2-diceking-3db4 | min 500 → 0, slip 1 → 2¢ | 2¢ at min 0 keeps 98% of the best ($30.4 of $31.1/mo) |
 | 19 | 5th-lol-geiye-cae6 | min 100 → 0 | best +12.4% at min 0 / 2¢ |
+
+## Dropped from live portfolio 2026-10-28 (slot 100, while it is disabled)
+
+Removed from `COPY100_WALLETS` and its `COPY100_TARGET_*` line. Paper twin (slot 4) stays on as a watch. Live book kept.
+Still in `TARGET_WALLETS` / `WALLET_ALIASES`.
+
+| Target | Wallet | Paper twin | Live closed | Wins | Staked | Realised | Notes |
+|---|---|---|---|---|---|---|---|
+| 7th-cs2-dsasd-1e52 | `0x1e52bbdf…eb43` | slot 4 | 15 | 7 | $15.26 | −$3.33 | Min 100 / slip 1¢. First target flagged by the new promotion bar (`copy/promotion.ts`). Fresh grade (`--copy-slip --latency=3 --max-days-to-end=3 --days=30`) +24.4% (95% +8…+42) at its gates, but the model over the paper window alone (10-12 → 10-28) is +3.2% on 49 settled and the paper twin −1.6% on 55, below that range. On the 44 outcomes both took, model −$0.50 vs paper −$0.60: the copy is faithful, the wallet's edge faded (flat 2¢: first half of the month +18.3%, second −2.3%). Re-check after another week of paper |
+
+## Weekly review 2026-10-28 (first automated review, `docs/reviews/2026-10-28.md`)
+
+Applied on the user's go-ahead. Paused rather than cleaned: `COPY<N>_ENABLED=false`, books kept, open positions keep
+settling. A paused slot is cleaned with `slot-admin clean` only when it is needed again.
+
+| Slot | Label | Change | Why |
+|---|---|---|---|
+| 4 | 7th-cs2-dsasd-1e52 | paused | Paper −1.6% on 55 closed, below its grade's 95% range (+8…+42%) at min 100 / 1¢; also dropped from live slot 100 earlier today |
+| 19 | 5th-lol-geiye-cae6 | paused | No gate profitable in the fresh grade (−3.7% at 6 s); paper +0.4% on 87 closed over 34 days. Its flip exits are not modelled by the grade |
+| 77 | 11th-soccer-coockroach1-d6f2 | paused | Measurement slot: no profitable gate (−8.4%, 95% −46…+30) |
+| 5 | 7th-lol-6918 | slip 5 → 1¢ | 90% rule: $20.4 → $27.3/mo expected, grade B → A (+20.3%, 95% +3…+38), about half the trades (134 vs 285/mo) |
+| 100 | live-esports-portfolio | 6918 slip 5 → 1¢ | Same grade, so the live target matches its paper twin |
+| 14 | 12th-dota-anon-bfab | **added** (paper) | `0xbfab152afa43741b41be0f355f862be2630cf067`, min 1000 / 2¢: +28.5% (95% +12…+43), 49/mo, 28.8 days of history. Dota 99%, all in-play, no snipes |
+| 21 | 12th-dotacs2-anon-f395 | **added** (paper) | `0xf395a47ed88c8f18df328680ef0fbbf496e523dd`, min 100 / 4¢: +62.8% (95% +21…+107), 50/mo, 27 days of history. Dota 53% / CS2 47%; entries under 20¢ are 2 losers |
+
+Graded A but not added: GAMBLINGISCANCER69 `0x9c56…78d1` (7.6 days of history, 20 trades projected to 80/mo) and
+asd22222 `0xc607…96c3` (12.5 days). Both are re-graded by next week's review.
+
+## Retired 2026-10-29 (paper slots 3, 7 and 72)
+
+Applied on the user's go-ahead after the 10-29 status review. Results are as booked by the bot: paper, $1 a copy, net of
+the taker fee. Grades are the 2026-10-28 review's (`docs/reviews/2026-10-28_2002.md`, 3 s latency).
+
+| Slot | Label | Mode | Wallet | Settings | Active | Positions (closed) | Wins | Staked | Realised P&L | ROI | Why |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 3 | 8th-lol-whatyouknow-8d9f | paper | `0x8d9f8127677a6c64219b1ba5ecd126043551787a` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 6 | 2026-10-21 → 10-29 | 9 (8) | 1 | $8 | **−$6.05** | −75.6% | Barely trades (8 closed in 8 days) and lost on paper against a +22% (B) grade; it had already lost −$2.83 on 5 live trades in slot 100 (dropped 10-26). 1 open position dropped unsettled |
+| 7 | 7th-lol-momij-1c01 | paper | `0x1c0180ddfa25ce792b1efb724215cd7cd012e7d0` | MIN_COPY_USD 2000, MAX_SLIPPAGE_CENTS 2 | 2026-10-12 → 10-29 | 29 (29) | 10 | $29 | **−$7.23** | −24.9% | Grade +2.6% (95% −39…+48): near zero even if right; paper negative overall and over the last 7 days (15 closed, −$4.21). No open |
+| 72 | 10th-soccer-sisioc-1e49 | paper | `0x1e49f16ab8c96836fbc3a5b8b0c233e99f125166` | sports scope, MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 10 | 2026-10-23 → 10-29 | 31 (25) | 11 | $25 | **−$6.74** | −27.0% | Graded REJECT at its gates; the review's suggested 1¢ gate is a weak B (95% −13…+52). In-play soccer whose edge depended on copy speed (slip median 8.6¢). 6 open positions dropped unsettled |
+
+All three wallets were removed from `TARGET_WALLETS` and `WALLET_ALIASES` (none was in `ALERT_MUTED_WALLETS`, none is a
+live target). Configs parked in `apps/bot/saved-bots.md`. Slots 3, 7 and 72 were cleaned with `slot-admin clean` and are
+free for their blocks.
+
+## Retired 2026-11-02 (paper slots 4, 6, 12, 17 and 19)
+
+Applied on the user's instruction after the 2026-11-02 review (`docs/reviews/2026-11-02.md`, 3 s latency). Results are as
+booked by the bot: paper, $1 a copy, net of the taker fee.
+
+| Slot | Label | Mode | Wallet | Settings | Active | Positions (closed) | Wins | Staked | Realised P&L | ROI | Why |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 6 | 9th-cs2-maaarek-3e0b | paper | `0x3e0ba8c4853c66a049cb548932d3aac3fe84253c` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 5 | 2026-10-24 → 11-02 | 56 (54) | 25 | $54 | **−$8.36** | −15.5% | Review RETIRE: below its grade's range (−4.6%…+22.3%). Negative overall and over the last 7 days. 2 open positions dropped unsettled |
+| 12 | 7th-dota-excen-23cb | paper | `0x23cb737291afa36d7e8e1a23e3fd37b667da80d0` | MIN_COPY_USD 2000, MAX_SLIPPAGE_CENTS 1 | 2026-10-14 → 11-02 | 58 (58) | 38 | $58 | **−$1.89** | −3.3% | Review RETIRE: below its grade's range (+3.6%…+43.9%). Negative overall and over the last 7 days. No open |
+| 17 | 8th-cs2-diceking-3db4 | paper | `0x3db4c677e267cba4982c8d286c5544c72220d69b` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 2 | 2026-10-21 → 11-02 | 64 (64) | 31 | $64 | **−$3.87** | −6.0% | Review RETIRE: below its grade's range (−3.6%…+29.9%). Negative overall and over the last 7 days. No open |
+| 4 | 7th-cs2-dsasd-1e52 | paper | `0x1e52bbdf389526f57abc62641d518868f4c5eb43` | MIN_COPY_USD 100, MAX_SLIPPAGE_CENTS 1 | 2026-10-14 → 10-28 (paused) | 55 (55) | 30 | $55 | **−$0.88** | −1.6% | Paused since the 10-28 review, below its grade's range; dropped from live slot 100 the same day (−$3.33 on 15). No open |
+| 19 | 5th-lol-geiye-cae6 | paper | `0xcae693bcf9696a2ebf0a62de767719b45f354f85` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 2, EXIT_MODE flip | 2026-10-03 → 10-28 (paused) | 87 (87) | 45 | $87 | +$0.36 | +0.4% | Paused since the 10-28 review: no profitable gate at 6 s (flip exits not modelled). No open |
+
+All five wallets were removed from `TARGET_WALLETS` and `WALLET_ALIASES`, and cae6 from `ALERT_MUTED_WALLETS`. None is a
+live target or has an automatic bot. Configs parked in `apps/bot/saved-bots.md`.
+
+## Re-gated 2026-11-02 (the 2026-11-02 review's proposals)
+
+Paper books mix results from before and after these changes; judge the new settings on trades from 2026-11-02 on.
+
+| Slot | Label | Change | Why |
+|---|---|---|---|
+| 15 | 11th-loldota-alliwant-d3cd | min 500 → 0 (1¢ kept) | $10.17 → $15.21/mo expected, +12.2% (95% −3.7%…+29.9%), grade B |
+| 75 | 10th-multi-hi774c-21f3 | min 5000 → 2000 (1¢ kept) | $0.55 → $11.10/mo expected, +7.1% (95% −8.6%…+21.7%), grade B |
+
+## Added 2026-11-02 (13th generation: wallets the user sent)
+
+Seven wallets graded with `analyze-targets --copy-slip --max-slip=99 --defer=900000 --max-price=0.9 --max-days-to-end=3
+--days=30`, each in its own category (`--scope=sports --fee=market` or `--scope=esports`), at 3 s and 6 s, with gates and
+letters from `review.ts` (`pickGates`, `gradeLetter`). Three went in as sports paper bots. Slot 72 was cleaned on 10-29.
+
+| Slot | Label | Wallet | Settings | Grade at add |
+|---|---|---|---|---|
+| 72 | 13th-multi-anon-8f12 | `0x8f121cc492d8fef3e6ba3a51e33d6c4b5afaeeb9` | MIN_COPY_USD 100, MAX_SLIPPAGE_CENTS 8, MAX_DAYS_TO_END 3 | **A**: +43.5% (95% +7…+80) at 3 s, +43.9% at 6 s, 41/mo, halves +61/+26%. NFL 34% / CFB 26% / NBA 25% / UFC 10%. 39 settled; 11 entries had no measured copy price |
+| 78 | 13th-nba-anon-c576 | `0xc576775ef9167ddc38ee6a4e537545ab73d0b9d2` | MIN_COPY_USD 0, MAX_SLIPPAGE_CENTS 1, MAX_DAYS_TO_END 3 | B: +118% (95% +28…+227), 60/mo, halves +171/−2%. NBA 68% / MLB 30%. Inflated: 4 in-play entries under 20¢ made $26 of $32 (+45% without them). 22-day-old account. Paper watch |
+| 79 | 13th-soccer-anon-de5d | `0xde5d9a7dce9faf8df086c066b698375c1d2d9192` | MIN_COPY_USD 100, MAX_SLIPPAGE_CENTS 3, MAX_DAYS_TO_END 3 | B: +27.2% (95% −8…+63), 40/mo, halves +49/−3%. Soccer (La Liga, EPL, UCL, Ligue 1), no snipes. 24-day-old account. Paper watch |
+
+Not added: Megabob44 `0x36d7…25c7ed` (B, +10.7%, second half −11%, 13 days), wangyou1288 `0x9283…4277` (B, $4.8/mo),
+strker `0x5264…7eb9` (maker, copy slip median 6–8¢, no profitable cap), `0xe34b…03a3` (no copyable entries).
