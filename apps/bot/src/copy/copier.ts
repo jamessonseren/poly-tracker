@@ -8,7 +8,7 @@ import {
   inCopyScope,
 } from '../config.js';
 import { logger } from '../logger.js';
-import { takerFee } from '../polymarket.js';
+import { takerFee, type MarketState } from '../polymarket.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
 import {
@@ -56,6 +56,14 @@ const EXIT_NOISE_FRACTION = 0.1;
 const DEFER_RESTORE_GRACE_MS = 10 * 60_000;
 /** Float margin on cent comparisons: a slip of exactly the cap is within it. */
 export const SLIP_EPSILON_CENTS = 1e-6;
+/**
+ * How far below their price a DEFERRED buy may find the book. The slippage cap
+ * only bounds paying more; an outcome whose game was decided against it while
+ * the entry waited trades near 0.1c and passed (25 fills to 10-31, every one
+ * lost). Hours after their fill, a book this far down means the game moved,
+ * not that we found a bargain. Live signals keep their small negative slips.
+ */
+export const DEFER_MAX_DROP_CENTS = 10;
 
 /**
  * Below this many shares a residual position is dust: too small to sell into
@@ -317,6 +325,13 @@ export class Copier {
      * entry is bought - the decisions that turn on whether the TARGET is out.
      */
     private readonly targetShares: (wallet: string, tokenId: string) => Promise<number | null> = async () => null,
+    /**
+     * The market's state read fresh, past every cache - asked of each deferred
+     * entry on the 5-minute sweep and again when it comes due, since Gamma
+     * moves kickoffs after we cached them and closes called-off matches. Null
+     * (or a throw) when unreadable; the entry then goes on what it saved.
+     */
+    private readonly marketState: (tokenId: string) => Promise<MarketState | null> = async () => null,
   ) {
     this.recentSize = new RecentSize(bot.minCopyWindowMs);
     this.consensus = new ConsensusTracker(bot.consensusWindowMs);
@@ -769,7 +784,7 @@ export class Copier {
   }
 
   private async executeDeferred(entry: DeferredEntry, now: number): Promise<CopyDecision> {
-    const { signal, market } = entry;
+    const { signal } = entry;
     const latencyMs = now - signal.seenAt;
     // The target that queued it, on chain: summed over every tracked wallet, one
     // target's exit was missed while any other held the token, and a MERGE out
@@ -787,9 +802,85 @@ export class Copier {
         latencyMs,
       };
     }
+
+    // The kickoff it was queued on can be stale: Gamma moved starts ~1h earlier
+    // after we cached them, and 15 deferred buys (slots 5, 9, 11 and live 100
+    // among them, 09-30 to 10-31) landed 45 minutes into play - HLE-BLG Game 1
+    // at 0.1c, already lost. The sweep re-reads it every 5 minutes; once more
+    // here, since a kickoff can move inside that gap.
+    const check = this.recheck(entry, await this.readState(signal.tokenId), now);
+    if (!check.ok) {
+      return { action: 'skipped', reason: `deferred entry cancelled — ${check.cancel}`, signal, latencyMs };
+    }
+    const { market } = check;
+    // Moved later: wait for the new window rather than buying an hour early.
+    const readyAt = market.gameStartMs > 0 ? market.gameStartMs - this.bot.deferUntilStartMs : 0;
+    if (this.bot.deferUntilStartMs > 0 && now < readyAt) {
+      return this.queueDeferred(signal, market, readyAt, latencyMs, entry.queuedAt);
+    }
     // Marked, so its alert does not present the deliberate wait as copy delay
     // ("Detected: 5665896ms after the block" for a 94-minute deferral, 10-24).
-    return { ...(await this.placeBuy(signal, market, latencyMs)), deferredMs: now - entry.queuedAt };
+    return { ...(await this.placeBuy(signal, market, latencyMs, true)), deferredMs: now - entry.queuedAt };
+  }
+
+  /**
+   * Re-read every queued entry's market (the 5-minute sweep). A closed market,
+   * one no longer taking orders, or a game already started is cancelled; a
+   * moved kickoff moves the entry's window with it, earlier as well as later,
+   * so a start brought forward is still bought before it rather than lost.
+   * Returns the cancels, for the runner to record like any other skip.
+   */
+  async recheckDeferred(now = Date.now()): Promise<CopyDecision[]> {
+    const out: CopyDecision[] = [];
+    for (const [key, entry] of [...this.deferred]) {
+      const check = this.recheck(entry, await this.readState(entry.signal.tokenId), now);
+      if (!check.ok) {
+        this.clearDeferTimer(key);
+        this.dropDeferred(key);
+        out.push({
+          action: 'skipped',
+          reason: `deferred entry cancelled — ${check.cancel}`,
+          signal: entry.signal,
+          latencyMs: now - entry.signal.seenAt,
+        });
+        continue;
+      }
+      if (check.market.gameStartMs === entry.market.gameStartMs || !(check.market.gameStartMs > 0)) continue;
+      const readyAt = check.market.gameStartMs - this.bot.deferUntilStartMs;
+      log.info(
+        `[${this.bot.label}] kickoff moved ${Math.round((check.market.gameStartMs - entry.market.gameStartMs) / 60_000)}m ` +
+          `for ${entry.market.title} (${entry.market.outcome}) — deferred entry re-armed`,
+      );
+      this.keepDeferred(key, { ...entry, market: check.market, readyAt });
+      this.armDeferTimer(key, readyAt);
+    }
+    return out;
+  }
+
+  /** Fresh state, or null when Gamma cannot be read - the entry then keeps what it saved. */
+  private async readState(tokenId: string): Promise<MarketState | null> {
+    try {
+      return await this.marketState(tokenId);
+    } catch (err) {
+      log.warn(`market state lookup failed for token ${tokenId.slice(0, 14)}…`, err);
+      return null;
+    }
+  }
+
+  /** What a fresh read says about a queued entry: why to drop it, or its market with the kickoff as it is now. */
+  private recheck(
+    entry: DeferredEntry,
+    state: MarketState | null,
+    now: number,
+  ): { ok: false; cancel: string } | { ok: true; market: MarketMeta } {
+    if (state?.closed) return { ok: false, cancel: 'the market has closed' };
+    if (state && !state.acceptingOrders) return { ok: false, cancel: 'the market no longer takes orders' };
+    const market = state && state.gameStartMs > 0 ? { ...entry.market, gameStartMs: state.gameStartMs } : entry.market;
+    if (market.gameStartMs > 0 && now >= market.gameStartMs) {
+      const earlier = Math.round((entry.market.gameStartMs - market.gameStartMs) / 60_000);
+      return { ok: false, cancel: `the game has started${earlier > 0 ? ` (kickoff moved ${earlier}m earlier)` : ''}` };
+    }
+    return { ok: true, market };
   }
 
   private queueDeferred(
@@ -797,6 +888,7 @@ export class Copier {
     market: MarketMeta,
     readyAt: number,
     latencyMs: number,
+    queuedAt = Date.now(),
   ): CopyDecision {
     const key = this.deferKey(signal);
     const existing = this.deferred.get(key);
@@ -829,7 +921,7 @@ export class Copier {
       }
     }
 
-    this.keepDeferred(key, { signal, market, queuedAt: Date.now(), readyAt });
+    this.keepDeferred(key, { signal, market, queuedAt, readyAt });
     this.armDeferTimer(key, readyAt);
     const mins = Math.max(0, Math.round((readyAt - Date.now()) / 60_000));
     const windowMins = Math.round(this.bot.deferUntilStartMs / 60_000);
@@ -945,7 +1037,12 @@ export class Copier {
    * Cash / book / claim / place — shared by live signals already in the window
    * and by deferred flushes that cleared gates hours earlier.
    */
-  private async placeBuy(signal: CopySignal, market: MarketMeta, latencyMs: number): Promise<CopyDecision> {
+  private async placeBuy(
+    signal: CopySignal,
+    market: MarketMeta,
+    latencyMs: number,
+    deferred = false,
+  ): Promise<CopyDecision> {
     // Again here: an entry deferred before the pause is flushed through this path.
     if (this.bot.pausedTargets.has(signal.wallet.toLowerCase())) {
       return { action: 'skipped', reason: 'this target is paused - no new buys from it', signal, latencyMs };
@@ -1057,6 +1154,17 @@ export class Copier {
         reason:
           `book moved ${slipCents.toFixed(1)}¢ past their ${cents(signal.price)} ` +
           `(limit ${gates.maxSlippageCents}¢)`,
+        signal,
+        fillPrice: quote.avgPrice,
+        latencyMs,
+      };
+    }
+    if (deferred && -slipCents > DEFER_MAX_DROP_CENTS + SLIP_EPSILON_CENTS) {
+      return {
+        action: 'skipped',
+        reason:
+          `book fell ${(-slipCents).toFixed(1)}¢ below their ${cents(signal.price)} while it waited ` +
+          `(limit ${DEFER_MAX_DROP_CENTS}¢) — the game has likely moved`,
         signal,
         fillPrice: quote.avgPrice,
         latencyMs,

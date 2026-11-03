@@ -234,6 +234,45 @@ export async function fetchMarketByTokenId(
   };
 }
 
+/** Whether a market still trades, and its kickoff as Gamma has it now. */
+export interface MarketState {
+  closed: boolean;
+  acceptingOrders: boolean;
+  /** Unix ms kickoff, 0 when the market is not a scheduled fixture. */
+  gameStartMs: number;
+}
+
+/**
+ * A market's state, read fresh for a buy that has been waiting for kickoff.
+ *
+ * Gamma moves kickoffs after they are first read (an hour earlier on HLE-BLG,
+ * 10-31), and a match can be called off and closed while the entry waits.
+ * /markets lists OPEN markets unless asked for closed ones, so a market that
+ * is not there is looked up again among the closed. Null when neither has it
+ * (not indexed, or the token is unknown); a network failure throws.
+ */
+export async function fetchMarketState(tokenId: string): Promise<MarketState | null> {
+  for (const closed of [false, true]) {
+    const params = new URLSearchParams({ clob_token_ids: tokenId, _: cacheBucket() });
+    if (closed) params.set('closed', 'true');
+    const rows = await getJson<GammaMarket[]>(`${GAMMA_API}/markets?${params.toString()}`, {
+      timeoutMs: FAST_TIMEOUT_MS,
+      attempts: FAST_ATTEMPTS,
+    });
+    const m = (Array.isArray(rows) ? rows[0] : undefined) as
+      | (GammaMarket & { closed?: boolean; acceptingOrders?: boolean; gameStartTime?: string })
+      | undefined;
+    if (!m) continue;
+    return {
+      closed: closed || m.closed === true,
+      // Absent reads as accepting: only an explicit false means the book is shut.
+      acceptingOrders: m.acceptingOrders !== false,
+      gameStartMs: parseGameStart(m.gameStartTime),
+    };
+  }
+  return null;
+}
+
 /**
  * The taker fee on a fill, in dollars: `shares × rate × (p × (1 − p))^exponent`.
  *

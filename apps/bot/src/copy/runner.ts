@@ -8,7 +8,7 @@ import { autoBotConfig, autoRange, type Config, type CopyBotConfig, formatCopySc
 import { MarketClassifier } from '../markets.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { logger } from '../logger.js';
-import { fetchMarketByTokenId, fetchResolution, fetchTrades } from '../polymarket.js';
+import { fetchMarketByTokenId, fetchMarketState, fetchResolution, fetchTrades, type MarketState } from '../polymarket.js';
 import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
@@ -44,6 +44,8 @@ const SETTLE_SLACK_MS = 30_000;
 const HOLDINGS_SYNC_INTERVAL_MS = 120_000;
 /** How often an idle run records a mark-to-market line. */
 const MARK_INTERVAL_MS = 60 * 60_000;
+/** A deferred entry's fresh market state is shared this long across bots (one sweep). */
+const MARKET_STATE_TTL_MS = 60_000;
 /**
  * Positions whose resolution is checked at once during a settlement sweep.
  *
@@ -240,6 +242,7 @@ export class CopyRunner {
   /** tokenId -> market, so repeated signals on one market cost no lookups. */
   private readonly marketCache = new Map<string, MarketMeta | null>();
   private readonly marketInFlight = new Map<string, Promise<MarketMeta | null>>();
+  private readonly stateCache = new Map<string, { at: number; state: Promise<MarketState | null> }>();
   /** Wallets followed by an enabled-or-not LIVE bot, for prewarming their buys. */
   private readonly liveWallets = new Set<string>();
   /** Live buys being confirmed in the background: order id -> who and what. */
@@ -376,6 +379,7 @@ export class CopyRunner {
             return placer.buyLimit(tokenId, shares, limitPrice, cfg.limitFillWaitMs);
           },
           (wallet: string, tokenId: string) => this.outcomeBalances.of(wallet, tokenId),
+          (tokenId: string) => this.marketState(tokenId),
         ),
       };
       runtime.copier.setWakeHandler(() => this.enqueueDeferredFlush(runtime));
@@ -1322,11 +1326,18 @@ export class CopyRunner {
     await this.reportHealth();
 
     // Deferred entries arm their own timers, but also flush here so a missed
-    // wake (restart, clock skew) still clears within one mark tick.
+    // wake (restart, clock skew) still clears within one mark tick - after
+    // their markets are re-read, so a moved kickoff or a closed market is seen
+    // within 5 minutes rather than only when the entry comes due.
     // On the serial queue, not beside it: a flush running concurrently with a
     // live signal could overshoot the daily and open-position gates by one.
     for (const bot of this.bots) {
       if (!this.isEnabled(bot) || bot.copier.deferredCount === 0) continue;
+      this.queue = this.queue
+        .then(async () => {
+          for (const decision of await bot.copier.recheckDeferred()) await this.recordDecision(bot, decision);
+        })
+        .catch((err) => log.error(`[${bot.cfg.label}] deferred recheck failed`, err));
       this.enqueueDeferredFlush(bot);
     }
 
@@ -2109,6 +2120,21 @@ export class CopyRunner {
     const p = this.lookupMarket(tokenId).finally(() => this.marketInFlight.delete(tokenId));
     this.marketInFlight.set(tokenId, p);
     return p;
+  }
+
+  /**
+   * A deferred entry's market as Gamma has it now (see Copier.recheckDeferred),
+   * past marketCache. Shared for a minute, so one sweep asks once per token
+   * however many bots queued it; a failed read is not kept.
+   */
+  private marketState(tokenId: string): Promise<MarketState | null> {
+    const hit = this.stateCache.get(tokenId);
+    if (hit && Date.now() - hit.at < MARKET_STATE_TTL_MS) return hit.state;
+    const state = fetchMarketState(tokenId);
+    this.stateCache.set(tokenId, { at: Date.now(), state });
+    state.catch(() => this.stateCache.delete(tokenId));
+    for (const [k, v] of this.stateCache) if (Date.now() - v.at >= MARKET_STATE_TTL_MS) this.stateCache.delete(k);
+    return state;
   }
 
   private async lookupMarket(tokenId: string): Promise<MarketMeta | null> {

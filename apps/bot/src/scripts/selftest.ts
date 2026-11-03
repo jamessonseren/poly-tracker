@@ -1832,10 +1832,12 @@ console.log('\nEXIT_MODE=flip');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-flip-'));
   const s = new Store(join(dir, 'f.db'));
   const realFetch = globalThis.fetch;
+  // What the book offers; a deferral test moves it to a decided game's price.
+  let ask = '0.5';
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url.includes('/book?')) {
-      return new Response(JSON.stringify({ asks: [{ price: '0.5', size: '1000' }], bids: [{ price: '0.5', size: '1000' }] }));
+      return new Response(JSON.stringify({ asks: [{ price: ask, size: '100000' }], bids: [{ price: ask, size: '100000' }] }));
     }
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
@@ -1844,6 +1846,8 @@ console.log('\nEXIT_MODE=flip');
   const onChain = new Map<string, number>();
   const chainKey = (w: string, t: string) => w.toLowerCase() + '|' + t;
   let kickoff = 0;
+  // Gamma's state for the deferral tests: null = unreadable, an Error = the lookup throws.
+  let state: import('../polymarket.js').MarketState | null | Error = null;
   const copier = (id: number, over: Partial<import('../config.js').CopyBotConfig> = {}) => {
     const b = testBot({ id, mode: 'mirror', exitMode: 'flip', wallets: [WALLET_B, WALLET_C], minCopyUsd: 0, dailySpendLimitUsd: 1000, maxOpenPositions: 50, ...over });
     return new Copier(
@@ -1859,6 +1863,10 @@ console.log('\nEXIT_MODE=flip');
       undefined,
       undefined,
       async (w: string, t: string) => onChain.get(chainKey(w, t)) ?? null,
+      async () => {
+        if (state instanceof Error) throw state;
+        return state;
+      },
     );
   };
   const fill = (wallet: string, side: 'BUY' | 'SELL', tokenId: string): CopySignal => ({
@@ -1936,7 +1944,7 @@ console.log('\nEXIT_MODE=flip');
     }
     onChain.set(chainKey(WALLET_C, '47-X'), 0);
     onChain.set(chainKey(WALLET_B, '47-X'), 200);
-    const atKickoff = await df.flushDeferred(kickoff);
+    const atKickoff = await df.flushDeferred(kickoff - 60_000);
     const byWallet = new Map(atKickoff.map((d) => [d.signal.wallet, d]));
     check('defer: a target out on chain at kickoff is not bought', byWallet.get(WALLET_C)?.action === 'skipped' && byWallet.get(WALLET_C)!.reason.includes('no longer holds'), byWallet.get(WALLET_C)?.reason);
     check('defer: while one still holding is', byWallet.get(WALLET_B)?.action === 'filled', byWallet.get(WALLET_B)?.reason);
@@ -1952,6 +1960,66 @@ console.log('\nEXIT_MODE=flip');
     check('defer: and keeps its target and price', afterRestart.listDeferred()[0]?.sourceWallet === WALLET_C && afterRestart.listDeferred()[0]?.sourcePrice === 0.5);
     const tooLate = copier(48, { deferUntilStartMs: 15 * 60_000, deferMaxPending: 8 }).restoreDeferred(kickoff + 3_600_000);
     check('defer: one whose kickoff passed while down is dropped, not bought in-play', tooLate.expired === 1 && tooLate.restored === 0, JSON.stringify(tooLate));
+
+    // The kickoff is read again when the entry comes due (`state` stands in for
+    // a fresh Gamma lookup). HLE-BLG 10-31: Gamma moved the start an hour
+    // earlier after it was cached, and the flush bought Game 1 at 0.1c, 45
+    // minutes in, already lost.
+    const queuedFor = Date.now() + 3 * 3_600_000;
+    const due = queuedFor - 15 * 60_000;
+    const gamma = (gameStartMs: number, over: Partial<import('../polymarket.js').MarketState> = {}) => {
+      kickoff = gameStartMs;
+      state = { closed: false, acceptingOrders: true, gameStartMs, ...over };
+    };
+    const flushAt = async (id: number, token: string) => {
+      gamma(queuedFor);
+      const c = copier(id, { deferUntilStartMs: 15 * 60_000, deferMaxPending: 8 });
+      seen(fill(WALLET_C, 'BUY', token));
+      s.applySourceFill(token, 'BUY', 200);
+      onChain.set(chainKey(WALLET_C, token), 200);
+      await c.handle(fill(WALLET_C, 'BUY', token), 0);
+      return c;
+    };
+    const earlier = await flushAt(49, '49-X');
+    gamma(due - 45 * 60_000);
+    const started = (await earlier.flushDeferred(due))[0];
+    check('defer: a kickoff moved earlier and already passed is not bought in-play', started?.action === 'skipped' && started.reason.includes('game has started') && started.reason.includes('earlier'), started?.reason);
+    const later = await flushAt(50, '50-X');
+    gamma(queuedFor + 3_600_000);
+    const moved = (await later.flushDeferred(due))[0];
+    check('defer: a kickoff moved later waits for its new window', moved?.action === 'deferred' && later.deferredCount === 1 && later.listDeferred()[0]?.gameStartMs === kickoff, moved?.reason);
+    check('defer: and buys there', (await later.flushDeferred(kickoff - 15 * 60_000 + 1_000))[0]?.action === 'filled');
+    // A decided game's book: their 50c outcome now offered at 0.1c.
+    const crashed = await flushAt(51, '51-X');
+    ask = '0.001';
+    const dead = (await crashed.flushDeferred(due))[0];
+    check('defer: a book far below their price at the window is not bought', dead?.action === 'skipped' && dead.reason.includes('fell'), dead?.reason);
+    ask = '0.42';
+    const drift = (await (await flushAt(52, '52-X')).flushDeferred(due))[0];
+    check('defer: a drop within the limit still is', drift?.action === 'filled', drift?.reason);
+    ask = '0.001';
+    const realTime = await copier(53).handle(fill(WALLET_C, 'BUY', '53-X'), 0);
+    check('a live (undeferred) signal keeps its negative slippage', realTime.action === 'filled', realTime.reason);
+    ask = '0.5';
+
+    // The 5-minute sweep: every queued entry's market is read again, so a
+    // change is acted on before the entry comes due, not only then.
+    const swept = await flushAt(54, '54-X');
+    gamma(queuedFor - 40 * 60_000);
+    const sweepEarlier = await swept.recheckDeferred();
+    check('sweep: a kickoff brought forward re-arms the entry for the new window', sweepEarlier.length === 0 && swept.deferredCount === 1 && swept.listDeferred()[0]?.gameStartMs === kickoff && swept.listDeferred()[0]?.readyAt === kickoff - 15 * 60_000);
+    check('sweep: and it is still bought before that kickoff', (await swept.flushDeferred(kickoff - 15 * 60_000 + 1_000))[0]?.action === 'filled');
+    const called = await flushAt(55, '55-X');
+    gamma(queuedFor, { closed: true });
+    const closedOff = await called.recheckDeferred();
+    check('sweep: a market closed while waiting (match called off) is dropped', closedOff.length === 1 && closedOff[0]!.reason.includes('closed') && called.deferredCount === 0, closedOff[0]?.reason);
+    const shut = await flushAt(56, '56-X');
+    gamma(queuedFor, { acceptingOrders: false });
+    check('sweep: so is one that stopped taking orders', (await shut.recheckDeferred())[0]?.reason.includes('no longer takes orders') === true && shut.deferredCount === 0);
+    const blind = await flushAt(57, '57-X');
+    state = new Error('gamma down');
+    check('sweep: an unreadable market keeps its entry as saved', (await blind.recheckDeferred()).length === 0 && blind.deferredCount === 1 && blind.listDeferred()[0]?.gameStartMs === queuedFor);
+    state = null;
     kickoff = 0;
 
     // Manual bots never sell.
