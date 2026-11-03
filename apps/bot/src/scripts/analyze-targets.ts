@@ -178,8 +178,17 @@ async function pool<T, R>(items: T[], width: number, fn: (item: T, i: number) =>
 
 // ── disk cache ────────────────────────────────────────────────────────────
 //
-// Raw history and settled markets never change, so a re-run with different
-// filters costs nothing. Only the fetch is cached; nothing derived is.
+// Settled markets never change, so a re-run with different filters costs
+// nothing. Only the fetch is cached; nothing derived is.
+//
+// A wallet's trade history DOES change: it grows. It used to be cached with no
+// expiry, so a wallet was graded on whatever the first run fetched - the
+// 2026-11-02 weekly review graded bot 1005's wallet (9c56) on its trades to
+// 10-28, read by the 10-28 run, and missed the five days since. History now
+// expires after HISTORY_MAX_AGE_MS: long enough for one review's 3 s and 6 s
+// passes to share it, short of the next run.
+
+const HISTORY_MAX_AGE_MS = 6 * 3_600_000;
 
 function cacheRead<T>(key: string): T | null {
   const file = join(CACHE_DIR, `${key}.json`);
@@ -320,8 +329,9 @@ async function fetchHistory(
   takerOnly: boolean,
 ): Promise<{ trades: RawTrade[]; truncated: boolean }> {
   const key = `trades-v2-${wallet}-${takerOnly ? 'taker' : 'all'}-${DAYS}`;
-  const hit = cacheRead<{ trades: RawTrade[]; truncated: boolean }>(key);
-  if (hit) return hit;
+  const hit = cacheRead<{ trades: RawTrade[]; truncated: boolean; fetchedAt?: number }>(key);
+  // Files from before the expiry carry no fetchedAt, so they are refetched.
+  if (hit && Date.now() - (hit.fetchedAt ?? 0) < HISTORY_MAX_AGE_MS) return hit;
 
   const walk = await v2Walk<V2Trade, RawTrade>(
     (url) => getJson(url),
@@ -341,6 +351,7 @@ async function fetchHistory(
   const out = {
     trades: [...byKey.values()].filter((t) => t.timestamp >= sinceSec).sort((a, b) => b.timestamp - a.timestamp),
     truncated,
+    fetchedAt: Date.now(),
   };
   cacheWrite(key, out);
   return out;
@@ -362,7 +373,9 @@ async function fetchMarkets(conditionIds: string[]): Promise<Map<string, Market>
   for (const id of conditionIds) {
     const hit = cacheRead<Market>(`market-${id}`);
     // Rows cached before the fee was read carry none; --fee=market refetches them.
-    if (hit && (!FEE_PER_MARKET || hit.feeRate !== undefined)) out.set(id, hit);
+    // Only a resolved market is final: one read between closing and UMA's
+    // report was cached unresolved and never graded again.
+    if (hit && hit.resolved && (!FEE_PER_MARKET || hit.feeRate !== undefined)) out.set(id, hit);
     else missing.push(id);
   }
   if (missing.length === 0) return out;
