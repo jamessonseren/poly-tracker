@@ -32,28 +32,47 @@ export class PolymarketApiError extends Error {
   constructor(
     message: string,
     readonly status?: number,
+    /** A 429's Retry-After in ms, when the server sent one. */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'PolymarketApiError';
   }
 }
 
+export const isRateLimited = (err: unknown): err is PolymarketApiError => err instanceof PolymarketApiError && err.status === 429;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/** A Retry-After header (delta-seconds or an HTTP date) in ms; undefined when absent or unreadable. */
+export function retryAfterMs(header: string | null, now = Date.now()): number | undefined {
+  if (!header) return undefined;
+  const secs = Number(header.trim());
+  if (header.trim() !== '' && Number.isFinite(secs) && secs >= 0) return secs * 1000;
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, at - now) : undefined;
+}
+
+/** Longest Retry-After slept on inside one request; a longer one is the caller's to handle. */
+const RETRY_AFTER_CAP_MS = 10_000;
 
 /**
  * GET a JSON endpoint with bounded retries.
  *
  * Retries on network errors, timeouts, 429 and 5xx. A 4xx other than 429 is a
  * request bug, not a blip, so it fails immediately rather than burning retries.
+ * `retry429: false` fails a 429 at once, for a caller that backs off as a whole
+ * (the wallet poller: four reads retrying on their own only add to the load).
  */
-async function getJson<T>(url: string, opts: { timeoutMs?: number; attempts?: number } = {}): Promise<T> {
+async function getJson<T>(url: string, opts: { timeoutMs?: number; attempts?: number; retry429?: boolean } = {}): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS;
   const maxAttempts = opts.attempts ?? MAX_ATTEMPTS;
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    let serverWait = 0;
     try {
       const res = await fetch(url, {
         headers: { accept: 'application/json', 'user-agent': USER_AGENT },
@@ -62,24 +81,28 @@ async function getJson<T>(url: string, opts: { timeoutMs?: number; attempts?: nu
 
       if (res.ok) return (await res.json()) as T;
 
-      const retryable = res.status === 429 || res.status >= 500;
+      const retryable = (res.status === 429 && opts.retry429 !== false) || res.status >= 500;
       const body = await res.text().catch(() => '');
+      const wait = res.status === 429 ? retryAfterMs(res.headers.get('retry-after')) : undefined;
       const err = new PolymarketApiError(
         `GET ${url} -> ${res.status} ${res.statusText} ${body.slice(0, 200)}`,
         res.status,
+        wait,
       );
       if (!retryable) throw err;
+      serverWait = Math.min(wait ?? 0, RETRY_AFTER_CAP_MS);
       lastError = err;
     } catch (err) {
-      if (err instanceof PolymarketApiError && err.status !== undefined && err.status !== 429 && err.status < 500) {
-        throw err;
+      if (err instanceof PolymarketApiError && err.status !== undefined && err.status < 500) {
+        if (err.status !== 429 || opts.retry429 === false) throw err;
       }
       lastError = err;
     }
 
     if (attempt < maxAttempts) {
-      // 500ms, 1s, 2s with jitter so parallel wallet polls do not resonate.
-      const backoff = 500 * 2 ** (attempt - 1);
+      // 500ms, 1s, 2s with jitter so parallel wallet polls do not resonate,
+      // or the server's Retry-After when it asks for longer.
+      const backoff = Math.max(500 * 2 ** (attempt - 1), serverWait);
       const jitter = Math.floor(Math.random() * 250);
       log.debug(`retry ${attempt}/${maxAttempts - 1} in ${backoff + jitter}ms: ${url}`);
       await sleep(backoff + jitter);
@@ -131,9 +154,11 @@ export async function fetchTradesPage(
   wallet: string,
   limit: number,
   cursor?: string,
+  opts: { retry429?: boolean } = {},
 ): Promise<{ rows: RawTrade[]; next: string | null }> {
   const body = await getJson<unknown>(
     v2Url('trades', { user: wallet, limit, taker_only: false, cursor, _: cursor ? undefined : cacheBucket() }),
+    opts,
   );
   const { rows, next } = rowsOf<V2Trade>(body, `trades for ${wallet}`);
   return { rows: rows.map(fromV2Trade), next };

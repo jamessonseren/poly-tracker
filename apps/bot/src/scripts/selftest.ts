@@ -18,7 +18,7 @@ import { shouldCopyNotify } from '../copy-notify.js';
 import { autoBotConfig, type Config, gatesFor, isLiveSlot, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
-import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, takerFee } from '../polymarket.js';
+import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, isRateLimited, retryAfterMs, takerFee } from '../polymarket.js';
 import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   HISTORY_KEEP_DAYS,
@@ -78,7 +78,7 @@ import {
 } from '../registry.js';
 import { LAUNCHER, spawnOrphan } from '../orphan.js';
 import { fitTelegramHtml, splitTelegramMessage, TelegramNotifier } from '../telegram.js';
-import { alertCutoffMs, planAlert } from '../tracker.js';
+import { alertCutoffMs, planAlert, Tracker } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
 
 const WALLET_A = '0xaaaa000000000000000000000000000000000001';
@@ -3441,6 +3441,35 @@ console.log('\nmanual-exit holdings sync');
 
   const dust = allocateMissingShares([{ botId: 1, shares: 5 }], 4.995);
   check('dust remainder is ignored', dust.length === 0);
+
+  // 2026-11-04: 5.13 sh bought 07:16:34, booked as a manual exit 5 s later -
+  // the positions list had not caught up; the account never sold.
+  const { unbookedSales, MANUAL_EXIT_GRACE_MS } = await import('../copy/holdings.js');
+  const buyAt = Date.UTC(2026, 10, 3, 22, 16, 34);
+  const tr = (side: 'BUY' | 'SELL', size: number, atMs: number, asset = 'tokTES') => ({ asset, side, size, price: 0.39, timestamp: Math.floor(atMs / 1000) }) as RawTrade;
+  check('a shortfall with only buys in the history is no sale', unbookedSales([tr('BUY', 5.13, buyAt + 3000)], 'tokTES', buyAt, 0) === 0);
+  check("a sale of the account's own after the buy is one", Math.abs(unbookedSales([tr('SELL', 5.13, buyAt + 600_000)], 'tokTES', buyAt, 0) - 5.13) < 1e-9);
+  check('a sale the bot booked itself (a flip) is not counted again', unbookedSales([tr('SELL', 1.13, buyAt + 60_000)], 'tokTES', buyAt, 1.13) === 0);
+  check('a sale of another outcome, or from before the buy, is not counted', unbookedSales([tr('SELL', 2, buyAt + 60_000, 'tokIG'), tr('SELL', 2, buyAt - 3_600_000)], 'tokTES', buyAt, 0) === 0);
+  check('the grace after a buy is a minute', MANUAL_EXIT_GRACE_MS === 60_000);
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-manual-'));
+  const s = new Store(join(dir, 'm.db'));
+  try {
+    const row = { tokenId: 'tokTES', conditionId: '0xc', outcome: 'TES', title: 't', eventSlug: 'e', sourceWallet: '0xw', sourcePrice: 0.4, fillPrice: 0.4, usd: 1, shares: 2.5, paper: false, status: 'filled' as const, detail: '', fee: 0 };
+    s.recordCopy({ ...row, bot: 100, side: 'BUY' });
+    const first = s.lastLiveBuy([100], 'tokTES');
+    s.recordCopy({ ...row, bot: 100, side: 'SELL', shares: 1 });
+    s.recordCopy({ ...row, bot: 100, side: 'SELL', shares: 1.5, sourceWallet: 'resolution' });
+    s.recordCopy({ ...row, bot: 100, side: 'BUY', paper: true });
+    const after = s.lastLiveBuy([100], 'tokTES');
+    check('the last live buy is found', first.at > 0 && first.soldSince === 0);
+    check("the bot's own sells since count, settlements and paper rows do not", after.at === first.at && Math.abs(after.soldSince - 1) < 1e-9, JSON.stringify(after));
+    check('no live buy is time 0', s.lastLiveBuy([100], 'other').at === 0 && s.lastLiveBuy([], 'tokTES').at === 0);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ── promotion: a live target's paper twin must clear the bar ────────────
@@ -3660,6 +3689,67 @@ console.log('\norphan launch');
     }
   } finally {
     if (child > 0 && alive(child)) process.kill(child);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── Data API 429s: the alert poll stands down, together ─────────────────
+
+console.log('\nalert poll: alerts off, and 429s');
+{
+  const now = Date.UTC(2026, 10, 3, 9, 0);
+  check('Retry-After in seconds is read', retryAfterMs('30', now) === 30_000);
+  check('Retry-After as an HTTP date is read', retryAfterMs(new Date(now + 5_000).toUTCString(), now) === 5_000);
+  check('a missing or unreadable Retry-After is none', retryAfterMs(null) === undefined && retryAfterMs('soon') === undefined && retryAfterMs(' ') === undefined);
+
+  const realFetch = globalThis.fetch;
+  let calls = 0;
+  let answer: 'ok' | '429' = '429';
+  globalThis.fetch = (async () => {
+    calls++;
+    await new Promise((r) => setTimeout(r, 5));
+    return answer === '429'
+      ? new Response('slow down', { status: 429, headers: { 'retry-after': '30' } })
+      : new Response(JSON.stringify({ data: [], pagination: { next_cursor: null } }));
+  }) as typeof fetch;
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-poll-'));
+  const s = new Store(join(dir, 'poll.db'));
+  try {
+    let err: unknown;
+    try {
+      await fetchTradesPage(WALLET_A, 100, undefined, { retry429: false });
+    } catch (e) {
+      err = e;
+    }
+    check('a read that backs off as a whole fails a 429 at once', calls === 1 && isRateLimited(err) && err.retryAfterMs === 30_000, `${calls} call(s)`);
+
+    const wallets = Array.from({ length: 12 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}`);
+    const modules = { alerts: false };
+    const tracker = new Tracker({ ...cfg, targetWallets: wallets }, s, new TelegramNotifier('x', 'x', true));
+    tracker.setModules(modules);
+    const t = tracker as unknown as { pollWallets(): Promise<void>; resumedAt: number; rateLimitedUntil: number };
+    calls = 0;
+    await t.pollWallets();
+    check('with alerts off the wallet poll reads nothing', calls === 0, `${calls} read(s)`);
+
+    modules.alerts = true;
+    answer = 'ok';
+    const before = Date.now();
+    await t.pollWallets();
+    check('alerts on: every wallet is read again', calls === wallets.length, `${calls} read(s)`);
+    check('and nothing traded before that moment is alerted', t.resumedAt >= before);
+
+    answer = '429';
+    calls = 0;
+    await t.pollWallets();
+    check('a 429 stands the round down: only the reads already in flight go out', calls > 0 && calls <= 4, `${calls} of ${wallets.length}`);
+    check("the pause is the server's Retry-After when longer", t.rateLimitedUntil - Date.now() > 25_000);
+    calls = 0;
+    await t.pollWallets();
+    check('and the next round waits it out', calls === 0, `${calls} read(s)`);
+  } finally {
+    globalThis.fetch = realFetch;
+    s.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }

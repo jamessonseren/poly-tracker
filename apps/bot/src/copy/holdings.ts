@@ -80,6 +80,31 @@ export async function fetchFunderHoldings(funder: string): Promise<Map<string, n
 }
 
 /**
+ * A shortfall this soon after the bot's last buy is the positions list lagging
+ * the fill, not a sale: both "manual exits" slot 100 ever booked (2026-10-26,
+ * 4 s after a buy; 2026-11-04, 5 s) were shares the account still held, and
+ * both went on to lose - booked at the mark, they overstated realised P&L by
+ * $2.90.
+ */
+export const MANUAL_EXIT_GRACE_MS = 60_000;
+
+/**
+ * Shares the account sold of `tokenId` that the bot did not book: the
+ * account's own SELLs since the bot's last buy (10 s early, for clock skew),
+ * less the sells the bot booked itself over that span. A shortfall without
+ * such a sale is not a manual exit - the positions list can lag, the trade
+ * history is what the account actually did.
+ */
+export function unbookedSales(trades: RawTrade[], tokenId: string, sinceMs: number, bookedSold: number): number {
+  let sold = 0;
+  for (const t of trades) {
+    if (t.asset !== tokenId || t.side !== 'SELL' || !(t.size > 0)) continue;
+    if (t.timestamp * 1000 >= sinceMs - 10_000) sold += t.size;
+  }
+  return Math.max(0, sold - bookedSold);
+}
+
+/**
  * Best-effort exit price for an off-book sell: VWAP of recent funder SELLs on
  * this token, else the live mark.
  */

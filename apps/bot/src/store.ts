@@ -1613,6 +1613,28 @@ export class Store {
       .get(bot, paper ? 1 : 0, tokenId) as OpenPosition | undefined;
   }
 
+  /**
+   * When these live bots last bought `tokenId`, and the shares they sold of
+   * it since then themselves (settlements excluded) - what the manual-exit
+   * check compares the account's own trade history against.
+   */
+  lastLiveBuy(bots: number[], tokenId: string): { at: number; soldSince: number } {
+    if (bots.length === 0) return { at: 0, soldSince: 0 };
+    const ids = bots.map(() => '?').join(',');
+    const at =
+      (this.db
+        .prepare(`SELECT MAX(created_at) AS at FROM copy_positions
+                   WHERE paper = 0 AND status = 'filled' AND side = 'BUY' AND token_id = ? AND bot IN (${ids})`)
+        .get(tokenId, ...bots) as { at: number | null }).at ?? 0;
+    const sold =
+      (this.db
+        .prepare(`SELECT SUM(shares) AS s FROM copy_positions
+                   WHERE paper = 0 AND status = 'filled' AND side = 'SELL' AND source_wallet != 'resolution'
+                     AND token_id = ? AND created_at >= ? AND bot IN (${ids})`)
+        .get(tokenId, at, ...bots) as { s: number | null }).s ?? 0;
+    return { at, soldSince: sold };
+  }
+
   /** What we still hold, net of any partial exits. */
   openPositions(bot: number, paper: boolean): OpenPosition[] {
     return this.db.prepare(BOOK_POSITION_SQL).all(bot, paper ? 1 : 0) as OpenPosition[];

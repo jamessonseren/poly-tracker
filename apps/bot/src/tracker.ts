@@ -6,7 +6,7 @@ import { type PositionContext, type StartupState, renderAlert, renderProvisional
 import { logger } from './logger.js';
 import { findConsensus } from './overlap.js';
 import { type CopySignal, OnChainWatcher } from './copy/onchain.js';
-import { fetchMarketByTokenId, fetchTrades, fetchTradesPage } from './polymarket.js';
+import { fetchMarketByTokenId, fetchTrades, fetchTradesPage, isRateLimited } from './polymarket.js';
 import { PositionTracker } from './positions.js';
 import type { Store } from './store.js';
 import type { TelegramNotifier } from './telegram.js';
@@ -23,6 +23,13 @@ const WALLET_CONCURRENCY = 4;
 /** Safety net when catching up after downtime; 5 x 100 rows per wallet. */
 const MAX_PAGES_PER_POLL = 5;
 const PRUNE_INTERVAL_MS = 3_600_000;
+/**
+ * How long the whole poll stands down after a 429, unless the server's
+ * Retry-After asks for longer (up to the max). A missed round is caught up by
+ * the next one: it pages back to the last trade it has seen.
+ */
+const RATE_LIMIT_PAUSE_MS = 20_000;
+const RATE_LIMIT_PAUSE_MAX_MS = 120_000;
 /**
  * How long a positions lookup stays cached. Short, because a sell alert asks
  * "who still holds this?" of every target and the answer must be current.
@@ -141,6 +148,12 @@ export class Tracker {
   /** Unix ms; trades older than this are never alerted. See `alertCutoffMs`. */
   private trackingSince = 0;
   private modules: { alerts: boolean } = { alerts: true };
+  /** Did the poll stand down because alerts were off? Its next round is then a fresh start. */
+  private pollIdle = false;
+  /** When polling resumed after alerts were off; nothing traded before it is alerted. */
+  private resumedAt = 0;
+  /** No wallet read before this - the Data API answered 429. */
+  private rateLimitedUntil = 0;
   /** Is the alert chain subscription running? It follows the alerts module. */
   private chainLive = false;
   private lastPrunedAt = 0;
@@ -336,13 +349,14 @@ export class Tracker {
 
   /** Oldest trade timestamp still eligible to alert, for one wallet. */
   private cutoff(wallet: string, now = Date.now()): number {
-    return alertCutoffMs({
+    const base = alertCutoffMs({
       trackingSince: this.trackingSince,
       walletSince: this.store.getWalletSince(wallet) ?? 0,
       maxTradeAgeMs: this.cfg.maxTradeAgeMs,
       backfillOnStart: this.cfg.backfillOnStart,
       now,
     });
+    return Math.max(base, this.resumedAt);
   }
 
   /**
@@ -385,7 +399,7 @@ export class Tracker {
 
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGES_PER_POLL; page++) {
-      const { rows, next } = await fetchTradesPage(wallet, this.cfg.tradesPageLimit, cursor);
+      const { rows, next } = await fetchTradesPage(wallet, this.cfg.tradesPageLimit, cursor, { retry429: false });
       if (rows.length === 0) break;
 
       let newOnPage = 0;
@@ -587,17 +601,52 @@ export class Tracker {
     // but resolved per wallet because each carries its own join watermark.
     const now = Date.now();
 
+    // Nothing reads the poll while alerts are off - copying runs on the chain
+    // feeds - yet it was 24 wallets every 10 s, ~207k Data API reads a day
+    // (152,530 calls on 2026-11-03), and it is what the manual review's reads
+    // tipped into 429s. So it stands down, and alerts come back from the
+    // moment they are turned on: the trades in between were never going to
+    // be announced, and a backlog of them would be stale news.
+    if (!this.modules.alerts) {
+      if (!this.pollIdle) log.info('alerts off - wallet polling stands down (copying runs on the chain feeds) · /alerts on resumes it');
+      this.pollIdle = true;
+      return;
+    }
+    if (this.pollIdle) {
+      this.pollIdle = false;
+      this.resumedAt = now;
+      log.info('alerts on - wallet polling resumed; trades from before now are not alerted');
+    }
+    if (now < this.rateLimitedUntil) return;
+
+    let limited = 0;
+    let skipped = 0;
     await mapLimit(this.cfg.targetWallets, WALLET_CONCURRENCY, async (wallet) => {
+      // One 429 stands the round down: the other reads would only add to the load.
+      if (Date.now() < this.rateLimitedUntil) {
+        skipped++;
+        return;
+      }
       try {
         const trades = await this.collectWallet(wallet, this.cutoff(wallet, now));
         if (trades.length === 0) return;
         log.debug(`${walletLabel(wallet, this.cfg)}: ${trades.length} new fill(s)`);
         for (const trade of trades) await this.ingest(trade);
       } catch (err) {
+        if (isRateLimited(err)) {
+          limited++;
+          const pause = Math.min(RATE_LIMIT_PAUSE_MAX_MS, Math.max(RATE_LIMIT_PAUSE_MS, err.retryAfterMs ?? 0));
+          this.rateLimitedUntil = Math.max(this.rateLimitedUntil, Date.now() + pause);
+          return;
+        }
         // One wallet erroring must not stall the others or kill the loop.
         log.error(`poll failed for ${walletLabel(wallet, this.cfg)} (${wallet})`, err);
       }
     });
+    if (limited > 0) {
+      const secs = Math.round((this.rateLimitedUntil - Date.now()) / 1000);
+      log.warn(`Data API rate-limited (429) on ${limited} read(s), ${skipped} skipped - polling paused ${secs}s; the next round catches up`);
+    }
   }
 
   /**

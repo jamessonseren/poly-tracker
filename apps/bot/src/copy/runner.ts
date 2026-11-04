@@ -21,6 +21,8 @@ import {
   fetchFunderHoldings,
   fetchRedeemedConditions,
   HOLDINGS_DUST,
+  MANUAL_EXIT_GRACE_MS,
+  unbookedSales,
 } from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
 import { checkLivePromotion, formatPromotion, twinOf } from './promotion.js';
@@ -1449,6 +1451,9 @@ export class CopyRunner {
         const onChain = held.get(tokenId) ?? 0;
         const booked = rows.reduce((s, r) => s + r.pos.shares, 0);
         if (onChain >= booked - HOLDINGS_DUST) continue;
+        // Just bought: the positions list has not caught up with the fill yet.
+        const last = this.store.lastLiveBuy(rows.map((r) => r.bot.cfg.id), tokenId);
+        if (Date.now() - last.at < MANUAL_EXIT_GRACE_MS) continue;
 
         try {
           if (await fetchResolution(tokenId)) continue;
@@ -1462,13 +1467,21 @@ export class CopyRunner {
         redeemed ??= await fetchRedeemedConditions(funder);
         if (redeemed === null || redeemed.has(rows[0]!.pos.conditionId.toLowerCase())) continue;
 
+        // Only what the account's own history shows it sold is a manual exit;
+        // an unreadable history (loadTrades gives []) shows nothing, so books nothing.
+        const trades = await loadTrades();
+        const sold = unbookedSales(trades, tokenId, last.at, last.soldSince);
+        if (sold <= HOLDINGS_DUST) {
+          log.debug(`holdings: ${shortAddress(funder)} shows ${(booked - onChain).toFixed(2)} sh short on ${tokenId.slice(0, 12)}… with no sale in its history - not booked`);
+          continue;
+        }
         const cuts = allocateMissingShares(
           rows.map((r) => ({ botId: r.bot.cfg.id, shares: r.pos.shares })),
-          onChain,
+          Math.max(onChain, booked - sold),
         );
         if (cuts.length === 0) continue;
 
-        const priced = await estimateManualExitPrice(funder, tokenId, await loadTrades());
+        const priced = await estimateManualExitPrice(funder, tokenId, trades);
         for (const cut of cuts) {
           const row = rows.find((r) => r.bot.cfg.id === cut.botId);
           if (!row) continue;
