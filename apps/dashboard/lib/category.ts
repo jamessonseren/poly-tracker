@@ -57,6 +57,12 @@ export function parseCategory(value: string | string[] | undefined): CategoryFil
   return CATEGORIES.find((c) => CATEGORY_SHORT[c].toLowerCase() === v) ?? 'all';
 }
 
+/** The slot blocks of a category as [first, last] pairs, for a filter run in SQL. */
+export function categoryRanges(cat: CategoryFilter): Array<[number, number]> {
+  if (cat === 'all') return [[-2147483648, 2147483647]];
+  return RANGES.filter((r) => r.category === cat).map((r) => [r.first, r.last]);
+}
+
 export function filterByCategory<T>(rows: T[], cat: CategoryFilter, slot: (row: T) => number): T[] {
   if (cat === 'all') return rows;
   return rows.filter((r) => categoryOf(slot(r)) === cat);

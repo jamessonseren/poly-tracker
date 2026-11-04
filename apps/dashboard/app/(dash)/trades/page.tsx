@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
-import { getBots, getTrades } from '@/lib/db';
-import { categoryStamp, filterByCategory, parseCategory } from '@/lib/category';
+import { getFilteredTrades } from '@/lib/db';
+import { categoryStamp, parseCategory } from '@/lib/category';
 import { modeLabel, parseMode } from '@/lib/mode';
 import { categoryName, modeName, tabTitle } from '@/lib/title';
 import { CategoryFilter } from '../category-filter';
@@ -28,10 +28,7 @@ export default async function TradesPage({
   const sp = await searchParams;
   const mode = parseMode(sp.mode);
   const cat = parseCategory(sp.cat);
-  const trades = await getTrades(200);
-  const inCategory = filterByCategory(trades, cat, (t) => t.bot);
-  const filteredTrades =
-    mode === 'all' ? inCategory : inCategory.filter((t) => (mode === 'live' ? !t.paper : t.paper));
+  const filteredTrades = await getFilteredTrades(200, mode, cat);
 
   return (
     <>

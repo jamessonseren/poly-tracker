@@ -10,6 +10,8 @@
  * enough to start — there is no migration step before the first snapshot.
  */
 import { sql, type Sql } from './sql';
+import { categoryRanges, type CategoryFilter } from './category';
+import type { BotMode } from './mode';
 
 export type { Sql };
 export { sql };
@@ -486,6 +488,30 @@ export async function getTrades(limit = 100, bot?: number): Promise<TradeRow[]> 
   await ensureSchema();
   if (bot !== undefined) return getTradesForBot(bot, limit);
   const rows = await sql()`SELECT * FROM trades ORDER BY at DESC LIMIT ${limit}`;
+  return rows as unknown as TradeRow[];
+}
+
+/**
+ * The newest trades under the Trades page's filters, filtered in the query.
+ *
+ * Until 2026-11-04 the page took the newest 200 trades of every bot and
+ * filtered them afterwards. At ~370 trades a day, mostly automatic paper bots,
+ * those 200 reached back only ~12 h, so "Live" hid slot 100's 08:53 JST flip
+ * sell (272 trades back, 10 of them live) behind the paper bots' traffic.
+ */
+export async function getFilteredTrades(
+  limit: number,
+  mode: BotMode,
+  cat: CategoryFilter,
+): Promise<TradeRow[]> {
+  await ensureSchema();
+  const paper = mode === 'all' ? null : mode === 'paper';
+  // Every category is at most two slot blocks; pad with an empty range.
+  const [[lo1, hi1], [lo2, hi2] = [1, 0]] = categoryRanges(cat);
+  const rows = await sql()`SELECT * FROM trades
+    WHERE (${paper}::boolean IS NULL OR paper = ${paper}::boolean)
+      AND (bot BETWEEN ${lo1}::int AND ${hi1}::int OR bot BETWEEN ${lo2}::int AND ${hi2}::int)
+    ORDER BY at DESC LIMIT ${limit}`;
   return rows as unknown as TradeRow[];
 }
 
