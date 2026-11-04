@@ -13,6 +13,8 @@ function isPublic(pathname: string): boolean {
   if (pathname.startsWith('/api/ingest')) return true;
   // The bot's command poll: checks DASHBOARD_SECRET itself, like ingest.
   if (pathname === '/api/commands/sync') return true;
+  // The daily backup's export (and restore): checks DASHBOARD_SECRET itself.
+  if (pathname === '/api/backup') return true;
   // Static / Next internals
   if (pathname.startsWith('/_next')) return true;
   if (BRAND_FILES.has(pathname)) return true;

@@ -30,6 +30,7 @@ import {
   mergeHistory,
   topupStart,
 } from '../history-cache.js';
+import { backupStem, backupTime, expiredBackups } from '../backup.js';
 import { Store } from '../store.js';
 import {
   configureTimezone,
@@ -4381,6 +4382,27 @@ console.log('\nScreening history cache');
   check("a kickoff price read before the kickoff is not final (it is the day's price)", !isFinal(kickoff - H, kickoff));
   check('nor in the minutes just after it', !isFinal(kickoff + 5 * 60_000, kickoff));
   check('read well after it, it is', isFinal(kickoff + 11 * 60_000, kickoff));
+}
+
+{
+  // The daily backup's names and 7-day retention (src/backup.ts).
+  const at = Date.parse('2026-11-04T03:30:00Z');
+  const stem = backupStem(at);
+  check('a backup is named by its UTC minute', stem === 'poly-backup-2026-11-04_0330', stem);
+  check('the name reads back as its time, with or without .7z', backupTime(`${stem}.7z`) === at && backupTime(stem) === at);
+  check('other files are not backups', backupTime('notes.7z') === null && backupTime('.partial-poly-backup-2026-11-04_0330.7z') === null);
+
+  // A daily run a minute later each day: after 9 days, keep 7 days.
+  const D = 86_400_000;
+  const days = Array.from({ length: 9 }, (_, i) => `${backupStem(at - i * D - i * 60_000)}.7z`);
+  const now = at + 60_000;
+  const gone = expiredBackups([...days, 'README.md'], now, 7);
+  check(
+    'a backup made 7 days ago is kept as the 7-day copy, the 8-day one goes',
+    gone.length === 1 && gone[0] === days[8],
+    JSON.stringify(gone),
+  );
+  check('the newest backup is kept however old it is', expiredBackups([days[8]!], now + 30 * D, 7).length === 0);
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

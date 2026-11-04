@@ -61,6 +61,27 @@ module.exports = {
       merge_logs: true,
     },
     {
+      // The daily encrypted backup (src/scripts/backup.ts, docs/BACKUP.md):
+      // 03:30 host time, outside the Monday 01:00 review. pm2 also runs a cron
+      // app once on start; that only adds one more backup, which the 7-day
+      // retention thins like any other. --telegram reports a failure or a
+      // missing part, never a success.
+      name: 'poly-backup',
+      script: path.join(__dirname, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
+      args: 'src/scripts/backup.ts --telegram',
+      cwd: botDir,
+      instances: 1,
+      exec_mode: 'fork',
+      autorestart: false,
+      cron_restart: '30 3 * * *',
+      watch: false,
+      time: true,
+      node_args: ['--use-system-ca'],
+      error_file: path.join(botDir, 'logs/backup-error.log'),
+      out_file: path.join(botDir, 'logs/backup-out.log'),
+      merge_logs: true,
+    },
+    {
       name: 'poly-dashboard',
       // Production Next server (run `npm run build` in apps/dashboard first).
       // Next is hoisted to the workspace root node_modules.
