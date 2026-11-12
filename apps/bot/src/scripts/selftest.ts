@@ -11,11 +11,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
-import { ApiMeter, apiMeter, installFetchMeter, parseAlchemySummary } from '../apiusage.js';
+import { ApiMeter, apiMeter, installFetchMeter, limitResetOf, parseAlchemySummary } from '../apiusage.js';
 import { mapLimit } from '../concurrency.js';
-import { CommandListener, type ModuleState } from '../commands.js';
+import { apiHealthLine, CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
-import { autoBotConfig, type Config, gatesFor, isLiveSlot, slotRange } from '../config.js';
+import { autoBotConfig, type Config, gatesFor, isLiveSlot, parseTargetScope, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, isRateLimited, retryAfterMs, takerFee } from '../polymarket.js';
@@ -42,15 +42,16 @@ import {
   startOfDayMs,
 } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
-import { checkLivePromotion, formatPromotion, promotionGaps } from '../copy/promotion.js';
+import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, parseCsv, runPrefix,
-  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, rowAt, type WalletGrade as ReviewGrade,
+  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, runPrefix,
+  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, reviewProgress, rowAt, STEP_SECONDS,
+  type WalletGrade as ReviewGrade,
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
 import { breakerTrips, lossWindow, noteResume, watchChanges } from '../copy/guards.js';
 import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
-import { type CopySignal, OnChainWatcher, toSignal } from '../copy/onchain.js';
+import { type CopySignal, OnChainWatcher, replayRanges, toSignal } from '../copy/onchain.js';
 import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
 import { DashboardReporter, portfolioTargets } from '../dashboard.js';
@@ -65,18 +66,30 @@ import {
   clearReviewLock,
   expireApprovals,
   parseApprovalCallback,
+  gatesByName,
   parseTargetGates,
   registrySnapshot,
   latestReview,
   readReview,
+  reviewCategory,
   reviewFiles,
   reviewKind,
   reviewLock,
   setReviewLock,
+  setReviewProgress,
   slotCode,
   takeAbandonedReviewLock,
 } from '../registry.js';
 import { LAUNCHER, spawnOrphan } from '../orphan.js';
+import {
+  clampFav,
+  FAV_MAX,
+  favBig,
+  favStars,
+  formatFavShort,
+  formatMark,
+  formatPortfolioTag,
+} from '../portfolio-meta.js';
 import { fitTelegramHtml, splitTelegramMessage, TelegramNotifier } from '../telegram.js';
 import { alertCutoffMs, planAlert, Tracker } from '../tracker.js';
 import type { EventInfo, PositionEvent, RawTrade, Side, TrackedEntry } from '../types.js';
@@ -456,6 +469,21 @@ console.log('\nTwo-stage alerting');
 // $907.62 (= $0.17), maker 0xb589…, taker 0x292f…. The side field describes
 // the MAKER, so a wallet that was the taker traded the opposite way - get this
 // backwards and every copied trade is reversed.
+
+// 2026-11-05: 36 min of resubscribes, each listening only from its own start.
+console.log('\nOn-chain gap replay');
+{
+  const span = (r: { ranges: Array<[bigint, bigint]> }) => r.ranges.map(([a, b]) => `${a}-${b}`).join(',');
+  const short = replayRanges(1000n, 1100n, 430, 200, 5);
+  check('a short gap is replayed from just behind the cursor to the head', span(short) === '996-1100' && short.skipped === 0n, span(short));
+  const chunked = replayRanges(1000n, 1420n, 430, 200, 5);
+  check('a long gap is read in chunks', span(chunked) === '996-1195,1196-1395,1396-1420', span(chunked));
+  const long = replayRanges(1000n, 2000n, 430, 200, 5);
+  check('past ~15 min only the newest blocks are replayed, the rest counted as lost',
+    long.ranges[0]![0] === 1571n && long.ranges.at(-1)![1] === 2000n && long.skipped === 575n, `${span(long)} skipped ${long.skipped}`);
+  check('no cursor yet, or the head not past it, replays nothing',
+    replayRanges(0n, 2000n).ranges.length === 0 && replayRanges(2000n, 2000n).ranges.length === 0);
+}
 
 console.log('\nOn-chain signal decoding');
 {
@@ -865,13 +893,6 @@ console.log('\nCommand authorisation');
         isNotifyEnabled: () => true,
         setNotifyEnabled: () => undefined,
         balance: async () => 'balance',
-        snapshot: async () => ({
-          balance: 100,
-          startBalance: 100,
-          realized: 0,
-          unrealized: 0,
-          totalPnl: 0,
-        }),
         resetPreview: () => ({ positions: 0, closed: 0, startBalance: 100, realized: 0 }),
         resetPaper: async (_id: number, to: number) => `reset to ${to}`,
         stopLive: (who: string) => {
@@ -881,6 +902,7 @@ console.log('\nCommand authorisation');
           calls.push(`decide ${id} ${nonce} ${approve} ${who}`);
           return 'ok';
         },
+        feedsHealth: () => ({ chain: { up: 1, total: 1 }, polynode: null }),
       });
       const fire = (u: unknown) => (cl as never as { dispatch: (x: unknown) => Promise<void> }).dispatch(u);
       return { state, fire };
@@ -1315,6 +1337,15 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
       !blocked(await own(['esports', 'weather'], weatherMarket).handle(sig(), 0), 'SCOPE'));
     check('bot SCOPE=all accepts politics', !blocked(await own('all', neither).handle(sig(), 0), 'SCOPE'));
 
+    // ── a target's own scope: gate, inside the bot's (8c0b, an esports
+    // target, was copied on two NFL games on slot 100 on 2026-11-02) ──
+    const targetScoped = (scope: readonly import('../config.js').MarketCategory[], market: Partial<import('../copy/copier.js').MarketMeta>) =>
+      build({ wallets: [WALLET_C], targets: new Map([[WALLET_C, { scope }]]) }, { marketScope: 'both' }, market);
+    check("a target scoped to esports is not copied on a sport", blocked(await targetScoped(['esports'], sportMarket).handle(sig(), 0), "target's scope:esports"));
+    check('it is still copied on an esport', !blocked(await targetScoped(['esports'], esportMarket).handle(sig(), 0), 'scope'));
+    check('a target scope cannot widen the bot past its own', blocked(await targetScoped(['weather'], weatherMarket).handle(sig(), 0), 'MARKET_SCOPE'));
+    check('a target with no scope: follows the bot', !blocked(await build({ wallets: [WALLET_C] }, { marketScope: 'both' }, sportMarket).handle(sig(), 0), 'scope'));
+
     // ── COPY<N>_MAX_BUY_PRICE ───────────────────────────────────────────
     check('bot MAX_BUY_PRICE=0.9 rejects a 92c buy', blocked(await build({ maxBuyPrice: 0.9 }).handle(sig({ price: 0.92 }), 0), 'MAX_BUY_PRICE'));
     check('bot MAX_BUY_PRICE=0.95 passes a 92c buy', !blocked(await build({ maxBuyPrice: 0.95 }).handle(sig({ price: 0.92 }), 0), 'MAX_BUY_PRICE'));
@@ -1487,6 +1518,19 @@ console.log('\nportfolio bots and the feed race');
     s.recordCopy({ bot: 42, tokenId: 'p1', conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', sourceWallet: 'manual', side: 'SELL', sourcePrice: 0.6, fillPrice: 0.6, usd: pos.shares * 0.6, shares: pos.shares, paper: true, status: 'filled' });
     const sold = s.targetBreakdown(42, true);
     check('a manual sale closes every target lot on it', sold.every((r) => r.open === 0 && r.closed === 1), JSON.stringify(sold));
+    // Whole-share live fills leave a few thousandths. The position list hides
+    // that (OPEN_DUST_SHARES); the portfolio was still calling it open
+    // (slot 100, 2026-11-09: three lots, Open positions empty).
+    const dust = { bot: 47, tokenId: 'dust', conditionId: '0xc', outcome: 'T1', title: 't', eventSlug: 'e', sourceWallet: WALLET_A, side: 'BUY', sourcePrice: 0.55, fillPrice: 0.55, usd: 10.23, shares: 18.519, paper: true, status: 'filled' };
+    s.recordCopy(dust);
+    s.recordCopy({ ...dust, side: 'SELL', sourcePrice: 0.05, fillPrice: 0.05, usd: 0.882, shares: 18.51 });
+    const dustRows = s.targetBreakdown(47, true);
+    check('a remainder under 0.01 shares is closed, not open', dustRows.length === 1 && dustRows[0]!.open === 0 && dustRows[0]!.closed === 1, JSON.stringify(dustRows));
+    const part = { ...dust, bot: 48, tokenId: 'part', shares: 10, usd: 5 };
+    s.recordCopy(part);
+    s.recordCopy({ ...part, side: 'SELL', shares: 9, usd: 4 });
+    const partRows = s.targetBreakdown(48, true);
+    check('a 1-share remainder stays open', partRows.length === 1 && partRows[0]!.open === 1 && partRows[0]!.closed === 0, JSON.stringify(partRows));
     check('and books their P&L at the exit price', sold.every((r) => Math.abs(r.realized - (0.6 * (r.staked / pos.entryPrice) * (1 - 0) - r.staked)) < 0.05 || r.realized > 0), JSON.stringify(sold));
 
     const capped = mk({ id: 43, maxUsdPerOutcome: 1 } as never);
@@ -1517,6 +1561,20 @@ console.log('\nportfolio bots and the feed race');
     const offBot = testBot({ id: 46, wallets: [WALLET_A], dailySpendLimitUsd: 1000, maxDaysToEnd: 0 });
     const off = await new Copier({ ...cfg, marketScope: 'all' }, offBot, s, new PaperLedger(s, 46, 1000, true), async () => ({ ...meta, endMs: undefined }), async () => ({ ok: true, detail: 'ok' })).handle(sig(WALLET_A, 'd4'), 0);
     check('but copied when MAX_DAYS_TO_END is off', off.action === 'filled', off.reason);
+
+    // Counted from when the copy would be bought (2026-11-05): 6918 backed
+    // DK vs BLG 3-4 days before the match, and those buys were skipped though
+    // the defer would have bought them minutes before kickoff.
+    const DAY = 86_400_000;
+    const early = testBot({ id: 47, wallets: [WALLET_A], dailySpendLimitUsd: 1000, maxDaysToEnd: 3, deferUntilStartMs: 900_000, deferMaxPending: 100 });
+    const at = (gameStartMs: number, endMs: number) =>
+      new Copier({ ...cfg, marketScope: 'all' }, early, s, new PaperLedger(s, 47, 1000, true), async () => ({ ...meta, gameStartMs, endMs }), async () => ({ ok: true, detail: 'ok' }));
+    const ahead = await at(Date.now() + 3.5 * DAY, Date.now() + 3.7 * DAY).handle(sig(WALLET_A, 'd5'), 0);
+    check('a match backed days ahead is deferred, not skipped by MAX_DAYS_TO_END', ahead.action === 'deferred', ahead.reason);
+    const outlong = await at(Date.now() + 2 * DAY, Date.now() + 38 * DAY).handle(sig(WALLET_A, 'd6'), 0);
+    check('a market ending weeks after its kickoff is still skipped', outlong.action === 'skipped' && outlong.reason.includes('after the copy would be bought'), outlong.reason);
+    const noStart = await at(0, Date.now() + 4 * DAY).handle(sig(WALLET_A, 'd7'), 0);
+    check('with no kickoff it counts from now', noStart.action === 'skipped' && noStart.reason.includes('MAX_DAYS_TO_END (3)'), noStart.reason);
   } finally {
     globalThis.fetch = realFetch;
     s.close();
@@ -2782,10 +2840,9 @@ console.log('\nAlert planning');
 
 // ── 1b-i-c. the shared worker pool ──────────────────────────────────────
 //
-// Three call sites now depend on it: polling wallets, marking a book, and
-// pricing every bot for /status. The ceiling is the point - it is what keeps
-// eighteen bots asking for prices at once from reading as a burst - so it is
-// asserted rather than assumed.
+// Two call sites depend on it: polling wallets and marking a book. The ceiling
+// is the point - it keeps concurrent book marks from reading as a burst - so
+// it is asserted rather than assumed.
 
 console.log('\nBounded concurrency');
 {
@@ -3264,19 +3321,19 @@ try {
     check('truncated total still covers every order', long.includes('1,700sh') && long.includes('$850'));
     check('long alert stays within Telegram limits', long.length <= 4096, `${long.length} chars`);
 
-    // /status with many bots can exceed one post; splits must keep HTML valid.
-    const statusLike = Array.from({ length: 20 }, (_, i) =>
-      `<b>bot-${i}</b> <i>paper</i>\n<code>mirror</code>\nBankroll $100.00 <i>(from $100.00)</i>`,
+    // Long multi-paragraph HTML (balance reports, help) must still split cleanly.
+    const longHtml = Array.from({ length: 20 }, (_, i) =>
+      `<b>section-${i}</b> <i>note</i>\n<code>detail</code>\nValue $100.00 <i>(from $100.00)</i>`,
     ).join('\n\n');
-    const chunks = splitTelegramMessage(`<b>poly-bot status</b>\n\n${statusLike}`, 800);
-    check('long status splits into several posts', chunks.length > 1);
+    const chunks = splitTelegramMessage(`<b>poly-bot</b>\n\n${longHtml}`, 800);
+    check('long HTML splits into several posts', chunks.length > 1);
     check(
-      'every status chunk fits',
+      'every HTML chunk fits',
       chunks.every((c) => c.length <= 4000),
       chunks.map((c) => c.length).join(', '),
     );
     check(
-      'status chunks keep balanced italics',
+      'HTML chunks keep balanced italics',
       chunks.every((c) => (c.match(/<i>/g) ?? []).length === (c.match(/<\/i>/g) ?? []).length),
     );
 
@@ -3401,6 +3458,77 @@ console.log('\nscreening market class');
   check('rocket league is esports', isEsportsSlug('rl-g2-faze-2026-10-22'));
   check('a futures slug without a league prefix is other', c.classify('2026-nba-champion') === 'other');
   check('politics is other', c.classify('who-will-be-trumps-next-attorney-general') === 'other');
+  check('a daily temperature ladder is weather', c.classify('highest-temperature-in-ankara-on-october-21-2026-24c') === 'weather');
+  check('the low ladder too, by its event slug', c.classify('will-it-be-9c', 'lowest-temperature-in-seoul-on-november-5-2026') === 'weather');
+  check('crypto is other', c.classify('bitcoin-above-100k-on-november-5') === 'other');
+  const { copyCategories } = await import('../config.js');
+  check('MARKET_SCOPE=both copies esports and sports', copyCategories({ scope: undefined }, 'both').join('+') === 'esports+sports');
+  check('MARKET_SCOPE=all reads as the three named categories, never "other"', copyCategories({ scope: undefined }, 'all').join('+') === 'esports+sports+weather');
+  check("a bot's own SCOPE wins over MARKET_SCOPE", copyCategories({ scope: ['weather'] }, 'both').join('+') === 'weather');
+}
+
+// ── Copy decisions for the dashboard's target cards ──────────────────────
+console.log('\ncopy decisions');
+{
+  const { decisionKind } = await import('../copy/decisions.js');
+  const skip = (reason: string) => decisionKind({ action: 'skipped', reason, signal: { side: 'BUY' } });
+  // The copier's own wording, as the trade logs show it on 2026-11-06.
+  check('under the floor reads as floor', skip('they committed $27.04 in 15m, below its MIN_COPY_USD (250)') === 'floor');
+  check('a book that moved reads as slippage', skip('book moved 3.0¢ past their 42.0¢ (limit 1¢)') === 'slippage');
+  check(
+    'so does one that fell while a deferred entry waited',
+    skip('book fell 11.0¢ below their 44.0¢ while it waited (limit 10¢) — the game may have moved') === 'slippage',
+  );
+  check('an ignored sell reads as sell-ignored', skip('sell ignored (COPY_EXIT_MODE=manual)') === 'sell-ignored');
+  check("a target's scope reads as scope", skip("outside this target's scope:esports") === 'scope');
+  check(
+    'a far market end reads as days-to-end',
+    skip('market ends 4.0 days after the copy would be bought, beyond its MAX_DAYS_TO_END (3)') === 'days-to-end',
+  );
+  check('a cancelled deferral reads as cancelled', skip('deferred entry cancelled — the game has started') === 'cancelled');
+  check('joining a waiting entry is still deferred', skip('already deferred until ~12m before kickoff') === 'deferred');
+  check('a re-entry reads as held', skip('already entered this outcome once (re-entry disabled)') === 'held');
+  check('a reason nothing matches is a plain skip', skip('something new') === 'skip');
+  check('a filled buy is copied, a filled sell sold', decisionKind({ action: 'filled', reason: '', signal: { side: 'BUY' } }) === 'copied' && decisionKind({ action: 'filled', reason: '', signal: { side: 'SELL' } }) === 'sold');
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-decisions-'));
+  const s = new Store(join(dir, 'd.db'));
+  try {
+    const row = (action: string, kind: string, at: number) => ({
+      bot: 13, paper: true, fillKey: '0xabc:7:tok', sourceWallet: '0xC49F', at, decidedAt: at, side: 'BUY', tokenId: 'tok',
+      outcome: 'NAVI', title: 'CS2', eventSlug: 'cs2-x', sourcePrice: 0.42, sourceUsd: 300, action, kind, reason: '',
+      price: action === 'filled' ? 0.43 : null, usd: action === 'filled' ? 1 : null,
+    });
+    s.recordDecision(row('deferred', 'deferred', 1));
+    const first = s.decisionsAfter(0, 10);
+    s.recordDecision(row('filled', 'copied', 2));
+    const after = s.decisionsAfter(first[0]!.id, 10);
+    check(
+      "a deferred entry's buy replaces its row under a new id, so the next push sends it",
+      first.length === 1 && after.length === 1 && after[0]!.id > first[0]!.id && after[0]!.kind === 'copied' && s.decisionsAfter(0, 10).length === 1,
+      JSON.stringify(after),
+    );
+    check('the wallet is stored lower-case, as the dashboard matches it', after[0]!.sourceWallet === '0xc49f' && after[0]!.paper === true);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── Logs: RPC keys never printed ─────────────────────────────────────────
+console.log('\nlog redaction');
+{
+  const { redactSecrets } = await import('../logger.js');
+  const { inspect } = await import('node:util');
+  const KEY = 'AbC123xyz_-KEY';
+  // As viem prints a timed-out read (pm2-error.log, 2026-11-05).
+  const err = Object.assign(new Error(`The request took too long to respond.\n\nURL: wss://polygon-mainnet.g.alchemy.com/v2/${KEY}`), {
+    url: `https://polygon-mainnet.g.alchemy.com/v2/${KEY}`,
+  });
+  const out = redactSecrets(inspect(err));
+  check("an error's transport URL loses its key, message and fields alike", !out.includes(KEY) && out.includes('alchemy.com/v2/…'), out.slice(0, 120));
+  check('a key in the query string too', !redactSecrets(`wss://api.example.com/ws?apikey=${KEY}&x=1`).includes(KEY));
+  check('an ordinary line is left alone', redactSecrets('bought 3 @ 42c on lol-dk-blg-2026-11-03') === 'bought 3 @ 42c on lol-dk-blg-2026-11-03');
 }
 
 // ── Manual-exit holdings allocation ──────────────────────────────────────
@@ -3492,9 +3620,11 @@ console.log('\npromotion: live targets vs their paper twins');
   const s = new Store(join(dir, 'p.db'));
   try {
     const WALLET_C = '0xcccc000000000000000000000000000000000003';
-    const trips = (bot: number, n: number, win: boolean): void => {
-      for (let i = 0; i < n; i++) {
-        const row = { bot, tokenId: `p${bot}-${i}`, conditionId: '0xc', outcome: 'Y', title: 't', eventSlug: 'e', sourceWallet: WALLET_A, paper: true, status: 'filled' };
+    s.putEvent({ slug: 'e', title: 'cs2', isEsports: true, isSport: false, isWeather: false, disciplines: ['cs2'] });
+    s.putEvent({ slug: 'nba', title: 'nba', isEsports: false, isSport: true, isWeather: false, disciplines: [] });
+    const trips = (bot: number, n: number, win: boolean, eventSlug = 'e', from = 0): void => {
+      for (let i = from; i < from + n; i++) {
+        const row = { bot, tokenId: `p${bot}-${i}`, conditionId: '0xc', outcome: 'Y', title: 't', eventSlug, sourceWallet: WALLET_A, paper: true, status: 'filled' };
         s.recordCopy({ ...row, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5, usd: 1, shares: 2 });
         s.recordCopy({ ...row, side: 'SELL', sourcePrice: win ? 1 : 0, fillPrice: win ? 1 : 0, usd: win ? 2 : 0, shares: 2 });
       }
@@ -3511,6 +3641,21 @@ console.log('\npromotion: live targets vs their paper twins');
     check('target C has no twin and says so', by(WALLET_C).twin === undefined && by(WALLET_C).gaps[0] === 'no paper twin mirrors this wallet');
     check('paper bots are never judged themselves', checks.every((c) => c.liveBot.id === 100) && checks.length === 3);
     check('the warning names the twin and the gap', formatPromotion(by(WALLET_B)).includes('paper 8 twin-b') && formatPromotion(by(WALLET_B)).includes('4 closed'), formatPromotion(by(WALLET_B)));
+
+    // c49f, 2026-11-07: an esports-only live target whose twin also copied NBA.
+    trips(9, 25, true, 'e');
+    trips(9, 10, true, 'nba', 25);
+    trips(9, 2, true, 'never-cached', 35);
+    s.setRunStartedAt(9, true, now - 10 * 86_400_000);
+    const twin = testBot({ id: 9, label: 'twin-c', wallets: [WALLET_C] });
+    const esLive = testBot({ id: 100, paper: false, wallets: [WALLET_C], targets: new Map([[WALLET_C, { scope: ['esports'] }]]) });
+    check("a target's own scope is what it is read on", liveTargetScope(esLive, WALLET_C, 'both').join() === 'esports');
+    check('a target without one reads the bot scope', liveTargetScope(testBot({ id: 100, paper: false }), WALLET_C, 'both').join() === 'esports,sports');
+    check('unscoped, the twin counts every closed trade', paperRecord(s, twin, now).closed === 37);
+    const scoped = paperRecord(s, twin, now, undefined, ['esports']);
+    check('on esports only, the NBA and uncategorised trades are left out', scoped.closed === 25 && Math.abs(scoped.pnl - 25) < 1e-9, JSON.stringify(scoped));
+    const c = checkLivePromotion({ ...cfg, copyBots: [esLive, twin] }, s, now)[0]!;
+    check('the bar reads the twin on the live scope (25 closed < 30)', c.twin?.closed === 25 && c.gaps.some((g) => g.includes('25 closed')), c.gaps.join('; '));
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -3566,6 +3711,14 @@ console.log('\nweekly review rules');
   check('gates earning under 80% of the 90%-rule gates are re-gated', regate.action === 'REGATE' && regate.gates?.cap === 1, JSON.stringify(regate));
   const near = proposePaper({ ...base, isLiveTarget: true, gates: { minUsd: 100, cap: 2 }, r3: g.sweeps['100']![1] });
   check('gates within 80% are left alone', near.action === 'KEEP', JSON.stringify(near));
+  // Live c49f, review 2026-11-06: the current cell was two entries short of usable
+  // and read as $0, so a worse gate was proposed.
+  const thin = proposeLive({
+    ...base, hasTwin: true, letter: 'WATCH', gates: { minUsd: 1000, cap: 2 },
+    r3: { ...row(2, 0.133, -0.188, 0.441, 28.2, 3.75), resolved: 27 },
+    suggested: { minUsd: 0, cap: 3, row: row(3, 0.097, -0.23, 0.408, 31.4, 3.06) }, suggestedLetter: 'B',
+  });
+  check('gates just short of usable are judged on what they earned, not $0', thin.action === 'KEEP', JSON.stringify(thin));
   const young = proposePaper({ ...base, isLiveTarget: true, gates: { minUsd: 100, cap: 5 }, r3: g.sweeps['100']![2], paper: { ...base.paper, days: 3 } });
   check('a bot under 7 days on paper is not re-gated yet', young.action === 'KEEP', JSON.stringify(young));
   check('no edge anywhere retires the bot', proposePaper({ ...base, isLiveTarget: false, letter: 'REJECT', suggested: null, suggestedLetter: null }).action === 'RETIRE');
@@ -3615,6 +3768,9 @@ console.log('\nweekly review rules');
   }
 
   check('discipline tag keeps games at 15%+', disciplineTag('lol 79% · dota2 18% · other 3%') === 'loldota' && disciplineTag(g.leagueMix) === 'cs2');
+  check('a sports-only live target is graded by the sports run', reviewCategoryOfScope(['sports']) === 'sports');
+  check('an esports live target stays on the esports run', reviewCategoryOfScope(['esports']) === 'esports');
+  check('both / empty scope stay on the esports run', reviewCategoryOfScope(['esports', 'sports']) === 'esports' && reviewCategoryOfScope([]) === 'esports');
   check('a first manual run is m01, a first scheduled one a01', runPrefix('manual', ['13th-cs2-x-ab12']) === 'm01' && runPrefix('scheduled', []) === 'a01');
   check(
     'manual and scheduled runs count apart, retired labels included',
@@ -3841,6 +3997,16 @@ console.log('\nregistry: automatic paper bots');
     check("a dead process's lock does not block", reviewLock(s) === null);
     clearReviewLock(s, 2_147_483_000);
 
+    // The bar: progress rides on the run's own lock, and only its owner writes it.
+    setReviewLock(s, 'test', process.pid, Date.UTC(2026, 10, 4), 'sports');
+    const prog = { step: 2, steps: 5, label: 'grading', done: 3, total: 10, share: 0.4, etaMs: 60_000, updatedAt: 1 };
+    setReviewProgress(s, prog);
+    check('a run records its progress on its lock', reviewLock(s)?.progress?.share === 0.4 && reviewLock(s)?.category === 'sports');
+    setReviewProgress(s, { ...prog, share: 0.9 }, 2_147_483_000);
+    check("another process cannot write a run's progress", reviewLock(s)?.progress?.share === 0.4);
+    clearReviewLock(s);
+    check('the progress goes with the lock', s.getMeta('review_running') === undefined);
+
     // A review killed with the bot (2026-11-03) left its lock and told no one.
     setReviewLock(s, 'test', process.pid);
     check("a running review's lock is not taken for abandoned", takeAbandonedReviewLock(s) === null && reviewLock(s)?.pid === process.pid);
@@ -3892,6 +4058,24 @@ console.log('\nregistry: automatic paper bots');
     check('an unknown or malformed review is refused', addC('2026-11-05_1200', W_D).status === 'rejected' && addC('../../x', W_D).status === 'rejected');
     check('a candidate already copied is refused', addC('2026-11-03_1200', W_D).result.includes('already copied'));
     check('the dashboard may send add_candidate', acceptDashboardCommands(s, [{ ref: 20, kind: 'add_candidate', payload: { review: '2026-11-03_1200', wallet: W_D }, username: 'rio' }]) === 1);
+
+    // A sports run's candidate becomes an S- bot, on the shared run count.
+    const W_H = '0x1234000000000000000000000000000000000008';
+    writeFileSync(join(reviews, '2026-11-04_1300_sports.json'), JSON.stringify({ run: { kind: 'manual', category: 'sports' }, subjects: [cand(W_H, 'Hoops', 'nba 70% · nfl 30%', { minUsd: 20, cap: 2 })] }));
+    const h = addC('2026-11-04_1300_sports', W_H);
+    check('a sports report is a review run', h.status === 'applied', h.result);
+    check('its candidate goes in the sports block', (autoBy(W_H)?.id ?? 0) >= 4000 && autoBy(W_H)?.category === 'sports', String(autoBy(W_H)?.id));
+    check('named on the one run count, with its leagues', autoBy(W_H)?.label === 'm03-nbanfl-hoops-1234', autoBy(W_H)?.label);
+
+    // run_review names its category; the bot starts that one only.
+    const started: string[] = [];
+    const reviewHost = { bots: () => [], setEnabled: () => undefined, runReview: (_a: string, c: string) => (started.push(c), { status: 'applied' as const, result: c }) };
+    const rr = (payload: Record<string, unknown>) =>
+      applyControl(s, reviewHost, { id: 0, at: 0, actor: 't', kind: 'run_review', payload, status: 'pending', result: '', doneAt: null });
+    rr({ category: 'sports' });
+    rr({});
+    check('a sports request starts the sports run; one naming none, esports', started.join(',') === 'sports,esports', started.join(','));
+    check('any other category is refused', rr({ category: 'weather' }).status === 'rejected' && started.length === 2);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -3907,6 +4091,14 @@ console.log('\nlive approval');
   check('a malformed button parses to nothing', parseApprovalCallback('lv:42:xyz:y') === null && parseApprovalCallback('lv:42:0123456789abcdef:maybe') === null);
   check('target gates need the graded pair', typeof parseTargetGates({ min: 100 }) === 'string' && typeof parseTargetGates({ min: 100, slip: 2, bogus: 1 }) === 'string');
   check('and are checked against the .env ranges', typeof parseTargetGates({ min: 100, slip: 101 }) === 'string');
+  const scoped = parseTargetGates({ min: 100, slip: 2, scope: 'sports+esports' });
+  check(
+    'a scope: gate is read as categories, in a fixed order',
+    typeof scoped !== 'string' && scoped.scope?.join(',') === 'esports,sports' && gatesByName(scoped).scope === 'esports+sports',
+  );
+  check('an unknown category in scope: is refused', typeof parseTargetGates({ min: 100, slip: 2, scope: 'politics' }) === 'string');
+  check('scope: survives the round trip through the registry', JSON.stringify(parseTargetGates(gatesByName(scoped as never))) === JSON.stringify(scoped));
+  check('an empty scope: is refused, not read as every category', typeof parseTargetScope('esports') !== 'string' && typeof parseTargetScope('') === 'string');
 
   const dir = mkdtempSync(join(tmpdir(), 'polybot-live-'));
   const s = new Store(join(dir, 'l.db'));
@@ -3940,6 +4132,11 @@ console.log('\nlive approval');
     check('Confirm adds the target to the running live bot', ctl(1).status === 'applied' && live.wallets.includes(WALLET_C) && runner.find(100)!.wallets.has(WALLET_C), line);
     check('with exactly the confirmed gates', JSON.stringify(live.targets.get(WALLET_C)) === '{"minCopyUsd":100,"maxSlippageCents":2}');
     check('it is persisted for the next start, naming both people', s.listLiveTargets()[0]?.status === 'active' && s.listLiveTargets()[0]!.actor === 'dashboard:rio, confirmed by admin @boss');
+    check(
+      "Confirm syncs the paper twin's min/slip (size stays on paper)",
+      twin.minCopyUsd === 100 && twin.maxSlippageCents === 2 && ctl(1).result.includes('paper 7'),
+      `${twin.minCopyUsd}/${twin.maxSlippageCents} · ${ctl(1).result}`,
+    );
     line = await runner.decideLive(add.id, nonce, true, 'admin @boss');
     check('a second press changes nothing', line.includes('no longer waiting'), line);
 
@@ -3950,11 +4147,31 @@ console.log('\nlive approval');
     const regate = send(5, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 500, slip: 1 } });
     await runner.decideLive(regate.id, s.getApproval(regate.id)!.nonce, false, 'admin @boss');
     check('Reject leaves the target as it was', ctl(5).status === 'rejected' && live.targets.get(WALLET_C)?.minCopyUsd === 100, ctl(5).result);
+    check('and leaves the paper twin alone', twin.minCopyUsd === 100 && twin.maxSlippageCents === 2);
 
     const late = send(6, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 500, slip: 1 } });
     expireApprovals(s, Date.now() + APPROVAL_TTL_MS + 1);
     line = await runner.decideLive(late.id, s.getApproval(late.id)!.nonce, true, 'admin @boss');
     check('an unconfirmed request expires and cannot be confirmed after', ctl(6).status === 'expired' && live.targets.get(WALLET_C)?.minCopyUsd === 100, line);
+
+    // One open confirmation per target (6918's scope change was sent twice on 2026-11-04).
+    const first = send(30, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 300, slip: 2, scope: 'esports' } });
+    const again = send(31, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 300, slip: 2, scope: 'esports' } });
+    check('a second request for a target still waiting on its Confirm is refused', first.status === 'awaiting' && again.status === 'rejected' && again.result.includes(`#${first.id}`), again.result);
+    await runner.decideLive(first.id, s.getApproval(first.id)!.nonce, false, 'admin @boss');
+    check('once the first is decided, the target can be asked about again', send(32, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 300, slip: 2, scope: 'esports' } }).status === 'awaiting');
+    await runner.decideLive(ctl(32).id, s.getApproval(ctl(32).id)!.nonce, false, 'admin @boss');
+    // MARKET_SCOPE=esports here: a weather scope would be confirmed and never copied.
+    const wx = send(33, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 300, slip: 2, scope: 'weather' } });
+    check("a target scope outside the bot's is refused at once", wx.status === 'rejected' && wx.result.includes('outside its scope'), wx.result);
+
+    const syncChange = send(34, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 250, slip: 3, scope: 'esports' } });
+    await runner.decideLive(syncChange.id, s.getApproval(syncChange.id)!.nonce, true, 'admin @boss');
+    check(
+      'a confirmed gate change updates the paper twin too',
+      ctl(34).status === 'applied' && twin.minCopyUsd === 250 && twin.maxSlippageCents === 3 && live.targets.get(WALLET_C)?.minCopyUsd === 250,
+      ctl(34).result,
+    );
 
     check('removing a target applies at once', send(7, 'live_remove', { bot: 100, wallet: WALLET_A }).status === 'applied' && !live.wallets.includes(WALLET_A) && !runner.find(100)!.wallets.has(WALLET_A));
     send(8, 'live_remove', { bot: 100, wallet: WALLET_B });
@@ -3995,7 +4212,13 @@ console.log('\nlive approval');
     const freshCfg: Config = { ...cfg, copyBots: [fresh, testBot({ id: 7, wallets: [WALLET_C] })], copyWallets: [WALLET_A, WALLET_B], walletAliases: new Map() };
     const notes = applyLiveOverlay(freshCfg, s.listLiveTargets());
     check('a restart keeps the approved targets and drops the removed', JSON.stringify(fresh.wallets) === JSON.stringify([WALLET_C]), `${fresh.wallets.join(',')} · ${notes.join(' | ')}`);
-    check('with their gates and label', fresh.targets.get(WALLET_C)?.minCopyUsd === 100 && freshCfg.walletAliases.get(WALLET_C) === '13th-cs2-twin-cccc');
+    check(
+      'with their gates and label',
+      fresh.targets.get(WALLET_C)?.minCopyUsd === 250 &&
+        fresh.targets.get(WALLET_C)?.maxSlippageCents === 3 &&
+        freshCfg.walletAliases.get(WALLET_C) === '13th-cs2-twin-cccc',
+      JSON.stringify(fresh.targets.get(WALLET_C)),
+    );
 
     const snap = registrySnapshot(s, { bots: () => runCfg.copyBots, isEnabled: () => true });
     check('the dashboard sees the live bot and where each target came from', snap.live[0]?.targets[0]?.source === 'approved');
@@ -4005,6 +4228,70 @@ console.log('\nlive approval');
     s.setModuleEnabled('copy100', false);
     noAdmin.syncRegistry();
     check('with no admin to ask, a live request is refused', ctl(12).status === 'rejected' && ctl(12).result.includes('TELEGRAM_ADMIN_IDS'), ctl(12).result);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── live portfolio mark + fav (display/sort only) ───────────────────────
+
+console.log('\nlive portfolio mark + fav');
+{
+  check('marks pad to three digits', formatMark(1) === '001' && formatMark(42) === '042' && formatMark(1000) === '1000');
+  check('fav clamps to 0..13', clampFav(0) === 0 && clampFav(13) === 13 && clampFav(14) === null && clampFav(1.5) === null);
+  check('half-star steps map 0..10 → 0..5★', favStars(0) === 0 && favStars(1) === 0.5 && favStars(10) === 5);
+  check('big★ tiers are 11..13', favBig(10) === 0 && favBig(11) === 1 && favBig(13) === 3 && FAV_MAX === 13);
+  check('telegram omits fav 0', formatFavShort(0) === '' && formatPortfolioTag(3, 0) === '003');
+  check('telegram shows ★ then ✦ only', formatFavShort(7) === '★3.5' && formatFavShort(12) === '✦✦');
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-port-'));
+  const s = new Store(join(dir, 't.db'));
+  try {
+    const a = s.ensureLivePortfolio(100, WALLET_A);
+    const b = s.ensureLivePortfolio(100, WALLET_B);
+    const again = s.ensureLivePortfolio(100, WALLET_A);
+    check('first wallets get 001 and 002', a.mark === 1 && b.mark === 2 && a.fav === 0);
+    check('ensure is idempotent', again.mark === 1 && again.fav === 0);
+    // Simulate remove: portfolio row stays so the next wallet climbs past it.
+    const c = s.ensureLivePortfolio(100, WALLET_C);
+    check('a third wallet is 003 even if 001 were retired', c.mark === 3);
+    check('marks are unique per bot', s.ensureLivePortfolio(101, WALLET_A).mark === 1);
+
+    check('fav upgrades in place', s.setLiveFav(100, WALLET_A, 11) && s.getLivePortfolio(100, WALLET_A)?.fav === 11);
+    check('fav on an unknown wallet is refused', !s.setLiveFav(100, '0xdead000000000000000000000000000000000001', 1));
+
+    const live = testBot({ id: 100, label: 'live', wallets: [WALLET_A, WALLET_B], paper: false, targets: new Map() });
+    const host = {
+      bots: () => [live],
+      setEnabled: () => undefined,
+      setLiveTarget: () => undefined,
+    };
+    const up = applyControl(
+      s,
+      host,
+      { id: 1, at: 0, actor: 'dashboard:rio', kind: 'live_fav', payload: { bot: 100, wallet: WALLET_B, fav: 5 }, status: 'pending', result: '', doneAt: null },
+    );
+    check('live_fav applies at once', up.status === 'applied' && s.getLivePortfolio(100, WALLET_B)?.fav === 5, up.result);
+    const same = applyControl(
+      s,
+      host,
+      { id: 2, at: 0, actor: 'dashboard:rio', kind: 'live_fav', payload: { bot: 100, wallet: WALLET_B, fav: 5 }, status: 'pending', result: '', doneAt: null },
+    );
+    check('the same fav again is refused', same.status === 'rejected' && same.result.includes('already fav'), same.result);
+    const bad = applyControl(
+      s,
+      host,
+      { id: 3, at: 0, actor: 'dashboard:rio', kind: 'live_fav', payload: { bot: 100, wallet: WALLET_B, fav: 99 }, status: 'pending', result: '', doneAt: null },
+    );
+    check('fav outside 0..13 is refused', bad.status === 'rejected', bad.result);
+
+    const snap = registrySnapshot(s, { bots: () => [live], isEnabled: () => true });
+    const tA = snap.live[0]?.targets.find((t) => t.wallet === WALLET_A);
+    const tB = snap.live[0]?.targets.find((t) => t.wallet === WALLET_B);
+    check('snapshot carries mark and fav', tA?.mark === 1 && tA?.fav === 11 && tB?.mark === 2 && tB?.fav === 5);
+    check('snapshot sorts by mark', snap.live[0]!.targets[0]!.wallet === WALLET_A && snap.live[0]!.targets[1]!.wallet === WALLET_B && snap.live[0]!.targets[0]!.mark === 1);
+    check('portfolios lists every mark row', snap.live[0]!.portfolios.length >= 3 && snap.live[0]!.portfolios.some((p) => p.wallet === WALLET_C && p.mark === 3));
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -4078,6 +4365,28 @@ console.log('\nreview history');
   check('a weekday one was a manual run', reviewKind('2026-10-28') === 'manual');
   check('a timed name is always manual', reviewKind('2026-11-02_1435') === 'manual');
   check("a report's own word wins", reviewKind('2026-10-28', { kind: 'scheduled' }) === 'scheduled');
+  check('reports before the sports run were esports', reviewCategory('2026-11-02') === 'esports' && reviewCategory('2026-11-02_1435') === 'esports');
+  check('a _sports name is a sports run', reviewCategory('2026-11-09_sports') === 'sports' && reviewCategory('2026-11-09_1400_sports') === 'sports');
+  check("and the report's own word wins", reviewCategory('2026-11-09', { category: 'sports' }) === 'sports');
+  check('a scheduled sports report is still the schedule', reviewKind('2026-11-09_sports', { kind: 'scheduled' }) === 'scheduled');
+
+  // The bar's arithmetic (review.ts): steps weighted by their expected time.
+  const steps = [
+    { label: 'leaderboard', units: 1000, secPerUnit: STEP_SECONDS.leaderboard },
+    { label: 'bots at 3 s', units: 40, secPerUnit: STEP_SECONDS.bot },
+    { label: 'candidates at 3 s', units: 200, secPerUnit: STEP_SECONDS.candidate },
+    { label: 'candidates at 6 s', units: 200, secPerUnit: STEP_SECONDS.candidate },
+  ];
+  const at0 = reviewProgress(steps, 0, 500, 1000, 5 * 60_000, 1);
+  check('half the leaderboard is a small share of the run', at0.share > 0.05 && at0.share < 0.12 && at0.step === 1 && at0.steps === 4, String(at0.share));
+  const mid = reviewProgress(steps, 2, 100, 200, 60 * 60_000, 1);
+  // 700 s of leaderboard + 20 s of bots + half of 2,000 s, of 4,720 s: the candidates carry most of a run.
+  check('halfway through the first candidate step is about a third of the run', mid.share > 0.33 && mid.share < 0.4 && mid.label === 'candidates at 3 s', String(mid.share));
+  check('time left scales the time so far by what remains', mid.etaMs !== null && Math.abs(mid.etaMs - (60 * 60_000 * (1 - mid.share)) / mid.share) < 1);
+  check('no estimate at the very start', reviewProgress(steps, 0, 1, 1000, 1000, 1).etaMs === null);
+  check('the last step done is the whole run', reviewProgress(steps, 3, 200, 200, 1, 1).share === 1 && reviewProgress(steps, 3, 200, 200, 1, 1).etaMs === 0);
+  check('a step past the plan is held at the last', reviewProgress(steps, 9, 0, 0, 1, 1).step === 4);
+  check('a sports wallet in no main league is multi', disciplineTag('epl 10% · laliga 9% · other 81%', 'sports') === 'multi' && disciplineTag('other 100%') === 'esports');
 
   const dir = mkdtempSync(join(tmpdir(), 'polybot-reviews-'));
   try {
@@ -4211,6 +4520,73 @@ console.log('\nAPI usage meters');
     check('a refused read replaces the kept summary and is not saved', JSON.stringify(JSON.parse(refusedMeta.get('api_usage') ?? '{}').alchemyLast) === '{}', refusedMeta.get('api_usage')?.slice(-80));
     check('no access key is saved with it', ![...histMeta.values()].some((v) => v.includes('acctA')));
   }
+  // The usage API allows 500 reads a month per account: at 15-min reads every account
+  // spent them by 2026-11-08 and each 429 blanked its card. Now: 2 h, and a 429 waits.
+  {
+    let t = Date.parse('2026-11-11T07:00:00Z');
+    const acctCfg = { ...cfg, alchemyAccessKeys: { POLYGON_RPC_URL: 'acctA' } } as unknown as Config;
+    const ok = () => new Response(JSON.stringify({ data: { billingPeriod: {}, totals: { monthToDate: { amount: '3000' } }, freshness: {} } }), { status: 200 });
+    const spent = () =>
+      new Response(JSON.stringify({ error: { message: 'Monthly API request limit reached.', context: { resetAt: '2026-12-01T00:00:00.000Z' } } }), {
+        status: 429,
+        headers: { 'ratelimit-reset': '1700565' },
+      });
+    let answer = ok;
+    let reads = 0;
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      reads++;
+      return answer();
+    }) as typeof fetch;
+    const settle = () => new Promise((r) => setTimeout(r, 20));
+    const poll = async (m: ApiMeter) => {
+      (m as unknown as { pollAlchemy(): void }).pollAlchemy();
+      await settle();
+    };
+    const lim = new ApiMeter(() => t);
+    lim.configure(acctCfg, {});
+    await poll(lim);
+    t += 30 * 60_000;
+    await poll(lim);
+    check('the usage API is read once per 2 h, not on every tick', reads === 1, String(reads));
+    answer = spent;
+    t += 2 * 3600_000;
+    await poll(lim);
+    const acct = () => lim.snapshot().accounts.alchemy.accounts[0];
+    check('a spent monthly limit keeps the last figures', acct()?.summary?.ok === true && acct()?.summary?.monthToDate?.cu === 3000, JSON.stringify(acct()?.summary));
+    check(
+      'and waits for the reset Alchemy names',
+      acct()?.limited?.until === Date.parse('2026-12-01T00:00:00Z') && /Monthly API request limit/.test(acct()?.limited?.error ?? ''),
+      JSON.stringify(acct()?.limited),
+    );
+    t += 6 * 3600_000;
+    await poll(lim);
+    check('no read is spent before the reset', reads === 2, String(reads));
+    const limMeta = new Map<string, string>();
+    const limStore = { getMeta: (k: string) => limMeta.get(k), setMeta: (k: string, v: string) => void limMeta.set(k, v) } as unknown as Store;
+    lim.attach(limStore);
+    lim.stop();
+    const boot = new ApiMeter(() => t);
+    boot.configure(acctCfg, {});
+    boot.attach(limStore);
+    boot.startAlchemy();
+    await settle();
+    boot.stop();
+    const bootAcct = boot.snapshot().accounts.alchemy.accounts[0];
+    check(
+      'a restart neither reads nor forgets the limit or the figures',
+      reads === 2 && bootAcct?.limited?.until === Date.parse('2026-12-01T00:00:00Z') && bootAcct.summary?.monthToDate?.cu === 3000,
+      `${reads} ${JSON.stringify(bootAcct)}`,
+    );
+    answer = ok;
+    t = Date.parse('2026-12-01T00:05:00Z');
+    await poll(boot);
+    check('the first read after the reset clears it', reads === 3 && boot.snapshot().accounts.alchemy.accounts[0]?.limited === null, String(reads));
+    globalThis.fetch = realFetch;
+    const now = Date.parse('2026-11-11T07:00:00Z');
+    check('without a resetAt the ratelimit-reset header (seconds) is used', limitResetOf(undefined, '3600', now) === now + 3_600_000);
+    check('a reset date past next month is capped', limitResetOf('2027-06-01T00:00:00Z', null, now) === now + 32 * 86_400_000);
+  }
   const wire = JSON.stringify(snap);
   check('no RPC key, bot token or URL ever leaves the meter', !wire.includes(KEY) && !wire.includes('AAHsecret') && !wire.includes('/v2/'), wire.slice(0, 200));
 
@@ -4279,6 +4655,26 @@ console.log('\nAPI usage meters');
   check('and its socket shows as connected', pnRow?.live.connected === true && pnRow.live.wallets === 1);
   pnw.stop();
   check('stopping it shows it down', apiMeter.snapshot().services.find((s) => s.id === 'polynode')?.live.connected === false);
+
+  // /status API line: short, problems only, never a wall of per-service figures.
+  const statusMeter = new ApiMeter(() => clock);
+  check('status with no meters yet', apiHealthLine(clock, statusMeter.snapshot()) === 'no meters yet');
+  statusMeter.call('gamma', '/events', { ok: true });
+  statusMeter.call('data', '/trades', { ok: true });
+  statusMeter.call('clob', '/book', { ok: true });
+  statusMeter.call('telegram', '/sendMessage', { ok: true });
+  check('status all ok when every service is fine', apiHealthLine(clock, statusMeter.snapshot()) === 'all ok');
+  statusMeter.call('data', '/trades', { ok: false, status: 500 });
+  check(
+    'status names only the failing service',
+    apiHealthLine(clock, statusMeter.snapshot()) === 'Data ⚠️ · 3 ok',
+  );
+  statusMeter.configure({ ...cfg, dashboardUrl: 'http://127.0.0.1:3500' } as Config, {});
+  statusMeter.setConnected('dashboard', false);
+  check(
+    'status marks a disconnected dashboard',
+    apiHealthLine(clock, statusMeter.snapshot()).includes('Dashboard ❌'),
+  );
 }
 
 // ── Data API v2 (dataapi.ts): v1 retired 2026-11-02 with 410 Gone ──

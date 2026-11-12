@@ -6,7 +6,8 @@ import {
   mustChangePassword,
   readSessionToken,
 } from "@/lib/auth";
-import { getCommands, type CommandRow } from "@/lib/commands";
+import { twinScope } from "@/lib/category";
+import { getCommands, pendingLive, type CommandRow } from "@/lib/commands";
 import { getBots, getDaily, type BotRow } from "@/lib/db";
 import {
   ago,
@@ -16,6 +17,7 @@ import {
   signed,
 } from "@/lib/format";
 import {
+  botCategories,
   CONTROL_PILL,
   describeCommand,
   getRegistry,
@@ -24,11 +26,14 @@ import {
   type Registry,
 } from "@/lib/registry";
 import { CommandButton } from "../command-button";
-import { LiveTargetForm } from "../live-target-form";
+import { LiveTargetForm, ProposeAnyway } from "../live-target-form";
+import { FavControl, MarkBadge } from "../portfolio-meta";
+import { comparePortfolio } from "@/lib/portfolio-meta";
 import { Bar, TargetPause, TwinRecord } from "../registry-view";
 import { SlotLabel } from "../slot-label";
 import { Sparkline } from "../sparkline";
 import {
+  categoryOfRun,
   getReview,
   listReviews,
   type ReviewListItem,
@@ -36,6 +41,7 @@ import {
 } from "@/lib/reviews";
 import { tabTitle } from "@/lib/title";
 import { ReviewHistory } from "./review-history";
+import { ReviewProgress } from "./review-progress";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -69,16 +75,37 @@ const STATUS_PILL: Record<string, string> = {
   retired: "off",
 };
 
-function gateText(g: Gates, d: LiveBot["defaults"]): string {
-  const parts = [
-    `min $${g.minCopyUsd ?? d.minCopyUsd}`,
-    `slip ${g.maxSlippageCents ?? d.maxSlippageCents}¢`,
+/** A target's gates as chips; the scope as the category badges the bots wear. */
+function GateChips({ g, d }: { g: Gates; d: LiveBot["defaults"] }) {
+  const chips: Array<[string, string]> = [
+    ["min", `$${g.minCopyUsd ?? d.minCopyUsd}`],
+    ["slip", `${g.maxSlippageCents ?? d.maxSlippageCents}¢`],
   ];
-  if (g.sizeUsd !== undefined) parts.push(`size $${g.sizeUsd}`);
-  if (g.maxBuyPrice !== undefined) parts.push(`max ${g.maxBuyPrice}`);
+  if (g.sizeUsd !== undefined) chips.push(["size", `$${g.sizeUsd}`]);
+  if (g.maxBuyPrice !== undefined) chips.push(["max", `${Math.round(g.maxBuyPrice * 100)}¢`]);
   if (g.dailySpendLimitUsd !== undefined)
-    parts.push(`daily $${g.dailySpendLimitUsd}`);
-  return parts.join(" · ");
+    chips.push(["daily", `$${g.dailySpendLimitUsd}`]);
+  return (
+    <span className="gate-chips">
+      {chips.map(([k, v]) => (
+        <span key={k} className="gate-chip">
+          <span>{k}</span>
+          {v}
+        </span>
+      ))}
+      {g.scope?.length ? (
+        g.scope.map((c) => (
+          <span key={c} className={`cat-badge cat-${c}`} title={`copied on ${c} only`}>
+            {c === "esports" ? "ES" : c === "sports" ? "SP" : "WE"}
+          </span>
+        ))
+      ) : (
+        <span className="gate-chip faint" title="no scope of its own: the bot's whole scope">
+          all scopes
+        </span>
+      )}
+    </span>
+  );
 }
 
 export async function generateMetadata({
@@ -136,7 +163,11 @@ export default async function PipelinePage({
       sp.review && reviewList.some((r) => r.id === sp.review)
         ? sp.review
         : reviewList[0]?.id;
-    const before = reviewList[reviewList.findIndex((r) => r.id === pick) + 1]?.id;
+    // The run before it of the same category: a sports run's candidates are
+    // compared with the last sports run, not the esports run in between.
+    const at = reviewList.findIndex((r) => r.id === pick);
+    const cat = at >= 0 ? categoryOfRun(reviewList[at]!) : null;
+    const before = reviewList.slice(at + 1).find((r) => categoryOfRun(r) === cat)?.id;
     [reviewRun, previousRun] = await Promise.all([
       pick ? getReview(pick).catch(() => null) : null,
       before ? getReview(before).catch(() => null) : null,
@@ -169,7 +200,8 @@ export default async function PipelinePage({
   const proposals = reg.review?.proposals ?? [];
   const yours = proposals.filter((p) => p.queued === null);
   // Only a bot that clears the bar is a candidate; the rest are listed apart,
-  // with no Propose button (CLAUDE.md: a wallet goes live only past the bar).
+  // their Propose folded under "Propose anyway" with the gaps in the confirm
+  // and the Telegram DM (the bar warns, it does not block: 2026-11-06, user).
   const ready = candidates.filter((c) => c.gaps.length === 0);
   const notYet = candidates.filter((c) => c.gaps.length > 0);
   // The live rails (bot copy/guards.ts) act between reviews: a stopped live bot
@@ -361,10 +393,12 @@ export default async function PipelinePage({
                       )}
                     </div>
                     <div className="scroll">
-                      <table>
+                      <table className="live-targets">
                         <thead>
                           <tr>
+                            <th>#</th>
                             <th>Target</th>
+                            <th>Fav</th>
                             <th>Gates</th>
                             <th>Paper twin</th>
                             <th>Bar</th>
@@ -372,24 +406,35 @@ export default async function PipelinePage({
                           </tr>
                         </thead>
                         <tbody>
-                          {lb.targets.map((t) => (
+                          {[...lb.targets].sort(comparePortfolio).map((t) => (
                             <tr key={t.wallet}>
                               <td>
-                                {t.paused ? (
-                                  <span className="pill off">paused</span>
-                                ) : null}{" "}
-                                {t.label || "—"}{" "}
-                                <span className="faint mono">
-                                  {shortAddress(t.wallet)}
-                                </span>
-                                <div className="faint" title={t.actor}>
-                                  {t.source === "approved"
-                                    ? `approved ${t.since ? ago(t.since) : ""}`
-                                    : "from .env"}
+                                {t.mark != null ? <MarkBadge mark={t.mark} /> : <span className="faint">—</span>}
+                              </td>
+                              <td>
+                                <div className="target-stack">
+                                  <div>
+                                    {t.paused ? <span className="pill off">paused</span> : null}
+                                    {t.paused ? " " : null}
+                                    {t.label || "—"}
+                                  </div>
+                                  <div className="faint mono">{shortAddress(t.wallet)}</div>
+                                  <div className="faint" title={t.actor}>
+                                    {t.source === "approved"
+                                      ? `approved ${t.since ? ago(t.since) : ""}`
+                                      : "from .env"}
+                                  </div>
                                 </div>
                               </td>
-                              <td className="mono">
-                                {gateText(t.gates, lb.defaults)}
+                              <td>
+                                {t.fav != null || t.mark != null ? (
+                                  <FavControl bot={lb.bot} wallet={t.wallet} fav={t.fav ?? 0} />
+                                ) : (
+                                  <span className="faint">—</span>
+                                )}
+                              </td>
+                              <td>
+                                <GateChips g={t.gates} d={lb.defaults} />
                               </td>
                               <td>
                                 <TwinRecord r={t.twin} />
@@ -397,9 +442,35 @@ export default async function PipelinePage({
                               <td>
                                 <Bar gaps={t.gaps} />
                               </td>
-                              <td>
-                                <span className="controls">
-                                  {weak ? null : (
+                              <td className="live-change">
+                                {(() => {
+                                  // Pause and Remove sit on the form's action row, under the fields.
+                                  const more = (
+                                    <>
+                                      <TargetPause
+                                        bot={lb.bot}
+                                        wallet={t.wallet}
+                                        label={t.label}
+                                        paused={t.paused === true}
+                                        weak={weak}
+                                      />
+                                      {lb.targets.length > 1 ? (
+                                        <CommandButton
+                                          label="Remove"
+                                          tone="danger"
+                                          body={{
+                                            kind: "live_remove",
+                                            bot: lb.bot,
+                                            wallet: t.wallet,
+                                          }}
+                                          confirm={`Stop copying ${t.label || t.wallet} on ${lb.label}? Its open positions are held to resolution.`}
+                                        />
+                                      ) : null}
+                                    </>
+                                  );
+                                  return weak ? (
+                                    <div className="gate-actions">{more}</div>
+                                  ) : (
                                     <LiveTargetForm
                                       bot={lb.bot}
                                       wallet={t.wallet}
@@ -412,30 +483,20 @@ export default async function PipelinePage({
                                         t.gates.maxSlippageCents ??
                                         lb.defaults.maxSlippageCents
                                       }
+                                      size={
+                                        t.gates.sizeUsd ?? lb.defaults.sizeUsd
+                                      }
+                                      own={t.gates}
+                                      scope={t.gates.scope?.join("+") ?? ""}
+                                      botScope={botCategories(lb)}
+                                      waiting={pendingLive(commands, lb.bot, t.wallet)}
                                       action="Change gates"
                                       belowBar={t.gaps}
-                                    />
-                                  )}
-                                  <TargetPause
-                                    bot={lb.bot}
-                                    wallet={t.wallet}
-                                    label={t.label}
-                                    paused={t.paused === true}
-                                    weak={weak}
-                                  />
-                                  {lb.targets.length > 1 ? (
-                                    <CommandButton
-                                      label="Remove"
-                                      tone="danger"
-                                      body={{
-                                        kind: "live_remove",
-                                        bot: lb.bot,
-                                        wallet: t.wallet,
-                                      }}
-                                      confirm={`Stop copying ${t.label || t.wallet} on ${lb.label}? Its open positions are held to resolution.`}
-                                    />
-                                  ) : null}
-                                </span>
+                                    >
+                                      {more}
+                                    </LiveTargetForm>
+                                  );
+                                })()}
                               </td>
                             </tr>
                           ))}
@@ -458,8 +519,7 @@ export default async function PipelinePage({
               <span className="spacer" />
               {reg.reviewRunning ? (
                 <span className="pill paper">
-                  running since {ago(reg.reviewRunning.startedAt)} ·{" "}
-                  {reg.reviewRunning.actor}
+                  {reg.reviewRunning.category ?? "esports"} running
                 </span>
               ) : commands.some(
                   (c) =>
@@ -468,18 +528,30 @@ export default async function PipelinePage({
                 ) ? (
                 <span className="pill paper">start requested</span>
               ) : (
-                <CommandButton
-                  label="Run review now"
-                  body={{ kind: "run_review" }}
-                  confirm="Start the weekly review now? It takes 1-2 hours; new paper bots, retirements and re-gates it finds are applied automatically (live never)."
-                />
+                // One category per run, and one run at a time (the bot's review lock).
+                <span className="controls">
+                  <CommandButton
+                    label="Run esports review"
+                    body={{ kind: "run_review", category: "esports" }}
+                    confirm="Start the esports review now? It grades the esports paper bots, live targets scoped to esports (not sports-only) and the esports leaderboard, in 1-2 hours; new paper bots, retirements and re-gates it finds are applied automatically (live never)."
+                  />
+                  <CommandButton
+                    label="Run sports review"
+                    body={{ kind: "run_review", category: "sports" }}
+                    confirm="Start the sports review now? It grades the sports paper bots, live targets scoped to sports only and the sports leaderboard (each market's own fee, stale in-play snipes left out); new S- paper bots, retirements and re-gates it finds are applied automatically (live never). Sports wallets trade more, so it can run longer than the esports one."
+                  />
+                </span>
               )}
             </div>
+            {reg.reviewRunning ? (
+              <ReviewProgress running={reg.reviewRunning} />
+            ) : null}
             {reviewList.length > 0 ? (
               <>
                 <p className="faint card-note">
-                  Every run is kept, week by week (Monday to Sunday) · scheduled
-                  Mondays 01:00 US Eastern; Run review now adds a manual run.
+                  Every run is kept, week by week (Monday to Sunday) · one
+                  category per run (ES / SP) · scheduled Mondays 01:00 US
+                  Eastern, esports then sports; Run review adds a manual run.
                   Paper actions are applied automatically; the rest is your
                   decision.
                 </p>
@@ -613,6 +685,10 @@ export default async function PipelinePage({
                               label={c.label}
                               min={c.minCopyUsd}
                               slip={c.maxSlippageCents}
+                              size={liveBots[0]!.defaults.sizeUsd}
+                              scope={twinScope(c.bot)}
+                              botScope={botCategories(liveBots[0]!)}
+                              waiting={pendingLive(commands, liveBots[0]!.bot, c.wallet)}
                               action="Propose"
                               belowBar={c.gaps}
                             />
@@ -627,7 +703,8 @@ export default async function PipelinePage({
             {notYet.length > 0 ? (
               <details className="card-note">
                 <summary className="faint">
-                  Not ready yet ({notYet.length}) - what each still needs
+                  Not ready yet ({notYet.length}) - what each still needs ·
+                  propose one anyway, below the bar
                 </summary>
                 <div className="scroll">
                   <table>
@@ -644,6 +721,23 @@ export default async function PipelinePage({
                           </td>
                           <td>
                             <Bar gaps={c.gaps} />
+                          </td>
+                          <td>
+                            {weak || liveBots.length === 0 ? null : (
+                              <ProposeAnyway
+                                bot={liveBots[0]!.bot}
+                                wallet={c.wallet}
+                                label={c.label}
+                                min={c.minCopyUsd}
+                                slip={c.maxSlippageCents}
+                                size={liveBots[0]!.defaults.sizeUsd}
+                                scope={twinScope(c.bot)}
+                                botScope={botCategories(liveBots[0]!)}
+                                waiting={pendingLive(commands, liveBots[0]!.bot, c.wallet)}
+                                action="Propose below the bar"
+                                belowBar={c.gaps}
+                              />
+                            )}
                           </td>
                         </tr>
                       ))}

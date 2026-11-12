@@ -61,7 +61,7 @@ export function fitTelegramHtml(text: string, maxLen: number): string {
 
 /**
  * Split long HTML into several Telegram posts, preferring blank-line breaks so
- * /status bot blocks stay intact.
+ * multi-paragraph messages stay intact.
  */
 export function splitTelegramMessage(text: string, maxLen = SAFE_MESSAGE_LEN): string[] {
   if (text.length <= maxLen) return [text];

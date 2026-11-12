@@ -46,6 +46,26 @@ export async function queueCommand(username: string, kind: string, payload: Reco
   return rows[0]!.id;
 }
 
+/** How long the bot waits for an admin's Confirm (APPROVAL_TTL_MS in apps/bot/src/registry.ts), plus slack for its report. */
+const CONFIRM_WINDOW_MS = 35 * 60_000;
+
+/**
+ * A live_set / live_resume on this bot and target still in flight: waiting for
+ * the bot, or for an admin's Confirm in Telegram. A second one would only send
+ * a second DM (6918's scope change went twice on 2026-11-04). wallet '' = the
+ * whole bot's resume.
+ */
+export function pendingLive(commands: CommandRow[], bot: number, wallet: string, now = Date.now()): CommandRow | undefined {
+  const w = wallet.toLowerCase();
+  return commands.find(
+    (c) =>
+      (c.kind === 'live_set' || c.kind === 'live_resume') &&
+      Number(c.payload.bot) === bot &&
+      String(c.payload.wallet ?? '').toLowerCase() === w &&
+      (c.status === 'queued' || c.status === 'delivered' || (c.status === 'awaiting' && now - Date.parse(c.at) < CONFIRM_WINDOW_MS)),
+  );
+}
+
 export async function getCommands(limit = 50): Promise<CommandRow[]> {
   await ensureCommandsSchema();
   return (await sql()`SELECT * FROM commands ORDER BY id DESC LIMIT ${limit}`) as unknown as CommandRow[];

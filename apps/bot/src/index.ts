@@ -139,16 +139,6 @@ async function main(): Promise<void> {
     isNotifyEnabled: (id) => copyRunner.isNotifyEnabled(bot(id)),
     setNotifyEnabled: (id, on) => copyRunner.setNotifyEnabled(bot(id), on),
     balance: (id) => copyRunner.renderBalance(bot(id)),
-    snapshot: async (id) => {
-      const snap = await bot(id).ledger.snapshot();
-      return {
-        balance: snap.balance,
-        startBalance: snap.startBalance,
-        realized: snap.realized,
-        unrealized: snap.unrealized,
-        totalPnl: snap.totalPnl,
-      };
-    },
     resetPreview: (id) => copyRunner.resetPreview(bot(id)),
     resetPaper: async (id, to) => {
       const msg = await copyRunner.resetPaper(bot(id), to);
@@ -161,6 +151,7 @@ async function main(): Promise<void> {
       void dashboard.push(true);
       return line;
     },
+    feedsHealth: () => copyRunner.feedsHealth(),
   }, (on) => tracker.setChainFeed(on));
 
   // Telemetry only. Every failure inside it is swallowed, so a dashboard that

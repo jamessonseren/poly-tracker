@@ -1,5 +1,5 @@
 /**
- * Esports / sports / other, from a market or event slug - for the screening
+ * Esports / sports / weather / other, from a market or event slug - for the screening
  * scripts, which see thousands of positions per wallet and cannot afford the
  * per-event Gamma tag lookup the bot itself classifies by.
  *
@@ -16,7 +16,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type MarketClass = 'esports' | 'sports' | 'other';
+export type MarketClass = 'esports' | 'sports' | 'weather' | 'other';
+
+/**
+ * The daily temperature ladders WEATHER_TAG_SLUGS=daily-temperature selects:
+ * "highest-temperature-in-ankara-on-october-21-2026". Checked 2026-11-04
+ * against the bot's event_cache: all 892 weather events match, no other does.
+ */
+export const isWeatherSlug = (slug: string | undefined): boolean => /^(highest|lowest)-temperature-in-/.test((slug ?? '').toLowerCase());
 
 /** Esports markets by slug prefix. */
 export const ESPORTS_PREFIXES = [
@@ -47,6 +54,7 @@ export class MarketClassifier {
   classify(...slugs: Array<string | undefined>): MarketClass {
     const found = slugs.filter((s): s is string => !!s);
     if (found.some((s) => isEsportsSlug(s))) return 'esports';
+    if (found.some((s) => isWeatherSlug(s))) return 'weather';
     for (const s of found) {
       const head = s.toLowerCase().split('-')[0] ?? '';
       if (this.sportCodes.has(head)) return 'sports';

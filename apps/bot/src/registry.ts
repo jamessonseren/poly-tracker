@@ -21,6 +21,11 @@
  * the bot DMs every admin in TELEGRAM_ADMIN_IDS, and nothing happens until one
  * of them presses Confirm. Stopping and removing (live_stop, live_remove) only
  * reduce exposure, so they apply at once. The weekly review never queues live.
+ *
+ * A confirmed live_set also copies min / slip onto that wallet's paper twin
+ * (size stays $1 on paper). The twin is the baseline for the live target, so
+ * the two must grade the same strategy; size alone differs so paper bots stay
+ * comparable to each other.
  */
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -31,12 +36,18 @@ import {
   autoRange,
   type Config,
   type CopyBotConfig,
+  copyCategories,
+  formatTargetScope,
   isLiveSlot,
+  type MarketCategory,
+  type MarketScope,
+  parseTargetScope,
   TARGET_FIELDS,
   type TargetSettings,
 } from './config.js';
-import { type PaperRecord, twinOf } from './copy/promotion.js';
-import { labelFor, runPrefix } from './review.js';
+import { liveTargetScope, type PaperRecord, twinOf } from './copy/promotion.js';
+import { clampFav, formatMark } from './portfolio-meta.js';
+import { labelFor, type ReviewCategory, type ReviewProgress, runPrefix } from './review.js';
 import type { AutoBotRow, ControlItem, LiveTargetRow, RegistryEvent, Store } from './store.js';
 
 /** What the dashboard's /pipeline page shows, sent with every snapshot. */
@@ -71,9 +82,19 @@ export interface LiveBotView {
     /** Paused on its own (live_pause): no new buys until a confirmed resume. */
     paused: boolean;
     gaps: string[];
+    /** Per-bot portfolio mark (1 → "001"); assigned once, never reused. */
+    mark: number;
+    /** Operator fav 0..13 (half stars then big★1–3); display + sort only. */
+    fav: number;
   }>;
   /** The bot's own gates, for the fields a target leaves unset. */
-  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number };
+  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number; scope: MarketCategory[] };
+  /**
+   * Every mark/fav row for this bot, including removed wallets (marks never
+   * reuse). Active targets also carry mark/fav inline; this is for retired
+   * portfolio rows on the bot page.
+   */
+  portfolios: Array<{ wallet: string; mark: number; fav: number }>;
 }
 
 export interface CandidateView {
@@ -87,10 +108,11 @@ export interface CandidateView {
 }
 
 export interface ReviewSummary {
-  /** The report's name: the date for a scheduled run, date_HHMM for a manual one. */
+  /** The report's name: the date for a scheduled run, date_HHMM for a manual one, then _sports for sports. */
   id: string;
   date: string;
   kind: ReviewKind;
+  category: ReviewCategory;
   actor: string;
   generatedAt: string;
   counts: Record<string, number>;
@@ -115,7 +137,16 @@ export interface ReviewSubjectView {
   gates: { minUsd: number; cap: number } | null;
   r3: ReviewCell | null;
   r6: ReviewCell | null;
-  suggested: { minUsd: number; cap: number; roi: number; monthlyProfit: number } | null;
+  suggested: {
+    minUsd: number;
+    cap: number;
+    roi: number;
+    monthlyProfit: number;
+    perMonth: number;
+    ci: [number, number];
+  } | null;
+  /** Grade letter at the suggested gates; used when live/paper has adopted them. */
+  suggestedLetter: string | null;
   paper: { closed: number; staked: number; pnl: number; recentPnl: number; days: number } | null;
   gaps: string[];
   daysSinceFill: number | null;
@@ -136,6 +167,7 @@ export interface ReviewRun {
   id: string;
   date: string;
   kind: ReviewKind;
+  category: ReviewCategory;
   actor: string;
   generatedAt: string;
   startedAt: string | null;
@@ -146,8 +178,8 @@ export interface ReviewRun {
 /** Where the weekly review writes (docs/reviews), from the bot's working directory (apps/bot). */
 const REVIEWS_DIR = join(process.cwd(), '..', '..', 'docs', 'reviews');
 const ACTIONABLE = new Set(['RETIRE', 'REGATE', 'PROMOTE', 'DROP', 'ADD']);
-/** 2026-11-02 (scheduled) or 2026-11-02_1435 (manual). */
-const REVIEW_FILE = /^(\d{4}-\d{2}-\d{2})(?:_\d{4})?\.json$/;
+/** 2026-11-02 (scheduled) or 2026-11-02_1435 (manual); a sports run adds _sports to either. */
+const REVIEW_FILE = /^(\d{4}-\d{2}-\d{2})(?:_\d{4})?(?:_sports)?\.json$/;
 
 /** Every review report, oldest first by when it was written (a manual run before 01:00 sorts by time, not name). */
 export function reviewFiles(dir = REVIEWS_DIR): { id: string; file: string; writtenAt: number }[] {
@@ -173,7 +205,12 @@ interface RawSubject {
   gates?: { minUsd: number; cap: number } | null;
   r3?: (ReviewCell & Record<string, unknown>) | null;
   r6?: (ReviewCell & Record<string, unknown>) | null;
-  suggested?: { minUsd: number; cap: number; row?: { roi: number; monthlyProfit: number } } | null;
+  suggested?: {
+    minUsd: number;
+    cap: number;
+    row?: { roi: number; monthlyProfit: number; perMonth?: number; ci?: [number, number]; winRate?: number };
+  } | null;
+  suggestedLetter?: string | null;
   paper?: { closed: number; staked: number; pnl: number; recentPnl: number; days: number } | null;
   gaps?: string[];
   daysSinceFill?: number | null;
@@ -183,7 +220,7 @@ interface RawSubject {
 interface RawReview {
   generatedAt?: string;
   days?: number;
-  run?: { id?: string; kind?: ReviewKind; actor?: string; startedAt?: string };
+  run?: { id?: string; kind?: ReviewKind; actor?: string; startedAt?: string; category?: ReviewCategory };
   subjects?: RawSubject[];
 }
 
@@ -193,8 +230,33 @@ export function reviewKind(id: string, run?: { kind?: ReviewKind }): ReviewKind 
   return !id.includes('_') && new Date(`${id.slice(0, 10)}T12:00:00Z`).getUTCDay() === 1 ? 'scheduled' : 'manual';
 }
 
+/** What a report graded: its own word, else its name - reports before 2026-11-04 were all esports. */
+export function reviewCategory(id: string, run?: { category?: string }): ReviewCategory {
+  if (run?.category === 'sports' || run?.category === 'esports') return run.category;
+  return id.endsWith('_sports') ? 'sports' : 'esports';
+}
+
 const cell = (c: RawSubject['r3']): ReviewCell | null =>
   c ? { roi: c.roi, ci: c.ci, perMonth: c.perMonth, monthlyProfit: c.monthlyProfit, winRate: c.winRate } : null;
+
+/** The 90%-rule row, with entries and range so Expected profit can use it after a REGATE. */
+function suggestedView(
+  s: RawSubject['suggested'],
+): ReviewSubjectView['suggested'] {
+  const row = s?.row;
+  if (!s || !row || !Number.isFinite(row.roi) || !Number.isFinite(row.monthlyProfit)) return null;
+  const perMonth =
+    typeof row.perMonth === 'number' && Number.isFinite(row.perMonth)
+      ? row.perMonth
+      : row.roi !== 0
+        ? row.monthlyProfit / row.roi
+        : 0;
+  const ci: [number, number] =
+    Array.isArray(row.ci) && row.ci.length === 2 && Number.isFinite(row.ci[0]) && Number.isFinite(row.ci[1])
+      ? [row.ci[0], row.ci[1]]
+      : [row.roi, row.roi];
+  return { minUsd: s.minUsd, cap: s.cap, roi: row.roi, monthlyProfit: row.monthlyProfit, perMonth, ci };
+}
 
 /** One report, read in full and cut to what the dashboard shows. Null if unreadable. */
 export function readReview(id: string, dir = REVIEWS_DIR): ReviewRun | null {
@@ -205,6 +267,7 @@ export function readReview(id: string, dir = REVIEWS_DIR): ReviewRun | null {
       id,
       date: id.slice(0, 10),
       kind: reviewKind(id, snap.run),
+      category: reviewCategory(id, snap.run),
       actor: snap.run?.actor ?? '',
       generatedAt: snap.generatedAt ?? '',
       startedAt: snap.run?.startedAt ?? null,
@@ -219,9 +282,8 @@ export function readReview(id: string, dir = REVIEWS_DIR): ReviewRun | null {
         gates: s.gates ?? null,
         r3: cell(s.r3),
         r6: cell(s.r6),
-        suggested: s.suggested?.row
-          ? { minUsd: s.suggested.minUsd, cap: s.suggested.cap, roi: s.suggested.row.roi, monthlyProfit: s.suggested.row.monthlyProfit }
-          : null,
+        suggested: suggestedView(s.suggested),
+        suggestedLetter: s.suggestedLetter ?? null,
         paper: s.paper ?? null,
         gaps: s.gaps ?? [],
         daysSinceFill: s.daysSinceFill ?? null,
@@ -246,6 +308,7 @@ export function latestReview(dir = REVIEWS_DIR): ReviewSummary | null {
     id: run.id,
     date: run.date,
     kind: run.kind,
+    category: run.category,
     actor: run.actor,
     generatedAt: run.generatedAt,
     counts,
@@ -255,21 +318,20 @@ export function latestReview(dir = REVIEWS_DIR): ReviewSummary | null {
   };
 }
 
-export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' | 'isEnabled'>, now = Date.now()): RegistrySnapshot {
+export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' | 'isEnabled' | 'marketScope'>, now = Date.now()): RegistrySnapshot {
   const bots = host?.bots() ?? [];
   const enabled = (b: CopyBotConfig): boolean => host?.isEnabled?.(b.id) ?? b.enabled;
   const approved = new Map(store.listLiveTargets().map((r) => [`${r.bot}:${r.wallet}`, r]));
   const liveBots = bots.filter((b) => !b.paper);
   const followed = new Set(liveBots.flatMap((b) => b.wallets));
-  const live: LiveBotView[] = liveBots.map((b) => ({
-    bot: b.id,
-    label: b.label,
-    enabled: enabled(b),
-    defaults: { minCopyUsd: b.minCopyUsd, maxSlippageCents: b.maxSlippageCents, sizeUsd: b.sizeUsd, maxBuyPrice: b.maxBuyPrice },
-    targets: b.wallets.map((wallet) => {
+  const live: LiveBotView[] = liveBots.map((b) => {
+    const targets = b.wallets.map((wallet) => {
       const row = approved.get(`${b.id}:${wallet}`);
       const mine = row?.status === 'active' ? row : undefined;
-      const { twin, gaps } = twinOf(bots, store, wallet, now);
+      const { twin, gaps } = twinOf(bots, store, wallet, now, liveTargetScope(b, wallet, host?.marketScope ?? 'both'));
+      // First sight of a live wallet gets the next mark for this bot; a wallet
+      // that was removed and comes back keeps its old mark (row never deleted).
+      const port = store.ensureLivePortfolio(b.id, wallet, now);
       return {
         wallet,
         label: mine?.label || twin?.label || '',
@@ -280,9 +342,25 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         twin: twin ?? null,
         paused: b.pausedTargets.has(wallet),
         gaps,
+        mark: port.mark,
+        fav: port.fav,
       };
-    }),
-  }));
+    }).sort((a, c) => a.mark - c.mark);
+    return {
+      bot: b.id,
+      label: b.label,
+      enabled: enabled(b),
+      defaults: {
+        minCopyUsd: b.minCopyUsd,
+        maxSlippageCents: b.maxSlippageCents,
+        sizeUsd: b.sizeUsd,
+        maxBuyPrice: b.maxBuyPrice,
+        scope: copyCategories(b, host?.marketScope ?? 'both'),
+      },
+      targets,
+      portfolios: store.listLivePortfolios(b.id).map((p) => ({ wallet: p.wallet, mark: p.mark, fav: p.fav })),
+    };
+  });
   const candidates: CandidateView[] = [];
   for (const b of bots) {
     if (!b.paper || isLiveSlot(b.id) || b.mode !== 'mirror' || b.wallets.length !== 1 || !enabled(b)) continue;
@@ -319,6 +397,10 @@ export interface ReviewLock {
   pid: number;
   startedAt: number;
   actor: string;
+  /** Absent on a lock from before 2026-11-04 (esports, the only kind then). */
+  category?: ReviewCategory;
+  /** Where the run is, for the dashboard's bar; absent until its first step reports. */
+  progress?: ReviewProgress;
 }
 
 const alive = (pid: number): boolean => {
@@ -362,8 +444,14 @@ export function takeAbandonedReviewLock(store: Store, isAlive: (pid: number) => 
   return lock && Number.isInteger(lock.pid) ? lock : null;
 }
 
-export function setReviewLock(store: Store, actor: string, pid = process.pid, now = Date.now()): void {
-  store.setMeta(REVIEW_LOCK_KEY, JSON.stringify({ pid, startedAt: now, actor }));
+export function setReviewLock(store: Store, actor: string, pid = process.pid, now = Date.now(), category: ReviewCategory = 'esports'): void {
+  store.setMeta(REVIEW_LOCK_KEY, JSON.stringify({ pid, startedAt: now, actor, category } satisfies ReviewLock));
+}
+
+/** The running review's progress, kept on its own lock - so it goes when the lock does. */
+export function setReviewProgress(store: Store, progress: ReviewProgress, pid = process.pid): void {
+  const lock = reviewLock(store);
+  if (lock?.pid === pid) store.setMeta(REVIEW_LOCK_KEY, JSON.stringify({ ...lock, progress } satisfies ReviewLock));
 }
 
 export function clearReviewLock(store: Store, pid = process.pid): void {
@@ -374,7 +462,18 @@ export function clearReviewLock(store: Store, pid = process.pid): void {
 // ── commands from the dashboard ───────────────────────────────────────────
 
 /** What the dashboard may ask for. The live ones go through applyControl's live rules. */
-export const DASHBOARD_KINDS = ['set_status', 'run_review', 'add_candidate', 'live_stop', 'live_remove', 'live_pause', 'live_set', 'live_resume'] as const;
+export const DASHBOARD_KINDS = [
+  'set_status',
+  'run_review',
+  'add_candidate',
+  'live_stop',
+  'live_remove',
+  'live_pause',
+  'live_set',
+  'live_resume',
+  /** Operator fav on a live portfolio — applies at once, no Telegram confirm. */
+  'live_fav',
+] as const;
 
 /**
  * Queue the commands a dashboard reply carried. Each has the dashboard's own
@@ -408,8 +507,8 @@ export interface RegistryHost {
   bots(): CopyBotConfig[];
   /** The runtime on/off switch (module_copy<N>), as /copy<N> on|off. */
   setEnabled(id: number, on: boolean): void;
-  /** Start the weekly review in the background; absent where it cannot be started. */
-  runReview?(actor: string): ControlOutcome;
+  /** Start the weekly review of one category in the background; absent where it cannot be started. */
+  runReview?(actor: string, category: ReviewCategory): ControlOutcome;
   /** The bot's runtime switch, as /status reports it. */
   isEnabled?(id: number): boolean;
   /** Put a confirmed live target change into the running bot (null = remove the wallet). */
@@ -422,6 +521,8 @@ export interface RegistryHost {
   requestApproval?(item: ControlItem, nonce: string, lines: string[]): boolean;
   /** Where add_candidate reads review reports; docs/reviews when unset (the self-test points it elsewhere). */
   reviewsDir?: string;
+  /** MARKET_SCOPE, which a bot without its own SCOPE follows. */
+  marketScope?: MarketScope;
 }
 
 export interface ControlOutcome {
@@ -476,10 +577,11 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     }
     const prefix = reviewPrefix(store, id, reviewKind(id, raw.run), raw.subjects ?? []);
     // A candidate is stored under its Polymarket name, or the address's start when it has none.
-    const label = labelFor(prefix, subject.leagueMix ?? '', subject.label ?? '', wallet);
+    const category = reviewCategory(id, raw.run);
+    const label = labelFor(prefix, subject.leagueMix ?? '', subject.label ?? '', wallet, category);
     const graded = `grade ${subject.letter ?? '?'} (${subject.proposal.action}): ${subject.proposal.reasons.join('; ')}`;
     return addPaper(store, host, item.actor, {
-      category: 'esports',
+      category,
       wallet,
       label,
       min: g.minUsd,
@@ -571,9 +673,35 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     return { status: 'applied', result: `bot ${bot.id}: ${wallet} paused - no new buys from it; its gates and open positions are kept` };
   }
 
+  // Fav is preference metadata only: apply at once, no Telegram confirmation.
+  if (item.kind === 'live_fav') {
+    const bot = liveBot(host, p.bot);
+    if (typeof bot === 'string') return reject(bot);
+    const wallet = str(p.wallet).toLowerCase();
+    if (!bot.wallets.includes(wallet)) return reject(`${wallet} is not a target of bot ${bot.id}`);
+    const fav = clampFav(num(p.fav));
+    if (fav === null) return reject('fav must be an integer 0-13 (0…5 stars, then big★1–3)');
+    store.ensureLivePortfolio(bot.id, wallet, now);
+    const before = store.getLivePortfolio(bot.id, wallet)?.fav ?? 0;
+    if (before === fav) return reject(`${wallet} is already fav ${fav}`);
+    if (!store.setLiveFav(bot.id, wallet, fav, now)) return reject(`no portfolio row for ${wallet}`);
+    store.addRegistryEvent(
+      { bot: bot.id, wallet, action: 'live fav', detail: `${before} → ${fav}${reason ? ` · ${reason}` : ''}`, actor: item.actor },
+      now,
+    );
+    return {
+      status: 'applied',
+      result: `bot ${bot.id}: ${formatMark(store.getLivePortfolio(bot.id, wallet)!.mark)} fav ${before} → ${fav}`,
+    };
+  }
+
   if (item.kind === 'live_set' || item.kind === 'live_resume') {
     const check = item.kind === 'live_set' ? checkLiveSet(host, p) : checkLiveResume(host, p);
     if (typeof check === 'string') return reject(check);
+    // One open confirmation per target: on 2026-11-04 the same scope change
+    // for 6918 was sent twice, five minutes apart, and both DMs waited.
+    const twin = waitingFor(store, item, now);
+    if (twin) return reject(`request #${twin.id} for the same ${check.wallet ? 'target' : 'bot'} is still waiting for a Telegram confirmation`);
     if (!host.requestApproval) return reject('this process cannot ask for a Telegram confirmation');
     const nonce = randomBytes(8).toString('hex');
     const expiresAt = now + APPROVAL_TTL_MS;
@@ -590,7 +718,10 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     if (!host.runReview) return reject('this process cannot start the review');
     const lock = reviewLock(store);
     if (lock) return reject(`a review is already running (pid ${lock.pid}, started by ${lock.actor})`);
-    return host.runReview(item.actor);
+    // One category per run; a request from before the sports review named none.
+    const category = p.category === undefined ? 'esports' : str(p.category);
+    if (category !== 'esports' && category !== 'sports') return reject(`category must be esports or sports, got "${str(p.category)}"`);
+    return host.runReview(item.actor, category);
   }
 
   return reject(`unknown request "${item.kind}"`);
@@ -693,11 +824,17 @@ function liveBot(host: RegistryHost, raw: unknown): CopyBotConfig | string {
   return bot;
 }
 
-/** Gates in the COPY<N>_TARGET_ spelling (min, slip, size, maxbuy, daily), checked against its ranges. */
+/** Gates in the COPY<N>_TARGET_ spelling (min, slip, size, maxbuy, daily, scope), checked against its ranges. */
 export function parseTargetGates(raw: unknown): TargetSettings | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'gates must be an object such as {"min": 100, "slip": 2}';
   const out: TargetSettings = {};
   for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (name.toLowerCase() === 'scope') {
+      const scope = parseTargetScope(str(value));
+      if (typeof scope === 'string') return scope;
+      out.scope = scope;
+      continue;
+    }
     const field = TARGET_FIELDS[name.toLowerCase()];
     if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}`;
     const n = num(value);
@@ -711,9 +848,10 @@ export function parseTargetGates(raw: unknown): TargetSettings | string {
 }
 
 /** TargetSettings back in the COPY<N>_TARGET_ spelling. */
-export function gatesByName(g: TargetSettings): Record<string, number> {
-  const out: Record<string, number> = {};
+export function gatesByName(g: TargetSettings): Record<string, number | string> {
+  const out: Record<string, number | string> = {};
   for (const [name, f] of Object.entries(TARGET_FIELDS)) if (g[f.key] !== undefined) out[name] = g[f.key]!;
+  if (g.scope?.length) out.scope = formatTargetScope(g.scope);
   return out;
 }
 
@@ -723,7 +861,9 @@ export function formatGates(g: TargetSettings): string {
     .join(' · ');
 }
 
-const sameGates = (a: TargetSettings, b: TargetSettings): boolean => Object.values(TARGET_FIELDS).every((f) => a[f.key] === b[f.key]);
+const sameGates = (a: TargetSettings, b: TargetSettings): boolean =>
+  Object.values(TARGET_FIELDS).every((f) => a[f.key] === b[f.key]) &&
+  formatTargetScope(a.scope ?? []) === formatTargetScope(b.scope ?? []);
 
 function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCheck | string {
   const bot = liveBot(host, p.bot);
@@ -736,6 +876,13 @@ function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCh
   if (typeof gates === 'string') return gates;
   const before = bot.wallets.includes(wallet) ? { ...(bot.targets.get(wallet) ?? {}) } : undefined;
   if (before && sameGates(before, gates)) return `bot ${bot.id} already copies ${wallet} with ${formatGates(gates)}`;
+  // A target's scope only narrows the bot's (the copier checks the bot's
+  // first), so a category outside it would be confirmed and never copied.
+  if (gates.scope && host.marketScope) {
+    const has = copyCategories(bot, host.marketScope);
+    const outside = gates.scope.filter((c) => !has.includes(c));
+    if (outside.length) return `bot ${bot.id} copies ${has.join('+')} only - ${outside.join('+')} is outside its scope (set COPY${bot.id}_SCOPE to add it)`;
+  }
   return { kind: 'live_set', bot, wallet, label, gates, before };
 }
 
@@ -761,7 +908,13 @@ function describeLive(store: Store, host: RegistryHost, item: ControlItem, check
   if (check.kind === 'live_resume' && !check.wallet) {
     return ['Resume live buying?', head, 'It starts copying its targets with real money again.', by];
   }
-  const { twin, gaps } = twinOf(host.bots(), store, check.wallet!, now);
+  // Read on what Confirm would copy: a live_set's own scope, else the target's as it stands.
+  const marketScope = host.marketScope ?? 'both';
+  const scope =
+    check.kind === 'live_set' && check.gates.scope
+      ? [...check.gates.scope]
+      : liveTargetScope(check.bot, check.wallet!, marketScope);
+  const { twin, gaps } = twinOf(host.bots(), store, check.wallet!, now, scope);
   const roi = twin && twin.staked > 0 ? ` (ROI ${((twin.pnl / twin.staked) * 100).toFixed(1)}%)` : '';
   const evidence = twin
     ? `Paper twin: bot ${twin.bot} ${twin.label} · ${twin.closed} closed · ${usd(twin.pnl)}${roi} · last 7 days ${usd(twin.recentPnl)}`
@@ -778,12 +931,16 @@ function describeLive(store: Store, host: RegistryHost, item: ControlItem, check
     ];
   }
   const now_ = check.before ? ` (now: ${formatGates(check.before) || "the bot's defaults"})` : '';
+  const twinGates = twin
+    ? `Confirm also sets paper bot ${twin.bot} ${twin.label}'s min/slip to match (size stays $1).`
+    : 'No paper twin to sync min/slip to.';
   return [
     check.before ? "Change a live target's gates?" : 'Add a live target?',
     head,
     `Target: ${check.label || '(no label)'} ${check.wallet}`,
     `Gates: ${formatGates(check.gates)}${now_}`,
     evidence,
+    twinGates,
     gaps.length === 0 ? 'Clears the paper bar.' : `BELOW THE PAPER BAR: ${gaps.join(', ')}`,
     by,
   ];
@@ -849,20 +1006,85 @@ export function decideApproval(
     store.finishControl(controlId, 'applied', result, now);
     return { status: 'applied', result, item };
   }
+  // A gate change from Pipeline often omits the label; keep the one we already
+  // stored so a restart still shows the paper twin's name.
+  const kept =
+    check.label ||
+    store.listLiveTargets().find((r) => r.bot === check.bot.id && r.wallet === check.wallet)?.label ||
+    '';
   store.upsertLiveTarget(
-    { bot: check.bot.id, wallet: check.wallet, label: check.label, gates: { ...check.gates }, status: 'active', actor, controlId },
+    { bot: check.bot.id, wallet: check.wallet, label: kept, gates: { ...check.gates }, status: 'active', actor, controlId },
     now,
   );
-  host.setLiveTarget!(check.bot.id, check.wallet, { gates: check.gates, label: check.label });
+  // New or returning target: assign a mark on first sight, keep the old one on return.
+  store.ensureLivePortfolio(check.bot.id, check.wallet, now);
+  host.setLiveTarget!(check.bot.id, check.wallet, { gates: check.gates, label: kept });
   const what = check.before ? 'gates changed' : 'live target added';
   const was = check.before ? ` (was ${formatGates(check.before) || 'defaults'})` : '';
   store.addRegistryEvent(
     { bot: check.bot.id, wallet: check.wallet, action: what, detail: `${formatGates(check.gates)}${was}${reason ? ` · ${reason}` : ''}`, actor },
     now,
   );
-  const result = `bot ${check.bot.id}: ${check.label || check.wallet} ${what} - ${formatGates(check.gates)} (confirmed by ${who})`;
+  const twinNote = syncPaperTwinGates(store, host, check.wallet, check.gates, actor, now);
+  const result =
+    `bot ${check.bot.id}: ${kept || check.wallet} ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
+    (twinNote ? ` · ${twinNote}` : '');
   store.finishControl(controlId, 'applied', result, now);
   return { status: 'applied', result, item };
+}
+
+/**
+ * Paper is the live target's baseline: min / slip must match so the next grade
+ * measures what live actually copies. Size stays on the paper bot ($1) so
+ * paper bots stay comparable. Automatic twins persist in the registry; .env
+ * twins update in memory and need a .env edit to survive a restart.
+ */
+export function syncPaperTwinGates(
+  store: Store,
+  host: RegistryHost,
+  wallet: string,
+  gates: TargetSettings,
+  actor: string,
+  now = Date.now(),
+): string | null {
+  const min = gates.minCopyUsd;
+  const cap = gates.maxSlippageCents;
+  if (min === undefined || cap === undefined) return null;
+  const { twin } = twinOf(host.bots(), store, wallet, now);
+  if (!twin) return null;
+  const bot = host.bots().find((b) => b.id === twin.bot);
+  if (!bot || !bot.paper) return null;
+  if (bot.minCopyUsd === min && bot.maxSlippageCents === cap) return null;
+
+  const auto = store.listAutoBots().find((b) => b.id === twin.bot);
+  if (auto?.status === 'retired') {
+    return `paper ${slotCode(twin.bot)} is retired - min/slip left at ${bot.minCopyUsd}/${bot.maxSlippageCents}¢`;
+  }
+  const before = `min ${bot.minCopyUsd} / ${bot.maxSlippageCents}¢`;
+  const after = `min ${min} / ${cap}¢`;
+  if (auto) {
+    store.updateAutoBot(twin.bot, { minCopyUsd: min, maxSlippageCents: cap }, now);
+  }
+  // The running copier reads these fields on every signal; do not wait for the
+  // next loadAutoBots tick (and .env twins have no such tick).
+  const mutable = bot as { minCopyUsd: number; maxSlippageCents: number };
+  mutable.minCopyUsd = min;
+  mutable.maxSlippageCents = cap;
+  const detail = auto
+    ? `${before} → ${after} · synced from live`
+    : `${before} → ${after} · synced from live (in memory - set COPY${twin.bot}_MIN_COPY_USD / MAX_SLIPPAGE_CENTS in .env for next start)`;
+  store.addRegistryEvent({ bot: twin.bot, wallet, action: 'regated', detail, actor }, now);
+  return auto ? `paper ${slotCode(twin.bot)} ${before} → ${after}` : `paper ${twin.bot} ${before} → ${after} (update .env)`;
+}
+
+/** Another live request on the same bot and target still waiting for its Confirm, if any. */
+function waitingFor(store: Store, item: ControlItem, now: number): ControlItem | undefined {
+  const key = (c: ControlItem) => `${num(c.payload.bot)}:${str(c.payload.wallet).toLowerCase()}`;
+  return store.awaitingControls().find((c) => {
+    if (c.id === item.id || (c.kind !== 'live_set' && c.kind !== 'live_resume') || key(c) !== key(item)) return false;
+    const ap = store.getApproval(c.id);
+    return !ap || now <= ap.expiresAt;
+  });
 }
 
 /** Requests nobody confirmed in time. Returned so their DMs can say so. */

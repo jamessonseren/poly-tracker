@@ -4,6 +4,7 @@ import {
   type CopySizeMode,
   copyScopeOf,
   formatCopyScope,
+  formatTargetScope,
   gatesFor,
   inCopyScope,
 } from '../config.js';
@@ -698,6 +699,10 @@ export class Copier {
         latencyMs,
       };
     }
+    // Inside the bot's scope, a target can be narrowed to what it was graded on.
+    if (gates.scope && !inCopyScope(gates.scope, market)) {
+      return { action: 'skipped', reason: `outside this target's scope:${formatTargetScope(gates.scope)}`, signal, latencyMs };
+    }
     // An unknown end is skipped, not waved through: of 55,541 markets the
     // screener cached by 2026-10-28, the 108 with no Gamma endDate were all
     // tournament outrights ("win the CS2 EWC 2026") - the very bets this
@@ -710,11 +715,18 @@ export class Copier {
         latencyMs,
       };
     }
-    if (this.bot.maxDaysToEnd > 0 && market.endMs && market.endMs - Date.now() > this.bot.maxDaysToEnd * 86_400_000) {
+    // Counted from when the copy would be bought: a match the target backs days
+    // ahead is deferred to near its kickoff and then holds cash for hours, not
+    // days. Until 2026-11-05 it was counted from the target's fill, which
+    // skipped 6918's Worlds playoff buys 3-4 days out (DK vs BLG, KC vs T1)
+    // that the defer would have bought hours before they ended. An outright
+    // has no kickoff, or ends far past it, and is still skipped.
+    const buyAt = this.deferredBuyAt(market) ?? Date.now();
+    if (this.bot.maxDaysToEnd > 0 && market.endMs && market.endMs - buyAt > this.bot.maxDaysToEnd * 86_400_000) {
       return {
         action: 'skipped',
         reason:
-          `market ends in ${((market.endMs - Date.now()) / 86_400_000).toFixed(0)} days, ` +
+          `market ends ${((market.endMs - buyAt) / 86_400_000).toFixed(1)} days after the copy would be bought, ` +
           `beyond its MAX_DAYS_TO_END (${this.bot.maxDaysToEnd})`,
         signal,
         latencyMs,
@@ -753,14 +765,17 @@ export class Copier {
     // the source wallet loads early and the book is usually flat until then.
     // Size / consensus already cleared — flushDeferred re-enters at placeBuy
     // so those windows do not have to still be warm hours later.
-    if (this.bot.deferUntilStartMs > 0 && market.gameStartMs > 0) {
-      const readyAt = market.gameStartMs - this.bot.deferUntilStartMs;
-      if (Date.now() < readyAt) {
-        return this.queueDeferred(signal, market, readyAt, latencyMs);
-      }
-    }
+    const readyAt = this.deferredBuyAt(market);
+    if (readyAt !== null) return this.queueDeferred(signal, market, readyAt, latencyMs);
 
     return this.placeBuy(signal, market, latencyMs);
+  }
+
+  /** When a deferred entry on this market would be bought; null when it is bought now. */
+  private deferredBuyAt(market: { gameStartMs: number }, now = Date.now()): number | null {
+    if (!(this.bot.deferUntilStartMs > 0 && market.gameStartMs > 0)) return null;
+    const readyAt = market.gameStartMs - this.bot.deferUntilStartMs;
+    return now < readyAt ? readyAt : null;
   }
 
   /**

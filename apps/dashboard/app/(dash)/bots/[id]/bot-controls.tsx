@@ -1,11 +1,13 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { SESSION_COOKIE, mustChangePassword, readSessionToken } from '@/lib/auth';
-import { getCommands } from '@/lib/commands';
+import { twinScope } from '@/lib/category';
+import { getCommands, pendingLive } from '@/lib/commands';
 import { ago } from '@/lib/format';
-import { CONTROL_PILL, describeCommand, getRegistry } from '@/lib/registry';
+import { botCategories, CONTROL_PILL, describeCommand, getRegistry } from '@/lib/registry';
 import { CommandButton } from '../../command-button';
-import { LiveTargetForm } from '../../live-target-form';
+import { LiveTargetForm, ProposeAnyway } from '../../live-target-form';
+import { MarkBadge } from '../../portfolio-meta';
 import { Bar, TargetPause, TwinRecord } from '../../registry-view';
 
 /**
@@ -13,7 +15,9 @@ import { Bar, TargetPause, TwinRecord } from '../../registry-view';
  * pause / resume (and retire, for an automatic bot) a paper bot; stop or
  * resume a live one, the resume waiting for an admin's Telegram confirmation;
  * and, for a paper bot no live bot follows yet, its record against the
- * promotion bar with "Propose for live". Below: this bot's recent commands.
+ * promotion bar with "Propose for live" (folded under "Propose anyway" while
+ * the twin is short of the bar). Paper bots also list their recent commands;
+ * a live bot's applied live_set rows were noise on this page (2026-11-09).
  */
 export async function BotControls({ bot }: { bot: { bot: number; label: string; paper: boolean; enabled: boolean } }) {
   const session = await readSessionToken((await cookies()).get(SESSION_COOKIE)?.value);
@@ -22,7 +26,10 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
     getCommands(100).catch(() => []),
     session ? mustChangePassword(session.username).catch(() => false) : Promise.resolve(false),
   ]);
-  const mine = commands.filter((c) => Number(c.payload.bot) === bot.bot).slice(0, 5);
+  // Live bots: no command log here — live_set / live_stop history belongs on Pipeline.
+  const mine = bot.paper
+    ? commands.filter((c) => Number(c.payload.bot) === bot.bot).slice(0, 5)
+    : [];
   const auto = reg?.autoBots.find((b) => b.id === bot.bot);
   const liveView = reg?.live?.find((b) => b.bot === bot.bot);
   const candidate = reg?.candidates?.find((c) => c.bot === bot.bot);
@@ -97,6 +104,11 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               {liveView.targets.map((t) => (
                 <tr key={t.wallet}>
                   <td>
+                    {t.mark != null ? (
+                      <>
+                        <MarkBadge mark={t.mark} />{' '}
+                      </>
+                    ) : null}
                     {t.label || '—'} <span className="faint mono">{t.wallet.slice(0, 6)}</span>
                   </td>
                   <td>
@@ -119,10 +131,22 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
           <span>Paper record:</span>
           <TwinRecord r={candidate.twin} />
           <Bar gaps={candidate.gaps} />
-          {candidate.gaps.length > 0 ? (
-            <span className="faint">not a promotion candidate until it clears the bar</span>
-          ) : weak ? (
+          {weak ? (
             <span className="faint">change the default password to propose it for live</span>
+          ) : candidate.gaps.length > 0 ? (
+            <ProposeAnyway
+              bot={liveInto.bot}
+              wallet={candidate.wallet}
+              label={candidate.label}
+              min={candidate.minCopyUsd}
+              slip={candidate.maxSlippageCents}
+              size={liveInto.defaults.sizeUsd}
+              scope={twinScope(candidate.bot)}
+              botScope={botCategories(liveInto)}
+              waiting={pendingLive(commands, liveInto.bot, candidate.wallet)}
+              action={`Propose for ${liveInto.label} below the bar`}
+              belowBar={candidate.gaps}
+            />
           ) : (
             <LiveTargetForm
               bot={liveInto.bot}
@@ -130,6 +154,10 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               label={candidate.label}
               min={candidate.minCopyUsd}
               slip={candidate.maxSlippageCents}
+              size={liveInto.defaults.sizeUsd}
+              scope={twinScope(candidate.bot)}
+              botScope={botCategories(liveInto)}
+              waiting={pendingLive(commands, liveInto.bot, candidate.wallet)}
               action={`Propose for ${liveInto.label}`}
               belowBar={candidate.gaps}
             />

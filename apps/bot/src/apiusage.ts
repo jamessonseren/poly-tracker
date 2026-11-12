@@ -12,7 +12,7 @@
  * meter - payload bytes delivered to the connection - is measured here, the
  * same way polynode counts it. Alchemy does have one: each Alchemy account
  * with an access key (ALCHEMY_ACCESS_KEY, ALCHEMY_ACCESS_KEY_<n> per feed) has
- * its summary - compute units this month - read every 15 minutes.
+ * its summary - compute units this month - read every 2 hours.
  *
  * Telemetry only: a meter that throws is caught, and a metered request behaves
  * exactly as an unmetered one. Never stores a URL - Alchemy keys sit in the
@@ -31,7 +31,16 @@ const KEEP_DAYS = 62;
 /** Days sent to the dashboard with each push. */
 const SEND_DAYS = 31;
 const FLUSH_MS = 60_000;
-const ALCHEMY_POLL_MS = 15 * 60_000;
+/**
+ * Alchemy's admin API allows 500 requests a month per account (429 "Monthly API
+ * request limit reached", resetting on the 1st, UTC). Read every 15 min, each
+ * account spent its 500 by 2026-11-08 and the APIs page lost its figures for
+ * the rest of the month. Every 2 h is 12 a day, at most 372 a month; a restart
+ * waits for the saved next read instead of reading at boot.
+ */
+const ALCHEMY_POLL_MS = 2 * 3600_000;
+/** How often due reads are looked for. */
+const ALCHEMY_TICK_MS = 5 * 60_000;
 const ALCHEMY_USAGE_URL = 'https://admin-api.alchemy.com/v1/usage/summary';
 
 export interface Counters {
@@ -184,6 +193,14 @@ export interface AlchemyAccount {
   dataThrough?: string;
 }
 
+interface AlchemyState {
+  feeds: string[];
+  summary: AlchemyAccount | null;
+  /** No read before this; saved, so a restart does not spend one. */
+  nextReadAt: number;
+  limited: { until: number; error: string } | null;
+}
+
 export interface ApiServiceRow extends Service {
   id: string;
   live: {
@@ -213,6 +230,8 @@ export interface ApiUsageSnapshot {
       accounts: Array<{
         feeds: string[];
         summary: AlchemyAccount | null;
+        /** The usage API's monthly request limit is spent: no read before `until`, `summary` is the last good one. */
+        limited: { until: number; error: string } | null;
         /** Month-to-date CU at the last read of each UTC day: the free plan's API has no daily series. */
         history: Array<{ day: string; cu: number }>;
       }>;
@@ -240,7 +259,7 @@ export class ApiMeter {
   private flushTimer: NodeJS.Timeout | null = null;
   private alchemyTimer: NodeJS.Timeout | null = null;
   /** Access key → the account's feeds and its last summary. The key never leaves this map. */
-  private alchemyAccounts = new Map<string, { feeds: string[]; summary: AlchemyAccount | null }>();
+  private alchemyAccounts = new Map<string, AlchemyState>();
   private alchemyUnlinked: string[] = [];
   /** Account (its feeds, joined) → UTC day → month-to-date CU at that day's last read. */
   private alchemyHistory = new Map<string, Record<string, number>>();
@@ -263,7 +282,7 @@ export class ApiMeter {
         const access = cfg.alchemyAccessKeys?.[key];
         if (!access) this.alchemyUnlinked.push(key);
         else {
-          const account = this.alchemyAccounts.get(access) ?? { feeds: [], summary: null };
+          const account = this.alchemyAccounts.get(access) ?? { feeds: [], summary: null, nextReadAt: 0, limited: null };
           account.feeds.push(key);
           this.alchemyAccounts.set(access, account);
         }
@@ -451,6 +470,7 @@ export class ApiMeter {
         meters?: Record<string, Meter>;
         alchemy?: Record<string, Record<string, number>>;
         alchemyLast?: Record<string, AlchemyAccount>;
+        alchemyNext?: Record<string, { at?: number; limitedUntil?: number; error?: string }>;
       };
       for (const [account, days] of Object.entries(saved.alchemy ?? {})) {
         // A read made before attach is newer than anything saved for its day.
@@ -462,6 +482,10 @@ export class ApiMeter {
       for (const account of this.alchemyAccounts.values()) {
         const last = saved.alchemyLast?.[account.feeds.join('+')];
         if (!account.summary && last?.ok) account.summary = last;
+        const next = saved.alchemyNext?.[account.feeds.join('+')];
+        account.nextReadAt = Math.max(account.nextReadAt, Number(next?.at) || 0);
+        const until = Number(next?.limitedUntil) || 0;
+        if (!account.limited && until > this.now()) account.limited = { until, error: String(next?.error ?? 'HTTP 429') };
       }
       for (const [id, m] of Object.entries(saved.meters ?? {})) {
         const mine = this.meter(id);
@@ -492,10 +516,14 @@ export class ApiMeter {
     try {
       this.prune();
       const alchemyLast: Record<string, AlchemyAccount> = {};
-      for (const a of this.alchemyAccounts.values()) if (a.summary?.ok) alchemyLast[a.feeds.join('+')] = a.summary;
+      const alchemyNext: Record<string, { at: number; limitedUntil?: number; error?: string }> = {};
+      for (const a of this.alchemyAccounts.values()) {
+        if (a.summary?.ok) alchemyLast[a.feeds.join('+')] = a.summary;
+        alchemyNext[a.feeds.join('+')] = { at: a.nextReadAt, ...(a.limited ? { limitedUntil: a.limited.until, error: a.limited.error } : {}) };
+      }
       this.store.setMeta(
         META_KEY,
-        JSON.stringify({ v: 1, meters: Object.fromEntries(this.meters), alchemy: Object.fromEntries(this.alchemyHistory), alchemyLast }),
+        JSON.stringify({ v: 1, meters: Object.fromEntries(this.meters), alchemy: Object.fromEntries(this.alchemyHistory), alchemyLast, alchemyNext }),
       );
     } catch (err) {
       log.warn('could not save API usage', err);
@@ -524,32 +552,47 @@ export class ApiMeter {
 
   // ── Alchemy account ────────────────────────────────────────────────
 
-  /** Read each linked account's compute units now and every 15 minutes. No key = nothing. */
+  /** Read each linked account's compute units when due: every 2 hours, or after its limit resets. No key = nothing. */
   startAlchemy(): void {
     if (this.alchemyAccounts.size === 0 || this.alchemyTimer) return;
-    const poll = () => {
-      for (const key of this.alchemyAccounts.keys()) void this.readAlchemy(key);
-    };
-    poll();
-    this.alchemyTimer = setInterval(poll, ALCHEMY_POLL_MS);
+    this.pollAlchemy();
+    this.alchemyTimer = setInterval(() => this.pollAlchemy(), ALCHEMY_TICK_MS);
     this.alchemyTimer.unref();
+  }
+
+  private pollAlchemy(): void {
+    const now = this.now();
+    for (const [key, a] of this.alchemyAccounts) if (now >= a.nextReadAt) void this.readAlchemy(key);
   }
 
   private async readAlchemy(accessKey: string): Promise<void> {
     const account = this.alchemyAccounts.get(accessKey);
     if (!account) return;
     const feeds = account.feeds.join(', ');
+    // Set before the call, so a slow answer is never read twice.
+    account.nextReadAt = this.now() + ALCHEMY_POLL_MS;
     try {
       const res = await fetch(ALCHEMY_USAGE_URL, {
         headers: { authorization: `Bearer ${accessKey}`, accept: 'application/json' },
         signal: AbortSignal.timeout(15_000),
       });
       if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-        account.summary = { fetchedAt: this.now(), ok: false, error: `HTTP ${res.status}${body?.error?.message ? ` · ${String(body.error.message).slice(0, 120)}` : ''}` };
+        const body = (await res.json().catch(() => null)) as { error?: { message?: string; context?: { resetAt?: string } } } | null;
+        const error = `HTTP ${res.status}${body?.error?.message ? ` · ${String(body.error.message).slice(0, 120)}` : ''}`;
+        if (res.status === 429) {
+          // The month's reads are spent: keep the last figures and wait for the reset
+          // rather than spend nothing every 2 h (on 2026-11-08..11 every read was a 429).
+          const until = limitResetOf(body?.error?.context?.resetAt, res.headers.get('ratelimit-reset'), this.now());
+          if (!account.limited) log.warn(`Alchemy usage API limit reached for ${feeds} - next read ${new Date(until).toISOString()}`);
+          account.limited = { until, error };
+          account.nextReadAt = until;
+          return;
+        }
+        account.summary = { fetchedAt: this.now(), ok: false, error };
         if (res.status === 401 || res.status === 403) log.warn(`Alchemy usage API refused the access key for ${feeds} (${res.status}) - it needs the Usage scope`);
         return;
       }
+      account.limited = null;
       account.summary = parseAlchemySummary(await res.json(), this.now());
       if (account.summary.ok && account.summary.monthToDate) {
         const days = this.alchemyHistory.get(account.feeds.join('+')) ?? {};
@@ -607,6 +650,7 @@ export class ApiMeter {
           accounts: [...this.alchemyAccounts.values()].map((a) => ({
             feeds: [...a.feeds],
             summary: a.summary,
+            limited: a.limited,
             history: Object.entries(this.alchemyHistory.get(a.feeds.join('+')) ?? {})
               .filter(([day]) => day >= utcDay(now - 40 * 86_400_000))
               .sort(([x], [y]) => x.localeCompare(y))
@@ -630,6 +674,18 @@ export class ApiMeter {
     if (id === 'alchemy-admin') return this.alchemyAccounts.size > 0;
     return false;
   }
+}
+
+/**
+ * When a spent usage-API limit lets the next read through: the body's `resetAt`,
+ * else the `ratelimit-reset` header (seconds from now), else a day. Never past
+ * the next month, so a bad date cannot stop the reads for good.
+ */
+export function limitResetOf(resetAt: string | undefined, header: string | null, now: number): number {
+  const fromBody = resetAt ? Date.parse(resetAt) : NaN;
+  const fromHeader = header && Number.isFinite(Number(header)) ? now + Number(header) * 1000 : NaN;
+  const at = Number.isFinite(fromBody) ? fromBody : Number.isFinite(fromHeader) ? fromHeader : now + 86_400_000;
+  return Math.min(Math.max(at, now + ALCHEMY_TICK_MS), now + 32 * 86_400_000);
 }
 
 /** Alchemy bills by UTC calendar month, so its history is kept in UTC days. */

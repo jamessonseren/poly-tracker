@@ -521,6 +521,8 @@ section {
 
 .card-pnl .card-head {
   border-radius: var(--radius) var(--radius) 0 0;
+  flex-wrap: wrap;
+  row-gap: 8px;
 }
 
 .card-head {
@@ -601,10 +603,26 @@ th.r {
 }
 
 /* Portfolio table: "Copy settings" | "Results" header groups. */
+/* Many columns (copy settings + today stats): keep cells tight so the table fits. */
+table.portfolio {
+  font-size: 12.5px;
+}
+table.portfolio th,
+table.portfolio td {
+  padding: 7px 6px;
+}
+table.portfolio th:first-child,
+table.portfolio td:first-child {
+  padding-left: 12px;
+}
+table.portfolio th:last-child,
+table.portfolio td:last-child {
+  padding-right: 12px;
+}
 table.portfolio tr.group th {
   text-align: center;
-  padding-top: 8px;
-  padding-bottom: 6px;
+  padding-top: 6px;
+  padding-bottom: 4px;
   border-bottom: 0;
 }
 
@@ -614,6 +632,14 @@ table.portfolio tr.group th + th {
 
 table.portfolio .sep {
   border-left: 1px solid var(--rule);
+}
+
+/* Count column — keep it narrower than the money/ROI today cols. */
+table.portfolio .today-n {
+  width: 1%;
+  white-space: nowrap;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 
 table.portfolio tr.former td {
@@ -894,10 +920,22 @@ td a:hover {
 .pnl-chart {
   display: block;
   width: 100%;
-  height: 188px;
+  height: 460px;
   cursor: crosshair;
   touch-action: none;
   overflow: hidden;
+}
+
+.pnl-chart-value-label {
+  font-size: 11px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
 }
 
 .pnl-chart-axis-label {
@@ -1420,13 +1458,137 @@ h1 .slot-badge {
 }
 
 /* ── target info (bot page): the copied wallet, live from Polymarket ──── */
-/* Wallet and figures on the left half, the calendar on the right half. */
+/*
+ * The wallet and its figures on the left half; on the right, the calendar and
+ * the P&L chart a quarter each, the recent trades under both:
+ *   | figures              | recent trades |
+ *   | calendar | chart     | recent trades |
+ * Narrower windows stack the figures above the rest, then everything.
+ */
 .target-body {
   padding: 16px 17px 18px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 18px 24px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
+  grid-template-rows: auto 1fr;
+  grid-template-areas:
+    'main main trades'
+    'cal chart trades';
+  gap: 18px 20px;
+  /* Stretch so recent trades fills the full right column height. */
+  align-items: stretch;
+}
+
+.target-main {
+  grid-area: main;
+}
+
+.target-side {
+  grid-area: cal;
+}
+
+.target-graph {
+  grid-area: chart;
+  min-width: 0;
+}
+
+.target-trades {
+  grid-area: trades;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.target-trades .tt-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+@media (max-width: 1200px) {
+  .target-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      'main main'
+      'trades trades'
+      'cal chart';
+  }
+}
+
+@media (max-width: 700px) {
+  .target-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'main' 'cal' 'chart' 'trades';
+  }
+}
+
+/* The target's cumulative P&L (target-chart.tsx), beside the calendar. */
+.target-chart {
+  display: flex;
+  flex-direction: column;
+}
+
+.tc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.tc-head .spacer {
+  flex: 1;
+}
+
+.tc-ranges .mode-filter-btn {
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+.tc-total {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.tc-total.up {
+  color: var(--up);
+}
+
+.tc-total.down {
+  color: var(--down);
+}
+
+.tc-svg {
+  display: block;
+  width: 100%;
+  height: 224px;
+  border-radius: 6px;
+  background: var(--raised);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.tc-zero {
+  stroke: var(--rule);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.tc-cross {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+
+.tc-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .target-main {
@@ -1440,11 +1602,6 @@ h1 .slot-badge {
   min-width: 0;
 }
 
-@media (max-width: 900px) {
-  .target-body {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 
 .target-id {
   display: flex;
@@ -1550,12 +1707,18 @@ h1 .slot-badge {
 
 .target-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-  gap: 16px 24px;
-  padding: 16px 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 16px;
+  padding: 14px 16px;
   border: 1px solid var(--rule);
   border-radius: var(--radius-sm);
   background: var(--raised);
+}
+
+@media (max-width: 900px) {
+  .target-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .target-stat .k,
@@ -1566,7 +1729,7 @@ h1 .slot-badge {
 }
 
 .target-stat .v {
-  font-size: 24px;
+  font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-family: ui-monospace, Menlo, Consolas, monospace;
@@ -1602,11 +1765,10 @@ h1 .slot-badge {
 
 .target-cal-head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
-  font-size: 13px;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
@@ -1617,96 +1779,262 @@ h1 .slot-badge {
 .cal-month {
   color: var(--ink);
   font-weight: 600;
-}
-
-.cal-tz {
-  color: var(--faint);
-  font-size: 12px;
+  min-width: 70px;
+  text-align: center;
 }
 
 .cal-nav,
 .cal-today {
+  font: inherit;
   color: var(--muted);
-  text-decoration: none;
-  padding: 2px 7px;
+  background: transparent;
+  border: 0;
+  padding: 1px 7px;
   border-radius: 5px;
+  cursor: pointer;
 }
 
-.cal-nav:hover,
+.cal-nav {
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.cal-nav:hover:not(:disabled),
 .cal-today:hover {
   color: var(--ink);
   background: var(--raised-hover);
 }
 
-.cal-nav.disabled {
+.cal-nav:disabled {
   opacity: 0.3;
+  cursor: default;
 }
 
 .cal-total {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 12.5px;
+  font-weight: 650;
+}
+
+.cal-total.up {
+  color: var(--up);
+}
+
+.cal-total.down {
+  color: var(--down);
 }
 
 .target-cal-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
+  gap: 3px;
 }
 
 .cal-wd {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--faint);
   text-align: center;
-  padding-bottom: 2px;
 }
 
 .cal-cell {
   position: relative;
-  min-height: 44px;
-  border-radius: 6px;
-  border: 1px solid var(--rule-soft);
+  height: 34px;
+  border-radius: 4px;
   background: var(--raised);
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
+  padding-bottom: 3px;
 }
 
 .cal-cell.blank {
   background: transparent;
-  border-color: transparent;
 }
 
 .cal-cell.empty {
   background: rgba(255, 255, 255, 0.025);
 }
 
+/*
+ * One solid colour per sign (2026-11-06: the old tint scaled by the day's
+ * size left small days near-invisible). The figure gives the size.
+ */
+.cal-cell.gain {
+  background: #047857;
+}
+
+.cal-cell.loss {
+  background: #b91c1c;
+}
+
+.cal-cell.flat {
+  background: #3f3f46;
+}
+
 .cal-day {
   position: absolute;
-  top: 3px;
-  left: 6px;
-  font-size: 10px;
+  top: 2px;
+  left: 4px;
+  font-size: 9px;
+  line-height: 1;
   color: var(--faint);
+}
+
+.cal-cell.gain .cal-day,
+.cal-cell.loss .cal-day,
+.cal-cell.flat .cal-day {
+  color: rgba(255, 255, 255, 0.7);
 }
 
 .cal-v {
   font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-size: 10px;
   font-weight: 650;
-  color: var(--ink);
-  padding-top: 8px;
-}
-
-/* Gains green, losses red - the figure carries the sign, not just the tint. */
-.cal-v.up {
-  color: #6ee7b7;
-}
-
-.cal-v.down {
-  color: #fca5a5;
+  line-height: 1;
+  color: #fff;
+  white-space: nowrap;
 }
 
 .cal-cell.is-today {
-  box-shadow: inset 0 0 0 1px var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.cal-foot {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+/* The target's latest trades and what the bot did with each (target-info.tsx). */
+.tt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.tt-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.tt-head .spacer {
+  flex: 1;
+}
+
+.tt-gates,
+.tt-counts {
+  font-size: 12px;
+  color: var(--faint);
+}
+
+.tt-count.copy {
+  color: var(--up);
+}
+
+.tt-count.wait {
+  color: var(--warn);
+}
+
+.tt-count.fail {
+  color: var(--down);
+}
+
+.tt-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+/* Half the card wide: the market name gives way first, then the bot's reason. */
+.tt-table th:nth-child(1) {
+  width: 80px;
+}
+
+.tt-table th:nth-child(3) {
+  width: 128px;
+}
+
+.tt-table th:nth-child(4) {
+  width: 38%;
+}
+
+.tt-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tt-time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-outcome {
+  font-weight: 600;
+}
+
+.tt-title {
+  color: var(--muted);
+}
+
+a.tt-title:hover {
+  color: var(--ink);
+}
+
+.tt-theirs {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.tt-side {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.tt-side.buy {
+  color: var(--up);
+}
+
+.tt-side.sell {
+  color: var(--down);
+}
+
+.tt-pill {
+  display: inline-block;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 999px;
+  margin-right: 8px;
+  border: 1px solid var(--rule);
+  color: var(--muted);
+  background: var(--raised);
+}
+
+.tt-pill.copy {
+  color: var(--up);
+  background: var(--up-soft);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+.tt-pill.wait {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.tt-pill.fail {
+  color: var(--down);
+  background: var(--down-soft);
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.tt-why {
+  font-size: 12px;
+  color: var(--faint);
 }
 
 @media (max-width: 640px) {
@@ -1714,13 +2042,95 @@ h1 .slot-badge {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .cal-cell {
-    min-height: 38px;
+  /* Phones: the table scrolls sideways in .scroll rather than squeezing. */
+  .tt-table {
+    min-width: 620px;
   }
+}
 
-  .cal-v {
-    font-size: 9.5px;
-  }
+/* ── P&L history series checkboxes (multi-target live bots) ──────────── */
+.pnl-series-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 10px 18px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.pnl-series-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  user-select: none;
+  max-width: 220px;
+}
+
+.pnl-series-check input {
+  accent-color: var(--accent);
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pnl-series-check-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pnl-chart-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.pnl-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 0 2px 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pnl-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pnl-chart-nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pnl-chart-num {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.pnl-chart-tooltip-series + .pnl-chart-tooltip-series {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.pnl-chart-tooltip-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
 }
 
 /* ── bot vs target comparison (P&L section, "Target %") ──────────────── */
@@ -1851,6 +2261,15 @@ td.source {
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
+}
+
+/* Activity (and open positions): one source per line, not a comma list. */
+td.source.source-stack {
+  white-space: normal;
+  line-height: 1.35;
+}
+td.source.source-stack > div + div {
+  margin-top: 2px;
 }
 
 td.faint,
@@ -2280,6 +2699,209 @@ table.activity td.n {
 .gate input {
   width: 64px;
 }
+
+/*
+ * A live target's gates form (live-target-form.tsx): labelled fields in one
+ * row, the buttons under them. The fields share one box style - the scope
+ * select included, drawn with its own caret instead of the browser's control,
+ * which stood out against the inputs in another colour and height.
+ */
+.gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.gate-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gate-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.gate-name {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.gate-box {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--ground);
+  transition: border-color 0.15s ease;
+}
+.gate-box:focus-within {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.gate-unit {
+  padding: 0 0 0 8px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.gate-box input + .gate-unit {
+  padding: 0 8px 0 0;
+}
+.gate-box input {
+  font: inherit;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  height: 100%;
+}
+.gate-box input {
+  width: 52px;
+  padding: 0 6px;
+}
+.gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.gate-actions .btn {
+  padding: 6px 11px;
+}
+.btn-primary {
+  border-color: rgba(52, 211, 153, 0.3);
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.btn-primary:disabled {
+  border-color: var(--rule);
+  background: var(--raised);
+  color: var(--muted);
+}
+/* The Live table: rows are as tall as the gates form, so every cell starts at the top. */
+.live-targets td {
+  vertical-align: top;
+}
+.live-targets td.live-change {
+  min-width: 280px;
+}
+/* Overview live-targets: stack so the table fits without X-scroll. */
+.target-stack,
+.twin-stack,
+.bar-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  line-height: 1.35;
+  max-width: 220px;
+}
+.bar-stack .pill {
+  white-space: normal;
+  text-align: left;
+  max-width: 100%;
+}
+/* Live portfolio mark (001…) — highlighted so it scans as the row key. */
+.mark-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--accent-dim);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: var(--accent);
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+.fav-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fav-step {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--rule);
+  background: var(--raised);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.fav-step:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.fav-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.fav-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  color: var(--faint);
+  font-size: 24px;
+  letter-spacing: -0.06em;
+  line-height: 1;
+}
+.fav-star.on {
+  color: var(--warn);
+}
+.fav-star.half {
+  background: linear-gradient(90deg, var(--warn) 50%, var(--faint) 50%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.fav-stars.fav-big {
+  gap: 2px;
+  color: var(--warn);
+}
+.fav-big-glyph {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1;
+  filter: drop-shadow(0 0 5px rgba(251, 191, 36, 0.5));
+}
+.gate-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 230px;
+}
+.gate-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--rule-soft);
+  background: var(--raised);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.gate-chip > span {
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.gate-chip.faint {
+  color: var(--faint);
+}
+.gate-chips .cat-badge {
+  margin: 0;
+  align-self: center;
+}
 .pw-form input {
   width: 190px;
 }
@@ -2385,6 +3007,15 @@ ul.needs .pill {
 details.card-note > summary {
   cursor: pointer;
   padding: 4px 0;
+}
+/* Propose for a twin short of the bar: folded, opened on purpose. */
+.propose-anyway > summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.propose-anyway[open] > summary {
+  color: var(--warn);
+  margin-bottom: 6px;
 }
 
 /* 7d / 30d sparklines (Pipeline → Paper bots): line, then its total. */
@@ -2733,6 +3364,17 @@ tr.line-top.line-profit > td {
   justify-content: space-between;
   font-size: 12px;
   color: var(--muted);
+}
+
+/* The weekly review's bar, under the Review card's head (pipeline/review-progress.tsx). */
+.review-progress {
+  /* The card itself has no padding: inset like .card-head above it. */
+  padding: 12px 18px 14px;
+}
+
+.review-progress .api-meter-label {
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .api-kv {
@@ -3306,5 +3948,135 @@ tr.line-top.line-profit > td {
 
   .api-period-left {
     margin-left: 0;
+  }
+}
+/* Live target scope: one toggle per category, any combination of the three. */
+.gate-cats {
+  padding: 2px;
+  gap: 2px;
+}
+.gate-cat {
+  font: inherit;
+  font-size: 12px;
+  height: 100%;
+  padding: 0 9px;
+  border: 0;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.gate-cat[aria-pressed='true'] {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+.gate-cat:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/*
+ * Bot page: expected profit on the left half, the configuration on the right
+ * (2026-11-06; the configuration used to take the whole width).
+ */
+.bot-split {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 20px;
+  align-items: start;
+  margin-bottom: 30px;
+}
+
+.bot-split > section {
+  margin-bottom: 0;
+}
+
+@media (max-width: 1000px) {
+  .bot-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.exp-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 15px 17px 4px;
+}
+
+.exp-tile {
+  padding: 11px 13px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  min-width: 0;
+}
+
+.exp-tile .k {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+.exp-tile .v {
+  font-size: 20px;
+  font-weight: 700;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.exp-tile .s {
+  font-size: 11.5px;
+  color: var(--faint);
+  margin-top: 3px;
+  line-height: 1.5;
+}
+
+.expected .scroll {
+  padding: 8px 17px 0;
+}
+
+.exp-table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.exp-table td,
+.exp-table th {
+  white-space: nowrap;
+}
+
+/* Letter (+ faint paper/suggested) and a count — keep them tight so Target / ROI get the room. */
+.exp-table .exp-grade {
+  width: 3.25rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.exp-table .exp-entries {
+  width: 3.5rem;
+}
+
+.exp-table th.exp-grade,
+.exp-table th.exp-entries {
+  white-space: normal;
+  line-height: 1.2;
+}
+
+.exp-flag {
+  font-size: 11px;
+  color: var(--warn);
+}
+
+.expected .card-note {
+  padding: 8px 17px 14px;
+  margin: 0;
+  font-size: 11.5px;
+}
+
+@media (max-width: 640px) {
+  .exp-tiles {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

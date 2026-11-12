@@ -32,6 +32,18 @@ export const EXCHANGE_ADDRESS = '0xe111180000d2663c0091e4f400237545b87b996b' as 
 export const NEG_RISK_ADAPTER = '0xe2222d279d744050d28e00520010520000310f59' as const;
 
 /**
+ * The combo (parlay) exchange: the same `OrderFilled` event, deliberately NOT
+ * watched. Its fills are multi-leg positions ("X AND Y") minted on their own
+ * ERC-1155 (0x006f54f7…), filled through an RFQ relayer: no CLOB book, no
+ * Gamma market, no event slug (checked 2026-11-11 on 364f, whose 22 of 153
+ * fills since 11-06 went through here). The copier can only buy on the CLOB,
+ * so a signal from here could never be copied, and the screens already drop
+ * these fills - an empty slug classifies as `other` under every named scope.
+ * About 1-3% of all fills, steady since at least 11-01.
+ */
+export const COMBO_EXCHANGE = '0xe3333700ca9d93003f00f0f71f8515005f6c00aa' as const;
+
+/**
  * Every address a fill can reach us from.
  *
  * Missed fills are not recoverable: alerts have the REST poller behind them,
@@ -218,6 +230,45 @@ const BLIND_AFTER_MS = 5 * 60_000;
 const RESUBSCRIBE_DELAY_MS = 5_000;
 /** How long the old subscription stays open after a wallet change (setWallets). */
 const OVERLAP_MS = 10_000;
+/**
+ * The longest gap replayed after a resubscribe: ~15 min of Polygon blocks (~2.1 s
+ * each), the MIN_COPY_WINDOW the copier sums a wallet's commitment over. An older
+ * fill would be bought now at whatever the book says, which no grade measured.
+ */
+const MAX_REPLAY_BLOCKS = 430;
+/** Blocks re-read behind the cursor: the subscription trails the head a little, and duplicates are dropped by claimFill. */
+const REPLAY_OVERLAP_BLOCKS = 5;
+/** eth_getLogs ranges are split down to this on a range error (Alchemy's free tier caps a call at 10 blocks). */
+const MIN_REPLAY_CHUNK = 10;
+const REPLAY_CHUNK = 200;
+
+/**
+ * The block ranges to replay after a gap: from just behind `cursor` (the last
+ * block the feed is known to have covered) to `head`, capped at `maxBlocks`,
+ * in chunks. `skipped` = blocks of the gap too old to replay.
+ *
+ * Exported for the selftest. On 2026-11-05 the feed spent 36 min resubscribing
+ * (1,706 attempts) and each new subscription only listened from its own start,
+ * so every fill in the gap was lost - the copier's only source is this feed.
+ */
+export function replayRanges(
+  cursor: bigint,
+  head: bigint,
+  maxBlocks = MAX_REPLAY_BLOCKS,
+  chunk = REPLAY_CHUNK,
+  overlap = REPLAY_OVERLAP_BLOCKS,
+): { ranges: Array<[bigint, bigint]>; skipped: bigint } {
+  if (cursor <= 0n || head <= cursor) return { ranges: [], skipped: 0n };
+  const wanted = cursor - BigInt(overlap) + 1n;
+  const oldest = head - BigInt(maxBlocks) + 1n;
+  const from = wanted > oldest ? wanted : oldest;
+  const ranges: Array<[bigint, bigint]> = [];
+  for (let a = from; a <= head; a += BigInt(chunk)) {
+    const b = a + BigInt(chunk) - 1n;
+    ranges.push([a, b < head ? b : head]);
+  }
+  return { ranges, skipped: from > wanted ? from - wanted : 0n };
+}
 
 export class OnChainWatcher {
   private unwatch: (() => void) | null = null;
@@ -228,6 +279,13 @@ export class OnChainWatcher {
   private lastBlockAt = 0;
   private consecutiveErrors = 0;
   private resubscribes = 0;
+  /** The last block the feed is known to have covered: advanced by delivered logs and by healthy probes only. */
+  private cursorBlock = 0n;
+  /** An error was seen since the last replay: the cursor is pinned at the gap's start until a replay covers it. */
+  private gapPending = false;
+  /** Bumped per error, so a replay that overlapped a new error does not close the newer gap. */
+  private gapSeq = 0;
+  private replaying = false;
 
   constructor(
     private readonly rpcUrl: string,
@@ -398,19 +456,9 @@ export class OnChainWatcher {
           this.lastEventAt = Date.now();
           apiMeter.event(this.meterId, logs.length, 0, 'logs delivered');
           this.consecutiveErrors = 0;
-          for (const entry of logs) {
-            const args = entry.args as RawFilled;
-            if (!args.maker) continue;
-            const signal = toSignal(
-              args,
-              args.maker,
-              entry.transactionHash ?? '',
-              entry.blockNumber ?? 0n,
-              entry.logIndex ?? 0,
-              blockTimeOf(entry as { blockTimestamp?: unknown }),
-            );
-            if (signal) this.onSignal(signal);
-          }
+          this.deliver(logs);
+          // Errors that cleared without a resubscribe may still have lost logs.
+          if (this.gapPending && !this.resubscribeTimer) void this.replayGap();
         },
         onError: (err) => this.onWatchError('maker', err),
       }),
@@ -432,6 +480,84 @@ export class OnChainWatcher {
     );
   }
 
+  /** Decoded OrderFilled logs to signals - from the subscription and from a replay alike. */
+  private deliver(
+    logs: ReadonlyArray<{ args: unknown; transactionHash: string | null; blockNumber: bigint | null; logIndex: number | null }>,
+  ): void {
+    for (const entry of logs) {
+      // Not across a gap: a log from the new subscription is past the fills the gap lost.
+      if (!this.gapPending && entry.blockNumber !== null && entry.blockNumber > this.cursorBlock) this.cursorBlock = entry.blockNumber;
+      const args = entry.args as RawFilled;
+      if (!args.maker) continue;
+      const signal = toSignal(
+        args,
+        args.maker,
+        entry.transactionHash ?? '',
+        entry.blockNumber ?? 0n,
+        entry.logIndex ?? 0,
+        blockTimeOf(entry as { blockTimestamp?: unknown }),
+      );
+      if (signal) this.onSignal(signal);
+    }
+  }
+
+  /**
+   * Read back what the feed missed while it was down: the logs from just behind
+   * the cursor to the head, with the subscription's own filter. Duplicates of
+   * fills already delivered are dropped by the runner's claimFill. One replay
+   * at a time; a failed one leaves the cursor where it was, so the next
+   * resubscribe tries the same gap again.
+   */
+  private async replayGap(): Promise<void> {
+    if (this.replaying || !this.started) return;
+    if (this.cursorBlock === 0n) {
+      // Nothing was ever covered (it failed before its first probe): no gap to measure.
+      this.gapPending = false;
+      return;
+    }
+    this.replaying = true;
+    const seq = this.gapSeq;
+    try {
+      const { client } = this.client();
+      const head = await this.metered('eth_blockNumber', () => client.getBlockNumber());
+      const { ranges, skipped } = replayRanges(this.cursorBlock, head);
+      if (ranges.length === 0) {
+        if (seq === this.gapSeq) this.gapPending = false;
+        return;
+      }
+      if (skipped > 0n) log.warn(`chain feed gap: ${skipped} block(s) older than ~15 min not replayed - fills in them are lost`);
+      const targets = this.wallets.map((w) => w.toLowerCase() as `0x${string}`);
+      const read = async (from: bigint, to: bigint): Promise<void> => {
+        try {
+          const logs = await this.metered('eth_getLogs', () =>
+            client.getLogs({ address: [...EXCHANGE_ADDRESSES], event: ORDER_FILLED, args: { maker: targets } as never, fromBlock: from, toBlock: to }),
+          );
+          this.deliver(logs);
+        } catch (err) {
+          // A range the RPC refuses is halved; an RPC that is still down fails the replay.
+          if (to - from + 1n <= BigInt(MIN_REPLAY_CHUNK)) throw err;
+          const mid = from + (to - from) / 2n;
+          await read(from, mid);
+          await read(mid + 1n, to);
+        }
+      };
+      for (const [from, to] of ranges) await read(from, to);
+      const first = ranges[0]![0];
+      log.info(`chain feed gap replayed: blocks ${first}-${head} (${head - first + 1n})`);
+      // An error during the replay opened a newer gap: keep the cursor, so the next replay re-reads both.
+      if (seq === this.gapSeq) {
+        if (head > this.cursorBlock) this.cursorBlock = head;
+        this.gapPending = false;
+      }
+    } catch (err) {
+      // One line, not the error object: during an outage this repeats every resubscribe.
+      const msg = err instanceof Error ? ((err as { shortMessage?: string }).shortMessage ?? err.message) : String(err);
+      log.warn(`chain feed gap replay failed (${msg}) - retried on the next resubscribe`);
+    } finally {
+      this.replaying = false;
+    }
+  }
+
   /**
    * A public RPC load-balances across nodes and filters are node-local, so
    * `eth_getFilterChanges` routinely comes back "filter not found" - observed
@@ -440,6 +566,8 @@ export class OnChainWatcher {
    */
   private onWatchError(role: string, err: unknown): void {
     this.consecutiveErrors++;
+    this.gapPending = true;
+    this.gapSeq++;
     apiMeter.call(this.meterId, 'subscription error', { ok: false, err });
     log.error(`watch(${role}) error ${this.consecutiveErrors}/${ERRORS_BEFORE_RESUBSCRIBE}`, err);
     if (this.consecutiveErrors < ERRORS_BEFORE_RESUBSCRIBE || this.resubscribeTimer) return;
@@ -453,6 +581,7 @@ export class OnChainWatcher {
       this.unwatch?.();
       this.unwatch = null;
       this.subscribe();
+      void this.replayGap();
     }, RESUBSCRIBE_DELAY_MS);
     this.resubscribeTimer.unref();
   }
@@ -461,8 +590,13 @@ export class OnChainWatcher {
     if (!this.started) return;
     const ws = this.rpcUrl.startsWith('ws');
     try {
-      await this.metered('eth_blockNumber', () => this.client().client.getBlockNumber());
+      const head = await this.metered('eth_blockNumber', () => this.client().client.getBlockNumber());
       this.lastBlockAt = Date.now();
+      // A quiet feed delivers no logs, so a healthy probe is what moves the
+      // cursor - never while errors are pending, when the feed may be deaf.
+      if (!this.gapPending && !this.replaying && head > this.cursorBlock) {
+        this.cursorBlock = head;
+      }
       if (ws) apiMeter.setConnected(this.meterId, true);
     } catch (err) {
       if (ws) apiMeter.setConnected(this.meterId, false);

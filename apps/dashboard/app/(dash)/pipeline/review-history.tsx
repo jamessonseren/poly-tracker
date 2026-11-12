@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { CATEGORY_SHORT } from "@/lib/category";
 import type { CommandRow } from "@/lib/commands";
 import { formatStamp, shortAddress, signed } from "@/lib/format";
 import {
+  categoryOfRun,
   type ReviewCell,
   type ReviewListItem,
   type ReviewRun,
@@ -29,6 +31,15 @@ const runTime = (
   const at = Date.parse(r.startedAt ?? "") || Date.parse(r.generatedAt);
   return Number.isFinite(at) ? formatStamp(at) : r.date;
 };
+/** ES / SP, as the bots' category badges. */
+function CategoryBadge({ run }: { run: { id: string; category?: unknown } }) {
+  const cat = categoryOfRun(run);
+  return (
+    <span className={`cat-badge cat-${cat}`} title={`${cat} run`}>
+      {CATEGORY_SHORT[cat]}
+    </span>
+  );
+}
 const weekLabel = (monday: string): string =>
   `Week of ${new Date(`${monday}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })}`;
 const ACTION_PILL: Record<string, string> = {
@@ -105,7 +116,7 @@ export function ReviewHistory({
                 >
                   {r.kind === "scheduled" ? "Scheduled" : "Manual"}
                 </span>{" "}
-                {runTime(r)}
+                <CategoryBadge run={r} /> {runTime(r)}
                 {Object.entries(r.actions)
                   .filter(([a]) => ACTIONABLE.has(a))
                   .map(([a, n]) => (
@@ -144,8 +155,11 @@ function ReviewDetail({
   return (
     <>
       <p className="card-note">
-        <b>{run.kind === "scheduled" ? "Scheduled run" : "Manual run"}</b> ·{" "}
-        {runTime(run)}
+        <b>
+          {run.kind === "scheduled" ? "Scheduled" : "Manual"}{" "}
+          {categoryOfRun(run)} run
+        </b>{" "}
+        · {runTime(run)}
         {run.actor ? ` · started by ${run.actor}` : ""} · {paper.length} paper
         bots, {live.length} live targets and {candidates.length} candidates
         graded{run.days ? ` over ${run.days} days` : ""} ·{" "}

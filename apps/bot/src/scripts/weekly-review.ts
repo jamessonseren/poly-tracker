@@ -24,17 +24,40 @@
  *   npx tsx src/scripts/weekly-review.ts --skip-discovery     (existing bots only)
  *   npx tsx src/scripts/weekly-review.ts --reuse              (re-read today's grades)
  *   npx tsx src/scripts/weekly-review.ts --telegram           (also post the summary)
+ *   npx tsx src/scripts/weekly-review.ts --category=sports    (the sports run; esports by default)
+ *
+ * One category per run (since 2026-11-04): an esports run grades the esports
+ * paper bots, live targets scoped to esports (not sports-only), and the
+ * ESPORTS leaderboard's candidates; a sports run the sports paper bots
+ * (71-99, S-4000+), live targets scoped to sports only, and the SPORTS
+ * leaderboard's, adding its A's as S- bots. A sports report is <name>_sports.
+ * The Monday schedule starts the esports run, which then starts the sports
+ * one (the sports bots were graded inside the esports run until then; live
+ * sports targets moved to the sports run on 2026-11-10).
  *
  * Runs from apps/bot. Safe while the bot runs: it opens no polynode socket.
  */
-import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { autoBotConfig, autoRange, type CopyBotConfig, gatesFor, isLiveSlot, loadConfig, slotRange, SLOT_RANGES } from '../config.js';
+import {
+  autoBotConfig,
+  autoRange,
+  copyCategories,
+  type CopyBotConfig,
+  gatesFor,
+  isLiveSlot,
+  loadConfig,
+  type MarketCategory,
+  type MarketScope,
+  slotRange,
+  SLOT_RANGES,
+} from '../config.js';
 import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionGaps, type PaperRecord } from '../copy/promotion.js';
 import { escapeHtml, walletLabel } from '../format.js';
+import { readProgress } from '../progress.js';
 import * as R from '../review.js';
-import { clearReviewLock, reviewLock, setReviewLock } from '../registry.js';
+import { applyLiveOverlay, clearReviewLock, reviewLock, setReviewLock, setReviewProgress } from '../registry.js';
 import { Store } from '../store.js';
 import { TelegramNotifier } from '../telegram.js';
 
@@ -73,22 +96,87 @@ const STARTED = new Date();
  * used to replace that morning's scheduled report).
  */
 const RUN_KIND: 'scheduled' | 'manual' = SKIP_IF_DONE ? 'scheduled' : 'manual';
-const RUN_ID = RUN_KIND === 'scheduled' ? DATE : `${DATE}_${STARTED.toTimeString().slice(0, 5).replace(':', '')}`;
+const CATEGORY_ARG = flag('category') ?? 'esports';
+if (CATEGORY_ARG !== 'esports' && CATEGORY_ARG !== 'sports') {
+  console.error(`--category must be esports or sports, got "${CATEGORY_ARG}"`);
+  process.exit(1);
+}
+/** What this run grades - one category per run. */
+const CATEGORY: R.ReviewCategory = CATEGORY_ARG;
+/** Esports keeps the names reports had before sports runs existed. */
+const SUFFIX = CATEGORY === 'sports' ? '_sports' : '';
+const RUN_ID = `${RUN_KIND === 'scheduled' ? DATE : `${DATE}_${STARTED.toTimeString().slice(0, 5).replace(':', '')}`}${SUFFIX}`;
 const RUN_ACTOR = flag('actor') ?? (RUN_KIND === 'scheduled' ? 'schedule' : 'console');
 const REPORTS = join(REPO, 'docs', 'reviews');
-const RAW = join(ROOT, '.analyze-cache', 'reviews', DATE);
+/** Per category: a same-day sports run (or its retry, --reuse) must never read the esports run's grades. */
+const RAW = join(ROOT, '.analyze-cache', 'reviews', `${DATE}${SUFFIX}`);
 const TSX = join(REPO, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+/** How often a running step's progress is read and put on the lock (the bot pushes it every minute or two). */
+const PROGRESS_EVERY_MS = 5_000;
 
-/** Run one of the existing scripts under tsx, its output to a log next to the raw results. */
-function run(script: string, args: string[], name: string): void {
+// ── progress, for the dashboard's bar ─────────────────────────────────────
+
+/** The run's steps as far as they are known; the candidates' count is estimated until discovery. */
+let plan: R.ReviewStep[] = [];
+let planIndex = 0;
+let lockStore: Store | null = null;
+
+function showProgress(done: number, total: number): void {
+  if (!lockStore) return;
+  try {
+    setReviewProgress(lockStore, R.reviewProgress(plan, planIndex, done, total, Date.now() - STARTED.getTime(), Date.now()));
+  } catch (err) {
+    console.error('could not record the progress', err);
+  }
+}
+
+/**
+ * Run one of the existing scripts under tsx, its output to a log next to the
+ * raw results. Asynchronous so the step's own progress (REVIEW_PROGRESS_FILE,
+ * src/progress.ts) can be read while it works.
+ */
+async function run(script: string, args: string[], name: string): Promise<void> {
   const log = join(RAW, `${name}.log`);
+  const progressFile = join(RAW, `${name}.progress.json`);
+  rmSync(progressFile, { force: true });
   const fd = openSync(log, 'a');
   const started = Date.now();
   process.stdout.write(`  ${name}…`);
-  const r = spawnSync(process.execPath, [TSX, join('src', 'scripts', script), ...args], { cwd: ROOT, stdio: ['ignore', fd, fd] });
-  closeSync(fd);
+  showProgress(0, 1);
+  const child = spawn(process.execPath, [TSX, join('src', 'scripts', script), ...args], {
+    cwd: ROOT,
+    stdio: ['ignore', fd, fd],
+    env: { ...process.env, REVIEW_PROGRESS_FILE: progressFile },
+  });
+  const timer = setInterval(() => {
+    const p = readProgress(progressFile);
+    if (p) showProgress(p.done, p.total);
+  }, PROGRESS_EVERY_MS);
+  const exit = await new Promise<number | string>((resolve) => {
+    child.on('error', (err) => resolve(err.message));
+    child.on('exit', (code, signal) => resolve(code ?? signal ?? 'unknown'));
+  }).finally(() => {
+    clearInterval(timer);
+    closeSync(fd);
+  });
   process.stdout.write(` ${Math.round((Date.now() - started) / 1000)}s\n`);
-  if (r.status !== 0) throw new Error(`${script} exited ${r.status ?? r.signal} - see ${log}`);
+  if (exit !== 0) throw new Error(`${script} exited ${exit} - see ${log}`);
+  showProgress(1, 1);
+}
+
+/** How many candidates the last run of this category graded - the estimate until discovery says. */
+function lastCandidateCount(): number {
+  try {
+    const last = readdirSync(REPORTS)
+      .filter((f) => f.endsWith('.json') && f.endsWith(`${SUFFIX}.json`) && (SUFFIX || !f.includes('_sports')))
+      .sort()
+      .at(-1);
+    if (!last) return 200;
+    const snap = JSON.parse(readFileSync(join(REPORTS, last), 'utf8')) as { subjects?: { kind: string }[] };
+    return (snap.subjects ?? []).filter((s) => s.kind === 'candidate').length || 200;
+  } catch {
+    return 200;
+  }
 }
 
 // ── grading profiles ───────────────────────────────────────────────────────
@@ -98,20 +186,33 @@ function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: 
   return [
     '--copy-slip', '--max-slip=99', `--days=${DAYS}`, `--defer=${deferMs}`, `--max-price=${maxPrice}`,
     ...(maxDaysToEnd > 0 ? [`--max-days-to-end=${maxDaysToEnd}`] : []),
-    ...(scope === 'sports' ? ['--scope=sports', '--fee=market'] : scope === 'esports' ? ['--scope=esports'] : []),
+    `--scope=${scope.join('+')}`,
+    // Sports: each market's own fee, and no credit for an in-play longshot no
+    // one traded after (CLAUDE.md's stale-snipe trap).
+    ...(scope.includes('sports') ? ['--fee=market', '--drop-stale-snipes'] : []),
   ];
 }
-type Scope = 'esports' | 'sports' | undefined;
+/**
+ * The categories a grade counts - always named ones. Until 2026-11-04 a bot or
+ * target scoped wider than one category (slot 100's MARKET_SCOPE=both, every
+ * unscoped live target) was graded on every trade, politics and crypto included.
+ */
+type Scope = MarketCategory[];
 /**
  * The markets a bot copies, so its grade counts only those. An automatic E-bot
  * copies esports only; graded on every trade, a wallet with a profitable
  * politics book would have passed for an esports edge it may not have.
  */
-const scopeOf = (b: CopyBotConfig): Scope => {
-  const only = (c: string) => Array.isArray(b.scope) && b.scope.length > 0 && b.scope.every((s) => s === c);
-  if (slotRange(b.id).category === 'sports' || only('sports')) return 'sports';
-  return only('esports') ? 'esports' : undefined;
+const scopeOf = (b: CopyBotConfig, market: MarketScope): Scope =>
+  slotRange(b.id).category === 'sports' ? ['sports'] : copyCategories(b, market);
+/** A target's own scope inside its bot's; the bot's when it has none. */
+const targetScope = (own: readonly MarketCategory[] | undefined, bot: Scope): Scope => {
+  const inside = (own ?? bot).filter((c) => bot.includes(c));
+  return inside.length ? inside : bot;
 };
+/** Which run grades a paper bot: the sports one for the sports blocks or a sports-only scope, else the esports one. */
+const runOf = (b: CopyBotConfig, market: MarketScope): R.ReviewCategory =>
+  R.reviewCategoryOfScope(scopeOf(b, market));
 
 interface Subject {
   kind: 'paper' | 'live' | 'candidate';
@@ -162,9 +263,11 @@ function addressesIn(file: string): Set<string> {
   return new Set((readFileSync(file, 'utf8').match(/0x[0-9a-fA-F]{40}/g) ?? []).map((a) => a.toLowerCase()));
 }
 
-function discover(known: Set<string>): { wallet: string; name: string; predScore: number }[] {
+async function discover(known: Set<string>): Promise<{ wallet: string; name: string; predScore: number }[]> {
   const csv = join(RAW, 'leaderboard.csv');
-  if (!(REUSE && existsSync(csv))) run('esports-leaderboard.ts', [`--top=${TOP}`, `--out=${csv}`], 'leaderboard');
+  if (!(REUSE && existsSync(csv))) {
+    await run('esports-leaderboard.ts', [`--category=${CATEGORY.toUpperCase()}`, `--top=${TOP}`, `--out=${csv}`], 'leaderboard');
+  }
   const now = Date.now();
   return R.parseCsv(readFileSync(csv, 'utf8'))
     .filter((r) => R.discoverable(r, now) && !known.has((r.address ?? '').toLowerCase()))
@@ -240,8 +343,8 @@ function evaluate(s: Subject): Omit<Evaluated, 'slot' | 'label' | 'paper' | 'gap
 // ── main ───────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
-  if (SKIP_IF_DONE && existsSync(join(REPORTS, `${DATE}.json`))) {
-    console.log(`review for ${DATE} already exists - skipping`);
+  if (SKIP_IF_DONE && existsSync(join(REPORTS, `${RUN_ID}.json`))) {
+    console.log(`${CATEGORY} review for ${DATE} already exists - skipping`);
     return;
   }
   mkdirSync(RAW, { recursive: true });
@@ -255,17 +358,27 @@ async function main(): Promise<void> {
     store.close();
     return;
   }
-  setReviewLock(store, ACTOR);
+  setReviewLock(store, ACTOR, process.pid, Date.now(), CATEGORY);
+  lockStore = store;
+  // Live targets approved on the dashboard are in the registry, not .env: the
+  // 2026-11-03 run graded 3 of slot 100's 4 targets and missed 8c0b (approved
+  // 10-31). Paused targets are graded too - they may be resumed.
+  for (const line of applyLiveOverlay(cfg, store.listLiveTargets())) console.log(`live (approved): ${line}`);
   const alias = (w: string): string => walletLabel(w, cfg);
-  console.log(`\nweekly review ${DATE} · raw output → ${RAW}\n`);
+  console.log(`\nweekly review ${DATE} · ${CATEGORY} · raw output → ${RAW}\n`);
 
-  // Subjects: every enabled single-wallet paper mirror bot in a graded block,
-  // every target of every live bot, then the discovered candidates.
+  // Subjects: every enabled single-wallet paper mirror bot of this run's
+  // category, live targets scoped to this category, then the discovered
+  // candidates.
   const subjects: Subject[] = [];
   const skipped: string[] = [];
+  /** Paper bots / live targets the other category's run grades - counted, not listed one by one. */
+  let otherRun = 0;
+  let otherLive = 0;
   for (const b of cfg.copyBots.filter((b) => b.paper && !isLiveSlot(b.id))) {
     const cat = slotRange(b.id).category;
     if (cat === 'weather') skipped.push(`${b.id} ${b.label}: weather is graded by its own model, not this review`);
+    else if (runOf(b, cfg.marketScope) !== CATEGORY) otherRun++;
     else if (!b.enabled) skipped.push(`${b.id} ${b.label}: disabled`);
     else if (b.mode !== 'mirror' || b.wallets.length !== 1) skipped.push(`${b.id} ${b.label}: not a single-wallet mirror`);
     else {
@@ -274,7 +387,7 @@ async function main(): Promise<void> {
         wallet: b.wallets[0]!,
         bot: b,
         gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-        args: profile(scopeOf(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
+        args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
       });
     }
   }
@@ -293,27 +406,79 @@ async function main(): Promise<void> {
       skipped.push(`${b.id} ${b.label}: weather is graded by its own model, not this review`);
       continue;
     }
+    // In the config either way: promotion and live-target checks look up twins there.
     cfg.copyBots.push(b);
+    if (runOf(b, cfg.marketScope) !== CATEGORY) {
+      otherRun++;
+      continue;
+    }
     subjects.push({
       kind: 'paper',
       wallet: b.wallets[0]!,
       bot: b,
       gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-      args: profile(scopeOf(b), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
+      args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
     });
   }
+  if (otherRun) skipped.push(`${otherRun} paper bot(s) of the ${CATEGORY === 'esports' ? 'sports' : 'esports'} blocks: graded by the ${CATEGORY === 'esports' ? 'sports' : 'esports'} run`);
+  // Live targets follow their own scope: sports-only on the sports run, everything
+  // else on the esports run (same split as paper). Until 2026-11-10 every live
+  // target was graded only in the esports run, so sports portfolios missed the
+  // sports report.
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
     for (const w of live.wallets) {
       const g = gatesFor(live, w);
+      const scope = targetScope(g.scope, scopeOf(live, cfg.marketScope));
+      if (R.reviewCategoryOfScope(scope) !== CATEGORY) {
+        otherLive++;
+        continue;
+      }
       subjects.push({
         kind: 'live',
         wallet: w,
         bot: live,
         gates: { minUsd: g.minCopyUsd, cap: g.maxSlippageCents },
-        args: profile(scopeOf(live), live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd),
+        // A target's own scope: gate narrows what it is graded on, as it narrows what is copied.
+        args: profile(scope, live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd),
       });
     }
   }
+  if (otherLive) {
+    skipped.push(
+      `${otherLive} live target(s) scoped to ${CATEGORY === 'esports' ? 'sports' : 'esports'}: graded by the ${CATEGORY === 'esports' ? 'sports' : 'esports'} run`,
+    );
+  }
+
+  // The plan for the bar. Until discovery has run, the candidates' grading is
+  // estimated at the last run's count.
+  const grading = (cands: number): R.ReviewStep[] => {
+    const steps: R.ReviewStep[] = [];
+    const byKey = new Map<string, { wallets: Set<string>; candidates: number }>();
+    for (const s of subjects) {
+      const k = keyOf(s.args);
+      const e = byKey.get(k) ?? { wallets: new Set<string>(), candidates: 0 };
+      if (!e.wallets.has(s.wallet)) {
+        e.wallets.add(s.wallet);
+        if (s.kind === 'candidate') e.candidates++;
+      }
+      byKey.set(k, e);
+    }
+    const groups = [...byKey.values()].map((e) => ({ bots: e.wallets.size - e.candidates, candidates: e.candidates }));
+    if (cands > 0) groups.push({ bots: 0, candidates: cands });
+    for (const [i, g] of groups.entries()) {
+      for (const latency of LATENCIES) {
+        steps.push({
+          label: `grading ${g.candidates ? `${g.candidates + g.bots} candidate(s)` : `${g.bots} bot(s)`} at ${latency} s (${i + 1}/${groups.length})`,
+          units: g.bots + g.candidates,
+          secPerUnit: (g.bots * R.STEP_SECONDS.bot + g.candidates * R.STEP_SECONDS.candidate) / Math.max(1, g.bots + g.candidates),
+        });
+      }
+    }
+    return steps;
+  };
+  const discoveryStep: R.ReviewStep[] = SKIP_DISCOVERY ? [] : [{ label: `${CATEGORY} leaderboard, top ${TOP}`, units: TOP, secPerUnit: R.STEP_SECONDS.leaderboard }];
+  plan = [...discoveryStep, ...grading(SKIP_DISCOVERY ? 0 : lastCandidateCount())];
+  planIndex = 0;
 
   let candidates: { wallet: string; name: string; predScore: number }[] = [];
   if (!SKIP_DISCOVERY) {
@@ -327,9 +492,12 @@ async function main(): Promise<void> {
       // wallet is not re-added by the next week's grade.
       ...store.listAutoBots().map((b) => b.wallet.toLowerCase()),
     ]);
-    candidates = discover(known);
+    candidates = await discover(known);
+    planIndex++;
     console.log(`  ${candidates.length} new candidate(s) pass the filters\n`);
     // Graded as the live bots run: that is where an A would eventually go.
+    // A sports candidate is graded on its sports trades only, with each
+    // market's fee, as its S- bot (scope sports) would copy it.
     const live = cfg.copyBots.find((b) => !b.paper);
     for (const c of candidates) {
       subjects.push({
@@ -337,22 +505,25 @@ async function main(): Promise<void> {
         wallet: c.wallet,
         name: c.name,
         gates: { minUsd: 0, cap: 99 },
-        args: profile('esports', live?.deferUntilStartMs ?? 900_000, live?.maxBuyPrice ?? 0.9, 3),
+        args: profile([CATEGORY], live?.deferUntilStartMs ?? 900_000, live?.maxBuyPrice ?? 0.9, 3),
       });
     }
   }
 
   console.log('grading');
   for (const s of subjects) want(s);
+  // The real plan now that the candidates are known.
+  plan = [...discoveryStep, ...grading(0)];
   let i = 0;
   for (const [k, p] of profiles) {
     i++;
     for (const latency of LATENCIES) {
       const out = join(RAW, `grade-${i}-L${latency}.json`);
       if (!(REUSE && existsSync(out))) {
-        run('analyze-targets.ts', [[...p.wallets].join(','), ...p.args, `--latency=${latency}`, `--out=${out}`], `grade-${i}-L${latency}`);
+        await run('analyze-targets.ts', [[...p.wallets].join(','), ...p.args, `--latency=${latency}`, `--out=${out}`], `grade-${i}-L${latency}`);
       }
       readGrades(out, k, latency);
+      planIndex++;
     }
   }
 
@@ -382,10 +553,11 @@ async function main(): Promise<void> {
     }
   }
 
-  // Slots and labels for the A's: the lowest esports slots with no config and no history.
+  // Slots and labels for the A's: the lowest slots of this category's .env
+  // block with no config and no history.
   const adds = evaluated.filter((e) => e.proposal.action === 'ADD');
   if (adds.length) {
-    const block = SLOT_RANGES[0];
+    const block = SLOT_RANGES.find((r) => r.category === CATEGORY)!;
     const taken = new Set(cfg.copyBots.map((b) => b.id));
     for (let id = block.first; id <= block.last; id++) {
       const st = store.copyStats(id);
@@ -393,11 +565,12 @@ async function main(): Promise<void> {
     }
     const free = R.lowestFreeSlots(block.first, block.last, taken, adds.length);
     // m01, m02 for runs started by hand; a01, a02 for the scheduled Monday run.
+    // One count for both categories: the S-/E- code already says which.
     const prefix = R.runPrefix(RUN_KIND, store.listAutoBots().map((b) => b.label));
     adds.forEach((e, j) => {
       // With --apply the registry numbers it (AUTO_RANGES); without, an .env slot is suggested.
       if (!APPLY) e.newSlot = free[j];
-      e.newLabel = R.labelFor(prefix, e.leagueMix, e.subject.name ?? '', e.subject.wallet);
+      e.newLabel = R.labelFor(prefix, e.leagueMix, e.subject.name ?? '', e.subject.wallet, CATEGORY);
     });
   }
 
@@ -412,7 +585,7 @@ async function main(): Promise<void> {
       if (!gradeOf(e.subject, 3)) continue;
       if (e.subject.kind === 'candidate' && e.proposal.action === 'ADD' && e.newLabel) {
         e.queued = store.enqueueControl(actor, 'add_paper', {
-          category: 'esports', wallet: e.subject.wallet, label: e.newLabel,
+          category: CATEGORY, wallet: e.subject.wallet, label: e.newLabel,
           minCopyUsd: e.proposal.gates!.minUsd, maxSlippageCents: e.proposal.gates!.cap, reason: why,
         });
       } else if (e.subject.kind === 'paper' && e.proposal.action === 'RETIRE') {
@@ -426,6 +599,7 @@ async function main(): Promise<void> {
     const n = evaluated.filter((e) => e.queued !== undefined).length;
     console.log(`queued ${n} paper action(s) for the running bot`);
   }
+  lockStore = null;
   clearReviewLock(store);
   store.close();
 
@@ -437,7 +611,7 @@ async function main(): Promise<void> {
     JSON.stringify(
       {
         generatedAt: new Date().toISOString(),
-        run: { id: RUN_ID, kind: RUN_KIND, actor: RUN_ACTOR, startedAt: STARTED.toISOString() },
+        run: { id: RUN_ID, kind: RUN_KIND, actor: RUN_ACTOR, startedAt: STARTED.toISOString(), category: CATEGORY },
         rule: R.REVIEW_RULE,
         promotionRule: PROMOTION_RULE,
         days: DAYS,
@@ -476,7 +650,7 @@ async function main(): Promise<void> {
   if (TELEGRAM) {
     const tg = new TelegramNotifier(cfg.telegramBotToken, cfg.telegramChatId, cfg.dryRun);
     const lines = [
-      `<b>Weekly review ${DATE}</b>${RUN_KIND === 'manual' ? ` · manual run (${escapeHtml(RUN_ACTOR)})` : ''}`,
+      `<b>Weekly review ${DATE} · ${CATEGORY}</b>${RUN_KIND === 'manual' ? ` · manual run (${escapeHtml(RUN_ACTOR)})` : ''}`,
       `${evaluated.filter((e) => e.subject.kind === 'paper').length} paper bots · ${evaluated.filter((e) => e.subject.kind === 'live').length} live targets · ${candidates.length} candidates`,
       actionable.length ? '' : 'No proposals.',
       ...actionable.map(
@@ -493,7 +667,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
   const by = (k: Subject['kind']) => ev.filter((e) => e.subject.kind === k);
   const actionable = ev.filter((e) => ['RETIRE', 'REGATE', 'PROMOTE', 'DROP', 'ADD'].includes(e.proposal.action));
   const out: string[] = [];
-  out.push(`# Weekly review ${DATE}${RUN_KIND === 'manual' ? ` (manual run ${STARTED.toTimeString().slice(0, 5)}, ${RUN_ACTOR})` : ''}`, '');
+  out.push(`# Weekly review ${DATE} · ${CATEGORY}${RUN_KIND === 'manual' ? ` (manual run ${STARTED.toTimeString().slice(0, 5)}, ${RUN_ACTOR})` : ''}`, '');
   out.push(
     `${by('paper').length} paper bots, ${by('live').length} live targets and ${nCandidates} new candidates graded over ${DAYS} days ` +
       `(\`analyze-targets --copy-slip\` at ${LATENCIES.join(' s and ')} s, each at its own bot's filters). ` +
@@ -528,7 +702,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
       const g = e.proposal.gates!;
       const n = e.newSlot;
       if (n === undefined) {
-        out.push(`No free esports slot for ${e.newLabel} - clean one with \`slot-admin.ts clean\` first.`, '');
+        out.push(`No free ${CATEGORY} slot for ${e.newLabel} - clean one with \`slot-admin.ts clean\` first.`, '');
         continue;
       }
       const s = e.suggested!.row;
@@ -607,7 +781,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
     `- Paper is judged against the grade's 95% range once it has ${R.REVIEW_RULE.minJudged} closed trades; a paper bot is proposed for retirement below that range only with ${R.REVIEW_RULE.minRetire}+ closed and a loss. A losing week alone proposes nothing.`,
     `- A re-gate is proposed only when the current gates earn under ${R.REVIEW_RULE.regateMargin * 100}% of the 90%-rule gates, because the best cap moves between overlapping windows.`,
     `- PROMOTE also needs the paper bar (≥${PROMOTION_RULE.minDays} days, ≥${PROMOTION_RULE.minClosed} closed, profitable overall and over the last ${PROMOTION_RULE.recentDays} days).`,
-    `- Rules: ${R.REVIEW_RULE.version}. Raw grades: \`apps/bot/.analyze-cache/reviews/${DATE}/\`. Snapshot: \`docs/reviews/${RUN_ID}.json\`.`,
+    `- Rules: ${R.REVIEW_RULE.version}. Raw grades: \`apps/bot/.analyze-cache/reviews/${DATE}${SUFFIX}/\`. Snapshot: \`docs/reviews/${RUN_ID}.json\`.`,
     '',
   );
   return out.join('\n');
@@ -655,7 +829,7 @@ async function runWithRetry(): Promise<void> {
     console.error(err);
     releaseOwnLock();
     await alertFailure(
-      `⚠️ <b>Weekly review ${DATE} failed</b>\n${why(err)}\n\nRetrying once in ${RETRY_AFTER_MS / 60_000} min; the steps that finished are reused.`,
+      `⚠️ <b>Weekly review ${DATE} · ${CATEGORY} failed</b>\n${why(err)}\n\nRetrying once in ${RETRY_AFTER_MS / 60_000} min; the steps that finished are reused.`,
     );
   }
   await new Promise((r) => setTimeout(r, RETRY_AFTER_MS));
@@ -663,19 +837,37 @@ async function runWithRetry(): Promise<void> {
   console.log('\nretrying the review');
   try {
     await main();
-    await alertFailure(`✅ <b>Weekly review ${DATE}</b> finished on the retry.`);
+    await alertFailure(`✅ <b>Weekly review ${DATE} · ${CATEGORY}</b> finished on the retry.`);
   } catch (err) {
     releaseOwnLock();
     await alertFailure(
-      `🛑 <b>Weekly review ${DATE} failed again</b>\n${why(err)}\n\nNothing more was queued. Run it from the Pipeline page (Run review now) once the cause is fixed; log: apps/bot/logs/review-error.log`,
+      `🛑 <b>Weekly review ${DATE} · ${CATEGORY} failed again</b>\n${why(err)}\n\nNothing more was queued. Run it from the Pipeline page (Run review now) once the cause is fixed; log: apps/bot/logs/review-error.log`,
     );
     throw err;
   }
 }
 
+/**
+ * The schedule's sports run, after its esports run - finished, failed or
+ * skipped as done, since the two are independent. In this process's lifetime
+ * so pm2 (one cron app, autorestart off) logs both, and one at a time, so the
+ * review lock never turns the second away.
+ */
+function scheduledSportsRun(): number {
+  if (!(RUN_KIND === 'scheduled' && CATEGORY === 'esports')) return 0;
+  console.log('\nscheduled sports review');
+  const node = process.execArgv.filter((a) => a === '--use-system-ca');
+  const args = [...argv.filter((a) => !a.startsWith('--category=')), '--category=sports'];
+  const r = spawnSync(process.execPath, [...node, TSX, join('src', 'scripts', 'weekly-review.ts'), ...args], { cwd: ROOT, stdio: 'inherit' });
+  return r.status ?? 1;
+}
+
 runWithRetry()
-  .then(() => process.exit(0))
-  .catch((err) => {
-    console.error(err);
-    process.exit(1);
-  });
+  .then(
+    () => 0,
+    (err: unknown) => {
+      console.error(err);
+      return 1;
+    },
+  )
+  .then((code) => process.exit(Math.max(code, scheduledSportsRun())));

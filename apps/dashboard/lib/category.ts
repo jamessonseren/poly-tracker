@@ -52,6 +52,18 @@ export function categoryOf(slot: number): BotCategory | null {
   return RANGES.find((r) => slot >= r.first && slot <= r.last)?.category ?? null;
 }
 
+/**
+ * The scope: a wallet is proposed for live with - the category its paper twin
+ * was graded and run on ('' for a slot outside the three blocks: the form then
+ * starts from the live bot's categories). A live bot copies esports and sports
+ * alike, so without it an esports grade also sends the wallet's sports trades
+ * through, unmeasured.
+ */
+export function twinScope(slot: number): string {
+  const cat = categoryOf(slot);
+  return cat === 'esports' || cat === 'sports' || cat === 'weather' ? cat : '';
+}
+
 export function parseCategory(value: string | string[] | undefined): CategoryFilter {
   const v = (Array.isArray(value) ? value[0] : value)?.toLowerCase();
   return CATEGORIES.find((c) => CATEGORY_SHORT[c].toLowerCase() === v) ?? 'all';

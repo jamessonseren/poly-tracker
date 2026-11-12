@@ -1,24 +1,15 @@
-import { mapLimit } from './concurrency.js';
 import type { Config, CopyBotConfig } from './config.js';
+import { autoRange } from './config.js';
+import { apiMeter } from './apiusage.js';
 import { logger } from './logger.js';
 import type { Store } from './store.js';
 import { botName, escapeHtml, resolveTarget, shortAddress, walletLabel } from './format.js';
-import { parseApprovalCallback } from './registry.js';
+import { parseApprovalCallback, reviewLock } from './registry.js';
 import type { TelegramNotifier } from './telegram.js';
 
 const log = logger('commands');
 
 const POLL_TIMEOUT_S = 25;
-
-/**
- * Bots priced at once in `/status`.
- *
- * This multiplies: each bot's snapshot already marks its own positions six at a
- * time, so four bots is roughly two dozen price requests in flight. Enough to
- * turn a serial walk over eighteen books into something that answers promptly,
- * without turning a status command into a burst the exchange would throttle.
- */
-const STATUS_PRICING_CONCURRENCY = 4;
 
 const HELP = [
   '<b>Commands</b>',
@@ -30,7 +21,7 @@ const HELP = [
   '/alerts on|off — watch-wallet trade alerts',
   '/mute &lt;target&gt; — silence alerts from one wallet',
   '/unmute &lt;target&gt;|all — let them through again',
-  '/status — current state',
+  '/status — project health (modules, bots, feeds, APIs)',
   '/balance [bot] — account statement, record and open positions',
   "/paper reset [bot] — start that bot's run over (asks to confirm)",
   '/stoplive — stop every live bot buying (paper keeps running)',
@@ -94,20 +85,17 @@ export interface CopyControls {
   isNotifyEnabled: (id: number) => boolean;
   setNotifyEnabled: (id: number, on: boolean) => void;
   balance: (id: number) => Promise<string>;
-  /** Cash / equity snapshot for /status money lines (paper and live). */
-  snapshot: (id: number) => Promise<{
-    balance: number;
-    startBalance: number;
-    realized: number;
-    unrealized: number;
-    totalPnl: number;
-  }>;
   resetPreview: (id: number) => { positions: number; closed: number; startBalance: number; realized: number };
   resetPaper: (id: number, to: number) => Promise<string>;
   /** /stoplive: every live bot stops buying; paper and open positions untouched. */
   stopLive: (who: string) => void;
   /** An admin's Confirm / Reject on a live request's DM. Returns the outcome line. */
   decideLive: (controlId: number, nonce: string, approve: boolean, who: string) => Promise<string>;
+  /** Chain + polynode feed health, for the short /status. */
+  feedsHealth: () => {
+    chain: { up: number; total: number };
+    polynode: { state: 'off' | 'up' | 'down' | 'opening'; mode: 'shadow' | 'primary' } | null;
+  };
 }
 
 export class CommandListener {
@@ -666,18 +654,66 @@ export class CommandListener {
   }
 
   private async renderStatus(): Promise<string> {
+    // Per-bot books and P&L live on the dashboard now. /status is the process
+    // health check: modules, counts, feeds and APIs — short enough to confirm
+    // without scrolling past dozens of bot blocks.
+    const bots = this.copy.bots();
+    let live = 0;
+    let paper = 0;
+    let auto = 0;
+    let on = 0;
+    let off = 0;
+    const wallets = new Set<string>();
+    for (const bot of bots) {
+      const b = bot.cfg;
+      if (!b.paper) live++;
+      else if (autoRange(b.id)) auto++;
+      else paper++;
+      if (this.copy.isEnabled(b.id)) on++;
+      else off++;
+      for (const w of b.wallets) wallets.add(w.toLowerCase());
+    }
+
+    const muted = this.mutedNow();
+    const feeds = this.copy.feedsHealth();
+    const chain =
+      feeds.chain.total === 0
+        ? 'none'
+        : feeds.chain.up === feeds.chain.total
+          ? `${feeds.chain.up}/${feeds.chain.total} up`
+          : `⚠️ ${feeds.chain.up}/${feeds.chain.total} up`;
+    const pn = feeds.polynode;
+    const polynode =
+      pn == null
+        ? null
+        : pn.state === 'up'
+          ? `✅ ${pn.mode}`
+          : pn.state === 'opening'
+            ? `… opening (${pn.mode})`
+            : pn.state === 'off'
+              ? `off (${pn.mode})`
+              : `❌ down (${pn.mode})`;
+
     const lines = [
       '<b>poly-bot status</b>',
       '',
-      `<b>Alerts:</b> ${this.state.alerts ? '✅ on' : '⏸ off'}`,
-      `<b>Copy:</b>   ${this.state.copy ? '✅ on' : '⏸ off'}`,
-      `<b>Copy notify:</b> ${this.state.copyNotify ? '✅ on' : '⏸ off'} ` +
+      `<b>Modules:</b> copy ${this.state.copy ? '✅' : '⏸'} · alerts ${this.state.alerts ? '✅' : '⏸'} · ` +
+        `notify ${this.state.copyNotify ? '✅' : '⏸'} ` +
         `(live ${this.state.copyNotifyLive ? '✅' : '⏸'} · paper ${this.state.copyNotifyPaper ? '✅' : '⏸'})`,
+      bots.length === 0
+        ? '<b>Bots:</b> none configured'
+        : `<b>Bots:</b> ${bots.length} (${live} live · ${paper} paper · ${auto} auto) · ${on} on / ${off} off`,
+      `<b>Wallets:</b> ${wallets.size} copy` +
+        (this.cfg.targetWallets.length > 0
+          ? ` · ${this.cfg.targetWallets.length} alert` +
+            (muted.length > 0 ? ` (🔕 ${muted.length} muted)` : '')
+          : ''),
+      `<b>Feeds:</b> chain ${chain}` + (polynode != null ? ` · polynode ${polynode}` : ''),
+      `<b>APIs:</b> ${apiHealthLine()}`,
     ];
 
     // A dropped alert looks exactly like a quiet market from the channel, so
-    // the backlog reports itself. Silent while healthy: a queue that is draining
-    // normally is not news, and a line that is always there stops being read.
+    // the backlog reports itself. Silent while healthy.
     const q = this.notifier.stats();
     if (q.dropped > 0 || q.queued > q.capacity / 2) {
       lines.push(
@@ -686,82 +722,60 @@ export class CommandListener {
       );
     }
 
-    // Muted targets are reported here because a silenced wallet is otherwise
-    // indistinguishable from one that has stopped trading.
-    const muted = this.mutedNow();
-    if (muted.length > 0) {
+    const review = reviewLock(this.store);
+    if (review) {
+      const mins = Math.max(1, Math.round((Date.now() - review.startedAt) / 60_000));
+      const cat = review.category ?? 'esports';
+      const step = review.progress?.label;
       lines.push(
-        `<b>Muted:</b>  🔕 ${muted.length} of ${this.cfg.targetWallets.length} — ` +
-          muted.map((w) => escapeHtml(walletLabel(w, this.cfg))).join(', '),
+        `<b>Review:</b> ${escapeHtml(cat)} running ${mins}m` +
+          (step ? ` · ${escapeHtml(step)}` : '') +
+          ` · ${escapeHtml(review.actor)}`,
       );
     }
 
-    const bots = this.copy.bots();
-
-    // Priced first, and all at once. A snapshot marks the bot's whole open book
-    // against the live feed - a request per position - so walking the bots one
-    // at a time made /status by far the slowest thing here, and the update loop
-    // handles commands in series, so everything else queued behind it.
-    const snapshots = await mapLimit(bots, STATUS_PRICING_CONCURRENCY, async (bot) => {
-      try {
-        return await this.copy.snapshot(bot.cfg.id);
-      } catch (err) {
-        // One bot that cannot be priced says so on its own line; the rest of
-        // the report is unaffected.
-        log.warn(`status money line failed for ${bot.cfg.label}`, err);
-        return null;
-      }
-    });
-
-    // One block per bot. They have separate bankrolls and separate books, so a
-    // single combined figure would describe nothing that actually exists.
-    for (const [index, bot] of bots.entries()) {
-      const b = bot.cfg;
-      const stats = this.store.copyStats(b.id);
-      const spent = this.store.spentToday(b.id, b.paper);
-      const open = this.store.openCopyPositions(b.id, b.paper);
-      const closed = this.store.closedTrades(b.id, b.paper);
-      const wins = closed.filter((t) => t.pnl > 0).length;
-      const losses = closed.filter((t) => t.pnl < 0).length;
-      const decided = wins + losses;
-      const winRate =
-        decided === 0
-          ? 'win rate —'
-          : `${wins}W/${losses}L · ${((wins / decided) * 100).toFixed(0)}% win`;
-      const shape =
-        b.mode === 'consensus'
-          ? `consensus ${b.consensusCount}+ of ${b.wallets.length} · ${Math.round(b.consensusWindowMs / 60_000)}m`
-          : `mirror · ${b.wallets.length} wallet(s)`;
-
-      lines.push(
-        '',
-        `<b>${escapeHtml(botName(b))}</b> ${b.paper ? '<i>paper</i>' : '<b>⚠️ LIVE</b>'} — ` +
-          `${this.copy.isEnabled(b.id) ? '✅ on' : '⏸ off'} · notify ${this.copy.isNotifyEnabled(b.id) ? '✅' : '⏸'}`,
-        `<code>${escapeHtml(shape)}</code>`,
-        `Size $${b.sizeUsd} (${b.sizeMode}) · slip ${b.maxSlippageCents}¢ · exits ${b.exitMode}`,
-        `Spent today $${spent.toFixed(2)} of $${b.dailySpendLimitUsd} · open ${open} of ${b.maxOpenPositions}`,
-        `${stats.filled} filled · ${stats.skipped} skipped · ${stats.failed} failed` +
-          `${stats.unconfirmed > 0 ? ` · ${stats.unconfirmed} unconfirmed` : ''} · ${winRate}`,
-      );
-
-      // Live bots have no virtual bankroll line historically — cash and total
-      // P&L still matter, and omitting them made /status look unfinished next
-      // to paper. Snapshot marks open positions so unrealised is included.
-      const snap = snapshots[index];
-      if (snap) {
-        const pnl = snap.totalPnl;
-        const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
-        lines.push(
-          `${b.paper ? 'Bankroll' : 'Cash'} $${snap.balance.toFixed(2)} ` +
-            `<i>(from $${snap.startBalance.toFixed(2)})</i> · ` +
-            `pnl ${money(pnl)} · realised ${money(snap.realized)}`,
-        );
-      } else {
-        lines.push('<i>cash/pnl unavailable</i>');
-      }
-    }
-
-    if (bots.length === 0) lines.push('', '<i>No copy bots configured.</i>');
     return lines.join('\n');
   }
+}
+
+/** Short names for the services /status cares about. */
+const STATUS_API_IDS: Array<{ id: string; label: string }> = [
+  { id: 'gamma', label: 'Gamma' },
+  { id: 'data', label: 'Data' },
+  { id: 'clob', label: 'CLOB' },
+  { id: 'telegram', label: 'Telegram' },
+  { id: 'dashboard', label: 'Dashboard' },
+];
+
+/** Recent enough that a lastError still means something on a status glance. */
+const STATUS_API_ERROR_MS = 15 * 60_000;
+
+/**
+ * One line for /status: "all ok" when every listed service is fine, otherwise
+ * only the ones that are not. Detail lives on the dashboard APIs page.
+ */
+export function apiHealthLine(
+  now = Date.now(),
+  snap: ReturnType<typeof apiMeter.snapshot> = apiMeter.snapshot(),
+): string {
+  const problems: string[] = [];
+  let seen = 0;
+  for (const { id, label } of STATUS_API_IDS) {
+    const s = snap.services.find((row) => row.id === id);
+    if (!s) continue;
+    seen++;
+    if (s.live.connected === false) {
+      problems.push(`${label} ❌`);
+      continue;
+    }
+    const recent =
+      s.live.lastErrorAt > 0 &&
+      now - s.live.lastErrorAt < STATUS_API_ERROR_MS &&
+      s.live.lastErrorAt >= s.live.lastOkAt;
+    if (recent) problems.push(`${label} ⚠️`);
+  }
+  if (seen === 0) return 'no meters yet';
+  if (problems.length === 0) return 'all ok';
+  const ok = seen - problems.length;
+  return problems.join(' · ') + (ok > 0 ? ` · ${ok} ok` : '');
 }

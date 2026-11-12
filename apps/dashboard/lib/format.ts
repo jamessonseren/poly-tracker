@@ -248,6 +248,39 @@ export function fillDailySpan(
   return out;
 }
 
+/** One chart day: realised P&L, entries bought, dollars spent. */
+export type ChartDay = { day: string; realized: number; entries: number; spent: number };
+
+/** Gap-fill a chart series from its first day through today (JST), zero on quiet days. */
+export function fillChartDays(days: ChartDay[], endMs = Date.now()): ChartDay[] {
+  if (days.length === 0) return [];
+  const byDay = new Map(days.map((d) => [d.day, d]));
+  const start = [...byDay.keys()].sort()[0]!;
+  const end = calendarDay(endMs);
+  const startUtc = Date.UTC(
+    Number(start.slice(0, 4)),
+    Number(start.slice(5, 7)) - 1,
+    Number(start.slice(8, 10)),
+  );
+  const endUtc = Date.UTC(
+    Number(end.slice(0, 4)),
+    Number(end.slice(5, 7)) - 1,
+    Number(end.slice(8, 10)),
+  );
+  const out: ChartDay[] = [];
+  for (let t = startUtc; t <= endUtc; t += 86_400_000) {
+    const key = calendarDay(t + 12 * 3_600_000);
+    out.push(byDay.get(key) ?? { day: key, realized: 0, entries: 0, spent: 0 });
+  }
+  return out;
+}
+
+export function sliceChartDays(days: ChartDay[], range: PnlRange): ChartDay[] {
+  const n = rangeDays(range);
+  if (n === null || days.length === 0) return days;
+  return days.length <= n ? days : days.slice(-n);
+}
+
 /** Take the last N calendar days of a filled series; `all` returns the series as-is. */
 export function slicePnlRange(
   days: Array<[string, number]>,

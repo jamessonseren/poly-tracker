@@ -6,6 +6,7 @@ import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
 import { autoBotConfig, autoRange, type Config, type CopyBotConfig, formatCopyScope, type TargetSettings } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
+import { formatPortfolioTag } from '../portfolio-meta.js';
 import { logger } from '../logger.js';
 import { fetchMarketByTokenId, fetchMarketState, fetchResolution, fetchTrades, type MarketState } from '../polymarket.js';
 import type { Store } from '../store.js';
@@ -13,6 +14,7 @@ import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
 import { checkTradingAllowed, OrderPlacer, prefetchBook, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
 import { Copier, feeOn, limitNote, type CopyDecision, type MarketMeta } from './copier.js';
+import { decisionKind } from './decisions.js';
 import { CollateralReader } from './collateral.js';
 import { OutcomeBalances } from './ctf.js';
 import {
@@ -25,7 +27,7 @@ import {
   unbookedSales,
 } from './holdings.js';
 import { type LedgerSnapshot, PaperLedger } from './ledger.js';
-import { checkLivePromotion, formatPromotion, twinOf } from './promotion.js';
+import { checkLivePromotion, formatPromotion, liveTargetScope, twinOf } from './promotion.js';
 import { type BreakerState, breakerTrips, lossWindow, noteResume, watchChanges } from './guards.js';
 import {
   applyControl,
@@ -420,7 +422,8 @@ export class CopyRunner {
         const line = `${icon} registry ${item.kind} (${item.actor}): ${outcome.result}`;
         if (outcome.status === 'rejected') log.warn(line);
         else log.info(line);
-        void this.notifier.send(escapeHtml(line));
+        // Fav is preference metadata only — no channel noise for −/+ clicks.
+        if (item.kind !== 'live_fav') void this.notifier.send(escapeHtml(line));
       }
       for (const item of expireApprovals(this.store)) {
         const line = `⌛ live request #${item.id} (${item.kind}) expired - no admin confirmed it`;
@@ -441,13 +444,14 @@ export class CopyRunner {
         const b = this.find(id);
         if (b) this.setEnabled(b, on);
       },
-      runReview: (actor) => this.startReview(actor),
+      runReview: (actor, category) => this.startReview(actor, category),
       isEnabled: (id) => {
         const b = this.find(id);
         return b ? this.isEnabled(b) : false;
       },
       setLiveTarget: (id, wallet, change) => this.setLiveTarget(id, wallet, change),
       requestApproval: (item, nonce, lines) => this.requestApproval(item.id, nonce, lines),
+      marketScope: this.cfg.marketScope,
     };
   }
 
@@ -578,7 +582,9 @@ export class CopyRunner {
     const key = `target_watch_${bot.cfg.id}`;
     const prev = parseJson<Record<string, boolean>>(this.store.getMeta(key));
     const bots = this.bots.map((b) => b.cfg);
-    const gaps = new Map([...bot.wallets].map((w) => [w, twinOf(bots, this.store, w, now).gaps] as const));
+    const gaps = new Map(
+      [...bot.wallets].map((w) => [w, twinOf(bots, this.store, w, now, liveTargetScope(bot.cfg, w, this.cfg.marketScope)).gaps] as const),
+    );
     const next = Object.fromEntries([...gaps].map(([w, g]) => [w, g.length === 0]));
     this.store.setMeta(key, JSON.stringify(next));
     const name = (w: string) => escapeHtml(walletLabel(w, this.cfg));
@@ -643,8 +649,10 @@ export class CopyRunner {
     const bot = this.find(id);
     if (!bot || bot.cfg.paper) throw new Error(`bot ${id} is not a live bot`);
     setTargetInConfig(this.cfg, bot.cfg, wallet, change);
-    if (change) bot.wallets.add(wallet);
-    else bot.wallets.delete(wallet);
+    if (change) {
+      bot.wallets.add(wallet);
+      this.store.ensureLivePortfolio(id, wallet);
+    } else bot.wallets.delete(wallet);
     this.liveWallets.clear();
     for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
     this.refreshPolynode();
@@ -695,7 +703,7 @@ export class CopyRunner {
     );
   }
 
-  private startReview(actor: string): { status: 'applied' | 'rejected'; result: string } {
+  private startReview(actor: string, category: 'esports' | 'sports'): { status: 'applied' | 'rejected'; result: string } {
     const root = process.cwd();
     const tsx = join(root, '..', '..', 'node_modules', 'tsx', 'dist', 'cli.mjs');
     const script = join(root, 'src', 'scripts', 'weekly-review.ts');
@@ -704,8 +712,11 @@ export class CopyRunner {
     try {
       // The bot's own trust flag (pm2 node_args) - the review talks to the same hosts.
       const node = process.execArgv.filter((a) => a === '--use-system-ca');
-      spawnOrphan(process.execPath, [...node, tsx, script, '--apply', '--telegram', `--actor=${actor}`], { cwd: root, stdout: log });
-      return { status: 'applied', result: 'weekly review started - results in about 1-2 hours, log: review-manual.log' };
+      spawnOrphan(process.execPath, [...node, tsx, script, '--apply', '--telegram', `--category=${category}`, `--actor=${actor}`], {
+        cwd: root,
+        stdout: log,
+      });
+      return { status: 'applied', result: `${category} review started - results in about 1-2 hours, log: review-manual.log` };
     } finally {
       closeSync(log);
     }
@@ -910,6 +921,32 @@ export class CopyRunner {
   /** Every configured bot, for status and per-bot commands. */
   get roster(): BotRuntime[] {
     return this.bots;
+  }
+
+  /**
+   * Chain + polynode up/down for the short `/status`. Counts only — the
+   * dashboard holds per-bot books, and a blind feed is the thing Telegram still
+   * needs to surface at a glance.
+   */
+  feedsHealth(): {
+    chain: { up: number; total: number };
+    polynode: { state: 'off' | 'up' | 'down' | 'opening'; mode: 'shadow' | 'primary' } | null;
+  } {
+    const up = this.feeds.filter((f) => f.watcher.health().healthy).length;
+    let polynode: { state: 'off' | 'up' | 'down' | 'opening'; mode: 'shadow' | 'primary' } | null = null;
+    if (this.polynode || this.polynodeWallets.size > 0) {
+      if (!this.polynode) {
+        polynode = { state: 'off', mode: this.cfg.polynodeMode };
+      } else {
+        const h = this.polynode.health();
+        const opening = !h.connected && Date.now() - this.polynodeStartedAt < 30_000;
+        polynode = {
+          state: h.connected ? 'up' : opening ? 'opening' : 'down',
+          mode: this.cfg.polynodeMode,
+        };
+      }
+    }
+    return { chain: { up, total: this.feeds.length }, polynode };
   }
 
   /** Record when the sweep timer fires next - called after each sweep finishes. */
@@ -1182,6 +1219,7 @@ export class CopyRunner {
     const signal = decision.signal;
     const label = walletLabel(signal.wallet, this.cfg);
     const market = await this.resolveMarket(signal.tokenId);
+    this.storeDecision(bot, decision, market);
 
     // A live buy accepted as delayed: its outcome arrives from the background
     // confirmation (settleDelayed), which reports it as the fill or the miss.
@@ -1230,6 +1268,39 @@ export class CopyRunner {
     void this.report(bot, decision, signal, market).catch((err) =>
       log.warn(`[${bot.cfg.label}] could not record the trade`, err),
     );
+  }
+
+  /**
+   * Keep the decision for the dashboard's target cards (copy/decisions.ts). A
+   * write that fails costs that card one line, never the signal queue.
+   */
+  private storeDecision(bot: BotRuntime, decision: CopyDecision, market: MarketMeta | null): void {
+    const s = decision.signal;
+    try {
+      this.store.recordDecision({
+        bot: bot.cfg.id,
+        paper: bot.cfg.paper,
+        // The token too: a flip exit answers the target's buy with a sell of the other side.
+        fillKey: `${s.txHash}:${s.logIndex}:${s.tokenId}`,
+        sourceWallet: s.wallet,
+        at: s.blockTimeMs ?? s.seenAt,
+        decidedAt: Date.now(),
+        side: s.side,
+        tokenId: s.tokenId,
+        outcome: market?.outcome ?? '?',
+        title: market?.title ?? '',
+        eventSlug: market?.eventSlug ?? '',
+        sourcePrice: s.price,
+        sourceUsd: s.usd,
+        action: decision.action,
+        kind: decisionKind(decision),
+        reason: decision.reason,
+        price: decision.fillPrice ?? null,
+        usd: decision.usd ?? null,
+      });
+    } catch (err) {
+      log.debug(`[${bot.cfg.label}] could not store a decision`, err);
+    }
   }
 
   /**
@@ -2093,7 +2164,7 @@ export class CopyRunner {
 
   private renderSettlement(
     bot: BotRuntime,
-    pos: { outcome: string; shares: number; cost: number; title: string },
+    pos: { tokenId: string; outcome: string; shares: number; cost: number; title: string },
     price: number,
     pnl: number,
     verdict: string,
@@ -2103,11 +2174,13 @@ export class CopyRunner {
     const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
     const icon = pnl >= 0 ? '🏆' : '💀';
     const url = eventUrl(eventSlug);
+    const portfolio = this.portfolioLine(bot, this.store.positionSources(bot.cfg.id, bot.cfg.paper).get(pos.tokenId) ?? []);
     return [
       `${icon} <b>MARKET RESOLVED — ${escapeHtml(verdict)}</b> <i>· ${escapeHtml(botName(bot.cfg))}</i>`,
       '',
       ...(pos.title ? [escapeHtml(pos.title), ''] : []),
       `<b>Outcome:</b> ${escapeHtml(pos.outcome)}`,
+      ...(portfolio ? [`<b>Portfolio:</b> ${portfolio}`] : []),
       `<b>Settled at:</b> ${(price * 100).toFixed(0)}¢ × ${pos.shares.toFixed(2)} sh = $${(price * pos.shares).toFixed(2)}`,
       `<b>Cost:</b> $${pos.cost.toFixed(2)}`,
       `<b>Result:</b> ${money(pnl)}`,
@@ -2122,6 +2195,22 @@ export class CopyRunner {
         ? []
         : ['', '<i>Winnings must still be claimed on Polymarket — settlement here is accounting only.</i>']),
     ].join('\n');
+  }
+
+  /** Mark (+ fav when set) for live Telegram lines; empty for paper / unknown. */
+  private portfolioTag(bot: BotRuntime, wallet: string): string {
+    if (bot.cfg.paper) return '';
+    const row = this.store.getLivePortfolio(bot.cfg.id, wallet) ?? this.store.ensureLivePortfolio(bot.cfg.id, wallet);
+    return formatPortfolioTag(row.mark, row.fav);
+  }
+
+  /** One or more portfolio tags for a settled position's source wallets. */
+  private portfolioLine(bot: BotRuntime, wallets: string[]): string {
+    if (bot.cfg.paper || wallets.length === 0) return '';
+    const tags = [...new Set(wallets.map((w) => w.toLowerCase()).filter((w) => w.startsWith('0x')))]
+      .map((w) => this.portfolioTag(bot, w))
+      .filter(Boolean);
+    return tags.map((t) => `<code>${escapeHtml(t)}</code>`).join(' · ');
   }
 
   /** Kickoff for a token, via the shared market cache. 0 when unknown. */
@@ -2278,7 +2367,7 @@ export class CopyRunner {
       // the bet - "Iron Wing vs Team Liquid" says nothing about who was backed,
       // and that is the single most important fact in the message.
       ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
-      `<b>Source:</b> ${escapeHtml(walletLabel(d.signal.wallet, this.cfg))} <code>${escapeHtml(shortAddress(d.signal.wallet))}</code>`,
+      `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet)}`,
       `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
       '',
       `<b>We ${paper ? 'would' : ''} ${isExit ? 'sold at' : 'paid'}:</b> ${((d.fillPrice ?? 0) * 100).toFixed(1)}¢`,
@@ -2333,7 +2422,7 @@ export class CopyRunner {
       '',
       ...(market?.title ? [escapeHtml(market.title), ''] : []),
       ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
-      `<b>Source:</b> ${escapeHtml(walletLabel(d.signal.wallet, this.cfg))} <code>${escapeHtml(shortAddress(d.signal.wallet))}</code>`,
+      `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet)}`,
       `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
       `<b>We tried:</b> $${bot.cfg.sizeUsd.toFixed(2)} · COPY_SIZE_MODE=${bot.cfg.sizeMode}`,
       '',
@@ -2345,6 +2434,13 @@ export class CopyRunner {
     if (url) lines.push('', `📈 <a href="${url}">View market</a>`);
     lines.push('', `<i>nothing was bought — no money moved · ${formatDuration(d.latencyMs)} after we saw their fill</i>`);
     return lines.join('\n');
+  }
+
+  /** Source wallet line with the live portfolio mark (and fav when set). */
+  private sourceWithMark(bot: BotRuntime, wallet: string): string {
+    const tag = this.portfolioTag(bot, wallet);
+    const name = `${escapeHtml(walletLabel(wallet, this.cfg))} <code>${escapeHtml(shortAddress(wallet))}</code>`;
+    return tag ? `<code>${escapeHtml(tag)}</code> ${name}` : name;
   }
 }
 

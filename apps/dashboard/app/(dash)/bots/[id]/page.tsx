@@ -3,13 +3,15 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache, Suspense } from 'react';
 import { slotCode } from '@/lib/category';
-import { getBot, getClosedRecords, getDaily } from '@/lib/db';
+import { getBot, getBots, getBotChartDaily, getBotTargetDaily, getClosedRecords, getDaily, type TargetRow } from '@/lib/db';
+import { getRegistry } from '@/lib/registry';
 import {
   ago,
+  calendarDay,
   cents,
   eventUrl,
   feedHealth,
-  fillDailySpan,
+  fillChartDays,
   formatStamp,
   isoDay,
   maxDdLabel,
@@ -24,17 +26,22 @@ import {
   tone,
   untilKickoff,
   winRateLabel,
+  type ChartDay,
 } from '@/lib/format';
 import { buildPeriodStats, emptyPeriodStats, filterDailyByRange } from '@/lib/period';
+import { markedLabel } from '@/lib/portfolio-meta';
 import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay } from '@/lib/range';
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { PnlChartSection } from '../../pnl-chart-section';
+import { MarkBadge } from '../../portfolio-meta';
 import { RangeFilter } from '../../range-filter';
 import { SlotLabel } from '../../slot-label';
 import { BotControls } from './bot-controls';
+import { ExpectedProfit } from './expected';
 import { History, parseHistoryTab, parsePage, type HistoryTab } from './history';
-import { parsePortfolioTab, Portfolio, type PortfolioTab } from './portfolio';
-import { parseMonth, TargetInfo, TargetSkeleton } from './target-info';
+import { Portfolio } from './portfolio';
+import { parsePortfolioTab, type PortfolioMetaMap, type PortfolioTab, type TodayByWallet, type TwinLink } from './portfolio-shared';
+import { TargetInfo, TargetSkeleton } from './target-info';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -54,12 +61,11 @@ export default async function BotPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ range?: string; tm?: string; h?: string; p?: string; pt?: string }>;
+  searchParams: Promise<{ range?: string; h?: string; p?: string; pt?: string }>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
   const range = parseRange(sp.range);
-  const targetMonth = parseMonth(sp.tm);
   const historyTab = parseHistoryTab(sp.h);
   const historyPage = parsePage(sp.p);
   const portfolioTab = parsePortfolioTab(sp.pt);
@@ -70,10 +76,28 @@ export default async function BotPage({
   const bot = await loadBot(botId);
   if (!bot) notFound();
 
-  const [daily, records] = await Promise.all([getDaily(null, bot.bot), getClosedRecords(sinceDay)]);
+  // Per-target daily feeds the chart filter and the portfolio's Today columns.
+  const needTargetDaily = bot.wallets.length > 1 || bot.targets.some((t) => t.gates?.custom);
+  const [daily, chartDaily, records, targetDaily] = await Promise.all([
+    getDaily(null, bot.bot),
+    getBotChartDaily(bot.bot),
+    getClosedRecords(sinceDay),
+    needTargetDaily ? getBotTargetDaily(bot.bot) : Promise.resolve([]),
+  ]);
   const stats = buildPeriodStats([bot], daily, records, range);
   const s = stats.get(bot.bot) ?? emptyPeriodStats();
-  const days = fillDailySpan(daily.map((d) => [d.day, Number(d.realized)] as [string, number]));
+  // Chart uses final-exit day for Profit, Entries and spent together (ROI on
+  // the same closed lots). bot_daily still feeds ExpectedProfit / period tiles.
+  const chartDays = fillChartDays(
+    chartDaily.map(
+      (d): ChartDay => ({
+        day: d.day,
+        realized: d.realized,
+        entries: d.entries,
+        spent: d.spent,
+      }),
+    ),
+  );
   const feed = feedHealth(bot.updated_at);
   // Several targets, or one held to its own gates: the bot's single config line
   // no longer says what each target is copied under.
@@ -82,6 +106,44 @@ export default async function BotPage({
   const multiTarget = bot.wallets.length > 1;
   const names = new Map(bot.targets.map((t) => [t.wallet.toLowerCase(), t.name ?? shortAddress(t.wallet)]));
   const nameOf = (w: string) => sourceLabel(w, names);
+  const twins = portfolio ? await twinBots(bot.bot, bot.targets) : {};
+  const portfolioMeta = !bot.paper ? await livePortfolioMeta(bot.bot) : undefined;
+  // Mark as prefix on the alias (001 name) — no separate Mark column in these sections.
+  const labelOf = (w: string) => markedLabel(nameOf(w), portfolioMeta?.[w.toLowerCase()]?.mark);
+  const markMap: Record<string, number> = {};
+  if (portfolioMeta) {
+    for (const [w, m] of Object.entries(portfolioMeta)) markMap[w] = m.mark;
+  }
+  const chartPortfolios =
+    multiTarget && targetDaily.length > 0
+      ? buildChartPortfolios(bot.targets, targetDaily, labelOf, chartDays)
+      : undefined;
+  const todayKey = calendarDay();
+  const todayByWallet: TodayByWallet = {};
+  for (const r of targetDaily) {
+    if (r.day !== todayKey) continue;
+    todayByWallet[r.wallet] = {
+      realized: r.realized,
+      spent: r.spent,
+      wins: r.wins,
+      closed: r.closed,
+      entries: r.entries,
+    };
+  }
+  const markOf = (w: string) => portfolioMeta?.[w.toLowerCase()]?.mark;
+  const sourceCell = (w: string) => {
+    const mark = markOf(w);
+    return (
+      <>
+        {mark != null ? (
+          <>
+            <MarkBadge mark={mark} />{' '}
+          </>
+        ) : null}
+        {nameOf(w)}
+      </>
+    );
+  };
 
   const start = Number(bot.start_balance);
   const realized = s.realized;
@@ -92,16 +154,9 @@ export default async function BotPage({
   const entries = periodDaily.reduce((n, d) => n + Number(d.entries), 0);
   const window = rangeLabel(range);
   const overviewHref = range === DEFAULT_PNL_RANGE ? '/' : `/?range=${range}`;
-  const monthHref = (tm: string): string => {
-    const q = new URLSearchParams();
-    if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
-    q.set('tm', tm);
-    return `/bots/${bot.bot}?${q.toString()}`;
-  };
   const historyHref = (tab: HistoryTab, page: number): string => {
     const q = new URLSearchParams();
     if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
-    if (sp.tm) q.set('tm', sp.tm);
     if (portfolioTab !== 'active') q.set('pt', portfolioTab);
     if (tab !== 'activity') q.set('h', tab);
     if (page > 1) q.set('p', String(page));
@@ -111,7 +166,6 @@ export default async function BotPage({
   const portfolioHref = (tab: PortfolioTab): string => {
     const q = new URLSearchParams();
     if (range !== DEFAULT_PNL_RANGE) q.set('range', range);
-    if (sp.tm) q.set('tm', sp.tm);
     if (tab !== 'active') q.set('pt', tab);
     if (historyTab !== 'activity') q.set('h', historyTab);
     if (historyPage > 1) q.set('p', String(historyPage));
@@ -179,18 +233,20 @@ export default async function BotPage({
         />
       </div>
 
-      <BotControls bot={bot} />
-
       <PnlChartSection
-        days={days}
+        days={chartDays}
         range={range}
         title="P&L history"
+        portfolios={chartPortfolios}
         compare={
-          bot.wallets[0]
+          // One followed wallet only: comparing against wallets[0] on a
+          // portfolio bot would pick an arbitrary target. Spent matches the
+          // chart (close-day stake), not bot_daily's buy-day spend.
+          bot.wallets.length === 1 && bot.wallets[0]
             ? {
                 address: bot.wallets[0],
-                label: shortAddress(bot.wallets[0]),
-                spent: daily.map((d) => [d.day, Number(d.spent)] as [string, number]),
+                label: labelOf(bot.wallets[0]),
+                spent: chartDaily.map((d) => [d.day, d.spent] as [string, number]),
               }
             : undefined
         }
@@ -253,7 +309,7 @@ export default async function BotPage({
                         </td>
                         <td className="n">{cents(d.sourcePrice)}</td>
                         <td className="source" title={d.sourceWallet}>
-                          {nameOf(d.sourceWallet)}
+                          {sourceCell(d.sourceWallet)}
                         </td>
                       </tr>
                     );
@@ -318,7 +374,11 @@ export default async function BotPage({
                         <td className="n">{money(p.cost)}</td>
                         <td className={`n ${tone(p.unrealized)}`}>{signed(p.unrealized)}</td>
                         {multiTarget && (
-                          <td className="source">{(p.sources ?? []).map(nameOf).join(', ') || '—'}</td>
+                          <td className="source source-stack">
+                            {(p.sources ?? []).length > 0
+                              ? (p.sources ?? []).map((w) => <div key={w}>{sourceCell(w)}</div>)
+                              : '—'}
+                          </td>
                         )}
                       </tr>
                     );
@@ -329,7 +389,25 @@ export default async function BotPage({
         )}
       </section>
 
-      {portfolio && <Portfolio targets={bot.targets} tab={portfolioTab} href={portfolioHref} />}
+      {portfolio && (
+        <Portfolio
+          targets={bot.targets}
+          tab={portfolioTab}
+          hrefs={{ active: portfolioHref('active'), retired: portfolioHref('retired') }}
+          twins={twins}
+          bot={!bot.paper ? bot.bot : undefined}
+          meta={portfolioMeta}
+          today={todayByWallet}
+        />
+      )}
+
+      <BotControls bot={bot} />
+
+      {/* Expected profit on the left half, the configuration on the right (2026-11-06). */}
+      <div className="bot-split">
+      <Suspense fallback={<section className="card"><div className="card-head"><h2>Expected profit</h2></div><div className="empty-inline">Reading the latest grades…</div></section>}>
+        <ExpectedProfit bot={bot.bot} targets={bot.targets} daily={daily} meta={portfolioMeta} />
+      </Suspense>
 
       <section className="card">
         <div className="card-head">
@@ -367,16 +445,20 @@ export default async function BotPage({
             )}
             <dt>Following</dt>
             <dd>
-              {bot.wallets
-                .map((w) => bot.targets.find((t) => t.wallet.toLowerCase() === w.toLowerCase())?.name ?? shortAddress(w))
-                .join(', ') || '—'}
+              {bot.wallets.map((w) => labelOf(w)).join(', ') || '—'}
             </dd>
           </dl>
         </div>
       </section>
+      </div>
 
       <Suspense fallback={<TargetSkeleton count={bot.wallets.length} />}>
-        <TargetInfo wallets={bot.wallets} names={bot.wallets.map(nameOf)} month={targetMonth} monthHref={monthHref} />
+        <TargetInfo
+          bot={bot.bot}
+          wallets={bot.wallets}
+          names={bot.wallets.map(labelOf)}
+          gates={bot.wallets.map((w) => gatesText(bot.targets.find((t) => t.wallet.toLowerCase() === w.toLowerCase())?.gates))}
+        />
       </Suspense>
 
       <div id="history">
@@ -385,12 +467,62 @@ export default async function BotPage({
           tab={historyTab}
           page={historyPage}
           names={names}
+          marks={Object.keys(markMap).length ? markMap : undefined}
           showSource={multiTarget}
           href={historyHref}
         />
       </div>
     </>
   );
+}
+
+/**
+ * One chart series per active target that has buys or closed P&L. Retired
+ * targets stay on Portfolio → Retired only. Days are gap-filled to the
+ * bot-wide chart span so Total / Daily line up.
+ */
+function buildChartPortfolios(
+  targets: TargetRow[],
+  rows: Awaited<ReturnType<typeof getBotTargetDaily>>,
+  nameOf: (w: string) => string,
+  span: ChartDay[],
+): { id: string; label: string; days: ChartDay[] }[] {
+  const order = targets.filter((t) => t.gates != null).map((t) => t.wallet.toLowerCase());
+  const active = new Set(order);
+  const byWallet = new Map<string, ChartDay[]>();
+  for (const r of rows) {
+    const w = r.wallet.toLowerCase();
+    if (!active.has(w)) continue;
+    const list = byWallet.get(w) ?? [];
+    list.push({ day: r.day, realized: r.realized, entries: r.entries, spent: r.spent });
+    byWallet.set(w, list);
+  }
+  const out: { id: string; label: string; days: ChartDay[] }[] = [];
+  for (const wallet of order) {
+    const raw = byWallet.get(wallet);
+    if (!raw?.length) continue;
+    const byDay = new Map(raw.map((d) => [d.day, d]));
+    out.push({
+      id: wallet,
+      label: nameOf(wallet),
+      days: span.map((d) => byDay.get(d.day) ?? { day: d.day, realized: 0, entries: 0, spent: 0 }),
+    });
+  }
+  return out;
+}
+
+/** A target's gates in a line: "min $250 · slip 1¢ · $1 a copy · sports". */
+function gatesText(g: TargetRow['gates']): string | null {
+  if (!g) return null;
+  return [
+    `min ${g.minCopyUsd.toLocaleString('en-US')}`,
+    `slip ${g.maxSlippageCents}¢`,
+    `${g.sizeUsd} a copy`,
+    g.dailyLimitUsd > 0 ? `${g.dailyLimitUsd}/day` : null,
+    g.scope ?? null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 function Tile({ k, v, vSmall, s, t }: { k: string; v: string; vSmall?: string; s: string; t: 'up' | 'down' | 'flat' }) {
@@ -404,4 +536,42 @@ function Tile({ k, v, vSmall, s, t }: { k: string; v: string; vSmall?: string; s
       <div className="s">{s}</div>
     </div>
   );
+}
+
+/**
+ * Each target's paper bot, for the portfolio's links: the paper twin the bot
+ * reports for the target (the one the promotion bar reads), else a paper bot
+ * that follows the wallet (a retired target has no twin in the registry).
+ */
+async function twinBots(self: number, targets: TargetRow[]): Promise<Record<string, TwinLink>> {
+  const [registry, bots] = await Promise.all([getRegistry().catch(() => null), getBots().catch(() => [])]);
+  const out: Record<string, TwinLink> = {};
+  for (const t of registry?.live?.find((l) => l.bot === self)?.targets ?? []) {
+    if (t.twin) out[t.wallet.toLowerCase()] = { bot: t.twin.bot, label: t.twin.label };
+  }
+  // A single-wallet paper mirror first, an enabled one before a stopped one.
+  const paper = bots
+    .filter((b) => b.paper && b.bot !== self)
+    .sort((a, b) => a.wallets.length - b.wallets.length || Number(b.enabled) - Number(a.enabled));
+  for (const t of targets) {
+    const w = t.wallet.toLowerCase();
+    if (out[w]) continue;
+    const b = paper.find((p) => p.wallets.some((x) => x.toLowerCase() === w));
+    if (b) out[w] = { bot: b.bot, label: b.label };
+  }
+  return out;
+}
+
+/** Mark + fav from the registry snapshot (active targets and kept removed rows). */
+async function livePortfolioMeta(bot: number): Promise<PortfolioMetaMap | undefined> {
+  const registry = await getRegistry().catch(() => null);
+  const live = registry?.live?.find((l) => l.bot === bot);
+  if (!live) return undefined;
+  const out: PortfolioMetaMap = {};
+  for (const p of live.portfolios ?? []) out[p.wallet.toLowerCase()] = { mark: p.mark, fav: p.fav };
+  for (const t of live.targets) {
+    if (t.mark == null) continue;
+    out[t.wallet.toLowerCase()] = { mark: t.mark, fav: t.fav ?? 0 };
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
 }

@@ -1,84 +1,165 @@
 'use client';
 
-import { useId, useMemo, useRef, useState } from 'react';
-import { dayLabel, signed, tone } from '@/lib/format';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { dayLabel, pct, signed, tone, type ChartDay } from '@/lib/format';
 import { ZeroSplit } from './zero-split';
 
-type DayPoint = { day: string; daily: number; cumulative: number };
 export type PnlChartVariant = 'cumulative' | 'daily';
+export type PnlChartStyle = 'bar' | 'line';
+
+export type ChartSeries = {
+  id: string;
+  label: string;
+  color: string;
+  days: ChartDay[];
+};
+
+type Point = {
+  day: string;
+  /** Per-series daily PnL for the graph (bars / daily line). */
+  values: number[];
+  /** Per-series extras for the number toggles. */
+  rows: Array<{
+    realized: number;
+    entries: number;
+    spent: number;
+    cumPnl: number;
+    cumSpent: number;
+    cumEntries: number;
+    dailyRoi: number | null;
+    totalRoi: number | null;
+  }>;
+};
+
+const CHART_H = 460;
 
 /**
- * Total P&L as a line chart; daily P&L as bars from the zero line.
+ * P&L chart. Style (bar / line) is chosen by the user; Total vs Daily only
+ * changes whether the values are cumulative or that day's. Numbers for every
+ * day sit above the mark when their toggles are on.
+ *
+ * The viewBox width tracks the rendered aspect ratio so SVG text is not stretched
+ * by preserveAspectRatio="none" (that looked like a zoomed-in font).
  */
 export function DailyBars({
-  days,
+  series,
   variant = 'cumulative',
+  style = 'line',
+  showPnl = true,
+  showRoi = false,
+  showEntries = false,
 }: {
-  days: Array<[string, number]>;
+  series: ChartSeries[];
   variant?: PnlChartVariant;
+  style?: PnlChartStyle;
+  showPnl?: boolean;
+  showRoi?: boolean;
+  showEntries?: boolean;
 }) {
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement>(null);
+  const canvasRef = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
+  // Matches the on-screen width/height so 1 viewBox unit is square in pixels.
+  const [vbW, setVbW] = useState(960);
 
-  const points = useMemo(() => buildPoints(days), [days]);
+  const points = useMemo(() => buildPoints(series), [series]);
+  const multi = series.length > 1;
+  const isBar = style === 'bar';
+  const valueAt = (p: Point, s: number) => (variant === 'cumulative' ? p.rows[s]!.cumPnl : p.values[s]!);
+  const label = multi
+    ? variant === 'cumulative'
+      ? 'Cumulative realised P&L by portfolio'
+      : 'Daily realised P&L by portfolio'
+    : variant === 'cumulative'
+      ? 'Cumulative realised P&L'
+      : 'Daily realised P&L';
+
+  useEffect(() => {
+    if (points.length === 0) return;
+    const el = canvasRef.current;
+    if (!el) return;
+    const sync = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return;
+      setVbW(Math.max(640, Math.round((r.width / r.height) * CHART_H)));
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [points.length]);
+
+  if (points.length === 0 || series.length === 0) return null;
+
   const active = hover !== null ? points[hover] : points.at(-1);
+  const primary = 0;
+  const labelLines = (showPnl ? 1 : 0) + (showRoi ? 1 : 0) + (showEntries ? 1 : 0);
+  const showAnyLabel = labelLines > 0;
 
-  if (points.length === 0) return null;
-
-  const isBar = variant === 'daily';
-  const valueAt = (p: DayPoint) => (variant === 'cumulative' ? p.cumulative : p.daily);
-  const label =
-    variant === 'cumulative' ? 'Cumulative realised P&L' : 'Daily realised P&L';
-
-  const w = 640;
-  const h = 188;
-  const pad = { t: 18, r: 52, b: 36, l: 52 };
+  const w = vbW;
+  const h = CHART_H;
+  const pad = { t: 18 + labelLines * 12, r: 18, b: 36, l: 56 };
   const innerW = w - pad.l - pad.r;
   const innerH = h - pad.t - pad.b;
 
-  const values = points.map(valueAt);
+  const values = points.flatMap((p) => series.map((_, s) => valueAt(p, s)));
   const minV = Math.min(0, ...values);
   const maxV = Math.max(0, ...values);
   const span = Math.max(maxV - minV, 0.01);
-  const yPad = span * 0.08;
+  const yPad = span * 0.1;
   const yMin = minV - yPad;
   const yMax = maxV + yPad;
   const ySpan = yMax - yMin;
+  const yTicks = niceTicks(yMin, yMax, 8);
 
   const xAt = (i: number) =>
     pad.l + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
-  // Bar centres sit in equal slots so width and position stay consistent.
   const barSlot = innerW / points.length;
   const xBarAt = (i: number) => pad.l + barSlot * (i + 0.5);
-  const barW = Math.max(4, barSlot * 0.72);
+  const clusterW = barSlot * (multi ? 0.84 : 0.72);
+  const oneBarW = multi ? Math.max(2, clusterW / series.length) : Math.max(4, clusterW);
+  const barX = (i: number, si: number) => {
+    if (!multi) return xBarAt(i);
+    return xBarAt(i) - clusterW / 2 + oneBarW * (si + 0.5);
+  };
   const yAt = (v: number) => pad.t + innerH - ((v - yMin) / ySpan) * innerH;
   const zeroY = yAt(0);
-  const xFor = (i: number) => (isBar ? xBarAt(i) : xAt(i));
+  const xFor = (i: number, si = primary) => (isBar ? barX(i, si) : xAt(i));
 
-  const line = points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i).toFixed(2)} ${yAt(valueAt(p)).toFixed(2)}`)
-    .join(' ');
-  const area = `${line} L ${xAt(points.length - 1).toFixed(2)} ${zeroY.toFixed(2)} L ${xAt(0).toFixed(2)} ${zeroY.toFixed(2)} Z`;
+  const paths = series.map((_, s) => {
+    let d = '';
+    let pen = false;
+    points.forEach((p, i) => {
+      const v = valueAt(p, s);
+      d += `${pen ? 'L' : 'M'} ${xAt(i).toFixed(2)} ${yAt(v).toFixed(2)} `;
+      pen = true;
+    });
+    return d;
+  });
 
-  // Green above zero and red below, along the line itself (zero-split.tsx).
+  const area =
+    !multi && paths[0]
+      ? `${paths[0]} L ${xAt(points.length - 1).toFixed(2)} ${zeroY.toFixed(2)} L ${xAt(0).toFixed(2)} ${zeroY.toFixed(2)} Z`
+      : '';
+
   const strokeId = `chart-stroke-${uid}`;
   const fillId = `chart-fill-${uid}`;
+  // Shrink labels a little when many days so every date still fits.
+  const labelFont = points.length > 40 ? 8.5 : points.length > 24 ? 9.5 : 11;
+  const labelGap = points.length > 40 ? 9 : 11;
 
-  /** Map pointer X → day index using the same geometry as the drawn series. */
   function onMove(clientX: number) {
     const el = svgRef.current;
     if (!el || points.length === 0) return;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
-    // SVG stretches with preserveAspectRatio="none" — scale client → viewBox.
     const svgX = ((clientX - rect.left) / rect.width) * w;
 
     let idx: number;
     if (points.length === 1) {
       idx = 0;
     } else if (isBar) {
-      // Bars occupy equal slots across the padded plot; pick the slot under the cursor.
       idx = Math.floor((svgX - pad.l) / barSlot);
       idx = Math.max(0, Math.min(points.length - 1, idx));
     } else {
@@ -89,9 +170,8 @@ export function DailyBars({
   }
 
   const hi = hover ?? points.length - 1;
-  const activeVal = valueAt(points[hi]!);
-  const tipX = xFor(hi);
-  const tipY = yAt(activeVal);
+  const tipX = xFor(hi, primary);
+  const tipY = yAt(valueAt(points[hi]!, primary));
   const tipAlign = tooltipAlign(tipX, w);
   const tipFlip = tipY / h < 0.38 ? 'below' : 'above';
 
@@ -99,143 +179,330 @@ export function DailyBars({
     <div className="pnl-chart-wrap">
       <div className="pnl-chart-head">
         <span className="pnl-chart-label">{label}</span>
-        {active && (
-          <span className={`pnl-chart-current ${tone(valueAt(active))}`}>
-            {signed(valueAt(active))}
+        {active && !multi && (
+          <span className="pnl-chart-nums">
+            {showPnl && (
+              <span className={`pnl-chart-current ${tone(valueAt(active, primary))}`}>
+                {signed(valueAt(active, primary))}
+              </span>
+            )}
+            {showRoi && (
+              <span className={`pnl-chart-num ${tone(roiOf(active, primary, variant) ?? 0)}`}>
+                ROI {formatRoi(roiOf(active, primary, variant))}
+              </span>
+            )}
+            {showEntries && (
+              <span className="pnl-chart-num">
+                {variant === 'cumulative' ? active.rows[primary]!.cumEntries : active.rows[primary]!.entries}{' '}
+                entries
+              </span>
+            )}
           </span>
         )}
       </div>
 
-      <div className="pnl-chart-canvas">
-      <svg
-        ref={svgRef}
-        className="pnl-chart"
-        viewBox={`0 0 ${w} ${h}`}
-        preserveAspectRatio="none"
-        overflow="hidden"
-        role="img"
-        aria-label={`${label} over ${points.length} days`}
-        onMouseLeave={() => setHover(null)}
-        onMouseMove={(e) => onMove(e.clientX)}
-        onTouchStart={(e) => onMove(e.touches[0]?.clientX ?? 0)}
-        onTouchMove={(e) => onMove(e.touches[0]?.clientX ?? 0)}
-      >
-        {!isBar && (
-          <defs>
-            <ZeroSplit id={strokeId} zeroY={zeroY} height={h} />
-            <ZeroSplit id={fillId} zeroY={zeroY} height={h} fill />
-          </defs>
-        )}
-
-        {[0.25, 0.5, 0.75].map((f) => (
-          <line
-            key={f}
-            x1={pad.l}
-            x2={w - pad.r}
-            y1={pad.t + innerH * f}
-            y2={pad.t + innerH * f}
-            className="pnl-chart-grid"
-          />
-        ))}
-
-        {minV < 0 && maxV > 0 && (
-          <line x1={pad.l} x2={w - pad.r} y1={zeroY} y2={zeroY} className="pnl-chart-zero" />
-        )}
-
-        {isBar ? (
-          points.map((p, i) => {
-            const v = p.daily;
-            const x = xBarAt(i);
-            const y = yAt(v);
-            const top = Math.min(y, zeroY);
-            const height = Math.max(Math.abs(y - zeroY), v === 0 ? 1.5 : 0);
-            const up = v >= 0;
-            return (
-              <rect
-                key={p.day}
-                x={x - barW / 2}
-                y={top}
-                width={barW}
-                height={height}
-                rx={2}
-                className={`pnl-bar ${up ? 'up' : 'down'}${hover === i ? ' is-hover' : ''}`}
-              />
-            );
-          })
-        ) : (
-          <>
-            <path d={area} fill={`url(#${fillId})`} />
-            <path
-              d={line}
-              fill="none"
-              stroke={`url(#${strokeId})`}
-              strokeWidth="2.5"
-              vectorEffect="non-scaling-stroke"
-            />
-          </>
-        )}
-
-        {hover !== null && (
-          <>
-            <line x1={tipX} x2={tipX} y1={pad.t} y2={h - pad.b} className="pnl-chart-cross" />
-            {!isBar && (
-              <circle cx={tipX} cy={tipY} r="5" className="pnl-chart-dot" stroke={activeVal >= 0 ? 'var(--up)' : 'var(--down)'} />
-            )}
-          </>
-        )}
-
-        <text x={pad.l} y={h - 12} className="pnl-chart-axis-label" textAnchor="start">
-          {dayLabel(points[0]!.day)}
-        </text>
-        <text x={w - pad.r} y={h - 12} className="pnl-chart-axis-label" textAnchor="end">
-          {dayLabel(points.at(-1)!.day)}
-        </text>
-      </svg>
-
-      {active && hover !== null && (
-        <div
-          className="pnl-chart-tooltip"
-          data-align={tipAlign}
-          data-flip={tipFlip}
-          style={{
-            left: `${(tipX / w) * 100}%`,
-            top: `${(tipY / h) * 100}%`,
-          }}
-        >
-          <div className="pnl-chart-tooltip-date">{formatDay(active.day)}</div>
-          <div className="pnl-chart-tooltip-row">
-            <span>Daily</span>
-            <span className={tone(active.daily)}>{signed(active.daily)}</span>
-          </div>
-          {variant === 'cumulative' && (
-            <div className="pnl-chart-tooltip-row">
-              <span>Total</span>
-              <span className={tone(active.cumulative)}>{signed(active.cumulative)}</span>
-            </div>
-          )}
+      {multi && (
+        <div className="pnl-chart-legend" aria-hidden="true">
+          {series.map((s) => (
+            <span key={s.id} className="pnl-chart-legend-item">
+              <span className="pnl-chart-swatch" style={{ background: s.color }} />
+              {s.label}
+            </span>
+          ))}
         </div>
       )}
+
+      <div className="pnl-chart-canvas" ref={canvasRef}>
+        <svg
+          ref={svgRef}
+          className="pnl-chart"
+          viewBox={`0 0 ${w} ${h}`}
+          preserveAspectRatio="none"
+          overflow="hidden"
+          role="img"
+          aria-label={`${label} over ${points.length} days`}
+          onMouseLeave={() => setHover(null)}
+          onMouseMove={(e) => onMove(e.clientX)}
+          onTouchStart={(e) => onMove(e.touches[0]?.clientX ?? 0)}
+          onTouchMove={(e) => onMove(e.touches[0]?.clientX ?? 0)}
+        >
+          {!isBar && !multi && (
+            <defs>
+              <ZeroSplit id={strokeId} zeroY={zeroY} height={h} />
+              <ZeroSplit id={fillId} zeroY={zeroY} height={h} fill />
+            </defs>
+          )}
+
+          {yTicks.map((tick) => {
+            const y = yAt(tick);
+            if (y < pad.t - 2 || y > h - pad.b + 2) return null;
+            const isZero = Math.abs(tick) < 1e-9;
+            return (
+              <g key={`yt-${tick}`}>
+                <line
+                  x1={pad.l}
+                  x2={w - pad.r}
+                  y1={y}
+                  y2={y}
+                  className={isZero ? 'pnl-chart-zero' : 'pnl-chart-grid'}
+                />
+                <text x={pad.l - 6} y={y + 3.5} className="pnl-chart-axis-label" textAnchor="end">
+                  {axisMoney(tick)}
+                </text>
+              </g>
+            );
+          })}
+
+          {isBar
+            ? points.map((p, i) =>
+                series.map((s, si) => {
+                  const v = valueAt(p, si);
+                  const x = barX(i, si);
+                  const y = yAt(v);
+                  const top = Math.min(y, zeroY);
+                  const height = Math.max(Math.abs(y - zeroY), v === 0 ? 1.5 : 0);
+                  return (
+                    <rect
+                      key={`${p.day}-${s.id}`}
+                      x={x - oneBarW / 2}
+                      y={top}
+                      width={Math.max(oneBarW - (multi ? 1 : 0), 1.5)}
+                      height={height}
+                      rx={2}
+                      className={`pnl-bar${hover === i ? ' is-hover' : ''}${multi ? '' : v >= 0 ? ' up' : ' down'}`}
+                      style={multi ? { fill: s.color, opacity: 0.9 } : undefined}
+                    />
+                  );
+                }),
+              )
+            : multi
+              ? series.map((s, si) => (
+                  <path
+                    key={s.id}
+                    d={paths[si]}
+                    fill="none"
+                    stroke={s.color}
+                    strokeWidth="2.2"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))
+              : (
+                <>
+                  {area && <path d={area} fill={`url(#${fillId})`} />}
+                  {paths[0] && (
+                    <path
+                      d={paths[0]}
+                      fill="none"
+                      stroke={`url(#${strokeId})`}
+                      strokeWidth="2.5"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                </>
+              )}
+
+          {/* Numbers for every day — P&L / ROI / Entries when their toggles are on. */}
+          {showAnyLabel &&
+            points.map((p, i) =>
+              series.map((s, si) => {
+                const row = p.rows[si]!;
+                const pnl = variant === 'cumulative' ? row.cumPnl : row.realized;
+                const v = valueAt(p, si);
+                const x = xFor(i, si);
+                const y = yAt(v);
+                const anchorY = isBar ? Math.min(y, zeroY) - 4 : y - 6;
+                const fill = multi ? s.color : v >= 0 ? 'var(--up)' : 'var(--down)';
+                const lines: Array<{ key: string; text: string; fill: string }> = [];
+                if (showPnl) lines.push({ key: 'pnl', text: shortMoney(pnl), fill });
+                if (showRoi) {
+                  const roi = variant === 'cumulative' ? row.totalRoi : row.dailyRoi;
+                  lines.push({
+                    key: 'roi',
+                    text: formatRoi(roi),
+                    fill: roi === null ? 'var(--faint)' : roi >= 0 ? 'var(--up)' : 'var(--down)',
+                  });
+                }
+                if (showEntries) {
+                  const n = variant === 'cumulative' ? row.cumEntries : row.entries;
+                  lines.push({ key: 'ent', text: `${n}`, fill: 'var(--muted)' });
+                }
+                if (lines.length === 0) return null;
+                return (
+                  <g key={`lbl-${p.day}-${s.id}`} className="pnl-chart-point-label">
+                    {lines.map((line, li) => (
+                      <text
+                        key={line.key}
+                        x={x}
+                        y={anchorY - (lines.length - 1 - li) * labelGap}
+                        textAnchor="middle"
+                        className="pnl-chart-value-label"
+                        style={{ fill: line.fill, fontSize: labelFont }}
+                      >
+                        {line.text}
+                      </text>
+                    ))}
+                  </g>
+                );
+              }),
+            )}
+
+          {hover !== null && (
+            <>
+              <line x1={tipX} x2={tipX} y1={pad.t} y2={h - pad.b} className="pnl-chart-cross" />
+              {!isBar &&
+                series.map((s, si) => (
+                  <circle
+                    key={s.id}
+                    cx={xAt(hi)}
+                    cy={yAt(valueAt(points[hi]!, si))}
+                    r={multi ? 4 : 5}
+                    className="pnl-chart-dot"
+                    stroke={multi ? s.color : valueAt(points[hi]!, si) >= 0 ? 'var(--up)' : 'var(--down)'}
+                  />
+                ))}
+            </>
+          )}
+
+          <text x={pad.l} y={h - 12} className="pnl-chart-axis-label" textAnchor="start">
+            {dayLabel(points[0]!.day)}
+          </text>
+          <text x={w - pad.r} y={h - 12} className="pnl-chart-axis-label" textAnchor="end">
+            {dayLabel(points.at(-1)!.day)}
+          </text>
+        </svg>
+
+        {active && hover !== null && (
+          <div
+            className="pnl-chart-tooltip"
+            data-align={tipAlign}
+            data-flip={tipFlip}
+            style={{
+              left: `${(tipX / w) * 100}%`,
+              top: `${(tipY / h) * 100}%`,
+            }}
+          >
+            <div className="pnl-chart-tooltip-date">{formatDay(active.day)}</div>
+            {series.map((s, si) => {
+              const row = active.rows[si]!;
+              const pnl = variant === 'cumulative' ? row.cumPnl : row.realized;
+              const roi = variant === 'cumulative' ? row.totalRoi : row.dailyRoi;
+              const entries = variant === 'cumulative' ? row.cumEntries : row.entries;
+              return (
+                <div key={s.id} className="pnl-chart-tooltip-series">
+                  {multi && (
+                    <div className="pnl-chart-tooltip-name">
+                      <span className="pnl-chart-swatch" style={{ background: s.color }} />
+                      {s.label}
+                    </div>
+                  )}
+                  {showPnl && (
+                    <div className="pnl-chart-tooltip-row">
+                      <span>P&amp;L</span>
+                      <span className={tone(pnl)}>{signed(pnl)}</span>
+                    </div>
+                  )}
+                  {showRoi && (
+                    <div className="pnl-chart-tooltip-row">
+                      <span>ROI</span>
+                      <span className={tone(roi ?? 0)}>{formatRoi(roi)}</span>
+                    </div>
+                  )}
+                  {showEntries && (
+                    <div className="pnl-chart-tooltip-row">
+                      <span>Entries</span>
+                      <span>{entries}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
+function roiOf(p: Point, s: number, variant: PnlChartVariant): number | null {
+  return variant === 'cumulative' ? p.rows[s]!.totalRoi : p.rows[s]!.dailyRoi;
+}
+
+function formatRoi(v: number | null): string {
+  return v === null ? '—' : pct(v);
+}
+
+function shortMoney(v: number): string {
+  const n = Math.abs(v) < 0.005 ? 0 : v;
+  const a = Math.abs(n);
+  const body = a >= 100 ? a.toFixed(0) : a.toFixed(1);
+  return `${n >= 0 ? '+' : '−'}$${body}`;
+}
+
+function axisMoney(v: number): string {
+  if (Math.abs(v) < 1e-9) return '0';
+  const a = Math.abs(v);
+  const body = a >= 100 ? a.toFixed(0) : a >= 10 ? a.toFixed(1) : a.toFixed(2);
+  return `${v < 0 ? '−' : ''}$${body}`;
+}
+
+function niceTicks(min: number, max: number, count: number): number[] {
+  const span = Math.max(max - min, 0.01);
+  const step = niceStep(span / Math.max(1, count - 1));
+  const start = Math.floor(min / step) * step;
+  const end = Math.ceil(max / step) * step;
+  const ticks: number[] = [];
+  for (let v = start; v <= end + step * 0.5; v += step) {
+    const t = Math.abs(v) < step * 1e-6 ? 0 : Number(v.toFixed(8));
+    ticks.push(t);
+  }
+  return ticks;
+}
+
+function niceStep(raw: number): number {
+  const pow = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-6))));
+  const err = raw / pow;
+  const nice = err <= 1 ? 1 : err <= 2 ? 2 : err <= 5 ? 5 : 10;
+  return nice * pow;
+}
+
 function tooltipAlign(tipX: number, width: number): 'start' | 'center' | 'end' {
-  const pct = tipX / width;
-  if (pct < 0.22) return 'start';
-  if (pct > 0.78) return 'end';
+  const x = tipX / width;
+  if (x < 0.22) return 'start';
+  if (x > 0.78) return 'end';
   return 'center';
 }
 
-function buildPoints(days: Array<[string, number]>): DayPoint[] {
-  let cumulative = 0;
-  return days.map(([day, daily]) => {
-    cumulative += daily;
-    return { day, daily, cumulative };
-  });
+function buildPoints(series: ChartSeries[]): Point[] {
+  if (series.length === 0) return [];
+  const len = series[0]!.days.length;
+  const runs = series.map(() => ({ pnl: 0, spent: 0, entries: 0 }));
+  const out: Point[] = [];
+  for (let i = 0; i < len; i++) {
+    const day = series[0]!.days[i]!.day;
+    const values: number[] = [];
+    const rows: Point['rows'] = [];
+    series.forEach((s, si) => {
+      const d = s.days[i] ?? { day, realized: 0, entries: 0, spent: 0 };
+      runs[si]!.pnl += d.realized;
+      runs[si]!.spent += d.spent;
+      runs[si]!.entries += d.entries;
+      values.push(d.realized);
+      rows.push({
+        realized: d.realized,
+        entries: d.entries,
+        spent: d.spent,
+        cumPnl: runs[si]!.pnl,
+        cumSpent: runs[si]!.spent,
+        cumEntries: runs[si]!.entries,
+        dailyRoi: d.spent > 0 ? d.realized / d.spent : null,
+        totalRoi: runs[si]!.spent > 0 ? runs[si]!.pnl / runs[si]!.spent : null,
+      });
+    });
+    out.push({ day, values, rows });
+  }
+  return out;
 }
 
-/** `day` is already a JST YYYY-MM-DD key from the bot — do not re-parse in the browser zone. */
 function formatDay(day: string): string {
   const [y, m, d] = day.split('-').map(Number);
   if (!y || !m || !d) return day;

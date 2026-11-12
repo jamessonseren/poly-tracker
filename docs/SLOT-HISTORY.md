@@ -242,3 +242,18 @@ letters from `review.ts` (`pickGates`, `gradeLetter`). Three went in as sports p
 
 Not added: Megabob44 `0x36d7…25c7ed` (B, +10.7%, second half −11%, 13 days), wangyou1288 `0x9283…4277` (B, $4.8/mo),
 strker `0x5264…7eb9` (maker, copy slip median 6–8¢, no profitable cap), `0xe34b…03a3` (no copyable entries).
+
+## Retired 2026-11-04 (paper slots 74 and 75)
+
+The 2026-11-03 review (`docs/reviews/2026-11-03_0937.md`, 3 s latency) proposed RETIRE for both and its queued requests
+(#49, #50) switched them off in the running bot; taken out of `.env` on the user's instruction on 11-04. Results are as
+booked by the bot: paper, $1 a copy, net of the taker fee.
+
+| Slot | Label | Mode | Wallet | Settings | Active | Positions (closed) | Wins | Staked | Realised P&L | ROI | Why |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 74 | 10th-nfl-kchtemp-9243 | paper | `0x924379a79c64b77ad5816ad362122a5f6228658e` | sports scope, MIN_COPY_USD 500, MAX_SLIPPAGE_CENTS 3 | 2026-10-23 → 11-03 | 71 (71) | 35 | $71 | **−$7.46** | −10.5% | Review RETIRE: below its grade's range (−10.4%…+30.3%, B +9.5%). Negative overall and over the last 7 days (41 closed, −$0.70). No open |
+| 75 | 10th-multi-hi774c-21f3 | paper | `0x21f333307ac6d2e65ac82f014b3dd2b64cbc35e3` | sports scope, MIN_COPY_USD 2000 (5000 until 11-02), MAX_SLIPPAGE_CENTS 1 | 2026-10-23 → 11-03 | 67 (67) | 33 | $67 | **−$9.35** | −14.0% | Review RETIRE: below its grade's range (−8.2%…+18.1%, B +4.7%). Negative overall and over the last 7 days (52 closed, −$0.62). No open |
+
+Both wallets were removed from `TARGET_WALLETS` and `WALLET_ALIASES` (neither was in `ALERT_MUTED_WALLETS`, neither is a
+live target). Configs parked in `apps/bot/saved-bots.md`. Database backed up to `data/backup-2026-11-04-retire-74-75`,
+then slots 74 and 75 were cleaned with `slot-admin clean` and are free for their block.

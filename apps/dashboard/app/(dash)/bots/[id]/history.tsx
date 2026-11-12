@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { getActivityPage, getTradesPage, type ActivityRow } from '@/lib/db';
 import { cents, eventUrl, formatStamp, money, signed, sourceLabel, tone } from '@/lib/format';
+import { markedLabel } from '@/lib/portfolio-meta';
+import { MarkBadge } from '../../portfolio-meta';
 import { TradeTable } from '../../trade-table';
 
 export type HistoryTab = 'activity' | 'log';
@@ -26,6 +28,7 @@ export async function History({
   tab,
   page,
   names,
+  marks,
   showSource,
   href,
 }: {
@@ -34,6 +37,8 @@ export async function History({
   page: number;
   /** wallet (lowercase) -> alias, for the Source column. */
   names: Map<string, string>;
+  /** wallet (lowercase) -> portfolio mark, highlighted on Activity Source. */
+  marks?: Record<string, number>;
   /** Portfolio bots: say which target each row came from. */
   showSource: boolean;
   /** This page's URL with the history tab and page set. */
@@ -42,6 +47,9 @@ export async function History({
   const data = tab === 'log' ? await getTradesPage(botId, page, PER_PAGE) : await getActivityPage(botId, page, PER_PAGE);
   const pages = Math.max(1, Math.ceil(data.total / PER_PAGE));
   const name = (w: string) => sourceLabel(w, names);
+  const markOf = (w: string) => marks?.[w.toLowerCase()];
+  // Log is a plain string table; keep the mark as a text prefix there.
+  const logName = (w: string) => markedLabel(name(w), markOf(w));
   return (
     <section className="card">
       <div className="card-head">
@@ -71,17 +79,35 @@ export async function History({
           trades={(data as Awaited<ReturnType<typeof getTradesPage>>).rows}
           showBot={false}
           botId={botId}
-          sourceName={showSource ? name : undefined}
+          sourceName={showSource ? logName : undefined}
         />
       ) : (
-        <ActivityTable rows={(data as Awaited<ReturnType<typeof getActivityPage>>).rows} name={showSource ? name : undefined} />
+        <ActivityTable
+          rows={(data as Awaited<ReturnType<typeof getActivityPage>>).rows}
+          name={showSource ? name : undefined}
+          markOf={showSource ? markOf : undefined}
+        />
       )}
       {pages > 1 && <Pager page={Math.min(page, pages)} pages={pages} to={(p) => href(tab, p)} />}
     </section>
   );
 }
 
-function ActivityTable({ rows, name }: { rows: ActivityRow[]; name?: (wallet: string) => string }) {
+function exitKindTitle(kind: 'flip' | 'redeem'): string {
+  return kind === 'flip'
+    ? 'Sold because this target left the outcome for the other side'
+    : 'Held to resolution';
+}
+
+function ActivityTable({
+  rows,
+  name,
+  markOf,
+}: {
+  rows: ActivityRow[];
+  name?: (wallet: string) => string;
+  markOf?: (wallet: string) => number | undefined;
+}) {
   if (rows.length === 0) return <div className="empty">No positions yet.</div>;
   return (
     <div className="scroll">
@@ -106,15 +132,17 @@ function ActivityTable({ rows, name }: { rows: ActivityRow[]; name?: (wallet: st
         <tbody>
           {rows.map((r) => {
             const url = eventUrl(r.event_slug);
-            const closed = r.sell_shares >= r.buy_shares - 1e-6;
+            // A flip row's unsold dust (under 0.01 sh) is not a second position.
+            const closed = r.sell_shares >= r.buy_shares - (r.exit_kind ? 0.01 : 1e-6);
             const partial = !closed && r.sell_shares > 1e-9;
             const avgBuy = r.buy_shares > 0 ? r.bet / r.buy_shares : 0;
             const avgSell = r.sell_shares > 0 ? r.amount / r.sell_shares : null;
             const pnl = r.amount - r.bet;
             const pct = r.bet > 0 ? (pnl / r.bet) * 100 : 0;
             // event_slug is in the key: prop titles repeat across matches.
+            // exit_kind and source too: a flip and a redeem of the same outcome are two rows.
             return (
-              <tr key={`${r.event_slug}|${r.title}|${r.outcome}`}>
+              <tr key={`${r.event_slug}|${r.title}|${r.outcome}|${r.exit_kind ?? ''}|${r.sources.join()}`}>
                 <td
                   style={{ maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis' }}
                   title={r.event_slug ? `${r.title}\n${r.event_slug}` : r.title}
@@ -141,11 +169,42 @@ function ActivityTable({ rows, name }: { rows: ActivityRow[]; name?: (wallet: st
                 <td className={`n ${closed ? tone(pnl) : ''}`}>{r.sell_shares > 0 ? money(r.amount) : '—'}</td>
                 <td className="n faint">{r.fee > 0 ? `$${r.fee.toFixed(3)}` : '—'}</td>
                 <td className={`n ${closed ? tone(pnl) : 'faint'}`}>
-                  {closed ? `${signed(pnl)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)` : partial ? 'partly sold' : 'open'}
+                  {closed ? (
+                    <>
+                      {`${signed(pnl)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`}
+                      {r.exit_kind ? (
+                        <div className="faint" style={{ fontSize: '0.85em' }} title={exitKindTitle(r.exit_kind)}>
+                          {r.exit_kind}
+                        </div>
+                      ) : null}
+                    </>
+                  ) : partial ? (
+                    'partly sold'
+                  ) : (
+                    'open'
+                  )}
                 </td>
                 <td className="faint nowrap">{formatStamp(Date.parse(r.first_entry))}</td>
                 <td className="faint nowrap">{r.final_exit ? formatStamp(Date.parse(r.final_exit)) : '—'}</td>
-                {name && <td className="source">{r.sources.map(name).join(', ') || '—'}</td>}
+                {name && (
+                  <td className="source source-stack">
+                    {r.sources.length > 0
+                      ? r.sources.map((w) => {
+                          const mark = markOf?.(w);
+                          return (
+                            <div key={w}>
+                              {mark != null ? (
+                                <>
+                                  <MarkBadge mark={mark} />{' '}
+                                </>
+                              ) : null}
+                              {name(w)}
+                            </div>
+                          );
+                        })
+                      : '—'}
+                  </td>
+                )}
               </tr>
             );
           })}

@@ -45,7 +45,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
-import { loadClassifier } from './market-class.js';
+import { loadClassifier, type MarketClass } from './market-class.js';
+import { reportProgress } from '../progress.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   freshHistory,
@@ -93,15 +94,32 @@ const DUST_SHARES = 1;
 const FEE_PER_MARKET = flag('fee') === 'market';
 const FEE_RATE = FEE_PER_MARKET ? 0.05 : Number(flag('fee') ?? 0.05);
 /**
- * Mirrors a bot's COPY<N>_SCOPE: only fills on esports or sports markets are
- * replayed (by slug, market-class.ts). Without it every fill counts, which
- * grades a sports wallet's politics bets the sports bot would never copy.
+ * Mirrors a bot's COPY<N>_SCOPE: only fills on these markets are replayed (by
+ * slug, market-class.ts) - esports, sports, weather or a + list of them. Without
+ * it every fill counts, which grades a sports wallet's politics bets the
+ * sports bot would never copy.
  */
-const SCOPE = flag('scope') as 'esports' | 'sports' | undefined;
+const SCOPE_ARG = flag('scope');
+const SCOPE: MarketClass[] | undefined = SCOPE_ARG === undefined ? undefined : (SCOPE_ARG.toLowerCase().split(/[+,]/).map((p) => p.trim()) as MarketClass[]);
+if (SCOPE && SCOPE.some((c) => c !== 'esports' && c !== 'sports' && c !== 'weather')) {
+  console.error(`--scope must be esports, sports, weather or a + list of them, got "${SCOPE_ARG}"`);
+  process.exit(1);
+}
 /** Mirrors COPY<N>_MAX_DAYS_TO_END: a market ending further out than this is skipped. 0 = off. */
 const MAX_DAYS_TO_END = Number(flag('max-days-to-end') ?? 0);
 /** Write every entry of every MIN_COPY_USD row (price, copy slip, kickoff, result) into the report. */
 const DUMP_ENTRIES = argv.includes('--dump-entries');
+/**
+ * With --copy-slip: leave out of the cap sweep an in-play entry under
+ * STALE_SNIPE_MAX that no one traded after (nothing to measure its copy price
+ * on). Such an entry otherwise takes the wallet's median slip and counts as
+ * filled, but it is a stale price a copier seconds late never gets - the trap
+ * CLAUDE.md names for sports, where in-play longshots carried screen ROIs.
+ * The weekly review passes it for sports grades only, so esports grades are
+ * as before.
+ */
+const DROP_STALE_SNIPES = argv.includes('--drop-stale-snipes');
+const STALE_SNIPE_MAX = 0.2;
 /**
  * Measure each entry's real copy price instead of assuming SLIP_CENTS: the
  * first buy-equivalent taker trade on that outcome at least --latency seconds
@@ -606,9 +624,13 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     const market = markets.get(fill.conditionId);
     const startMs = market?.gameStartMs ?? 0;
     if (PREGAME_ONLY && startMs > 0 && fill.at >= startMs) continue;
+    // When the copier would buy: at kickoff minus the defer for a fill before
+    // that window, else at once.
+    const deferAt = DEFER_MS > 0 && startMs > 0 && fill.at < startMs - DEFER_MS ? startMs - DEFER_MS : 0;
     // A skip, not an entry: a later fill on the outcome is asked again.
     // An unknown end is skipped too, as in the copier: those are outrights.
-    if (MAX_DAYS_TO_END > 0 && (!market?.endMs || market.endMs - fill.at > MAX_DAYS_TO_END * 86_400_000)) continue;
+    // Counted from that buy, as the copier counts it since 2026-11-05.
+    if (MAX_DAYS_TO_END > 0 && (!market?.endMs || market.endMs - (deferAt || fill.at) > MAX_DAYS_TO_END * 86_400_000)) continue;
 
     if (entered.has(fill.tokenId)) continue;
     entered.add(fill.tokenId);
@@ -629,7 +651,7 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
       league: leagueOf(fill.slug || market?.slug || '', fill.eventSlug || market?.eventSlug || '', fill.title),
       inPlay: startMs > 0 && fill.at > startMs,
       signalPrice: fill.price,
-      deferAt: DEFER_MS > 0 && startMs > 0 && fill.at < startMs - DEFER_MS ? startMs - DEFER_MS : 0,
+      deferAt,
     });
   }
 
@@ -1238,9 +1260,10 @@ async function main(): Promise<void> {
     `bot model: $1 flat · hold to resolution · MAX_BUY_PRICE=${MAX_BUY_PRICE} · ` +
       `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢ · ` +
       (FEE_PER_MARKET ? 'taker fee per market' : `taker fee ${FEE_RATE * 100}%`) +
-      (SCOPE ? ` · scope ${SCOPE}` : '') +
+      (SCOPE ? ` · scope ${SCOPE.join('+')}` : '') +
       (MAX_DAYS_TO_END > 0 ? ` · MAX_DAYS_TO_END=${MAX_DAYS_TO_END}` : '') +
       (COPY_SLIP ? ` · copy latency ${LATENCY_S}s` : '') +
+      (COPY_SLIP && DROP_STALE_SNIPES ? ` · unmeasured in-play entries under ${STALE_SNIPE_MAX * 100}¢ dropped` : '') +
       (PREGAME_ONLY ? ' · PREGAME_ONLY' : '') +
       (DEFER_MS > 0 ? ` · defer to ${DEFER_MS / 60_000}m before kickoff (max slip ${MAX_SLIP_CENTS}¢)` : '') +
       '\n',
@@ -1251,7 +1274,10 @@ async function main(): Promise<void> {
   const byWallet = new Map<string, { fills: Fill[]; truncated: boolean; spanDays: number }>();
   const conditionIds = new Set<string>();
 
+  // Progress for the weekly review's bar: each wallet's history, then its sweep.
+  let progress = 0;
   for (const wallet of wallets) {
+    reportProgress(progress++, wallets.length * 2);
     process.stdout.write(`  ${wallet.slice(0, 10)}…  `);
     const [all, taker] = await Promise.all([
       fetchHistory(wallet, sinceSec, false),
@@ -1279,7 +1305,7 @@ async function main(): Promise<void> {
         taker: takerKeys.has(`${t.transactionHash}|${t.asset}|${t.size}|${t.price}`),
       }))
       .sort((a, b) => a.at - b.at)
-      .filter((f) => !classifier || classifier.classify(f.slug, f.eventSlug) === SCOPE);
+      .filter((f) => !classifier || SCOPE!.includes(classifier.classify(f.slug, f.eventSlug)));
 
     for (const f of fills) conditionIds.add(f.conditionId);
 
@@ -1314,13 +1340,15 @@ async function main(): Promise<void> {
     deferMs: DEFER_MS,
     maxSlipCents: MAX_SLIP_CENTS,
     fee: FEE_PER_MARKET ? 'market' : FEE_RATE,
-    scope: SCOPE ?? 'all',
+    scope: SCOPE?.join('+') ?? 'all',
+    dropStaleSnipes: DROP_STALE_SNIPES,
     maxDaysToEnd: MAX_DAYS_TO_END,
     latencyS: COPY_SLIP ? LATENCY_S : null,
     wallets: {},
   };
 
   for (const wallet of wallets) {
+    reportProgress(progress++, wallets.length * 2);
     const data = byWallet.get(wallet);
     if (!data || data.fills.length === 0) {
       console.log(`\n${wallet} — no history`);
@@ -1372,7 +1400,10 @@ async function main(): Promise<void> {
       for (const minUsd of MIN_USD_GRID) {
         const entries = simulated.get(minUsd) as Entry[];
         await measureCopySlip(entries, markets);
-        sweeps.set(minUsd, capSweep(entries, markets, data.spanDays));
+        const swept = DROP_STALE_SNIPES
+          ? entries.filter((e) => !(e.inPlay && !e.deferAt && e.signalPrice < STALE_SNIPE_MAX && e.copySlip === null))
+          : entries;
+        sweeps.set(minUsd, capSweep(swept, markets, data.spanDays));
       }
       const all = (sweeps.get(0) as ReturnType<typeof capSweep>).slips;
       const immediate = (simulated.get(0) as Entry[]).filter((e) => !e.deferAt).length;
@@ -1528,6 +1559,7 @@ async function main(): Promise<void> {
   }
 
   writeFileSync(OUT, JSON.stringify(report, null, 2));
+  reportProgress(wallets.length * 2, wallets.length * 2);
   console.log(`\n${'═'.repeat(118)}`);
   console.log(`full detail → ${OUT}`);
   console.log(

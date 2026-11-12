@@ -167,7 +167,12 @@ function regate(b: BotInput, rule = REVIEW_RULE): Proposal | null {
   if (!s || (s.minUsd === b.gates.minUsd && s.cap === b.gates.cap)) return null;
   if (!b.paper || b.paper.days < rule.minRegateDays) return null;
   if (b.suggestedLetter !== 'A' && b.suggestedLetter !== 'B') return null;
-  const now = usable(b.r3) ? b.r3.monthlyProfit : 0;
+  // What the current gates earned, usable or not. "Unusable" means too few
+  // entries to letter-grade, not "earns nothing", and monthly profit already
+  // shrinks with the entry count. Read as $0, any B beat it: on 2026-11-06 live
+  // c49f at 1000/2¢ ($3.75/mo, +13.3%, 28.2/mo - two short of 30) was re-gated
+  // to 0/3¢ ($3.06/mo, +9.7%), printed as "$0.00 → $3.06".
+  const now = b.r3 ? b.r3.monthlyProfit : 0;
   if (now >= rule.regateMargin * s.row.monthlyProfit) return null;
   return {
     action: 'REGATE',
@@ -332,8 +337,25 @@ export function discoverable(r: Record<string, string>, now: number, rule = DISC
 
 // ── naming a new paper bot ─────────────────────────────────────────────────
 
-/** "cs2 78% · other 20% · lol 2%" → "cs2"; "lol 79% · dota2 18%" → "loldota". */
-export function disciplineTag(leagueMix: string): string {
+/** The two categories a review run grades, one per run. */
+export type ReviewCategory = 'esports' | 'sports';
+
+/**
+ * Which weekly run grades a paper bot or live target, from the markets it
+ * copies. Sports-only → the sports run; anything else (esports, both, weather)
+ * → the esports run. Live targets are split the same way so a sports portfolio
+ * is not graded inside the esports review (and the reverse).
+ */
+export function reviewCategoryOfScope(scope: readonly string[]): ReviewCategory {
+  return scope.length > 0 && scope.every((c) => c === 'sports') ? 'sports' : 'esports';
+}
+
+/**
+ * "cs2 78% · other 20% · lol 2%" → "cs2"; "lol 79% · dota2 18%" → "loldota".
+ * With no league at 15%: "esports", or "multi" for sports (as the .env sports
+ * bots were named - a soccer wallet spreads over many leagues).
+ */
+export function disciplineTag(leagueMix: string, category: ReviewCategory = 'esports'): string {
   const parts = leagueMix
     .split('·')
     .map((p) => p.trim().match(/^(\S+)\s+(\d+)%$/))
@@ -341,7 +363,7 @@ export function disciplineTag(leagueMix: string): string {
     .map((m) => ({ name: m[1]!.replace(/^dota2$/, 'dota'), share: Number(m[2]) }))
     .filter((p) => p.name !== 'other' && p.share >= 15)
     .sort((a, b) => b.share - a.share);
-  return parts.length ? parts.map((p) => p.name).join('') : 'esports';
+  return parts.length ? parts.map((p) => p.name).join('') : category === 'sports' ? 'multi' : 'esports';
 }
 
 /**
@@ -362,10 +384,56 @@ export function runPrefix(kind: 'manual' | 'scheduled', labels: string[]): strin
  * `m01-cs2-somename-ab12`. A wallet with no Polymarket name has no name part
  * (`m01-cs2-ab12`): Polymarket shows such a wallet as `0x<address>-<ms>`.
  */
-export function labelFor(prefix: string, leagueMix: string, name: string, address: string): string {
+export function labelFor(prefix: string, leagueMix: string, name: string, address: string, category: ReviewCategory = 'esports'): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
   const named = slug && !/^0x/i.test(name) ? [slug] : [];
-  return [prefix, disciplineTag(leagueMix), ...named, address.slice(2, 6).toLowerCase()].join('-');
+  return [prefix, disciplineTag(leagueMix, category), ...named, address.slice(2, 6).toLowerCase()].join('-');
+}
+
+// ── progress of a run, for the dashboard's bar ─────────────────────────────
+
+/** One step of a review run: how many units (wallets) and about how long each takes. */
+export interface ReviewStep {
+  label: string;
+  units: number;
+  secPerUnit: number;
+}
+
+/**
+ * Seconds per wallet, from the 2026-10-28..11-03 runs: the leaderboard read
+ * ~0.7 s a wallet (682 s for 1,000); grading a new candidate 4-18 s a wallet
+ * at each latency (3,533 s for 191 at 3 s on the first run, 810 s for 187 at
+ * 6 s once its history was cached); an existing bot's wallet well under 1 s,
+ * its history topped up rather than read. Only the shares matter - the time
+ * left is scaled by how fast this run has actually gone.
+ */
+export const STEP_SECONDS = { leaderboard: 0.7, candidate: 10, bot: 0.5 } as const;
+
+export interface ReviewProgress {
+  /** 1-based step now running, of `steps`. */
+  step: number;
+  steps: number;
+  label: string;
+  /** Inside the step: wallets done of total, as its script last reported. */
+  done: number;
+  total: number;
+  /** 0-1 over the whole run, steps weighted by their expected time. */
+  share: number;
+  /** Estimated time left; null until enough of the run is done to say. */
+  etaMs: number | null;
+  updatedAt: number;
+}
+
+export function reviewProgress(steps: ReviewStep[], index: number, done: number, total: number, elapsedMs: number, now: number): ReviewProgress {
+  const weight = (s: ReviewStep): number => Math.max(0, s.units) * s.secPerUnit;
+  const all = steps.reduce((sum, s) => sum + weight(s), 0);
+  const i = Math.min(Math.max(0, index), Math.max(0, steps.length - 1));
+  const inStep = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+  const behind = steps.slice(0, i).reduce((sum, s) => sum + weight(s), 0) + (steps[i] ? weight(steps[i]!) * inStep : 0);
+  const share = all > 0 ? Math.min(1, behind / all) : 0;
+  // Below 3% the rate is mostly start-up time, and says little about the rest.
+  const etaMs = share >= 0.03 && share < 1 ? Math.round((elapsedMs * (1 - share)) / share) : share >= 1 ? 0 : null;
+  return { step: i + 1, steps: steps.length, label: steps[i]?.label ?? '', done, total, share, etaMs, updatedAt: now };
 }
 
 /** The lowest slot in [first, last] that is neither configured nor carrying history. */

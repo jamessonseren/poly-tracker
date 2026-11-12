@@ -13,6 +13,32 @@ const RETENTION_MS = 7 * 86_400_000;
 const EVENT_CACHE_TTL_MS = 14 * 86_400_000;
 /** Below this a remaining position is rounding dust rather than a holding. */
 const OPEN_DUST_SHARES = 0.01;
+/** Copy decisions kept for the dashboard's target cards, which show the latest few. */
+const DECISION_KEEP_DAYS = 14;
+
+/** One bot's decision on one target fill, as stored and pushed (copy/decisions.ts). */
+export interface DecisionRow {
+  id: number;
+  bot: number;
+  paper: boolean;
+  fillKey: string;
+  sourceWallet: string;
+  /** The target's fill (block time when the feed has it, else when we saw it). */
+  at: number;
+  decidedAt: number;
+  side: string;
+  tokenId: string;
+  outcome: string;
+  title: string;
+  eventSlug: string;
+  sourcePrice: number;
+  sourceUsd: number;
+  action: string;
+  kind: string;
+  reason: string;
+  price: number | null;
+  usd: number | null;
+}
 
 /** One automatic paper bot in the registry. `status`: active, paused or retired. */
 export interface AutoBotRow {
@@ -76,10 +102,23 @@ export interface LiveTargetRow {
   bot: number;
   wallet: string;
   label: string;
-  gates: Record<string, number>;
+  /** Numbers, and `scope` as a list of categories. */
+  gates: Record<string, number | readonly string[]>;
   status: string;
   actor: string;
   controlId: number | null;
+  updatedAt: number;
+}
+
+/**
+ * Per-live-bot portfolio mark + fav. Kept after a target is removed so marks
+ * are never reused; fav is the operator's ranking (0..13), default 0.
+ */
+export interface LivePortfolioRow {
+  bot: number;
+  wallet: string;
+  mark: number;
+  fav: number;
   updatedAt: number;
 }
 
@@ -282,6 +321,34 @@ export class Store {
         PRIMARY KEY (bot, defer_key)
       );
 
+      -- What each bot did with each of its targets' fills (copy/decisions.ts),
+      -- for the dashboard's target cards. One row per (bot, fill, outcome): a
+      -- deferred entry's later buy or cancel replaces its row, under a new id
+      -- so the push cursor sends it again. Kept DECISION_KEEP_DAYS.
+      CREATE TABLE IF NOT EXISTS copy_decisions (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        bot           INTEGER NOT NULL,
+        paper         INTEGER NOT NULL,
+        fill_key      TEXT    NOT NULL,
+        source_wallet TEXT    NOT NULL,
+        at            INTEGER NOT NULL,
+        decided_at    INTEGER NOT NULL,
+        side          TEXT    NOT NULL,
+        token_id      TEXT    NOT NULL,
+        outcome       TEXT    NOT NULL,
+        title         TEXT    NOT NULL,
+        event_slug    TEXT    NOT NULL,
+        source_price  REAL    NOT NULL,
+        source_usd    REAL    NOT NULL,
+        action        TEXT    NOT NULL,
+        kind          TEXT    NOT NULL,
+        reason        TEXT    NOT NULL,
+        price         REAL,
+        usd           REAL,
+        UNIQUE (bot, fill_key)
+      );
+      CREATE INDEX IF NOT EXISTS copy_decisions_decided ON copy_decisions (decided_at);
+
       CREATE TABLE IF NOT EXISTS copy_source_wallet_book (
         wallet     TEXT    NOT NULL,
         token_id   TEXT    NOT NULL,
@@ -451,6 +518,18 @@ export class Store {
         at     INTEGER NOT NULL,
         PRIMARY KEY (bot, wallet)
       );
+      -- Mark + fav for each live portfolio (target). Rows survive removal so a
+      -- mark is never handed to a new wallet; fav is display/sort only.
+      CREATE TABLE IF NOT EXISTS live_portfolio (
+        bot        INTEGER NOT NULL,
+        wallet     TEXT    NOT NULL,
+        mark       INTEGER NOT NULL,
+        fav        INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (bot, wallet)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS live_portfolio_bot_mark
+        ON live_portfolio (bot, mark);
       -- One per live request waiting for a Telegram confirmation. The nonce
       -- rides the DM's buttons, so a button from another request, an old
       -- message or a forged callback matches nothing.
@@ -892,6 +971,58 @@ export class Store {
     }
   }
 
+  getLivePortfolio(bot: number, wallet: string): LivePortfolioRow | undefined {
+    return this.db
+      .prepare(
+        `SELECT bot, wallet, mark, fav, updated_at AS updatedAt FROM live_portfolio
+          WHERE bot = ? AND wallet = ?`,
+      )
+      .get(bot, wallet.toLowerCase()) as LivePortfolioRow | undefined;
+  }
+
+  listLivePortfolios(bot?: number): LivePortfolioRow[] {
+    if (bot === undefined) {
+      return this.db
+        .prepare('SELECT bot, wallet, mark, fav, updated_at AS updatedAt FROM live_portfolio ORDER BY bot, mark')
+        .all() as LivePortfolioRow[];
+    }
+    return this.db
+      .prepare(
+        'SELECT bot, wallet, mark, fav, updated_at AS updatedAt FROM live_portfolio WHERE bot = ? ORDER BY mark',
+      )
+      .all(bot) as LivePortfolioRow[];
+  }
+
+  /**
+   * Guarantee a mark for this live target. Existing rows (including removed
+   * wallets that kept their row) are returned as-is; a new wallet takes
+   * max(mark)+1 for that bot so numbers never go backwards.
+   */
+  ensureLivePortfolio(bot: number, wallet: string, now = Date.now()): LivePortfolioRow {
+    const w = wallet.toLowerCase();
+    const existing = this.getLivePortfolio(bot, w);
+    if (existing) return existing;
+    const next =
+      (
+        this.db.prepare('SELECT COALESCE(MAX(mark), 0) + 1 AS n FROM live_portfolio WHERE bot = ?').get(bot) as {
+          n: number;
+        }
+      ).n ?? 1;
+    this.db
+      .prepare('INSERT INTO live_portfolio (bot, wallet, mark, fav, updated_at) VALUES (?, ?, ?, 0, ?)')
+      .run(bot, w, next, now);
+    return { bot, wallet: w, mark: next, fav: 0, updatedAt: now };
+  }
+
+  /** Operator fav 0..13; applies at once. False when the wallet has no mark yet. */
+  setLiveFav(bot: number, wallet: string, fav: number, now = Date.now()): boolean {
+    return (
+      this.db
+        .prepare('UPDATE live_portfolio SET fav = ?, updated_at = ? WHERE bot = ? AND wallet = ?')
+        .run(fav, now, bot, wallet.toLowerCase()).changes === 1
+    );
+  }
+
   // ── meta ──────────────────────────────────────────────────────────────
 
   getMeta(key: string): string | undefined {
@@ -974,6 +1105,12 @@ export class Store {
    * valued at the position's average exit price per share. Counting only
    * settlement rows (until 2026-10-23) left manually sold positions showing as
    * open in the dashboard's portfolio table, with their P&L missing.
+   *
+   * The same dust rule as the open-position list (OPEN_DUST_SHARES). A live
+   * fill sells whole shares and leaves a few thousandths, which the list
+   * hides. Counting those as open put 3 on slot 100's portfolio (8c0b's T1
+   * Game 3, and a797's Villa and Manchester United) on 2026-11-09 while Open
+   * positions was empty.
    */
   targetBreakdown(
     bot: number,
@@ -991,7 +1128,7 @@ export class Store {
                 COALESCE(SUM(CASE WHEN s.closed = 1 THEN 0 ELSE 1 END), 0) AS open
            FROM copy_positions b
            LEFT JOIN (SELECT token_id,
-                             CASE WHEN buy_shares - sell_shares <= 1e-9 THEN 1 ELSE 0 END AS closed,
+                             CASE WHEN buy_shares - sell_shares <= ${OPEN_DUST_SHARES} THEN 1 ELSE 0 END AS closed,
                              CASE WHEN sell_shares > 0 THEN sell_usd / sell_shares ELSE 0 END AS price
                         FROM copy_book WHERE bot = ? AND paper = ?) s ON s.token_id = b.token_id
           WHERE b.bot = ? AND b.paper = ? AND b.side = 'BUY' AND b.status = 'filled'
@@ -1499,6 +1636,41 @@ export class Store {
            FROM copy_positions ORDER BY created_at DESC LIMIT ?`,
       )
       .all(limit) as ReturnType<Store['recentCopies']>;
+  }
+
+  /**
+   * Keep one decision per (bot, fill): a later one - the deferred entry
+   * bought or cancelled, the delayed order filled or missed - replaces the
+   * earlier under a new id, so the dashboard push sends it again.
+   */
+  recordDecision(row: Omit<DecisionRow, 'id'>): void {
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM copy_decisions WHERE bot = ? AND fill_key = ?').run(row.bot, row.fillKey);
+      this.db
+        .prepare(
+          `INSERT INTO copy_decisions (bot, paper, fill_key, source_wallet, at, decided_at, side, token_id, outcome,
+             title, event_slug, source_price, source_usd, action, kind, reason, price, usd)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          row.bot, row.paper ? 1 : 0, row.fillKey, row.sourceWallet.toLowerCase(), row.at, row.decidedAt, row.side,
+          row.tokenId, row.outcome, row.title, row.eventSlug, row.sourcePrice, row.sourceUsd, row.action, row.kind,
+          row.reason, row.price, row.usd,
+        );
+    })();
+  }
+
+  /** Decisions after `afterId`, oldest first - what the next dashboard push carries. */
+  decisionsAfter(afterId: number, limit: number): DecisionRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, bot, paper, fill_key AS fillKey, source_wallet AS sourceWallet, at, decided_at AS decidedAt, side,
+                token_id AS tokenId, outcome, title, event_slug AS eventSlug, source_price AS sourcePrice,
+                source_usd AS sourceUsd, action, kind, reason, price, usd
+           FROM copy_decisions WHERE id > ? ORDER BY id LIMIT ?`,
+      )
+      .all(afterId, limit) as Array<Omit<DecisionRow, 'paper'> & { paper: number }>;
+    return rows.map((r) => ({ ...r, paper: r.paper === 1 }));
   }
 
   /** Rows older than `beforeId`, newest first - one page of a history re-send. */
@@ -2103,6 +2275,23 @@ export class Store {
     };
   }
 
+  /**
+   * The categories of past events, by slug, without getEvent's expiry.
+   *
+   * The TTL is there so a live decision re-reads Gamma's tags; an event that
+   * was esports when the trade was made stays esports, so a look back over a
+   * paper record can read rows of any age. Slugs never cached are absent.
+   */
+  eventCategories(slugs: readonly string[]): Map<string, { isEsports: boolean; isSport: boolean; isWeather: boolean }> {
+    const out = new Map<string, { isEsports: boolean; isSport: boolean; isWeather: boolean }>();
+    const read = this.db.prepare('SELECT is_esports, is_sport, is_weather FROM event_cache WHERE slug = ?');
+    for (const slug of new Set(slugs)) {
+      const row = read.get(slug) as { is_esports: number; is_sport: number; is_weather: number } | undefined;
+      if (row) out.set(slug, { isEsports: row.is_esports === 1, isSport: row.is_sport === 1, isWeather: row.is_weather === 1 });
+    }
+    return out;
+  }
+
   putEvent(info: EventInfo): void {
     this.db
       .prepare(
@@ -2139,7 +2328,11 @@ export class Store {
     // no exit will ever need its denominator again.
     const book = this.db.prepare('DELETE FROM copy_source_book WHERE updated_at < ?').run(cutoff);
     const walletBook = this.db.prepare('DELETE FROM copy_source_wallet_book WHERE updated_at < ?').run(cutoff);
-    const total = seen.changes + acts.changes + cons.changes + fills.changes + book.changes + walletBook.changes;
+    const decisions = this.db
+      .prepare('DELETE FROM copy_decisions WHERE decided_at < ?')
+      .run(Date.now() - DECISION_KEEP_DAYS * 86_400_000);
+    const total =
+      seen.changes + acts.changes + cons.changes + fills.changes + book.changes + walletBook.changes + decisions.changes;
     if (total > 0) log.debug(`pruned ${total} rows older than 7d`);
   }
 

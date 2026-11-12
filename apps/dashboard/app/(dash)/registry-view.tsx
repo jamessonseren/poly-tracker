@@ -7,20 +7,31 @@ import { money, type PaperRecord } from '@/lib/registry';
 /** The paper twin's record in one line: closed trades, P&L, ROI, last 7 days. */
 export function TwinRecord({ r }: { r: PaperRecord | null }) {
   if (!r) return <span className="faint">no paper twin</span>;
-  const roi = r.staked > 0 ? ` · ${((r.pnl / r.staked) * 100).toFixed(1)}%` : '';
+  const roi = r.staked > 0 ? `${((r.pnl / r.staked) * 100).toFixed(1)}%` : null;
   return (
-    <span>
-      <Link href={`/bots/${r.bot}`}>{r.label}</Link>{' '}
+    <div className="twin-stack">
+      <Link href={`/bots/${r.bot}`}>{r.label}</Link>
       <span className="faint">
-        · {r.closed} closed · <span className={r.pnl >= 0 ? 'up' : 'down'}>{money(r.pnl)}</span>
-        {roi} · 7d {money(r.recentPnl)}
+        {r.closed} closed · <span className={r.pnl >= 0 ? 'up' : 'down'}>{money(r.pnl)}</span>
+        {roi ? ` · ${roi}` : ''}
       </span>
-    </span>
+      <span className="faint">7d {money(r.recentPnl)}</span>
+    </div>
   );
 }
 
+/** One pill per gap, stacked — keeps the live-targets table narrow enough to read without X-scroll. */
 export function Bar({ gaps }: { gaps: string[] }) {
-  return gaps.length === 0 ? <span className="pill on">clears the bar</span> : <span className="pill paper" title={gaps.join('\n')}>{gaps.join(' · ')}</span>;
+  if (gaps.length === 0) return <span className="pill on">clears the bar</span>;
+  return (
+    <div className="bar-stack" title={gaps.join('\n')}>
+      {gaps.map((g) => (
+        <span key={g} className="pill paper">
+          {g}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 /**

@@ -74,6 +74,16 @@ export function copyScopeOf(scope: MarketScope): CopyScope {
   }
 }
 
+/**
+ * The named categories a bot copies, from its own SCOPE or else MARKET_SCOPE.
+ * `all` reads as all three: it also copies politics, crypto and the rest, but
+ * no grade or target scope is ever set on those.
+ */
+export function copyCategories(bot: Pick<CopyBotConfig, 'scope'>, marketScope: MarketScope): MarketCategory[] {
+  const s = bot.scope ?? copyScopeOf(marketScope);
+  return s === 'all' ? [...MARKET_CATEGORIES] : MARKET_CATEGORIES.filter((c) => s.includes(c));
+}
+
 /** Does this market fall inside a copy bot's scope? */
 export function inCopyScope(
   scope: CopyScope,
@@ -95,13 +105,28 @@ export interface TargetSettings {
   maxBuyPrice?: number;
   /** This target's own daily spend limit, inside the bot's. */
   dailySpendLimitUsd?: number;
+  /**
+   * The categories copied from this target, inside the bot's own scope. Unset =
+   * the bot's. Why: slot 100 follows MARKET_SCOPE=both, so 8c0b - added on an
+   * esports grade and an esports paper twin - was copied on two NFL games on
+   * 2026-11-02 that neither had measured.
+   */
+  scope?: readonly MarketCategory[];
 }
 
 /** The gates that apply to one signal: the target's overrides over the bot's values. */
 export function gatesFor(
   bot: CopyBotConfig,
   wallet: string,
-): { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number; targetDailyLimitUsd: number } {
+): {
+  minCopyUsd: number;
+  maxSlippageCents: number;
+  sizeUsd: number;
+  maxBuyPrice: number;
+  targetDailyLimitUsd: number;
+  /** The target's own scope; undefined = the bot's. */
+  scope: readonly MarketCategory[] | undefined;
+} {
   const t = bot.targets.get(wallet.toLowerCase()) ?? {};
   return {
     minCopyUsd: t.minCopyUsd ?? bot.minCopyUsd,
@@ -109,8 +134,26 @@ export function gatesFor(
     sizeUsd: t.sizeUsd ?? bot.sizeUsd,
     maxBuyPrice: t.maxBuyPrice ?? bot.maxBuyPrice,
     targetDailyLimitUsd: t.dailySpendLimitUsd ?? 0,
+    scope: t.scope,
   };
 }
+
+/**
+ * A target's `scope:` gate - `esports`, `sports`, or `esports+sports` (`+`,
+ * since a comma separates the gates). Returns the categories, or why not.
+ */
+export function parseTargetScope(value: string): MarketCategory[] | string {
+  const parts = value
+    .toLowerCase()
+    .split('+')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const bad = parts.filter((p) => !MARKET_CATEGORIES.includes(p as MarketCategory));
+  if (parts.length === 0 || bad.length > 0) return `scope must be ${MARKET_CATEGORIES.join(', ')} or a + list of them, got "${value}"`;
+  return MARKET_CATEGORIES.filter((c) => parts.includes(c));
+}
+
+export const formatTargetScope = (scope: readonly MarketCategory[]): string => scope.join('+');
 
 /** One independent copy bot. Configured as `COPY<N>_*` in the environment. */
 export interface CopyBotConfig {
@@ -782,7 +825,8 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  */
 const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
 
-export const TARGET_FIELDS: Record<string, { key: keyof TargetSettings; min: number; max: number }> = {
+/** The numeric gates. `scope` is the one gate that is not a number (parseTargetScope). */
+export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope'>; min: number; max: number }> = {
   min: { key: 'minCopyUsd', min: 0, max: 1_000_000 },
   slip: { key: 'maxSlippageCents', min: 0, max: 100 },
   size: { key: 'sizeUsd', min: 0.1, max: 100_000 },
@@ -791,7 +835,7 @@ export const TARGET_FIELDS: Record<string, { key: keyof TargetSettings; min: num
 };
 
 /**
- * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9`.
+ * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports`.
  *
  * The address in the key must be one of the bot's wallets: an override for a
  * wallet it does not follow is a typo that would otherwise silently do nothing.
@@ -809,9 +853,15 @@ function parseTargets(id: number, wallets: string[]): Map<string, TargetSettings
     const settings: TargetSettings = {};
     for (const part of list(value.split('#')[0] ?? '')) {
       const [name, raw] = part.split(':').map((s) => s.trim());
+      if ((name ?? '').toLowerCase() === 'scope') {
+        const scope = parseTargetScope(raw ?? '');
+        if (typeof scope === 'string') throw new ConfigError(`${key}: ${scope}`);
+        settings.scope = scope;
+        continue;
+      }
       const field = TARGET_FIELDS[(name ?? '').toLowerCase()];
       const n = Number(raw);
-      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}`);
+      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope`);
       if (!Number.isFinite(n) || n < field.min || n > field.max) {
         throw new ConfigError(`${key}: ${name} must be between ${field.min} and ${field.max}, got "${raw}"`);
       }

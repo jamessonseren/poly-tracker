@@ -38,6 +38,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type MarketClassifier, loadClassifier } from './market-class.js';
 import { fromV2Position, fromV2Trade, v2Rows, v2Url, type V2Position, type V2Trade } from '../dataapi.js';
+import { reportProgress } from '../progress.js';
 import { predictionScore } from '../review.js';
 
 const argv = process.argv.slice(2);
@@ -439,6 +440,7 @@ async function main(): Promise<void> {
       return null;
     });
     if (++done % 25 === 0) console.log(`  ${done}/${rows.length}`);
+    reportProgress(done, rows.length);
     return r;
   });
 

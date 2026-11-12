@@ -9,9 +9,12 @@
  * The schema is created on demand (`ensureSchema`) so a fresh empty store is
  * enough to start — there is no migration step before the first snapshot.
  */
+import { buildActivityRows, type ActivityFill, type ActivityRow } from './activity';
 import { sql, type Sql } from './sql';
 import { categoryRanges, type CategoryFilter } from './category';
 import type { BotMode } from './mode';
+
+export type { ActivityRow };
 
 export type { Sql };
 export { sql };
@@ -75,6 +78,30 @@ export function ensureSchema(): Promise<void> {
       )`;
     await db`CREATE INDEX IF NOT EXISTS trades_at_idx ON trades (at DESC)`;
     await db`CREATE INDEX IF NOT EXISTS trades_bot_at_idx ON trades (bot, at DESC)`;
+    // What each bot did with each of its targets' fills (bot copy/decisions.ts),
+    // for the bot page's target cards. One row per bot and fill; a deferred
+    // entry's later buy replaces its row. Kept DECISION_KEEP_DAYS.
+    await db`
+      CREATE TABLE IF NOT EXISTS decisions (
+        key           TEXT PRIMARY KEY,
+        bot           INTEGER NOT NULL,
+        paper         BOOLEAN NOT NULL,
+        source_wallet TEXT NOT NULL,
+        at            TIMESTAMPTZ NOT NULL,
+        decided_at    TIMESTAMPTZ NOT NULL,
+        side          TEXT NOT NULL,
+        outcome       TEXT NOT NULL,
+        title         TEXT NOT NULL,
+        event_slug    TEXT NOT NULL DEFAULT '',
+        source_price  DOUBLE PRECISION NOT NULL,
+        source_usd    DOUBLE PRECISION NOT NULL,
+        action        TEXT NOT NULL,
+        kind          TEXT NOT NULL,
+        reason        TEXT NOT NULL DEFAULT '',
+        price         DOUBLE PRECISION,
+        usd           DOUBLE PRECISION
+      )`;
+    await db`CREATE INDEX IF NOT EXISTS decisions_bot_wallet_at_idx ON decisions (bot, source_wallet, at DESC)`;
     await db`
       CREATE TABLE IF NOT EXISTS meta (
         k TEXT PRIMARY KEY,
@@ -174,6 +201,8 @@ export interface TargetRow {
     maxBuyPrice: number;
     /** 0 = no limit of its own. */
     dailyLimitUsd: number;
+    /** Its own scope: (esports, sports, esports+sports); null or absent = the bot's. */
+    scope?: string | null;
     /** Set by a COPY<N>_TARGET_ line rather than inherited from the bot. */
     custom: boolean;
   } | null;
@@ -461,6 +490,116 @@ export async function getSettledDays(): Promise<SettledDay[]> {
 }
 
 /**
+ * One target's JST day on a multi-wallet bot. Profit, entries and spent are all
+ * dated by the position's final exit (same closed lots), so daily ROI is
+ * realised ÷ what those same positions cost — not exit-day profit over buy-day
+ * stake (which mixed unrelated trades until 2026-11-09).
+ */
+export interface TargetDailyRow {
+  wallet: string;
+  day: string;
+  realized: number;
+  entries: number;
+  spent: number;
+  /** Closed positions that day (one per outcome lot). */
+  closed: number;
+  /** Of those, how many finished green. */
+  wins: number;
+}
+
+export async function getBotTargetDaily(bot: number): Promise<TargetDailyRow[]> {
+  await ensureSchema();
+  const rows = await sql()`
+    WITH closes AS (
+      SELECT t.event_slug, t.title, t.outcome,
+             SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE 0 END)
+               / NULLIF(SUM(CASE WHEN t.side = 'SELL' THEN t.shares ELSE 0 END), 0) AS exit_price,
+             MAX(t.at) AS closed_at
+        FROM trades t
+        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+       WHERE t.bot = ${bot}
+         AND t.status = 'filled'
+         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+       GROUP BY t.event_slug, t.title, t.outcome
+      HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+         AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+    ),
+    lots AS (
+      SELECT t.source_wallet,
+             t.event_slug, t.title, t.outcome,
+             SUM(t.usd) AS cost,
+             SUM(t.shares) AS shares,
+             COUNT(*)::int AS entries
+        FROM trades t
+        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+       WHERE t.bot = ${bot}
+         AND t.status = 'filled'
+         AND t.side = 'BUY'
+         AND t.source_wallet LIKE '0x%'
+         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+       GROUP BY t.source_wallet, t.event_slug, t.title, t.outcome
+    )
+    SELECT lower(l.source_wallet) AS wallet,
+           to_char(c.closed_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') AS day,
+           SUM(l.shares * c.exit_price - l.cost) AS realized,
+           SUM(l.entries)::int AS entries,
+           SUM(l.cost) AS spent,
+           COUNT(*)::int AS closed,
+           SUM(CASE WHEN l.shares * c.exit_price - l.cost > 0 THEN 1 ELSE 0 END)::int AS wins
+      FROM lots l
+      JOIN closes c
+        ON c.event_slug = l.event_slug AND c.title = l.title AND c.outcome = l.outcome
+     GROUP BY 1, 2
+     ORDER BY 2, 1`;
+  return (rows as unknown as TargetDailyRow[]).map((r) => ({
+    wallet: String(r.wallet),
+    day: r.day,
+    realized: Number(r.realized) || 0,
+    entries: Number(r.entries) || 0,
+    spent: Number(r.spent) || 0,
+    closed: Number(r.closed) || 0,
+    wins: Number(r.wins) || 0,
+  }));
+}
+
+/**
+ * One bot's closed positions by final-exit JST day — Profit, entries and spent
+ * on the same lots. Used by the bot page P&L history instead of bot_daily
+ * (which dated entries by purchase and profit by exit).
+ */
+export async function getBotChartDaily(bot: number): Promise<Array<{ day: string; realized: number; entries: number; spent: number }>> {
+  await ensureSchema();
+  const rows = await sql()`
+    WITH closes AS (
+      SELECT SUM(CASE WHEN t.side = 'SELL' THEN t.usd ELSE -t.usd END) AS pnl,
+             SUM(CASE WHEN t.side = 'BUY' THEN t.usd ELSE 0 END) AS staked,
+             SUM(CASE WHEN t.side = 'BUY' THEN 1 ELSE 0 END)::int AS entries,
+             MAX(t.at) AS closed_at
+        FROM trades t
+        JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+       WHERE t.bot = ${bot}
+         AND t.status = 'filled'
+         AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+       GROUP BY t.event_slug, t.title, t.outcome
+      HAVING SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE -t.shares END) <= 0.01
+         AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
+    )
+    SELECT to_char(closed_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') AS day,
+           SUM(pnl) AS realized,
+           SUM(entries)::int AS entries,
+           SUM(staked) AS spent
+      FROM closes
+     GROUP BY 1
+     ORDER BY 1`;
+  return (rows as unknown as Array<{ day: string; realized: number; entries: number; spent: number }>).map((r) => ({
+    day: r.day,
+    realized: Number(r.realized) || 0,
+    entries: Number(r.entries) || 0,
+    spent: Number(r.spent) || 0,
+  }));
+}
+
+/**
  * Daily realised / spent buckets. Pass `null` for every stored day (chart "all");
  * otherwise only the last `days` calendar days.
  */
@@ -523,6 +662,111 @@ export async function getTradesForBot(bot: number, limit = 100): Promise<TradeRo
   return rows as unknown as TradeRow[];
 }
 
+/** One bot's decision on one of its target's fills (bot copy/decisions.ts). */
+export interface DecisionRow {
+  key: string;
+  bot: number;
+  paper: boolean;
+  source_wallet: string;
+  /** The target's fill. */
+  at: string;
+  decided_at: string;
+  side: string;
+  outcome: string;
+  title: string;
+  event_slug: string;
+  source_price: number;
+  source_usd: number;
+  action: string;
+  /** copied, deferred, floor, slippage, ... - lib/decisions.ts labels each. */
+  kind: string;
+  reason: string;
+  /** Ours, when it bought or sold. */
+  price: number | null;
+  usd: number | null;
+}
+
+/** Decisions older than this are dropped on ingest; the bot keeps as long. */
+export const DECISION_KEEP_DAYS = 14;
+
+/** One decision as the bot pushes it (bot dashboard.ts); from 2026-11-06. */
+export interface IncomingDecision {
+  key: string; bot: number; paper: boolean; sourceWallet: string; at: number; decidedAt: number;
+  side: string; outcome: string; title: string; eventSlug: string; sourcePrice: number; sourceUsd: number;
+  action: string; kind: string; reason: string; price: number | null; usd: number | null;
+}
+
+/**
+ * Store a push's decisions; returns how many. Up to a thousand a push (a
+ * backlog after an outage), so one statement rather than a row each. A later
+ * decision on the same fill - a deferred entry bought or cancelled - replaces
+ * the earlier.
+ */
+export async function storeDecisions(input: unknown): Promise<number> {
+  const decisions = (Array.isArray(input) ? (input as IncomingDecision[]) : []).filter(
+    (d) => d && typeof d.key === 'string' && Number.isFinite(d.bot) && Number.isFinite(d.at),
+  );
+  if (decisions.length === 0) return 0;
+  await ensureSchema();
+  const col = <T,>(f: (d: IncomingDecision) => T): T[] => decisions.map(f);
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const num = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  await sql()`
+    INSERT INTO decisions (key, bot, paper, source_wallet, at, decided_at, side, outcome, title, event_slug,
+      source_price, source_usd, action, kind, reason, price, usd)
+    SELECT DISTINCT ON (t.key) * FROM unnest(
+      ${col((d) => d.key)}::text[], ${col((d) => Math.trunc(d.bot))}::int[], ${col((d) => Boolean(d.paper))}::bool[],
+      ${col((d) => String(d.sourceWallet ?? '').toLowerCase())}::text[], ${col((d) => iso(d.at))}::timestamptz[],
+      ${col((d) => iso(d.decidedAt || d.at))}::timestamptz[], ${col((d) => String(d.side ?? ''))}::text[],
+      ${col((d) => String(d.outcome ?? ''))}::text[], ${col((d) => String(d.title ?? ''))}::text[],
+      ${col((d) => String(d.eventSlug ?? ''))}::text[], ${col((d) => Number(d.sourcePrice) || 0)}::float8[],
+      ${col((d) => Number(d.sourceUsd) || 0)}::float8[], ${col((d) => String(d.action ?? ''))}::text[],
+      ${col((d) => String(d.kind ?? 'skip'))}::text[], ${col((d) => String(d.reason ?? ''))}::text[],
+      ${col((d) => num(d.price))}::float8[], ${col((d) => num(d.usd))}::float8[]
+    ) AS t(key, bot, paper, source_wallet, at, decided_at, side, outcome, title, event_slug,
+           source_price, source_usd, action, kind, reason, price, usd)
+    ORDER BY t.key, t.decided_at DESC
+    ON CONFLICT (key) DO UPDATE SET
+      decided_at = EXCLUDED.decided_at, action = EXCLUDED.action, kind = EXCLUDED.kind,
+      reason = EXCLUDED.reason, price = EXCLUDED.price, usd = EXCLUDED.usd,
+      outcome = EXCLUDED.outcome, title = EXCLUDED.title, event_slug = EXCLUDED.event_slug`;
+  return decisions.length;
+}
+
+export interface TargetDecisions {
+  /** The latest, newest first. */
+  recent: DecisionRow[];
+  /** Every decision kept (DECISION_KEEP_DAYS), counted by kind. */
+  counts: Record<string, number>;
+}
+
+/**
+ * One bot's latest `limit` decisions on each of `wallets`, with the counts
+ * over everything kept, keyed by the wallet as given. For the target cards.
+ */
+export async function getTargetDecisions(bot: number, wallets: string[], limit: number): Promise<Map<string, TargetDecisions>> {
+  const out = new Map(wallets.map((w): [string, TargetDecisions] => [w, { recent: [], counts: {} }]));
+  if (wallets.length === 0) return out;
+  await ensureSchema();
+  const db = sql();
+  const lower = wallets.map((w) => w.toLowerCase());
+  const of = (wallet: string) => out.get(wallets[lower.indexOf(wallet)]!);
+  const [rows, counts] = await Promise.all([
+    db`SELECT * FROM (
+         SELECT d.*, row_number() OVER (PARTITION BY source_wallet ORDER BY at DESC, decided_at DESC) AS rn
+           FROM decisions d WHERE bot = ${bot} AND source_wallet = ANY(${lower})
+       ) x WHERE rn <= ${limit} ORDER BY at DESC`,
+    db`SELECT source_wallet, kind, COUNT(*)::int AS n FROM decisions
+        WHERE bot = ${bot} AND source_wallet = ANY(${lower}) GROUP BY source_wallet, kind`,
+  ]);
+  for (const r of rows as unknown as DecisionRow[]) of(r.source_wallet)?.recent.push(r);
+  for (const c of counts as unknown as Array<{ source_wallet: string; kind: string; n: number }>) {
+    const t = of(c.source_wallet);
+    if (t) t.counts[c.kind] = Number(c.n);
+  }
+  return out;
+}
+
 /** One page of a bot's trades, newest first, and how many there are in all. */
 export async function getTradesPage(bot: number, page: number, perPage = 100): Promise<{ rows: TradeRow[]; total: number }> {
   await ensureSchema();
@@ -536,64 +780,24 @@ export async function getTradesPage(bot: number, page: number, perPage = 100): P
 }
 
 /**
- * One position per row - what the bot bought of an outcome and what it got
- * back - for the bot page's Activity tab.
- *
- * Grouped by event_slug + title + outcome (same key as getClosedRecords).
- * Title alone is not enough: prop markets reuse the question across matches
- * ("Total Kills Over/Under 27.5 in Game 1?", "Games Total: O/U 2.5"), and
- * grouping without the slug merged those into one Activity row with the wrong
- * link, bet, and P&L (slot 8, 2026-10-26).
+ * One position per row for the bot page's Activity tab. A flip exit of one
+ * target is its own row; the other targets' shares of that outcome stay on
+ * the row that redeems. See buildActivityRows.
  */
-export interface ActivityRow {
-  title: string;
-  outcome: string;
-  event_slug: string;
-  buy_shares: number;
-  sell_shares: number;
-  bet: number;
-  amount: number;
-  fee: number;
-  first_entry: string;
-  final_exit: string | null;
-  sources: string[];
-}
-
-export async function getActivityPage(bot: number, page: number, perPage = 100): Promise<{ rows: ActivityRow[]; total: number }> {
+export async function getActivityPage(
+  bot: number,
+  page: number,
+  perPage = 100,
+): Promise<{ rows: ActivityRow[]; total: number }> {
   await ensureSchema();
   const db = sql();
   const offset = Math.max(0, page - 1) * perPage;
-  const [rows, count] = await Promise.all([
-    db`
-      SELECT title, outcome, event_slug,
-             COALESCE(SUM(shares) FILTER (WHERE side = 'BUY'), 0) AS buy_shares,
-             COALESCE(SUM(shares) FILTER (WHERE side = 'SELL'), 0) AS sell_shares,
-             COALESCE(SUM(usd) FILTER (WHERE side = 'BUY'), 0) AS bet,
-             COALESCE(SUM(usd) FILTER (WHERE side = 'SELL'), 0) AS amount,
-             COALESCE(SUM(fee), 0) AS fee,
-             MIN(at) FILTER (WHERE side = 'BUY') AS first_entry,
-             MAX(at) FILTER (WHERE side = 'SELL') AS final_exit,
-             COALESCE(ARRAY_AGG(DISTINCT source_wallet) FILTER (WHERE side = 'BUY' AND source_wallet <> ''), '{}') AS sources
-        FROM trades
-       WHERE bot = ${bot} AND status = 'filled'
-       GROUP BY event_slug, title, outcome
-      HAVING COUNT(*) FILTER (WHERE side = 'BUY') > 0
-       ORDER BY COALESCE(MAX(at) FILTER (WHERE side = 'SELL'), MAX(at)) DESC
-       LIMIT ${perPage} OFFSET ${offset}`,
-    db`SELECT COUNT(*)::int AS n FROM (SELECT 1 FROM trades WHERE bot = ${bot} AND status = 'filled' AND side = 'BUY' GROUP BY event_slug, title, outcome) g`,
-  ]);
-  const list = (rows as unknown as ActivityRow[]).map((r) => ({
-    ...r,
-    buy_shares: Number(r.buy_shares),
-    sell_shares: Number(r.sell_shares),
-    bet: Number(r.bet),
-    amount: Number(r.amount),
-    fee: Number(r.fee),
-    first_entry: toIso(r.first_entry) ?? String(r.first_entry),
-    final_exit: toIso(r.final_exit),
-    sources: Array.isArray(r.sources) ? r.sources : [],
-  }));
-  return { rows: list, total: (count as unknown as Array<{ n: number }>)[0]?.n ?? 0 };
+  const fills = (await db`
+    SELECT title, outcome, event_slug, side, shares, usd, fee, at, source_wallet, detail
+      FROM trades
+     WHERE bot = ${bot} AND status = 'filled'`) as unknown as ActivityFill[];
+  const all = buildActivityRows(fills);
+  return { rows: all.slice(offset, offset + perPage), total: all.length };
 }
 
 export async function getMeta<T>(key: string): Promise<T | null> {

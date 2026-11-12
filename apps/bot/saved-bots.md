@@ -14,6 +14,8 @@ Only needed if you restore the matching bot below.
 
 | Alias | Address | Was bot |
 |---|---|---|
+| 10th-nfl-kchtemp-9243 | `0x924379a79c64b77ad5816ad362122a5f6228658e` | COPY74 · retired 2026-11-04 · paper −$7.46 / 71 (35W) |
+| 10th-multi-hi774c-21f3 | `0x21f333307ac6d2e65ac82f014b3dd2b64cbc35e3` | COPY75 · retired 2026-11-04 · paper −$9.35 / 67 (33W) |
 | 9th-cs2-maaarek-3e0b | `0x3e0ba8c4853c66a049cb548932d3aac3fe84253c` | COPY6 · retired 2026-11-02 · paper −$8.36 / 54 (25W) |
 | 7th-dota-excen-23cb | `0x23cb737291afa36d7e8e1a23e3fd37b667da80d0` | COPY12 · retired 2026-11-02 · paper −$1.89 / 58 (38W) |
 | 8th-cs2-diceking-3db4 | `0x3db4c677e267cba4982c8d286c5544c72220d69b` | COPY17 · retired 2026-11-02 · paper −$3.87 / 64 (31W) |
@@ -57,6 +59,44 @@ Only needed if you restore the matching bot below.
 | 5 | 3rd-hold-soccer-04d | 2026-10-11 · source stopped trading 2026-09-07, no entries since |
 
 ---
+
+## COPY74 — 10th-nfl-kchtemp-9243 (retired 2026-11-04)
+
+Paper −$7.46 on 71 closed (35W), −10.5%, below its grade's range (−10.4…+30.3%) in the 2026-11-03 review. Slot cleaned.
+
+```env
+# 74 — Kch-Temp: NFL, CFB, pre-match only · its >=$500 bets · 58/mo · +16.2% at 6s (+1..+32) · #9 on the board
+COPY74_LABEL=10th-nfl-kchtemp-9243
+COPY74_WALLETS=0x924379a79c64b77ad5816ad362122a5f6228658e
+COPY74_MODE=mirror
+COPY74_PAPER=true
+COPY74_MIN_COPY_USD=500   # 2026-10-23 measured copy slip, 6s
+COPY74_MAX_SLIPPAGE_CENTS=3   # 2026-10-23 measured copy slip, 6s
+COPY74_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY74_DAILY_SPEND_LIMIT_USD=1000   # paper: not a constraint
+COPY74_DEFER_MAX_PENDING=100   # paper: not a constraint
+COPY74_PAPER_START_BALANCE=1000
+COPY74_ENABLED=true
+```
+
+## COPY75 — 10th-multi-hi774c-21f3 (retired 2026-11-04)
+
+Paper −$9.35 on 67 closed (33W), −14.0%, below its grade's range (−8.2…+18.1%) in the 2026-11-03 review. Slot cleaned.
+
+```env
+# 75 — hi774c: MLB, CFB, WNBA · its >=$5,000 bets · 43/mo · +18.1% at 6s (+1..+34)
+COPY75_LABEL=10th-multi-hi774c-21f3
+COPY75_WALLETS=0x21f333307ac6d2e65ac82f014b3dd2b64cbc35e3
+COPY75_MODE=mirror
+COPY75_PAPER=true
+COPY75_MIN_COPY_USD=2000   # 2026-11-02 weekly review: $0.55 → $11.10/mo, grade B (was 5000)
+COPY75_MAX_SLIPPAGE_CENTS=1   # 2026-10-23 measured copy slip, 6s
+COPY75_MAX_OPEN_POSITIONS=1000   # paper: no position cap, bankroll is the limit
+COPY75_DAILY_SPEND_LIMIT_USD=1000   # paper: not a constraint
+COPY75_DEFER_MAX_PENDING=100   # paper: not a constraint
+COPY75_PAPER_START_BALANCE=1000
+COPY75_ENABLED=true
+```
 
 ## COPY6 — 9th-cs2-maaarek-3e0b (retired 2026-11-02)
 

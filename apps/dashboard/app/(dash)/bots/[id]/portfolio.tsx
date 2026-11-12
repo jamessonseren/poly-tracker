@@ -1,11 +1,33 @@
+'use client';
+
 import Link from 'next/link';
+import { useState } from 'react';
+import { slotCode } from '@/lib/category';
 import type { TargetRow } from '@/lib/db';
 import { money, roiLabel, shortAddress, signed, tone, winRateLabel } from '@/lib/format';
+import { comparePortfolio } from '@/lib/portfolio-meta';
+import { FavControl, FavStars, MarkBadge } from '../../portfolio-meta';
+import type { PortfolioMetaMap, PortfolioTab, TodayByWallet, TwinsMap } from './portfolio-shared';
 
-export type PortfolioTab = 'active' | 'retired';
-
-export function parsePortfolioTab(value: string | undefined): PortfolioTab {
-  return value === 'retired' ? 'retired' : 'active';
+/**
+ * A target's name links to its paper bot's page, where its own record sits;
+ * only a wallet no paper bot follows falls back to its future.news profile.
+ */
+function TargetLink({ t, twins }: { t: TargetRow; twins: TwinsMap }) {
+  const name = t.name ?? shortAddress(t.wallet);
+  const twin = twins[t.wallet.toLowerCase()];
+  if (twin) {
+    return (
+      <Link href={`/bots/${twin.bot}`} title={`${slotCode(twin.bot)} ${twin.label} · ${t.wallet}`}>
+        {name}
+      </Link>
+    );
+  }
+  return (
+    <a href={`https://future.news/address/${t.wallet}`} target="_blank" rel="noreferrer" title={`${t.wallet} · no paper bot follows it`}>
+      {name}
+    </a>
+  );
 }
 
 /**
@@ -18,16 +40,35 @@ export function parsePortfolioTab(value: string | undefined): PortfolioTab {
 export function Portfolio({
   targets,
   tab,
-  href,
+  hrefs,
+  twins,
+  bot,
+  meta,
+  today,
 }: {
   targets: TargetRow[];
   tab: PortfolioTab;
-  href: (tab: PortfolioTab) => string;
+  /** Prebuilt tab links — functions cannot cross the server → client boundary. */
+  hrefs: { active: string; retired: string };
+  twins: TwinsMap;
+  /** Live bot slot; fav −/+ only when set. */
+  bot?: number;
+  /** Mark/fav from the registry; absent on paper bots / old snapshots. */
+  meta?: PortfolioMetaMap;
+  /** Today's closed P&L / win rate / ROI per wallet (active table). */
+  today?: TodayByWallet;
 }) {
   const active = targets.filter((t) => t.gates != null);
   const retired = targets.filter((t) => t.gates == null);
-  const rows = tab === 'retired' ? retired : active;
+  const sortMeta = (list: TargetRow[]) =>
+    [...list].sort((a, b) =>
+      comparePortfolio(meta?.[a.wallet.toLowerCase()] ?? {}, meta?.[b.wallet.toLowerCase()] ?? {}),
+    );
+  const rows = tab === 'retired' ? sortMeta(retired) : sortMeta(active);
   const showRetiredTab = retired.length > 0;
+  const showMeta = Boolean(meta && Object.keys(meta).length > 0);
+  const [editing, setEditing] = useState(false);
+  const canEditFav = showMeta && bot != null && tab === 'active';
 
   return (
     <section className="card" id="portfolio">
@@ -42,7 +83,7 @@ export function Portfolio({
             ).map(([t, label]) => (
               <Link
                 key={t}
-                href={href(t)}
+                href={hrefs[t]}
                 scroll={false}
                 className="mode-filter-btn"
                 role="tab"
@@ -57,34 +98,68 @@ export function Portfolio({
           <h2>Portfolio ({active.length} targets)</h2>
         )}
         <span className="spacer" />
+        {canEditFav ? (
+          <button
+            type="button"
+            className={`btn${editing ? ' btn-primary' : ''}`}
+            onClick={() => setEditing((v) => !v)}
+            aria-pressed={editing}
+          >
+            {editing ? 'Done' : 'Edit'}
+          </button>
+        ) : null}
         <span className="stamp">
           {tab === 'retired'
             ? 'no longer copied · past results still on the live book'
-            : 'each target is copied under its own gates · results are settled positions'}
+            : editing
+              ? 'change Fav with − / + · Done when finished'
+              : 'each target is copied under its own gates · results are settled positions'}
         </span>
       </div>
       {rows.length === 0 ? (
         <div className="empty">{tab === 'retired' ? 'No retired targets.' : 'No active targets.'}</div>
       ) : tab === 'retired' ? (
-        <RetiredTable rows={rows} />
+        <RetiredTable rows={rows} twins={twins} showMeta={showMeta} meta={meta} />
       ) : (
-        <ActiveTable rows={rows} />
+        <ActiveTable rows={rows} twins={twins} showMeta={showMeta} bot={bot} meta={meta} today={today} edit={editing} />
       )}
     </section>
   );
 }
 
-function ActiveTable({ rows }: { rows: TargetRow[] }) {
+function ActiveTable({
+  rows,
+  twins,
+  showMeta,
+  bot,
+  meta,
+  today,
+  edit,
+}: {
+  rows: TargetRow[];
+  twins: TwinsMap;
+  showMeta: boolean;
+  bot?: number;
+  meta?: PortfolioMetaMap;
+  today?: TodayByWallet;
+  edit: boolean;
+}) {
   return (
     <div className="scroll">
       <table className="portfolio">
         <thead>
           <tr className="group">
-            <th />
-            <th colSpan={5}>Copy settings</th>
-            <th colSpan={5}>Results</th>
+            {showMeta ? <th colSpan={3} /> : <th />}
+            <th colSpan={4}>Copy settings</th>
+            <th colSpan={9}>Results</th>
           </tr>
           <tr>
+            {showMeta ? (
+              <>
+                <th>#</th>
+                <th>Fav</th>
+              </>
+            ) : null}
             <th>Target</th>
             <th className="r sep" title="Copied only once they commit at least this much on the outcome within the window">
               Min copy
@@ -93,17 +168,24 @@ function ActiveTable({ rows }: { rows: TargetRow[] }) {
               Slippage
             </th>
             <th className="r">Size</th>
-            <th className="r" title="No buys above this price">
-              Max buy
-            </th>
-            <th className="r" title="This target's own daily spend limit, inside the bot's">
-              Daily cap
-            </th>
+            <th title="The market categories copied from this target, inside the bot's scope">Scope</th>
             <th className="r sep">Entries</th>
             <th className="r">Open</th>
             <th className="r">Win rate</th>
             <th className="r">Realised</th>
             <th className="r">ROI</th>
+            <th className="r sep today-n" title="Buy fills on positions that closed today (JST)">
+              Today #
+            </th>
+            <th className="r" title="Closed P&L today (JST)">
+              Today P&amp;L
+            </th>
+            <th className="r" title="Win rate on positions that closed today (JST)">
+              Today WR
+            </th>
+            <th className="r" title="Today's closed P&L ÷ what those positions cost">
+              Today ROI
+            </th>
           </tr>
         </thead>
         <tbody>
@@ -112,12 +194,31 @@ function ActiveTable({ rows }: { rows: TargetRow[] }) {
             const realized = Number(t.realized);
             const closedStake = staked * (Number(t.closed) / Math.max(1, Number(t.entries)));
             const g = t.gates!;
+            const m = meta?.[t.wallet.toLowerCase()];
+            const d = today?.[t.wallet.toLowerCase()];
+            const todayPnl = d?.realized ?? 0;
+            const todayClosed = d?.closed ?? 0;
+            const todayWins = d?.wins ?? 0;
+            const todaySpent = d?.spent ?? 0;
+            const todayEntries = d?.entries ?? 0;
             return (
               <tr key={t.wallet}>
+                {showMeta ? (
+                  <>
+                    <td>{m ? <MarkBadge mark={m.mark} /> : <span className="faint">—</span>}</td>
+                    <td>
+                      {bot != null && m ? (
+                        <FavControl bot={bot} wallet={t.wallet} fav={m.fav} edit={edit} />
+                      ) : m ? (
+                        <FavStars fav={m.fav} />
+                      ) : (
+                        <span className="faint">—</span>
+                      )}
+                    </td>
+                  </>
+                ) : null}
                 <td>
-                  <a href={`https://future.news/address/${t.wallet}`} target="_blank" rel="noreferrer" title={t.wallet}>
-                    {t.name ?? shortAddress(t.wallet)}
-                  </a>
+                  <TargetLink t={t} twins={twins} />
                   <span className="stamp">
                     {' · '}
                     {g.custom ? 'own gates' : 'bot defaults'}
@@ -126,13 +227,22 @@ function ActiveTable({ rows }: { rows: TargetRow[] }) {
                 <td className="n sep">{g.minCopyUsd === 0 ? 'any' : money(g.minCopyUsd)}</td>
                 <td className="n">{g.maxSlippageCents}¢</td>
                 <td className="n">{money(g.sizeUsd)}</td>
-                <td className="n">{Math.round(g.maxBuyPrice * 100)}¢</td>
-                <td className="n">{g.dailyLimitUsd === 0 ? 'bot cap' : money(g.dailyLimitUsd)}</td>
+                <td>{g.scope ?? <span className="faint">bot's</span>}</td>
                 <td className="n sep">{t.entries}</td>
                 <td className="n">{t.open}</td>
                 <td className="n">{winRateLabel(Number(t.wins), Number(t.closed) - Number(t.wins))}</td>
                 <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
                 <td className={`n ${tone(realized)}`}>{roiLabel(realized, closedStake)}</td>
+                <td className={`n sep today-n ${todayEntries ? '' : 'faint'}`}>{todayEntries || '—'}</td>
+                <td className={`n ${todayClosed ? tone(todayPnl) : 'faint'}`}>
+                  {todayClosed ? signed(todayPnl) : '—'}
+                </td>
+                <td className={`n ${todayClosed ? '' : 'faint'}`}>
+                  {todayClosed ? winRateLabel(todayWins, todayClosed - todayWins) : '—'}
+                </td>
+                <td className={`n ${todayClosed ? tone(todayPnl) : 'faint'}`}>
+                  {todayClosed ? roiLabel(todayPnl, todaySpent) : '—'}
+                </td>
               </tr>
             );
           })}
@@ -142,12 +252,28 @@ function ActiveTable({ rows }: { rows: TargetRow[] }) {
   );
 }
 
-function RetiredTable({ rows }: { rows: TargetRow[] }) {
+function RetiredTable({
+  rows,
+  twins,
+  showMeta,
+  meta,
+}: {
+  rows: TargetRow[];
+  twins: TwinsMap;
+  showMeta: boolean;
+  meta?: PortfolioMetaMap;
+}) {
   return (
     <div className="scroll">
       <table className="portfolio">
         <thead>
           <tr>
+            {showMeta ? (
+              <>
+                <th>#</th>
+                <th>Fav</th>
+              </>
+            ) : null}
             <th>Target</th>
             <th className="r">Entries</th>
             <th className="r">Open</th>
@@ -161,12 +287,17 @@ function RetiredTable({ rows }: { rows: TargetRow[] }) {
             const staked = Number(t.staked);
             const realized = Number(t.realized);
             const closedStake = staked * (Number(t.closed) / Math.max(1, Number(t.entries)));
+            const m = meta?.[t.wallet.toLowerCase()];
             return (
               <tr key={t.wallet} className="former">
+                {showMeta ? (
+                  <>
+                    <td>{m ? <MarkBadge mark={m.mark} /> : <span className="faint">—</span>}</td>
+                    <td>{m ? <FavStars fav={m.fav} /> : <span className="faint">—</span>}</td>
+                  </>
+                ) : null}
                 <td>
-                  <a href={`https://future.news/address/${t.wallet}`} target="_blank" rel="noreferrer" title={t.wallet}>
-                    {t.name ?? shortAddress(t.wallet)}
-                  </a>
+                  <TargetLink t={t} twins={twins} />
                   <span className="stamp"> · no longer followed</span>
                 </td>
                 <td className="n">{t.entries}</td>

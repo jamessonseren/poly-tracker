@@ -64,6 +64,8 @@ export interface ApiUsage {
       accounts: Array<{
         feeds: string[];
         summary: AlchemyAccount | null;
+        /** The usage API's monthly request limit is spent until `until`; `summary` is then the last good read (from 2026-11-11). */
+        limited?: { until: number; error: string } | null;
         /** Month-to-date CU at each UTC day's last read (absent from bots before 2026-11-03). */
         history?: Array<{ day: string; cu: number }>;
       }>;

@@ -5,9 +5,10 @@
  * requests waiting for a Telegram confirmation. Shapes mirror
  * apps/bot/src/registry.ts (RegistrySnapshot); read by /pipeline and the bot page.
  */
-import type { CommandRow } from './commands';
+import { ensureCommandsSchema, type CommandRow } from './commands';
 import { getMeta } from './db';
 import { shortAddress } from './format';
+import { sql } from './sql';
 
 export interface AutoBot {
   id: number;
@@ -67,12 +68,21 @@ export interface Gates {
   sizeUsd?: number;
   maxBuyPrice?: number;
   dailySpendLimitUsd?: number;
+  /** The categories copied from this target, inside the bot's scope; absent = the bot's. */
+  scope?: string[];
 }
 export interface LiveBot {
   bot: number;
   label: string;
   enabled: boolean;
-  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number };
+  defaults: {
+    minCopyUsd: number;
+    maxSlippageCents: number;
+    sizeUsd: number;
+    maxBuyPrice: number;
+    /** The categories the bot copies (its SCOPE, else MARKET_SCOPE); absent from bots older than 2026-11-04. */
+    scope?: string[];
+  };
   targets: Array<{
     wallet: string;
     label: string;
@@ -84,8 +94,17 @@ export interface LiveBot {
     gaps: string[];
     /** Paused on its own (live_pause); absent from bots older than 2026-10-28. */
     paused?: boolean;
+    /** Per-bot portfolio mark (1 → "001"); absent from bots older than 2026-11-10. */
+    mark?: number;
+    /** Operator fav 0..13; absent from bots older than 2026-11-10. */
+    fav?: number;
   }>;
+  /** All mark/fav rows for the bot (incl. removed); absent from older bots. */
+  portfolios?: Array<{ wallet: string; mark: number; fav: number }>;
 }
+/** The categories a live bot copies; bots older than 2026-11-04 do not send them (MARKET_SCOPE=both then). */
+export const botCategories = (lb: Pick<LiveBot, 'defaults'>): string[] => lb.defaults.scope ?? ['esports', 'sports'];
+
 export interface Candidate {
   bot: number;
   label: string;
@@ -95,20 +114,106 @@ export interface Candidate {
   twin: PaperRecord;
   gaps: string[];
 }
+/** A running review's place (ReviewProgress in apps/bot/src/review.ts). */
+export interface ReviewProgress {
+  step: number;
+  steps: number;
+  label: string;
+  done: number;
+  total: number;
+  /** 0-1 over the whole run. */
+  share: number;
+  etaMs: number | null;
+  updatedAt: number;
+}
 export interface Registry {
   autoBots: AutoBot[];
   events: RegistryEvent[];
   controls: ControlItem[];
   review: { date: string; generatedAt: string; counts: Record<string, number>; proposals: Proposal[] } | null;
-  reviewRunning?: { pid: number; startedAt: number; actor: string } | null;
+  reviewRunning?: {
+    pid: number;
+    startedAt: number;
+    actor: string;
+    /** Absent from a bot or a run older than 2026-11-04 (esports). */
+    category?: 'esports' | 'sports';
+    progress?: ReviewProgress;
+  } | null;
   /** From step 3 (2026-10-28): absent in snapshots from an older bot. */
   live?: LiveBot[];
   candidates?: Candidate[];
   approvals?: Array<{ control: number; kind: string; actor: string; expiresAt: number }>;
 }
 
-export function getRegistry(): Promise<Registry | null> {
-  return getMeta<Registry>('registry');
+export async function getRegistry(): Promise<Registry | null> {
+  const reg = await getMeta<Registry>('registry');
+  if (!reg) return null;
+  // Open live_fav commands win over a stale bot snapshot until the bot applies.
+  await applyPendingLiveFavs(reg);
+  return reg;
+}
+
+/** Latest queued/delivered live_fav per bot+wallet, painted onto a registry view. */
+export async function applyPendingLiveFavs(reg: Registry): Promise<boolean> {
+  if (!reg.live?.length) return false;
+  await ensureCommandsSchema();
+  const rows = (await sql()`
+    SELECT id, payload FROM commands
+     WHERE kind = 'live_fav' AND status IN ('queued', 'delivered')
+     ORDER BY id ASC`) as unknown as Array<{ id: number; payload: Record<string, unknown> }>;
+  if (rows.length === 0) return false;
+  const want = new Map<string, number>();
+  for (const r of rows) {
+    const bot = Number(r.payload.bot);
+    const wallet = typeof r.payload.wallet === 'string' ? r.payload.wallet.toLowerCase() : '';
+    const fav = Number(r.payload.fav);
+    if (!Number.isInteger(bot) || !wallet.startsWith('0x') || !Number.isInteger(fav)) continue;
+    want.set(`${bot}:${wallet}`, fav);
+  }
+  if (want.size === 0) return false;
+  let changed = false;
+  for (const [key, fav] of want) {
+    const [botStr, wallet] = key.split(':');
+    if (setFavOnRegistry(reg, Number(botStr), wallet!, fav)) changed = true;
+  }
+  return changed;
+}
+
+function setFavOnRegistry(reg: Registry, bot: number, wallet: string, fav: number): boolean {
+  const w = wallet.toLowerCase();
+  let changed = false;
+  for (const lb of reg.live ?? []) {
+    if (lb.bot !== bot) continue;
+    for (const t of lb.targets) {
+      if (t.wallet.toLowerCase() !== w) continue;
+      if (t.fav !== fav) {
+        t.fav = fav;
+        changed = true;
+      }
+    }
+    for (const p of lb.portfolios ?? []) {
+      if (p.wallet.toLowerCase() !== w) continue;
+      if (p.fav !== fav) {
+        p.fav = fav;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+/**
+ * Write a fav into the cached registry right away so the Pipeline / bot page
+ * do not wait for the next bot snapshot (the command still rides to the bot
+ * for Telegram tags and the durable store).
+ */
+export async function patchLiveFav(bot: number, wallet: string, fav: number): Promise<void> {
+  const reg = await getMeta<Registry>('registry');
+  if (!reg?.live) return;
+  if (!setFavOnRegistry(reg, bot, wallet, fav)) return;
+  await sql()`
+    INSERT INTO meta (k, v) VALUES ('registry', ${JSON.stringify(reg)})
+    ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
 }
 
 export const CONTROL_PILL: Record<string, string> = {
@@ -132,8 +237,10 @@ export function describeCommand(c: Pick<CommandRow, 'kind' | 'payload'>): string
   if (typeof p.wallet === 'string') parts.push(shortAddress(p.wallet));
   if (typeof p.status === 'string') parts.push(`→ ${p.status}`);
   if (typeof p.review === 'string') parts.push(`from review ${p.review}`);
+  if (typeof p.category === 'string') parts.push(p.category);
   if (p.gates && typeof p.gates === 'object') {
     parts.push(Object.entries(p.gates as Record<string, unknown>).map(([k, v]) => `${k} ${String(v)}`).join(' '));
   }
+  if (p.fav !== undefined) parts.push(`fav ${String(p.fav)}`);
   return parts.join(' ');
 }

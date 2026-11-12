@@ -403,7 +403,15 @@ function AlchemyCard({ usage, rows }: { usage: ApiUsage; rows: Row[] }) {
         <div className="api-acct-grid">
           {accounts.map((a) => {
             const m = measured(a.feeds);
-            const s = a.summary?.ok ? a.summary : null;
+            // With no good read (every read refused since, as by the usage API's monthly
+            // limit on 2026-11-08), this month's saved history still says where it stood.
+            const saved = (a.history ?? []).filter((h) => h.day >= period.days[0]!).at(-1);
+            const s: AlchemyAccount | null = a.summary?.ok
+              ? a.summary
+              : saved
+                ? { ok: true, fetchedAt: Math.min(usage.at, Date.parse(`${saved.day}T23:59:59Z`)), monthToDate: { cu: saved.cu, usd: null } }
+                : null;
+            const stale = !a.summary?.ok || Boolean(a.limited);
             const head = (
               <div className="api-acct-head">
                 {a.feeds.map((f) => (
@@ -419,7 +427,7 @@ function AlchemyCard({ usage, rows }: { usage: ApiUsage; rows: Row[] }) {
                 <div className="api-acct" key={a.feeds.join()}>
                   {head}
                   {/* No summary at all is a bot that has not read the account since it started
-                      (it reads at boot, then every 15 min), not a bad key: only a refusal names the scope. */}
+                      (it reads when due, every 2 h), not a bad key: only a refusal names the scope. */}
                   {a.summary ? (
                     <p className="api-hint api-err">
                       The usage API answered {a.summary.error}.
@@ -431,16 +439,17 @@ function AlchemyCard({ usage, rows }: { usage: ApiUsage; rows: Row[] }) {
                       ) : null}
                     </p>
                   ) : (
-                    <p className="api-hint">Waiting for the first reading since the bot restarted - it arrives within a minute or two.</p>
+                    <p className="api-hint">Waiting for the first reading - it arrives within two hours.</p>
                   )}
                 </div>
               );
             }
             const capped = Boolean(s.limit && s.limit.limit > 0 && s.limit.unit !== 'USD');
-            const pace = paceOf(s.monthToDate?.cu ?? 0, allowanceOf(s), period);
+            // An old read is paced over the days up to it, not up to now.
+            const pace = paceOf(s.monthToDate?.cu ?? 0, allowanceOf(s), stale ? periodOf(period.startMs, period.endMs, s.fetchedAt) : period);
             const points = (a.history ?? []).map((h) => ({ day: h.day, v: h.cu }));
             // Today's figure is the live summary, newer than the last saved read.
-            if (!points.some((p) => p.day === todayUtc)) points.push({ day: todayUtc, v: pace.used });
+            if (!stale && !points.some((p) => p.day === todayUtc)) points.push({ day: todayUtc, v: pace.used });
             const daily = dailyFromCumulative(points, period.days);
             const idle = pace.used === 0 && m.calls > 0;
             return (
@@ -451,6 +460,22 @@ function AlchemyCard({ usage, rows }: { usage: ApiUsage; rows: Row[] }) {
                   <PaceStats pace={pace} fmt={count} unit="CU" allowanceNote={capped ? 'hard cap' : 'free tier'} />
                 </div>
                 <PeriodChart period={period} cumulative={points} daily={daily} pace={pace} today={todayUtc} fmt={count} unit="CU" />
+                {stale ? (
+                  <p className="api-hint api-warn-text">
+                    {a.limited || /HTTP 429/.test(a.summary?.error ?? '') ? (
+                      <>
+                        Alchemy&apos;s usage API allows 500 reads a month per account, and this one&apos;s are spent
+                        {a.limited ? <> until {shortDay(new Date(a.limited.until).toISOString().slice(0, 10))}</> : null}.
+                      </>
+                    ) : (
+                      <>
+                        The usage API answered {a.summary?.error ?? 'nothing'}.
+                        {/HTTP 40[13]/.test(a.summary?.error ?? '') ? ' The access key needs the Usage scope - it is not the key in the RPC URL.' : ''}
+                      </>
+                    )}{' '}
+                    Figures as of {ago(s.fetchedAt)}; the bot&apos;s own call counts below are current.
+                  </p>
+                ) : null}
                 {idle ? (
                   <p className="api-hint api-warn-text">
                     This account shows 0 CU while the bot is calling this feed: the access key may belong to another Alchemy
@@ -458,8 +483,12 @@ function AlchemyCard({ usage, rows }: { usage: ApiUsage; rows: Row[] }) {
                   </p>
                 ) : null}
                 <div className="api-acct-local">
-                  7 days <b className="n">{count(s.last7Days?.cu ?? 0)}</b> · 30 days <b className="n">{count(s.last30Days?.cu ?? 0)}</b>
-                  {s.monthToDate?.usd ? ` · $${s.monthToDate.usd.toFixed(2)} this month` : ''} · bot counted{' '}
+                  {s.last7Days ? (
+                    <>
+                      7 days <b className="n">{count(s.last7Days.cu)}</b> · 30 days <b className="n">{count(s.last30Days?.cu ?? 0)}</b> ·{' '}
+                    </>
+                  ) : null}
+                  {s.monthToDate?.usd ? `$${s.monthToDate.usd.toFixed(2)} this month · ` : ''}bot counted{' '}
                   <b className="n">{count(m.calls)}</b> calls, <b className="n">{count(m.events)}</b> logs · read {ago(s.fetchedAt)}
                 </div>
               </div>

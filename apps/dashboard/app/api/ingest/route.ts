@@ -8,8 +8,9 @@
  */
 import { NextResponse } from 'next/server';
 import { settleCommands, takeOpenCommands } from '@/lib/commands';
+import { applyPendingLiveFavs, type Registry } from '@/lib/registry';
 import { reviewIds, storeReviews } from '@/lib/reviews';
-import { ensureSchema, sql } from '@/lib/db';
+import { DECISION_KEEP_DAYS, ensureSchema, sql, storeDecisions } from '@/lib/db';
 import { notifyNewTrades } from '@/lib/push';
 
 export const runtime = 'nodejs';
@@ -47,6 +48,8 @@ interface IncomingTrade {
 }
 interface Incoming {
   at: number; timezone: string; bots: IncomingBot[]; trades: IncomingTrade[];
+  /** Decisions since the last accepted push; absent from bots older than 2026-11-06. */
+  decisions?: unknown;
   /** The bot's settlement sweep schedule; absent from bots older than 2026-10-22. */
   settle?: { lastAt: number; nextAt: number; intervalMs: number };
   /** The registry (automatic bots, event log, control queue, latest review); from 2026-10-28. Shown on /pipeline. */
@@ -182,7 +185,9 @@ export async function POST(req: Request): Promise<NextResponse> {
     botWrites.push(db`DELETE FROM bot_state WHERE bot <> ALL(${ids}::int[])`);
     botWrites.push(db`DELETE FROM bot_daily WHERE bot <> ALL(${ids}::int[])`);
     botWrites.push(db`DELETE FROM trades WHERE bot <> ALL(${ids}::int[])`);
+    botWrites.push(db`DELETE FROM decisions WHERE bot <> ALL(${ids}::int[])`);
   }
+  botWrites.push(db`DELETE FROM decisions WHERE decided_at < now() - make_interval(days => ${DECISION_KEEP_DAYS})`);
   await run(botWrites);
 
   // Which of these trades we had not already seen. Computed BEFORE the insert,
@@ -212,12 +217,14 @@ export async function POST(req: Request): Promise<NextResponse> {
     ),
   );
 
-  // Replaced whole each push: the bot holds the history, this is its latest view.
-  if (body.registry) {
-    await db`
-      INSERT INTO meta (k, v) VALUES ('registry', ${JSON.stringify(body.registry)})
-      ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
+  // Never fails the push: these feed the target cards, not the trading figures.
+  let decisions = 0;
+  try {
+    decisions = await storeDecisions(body.decisions);
+  } catch (err) {
+    console.error('ingest: decisions not stored', err);
   }
+
   // Also replaced whole: the bot keeps the counts, this is its latest view.
   if (body.apis) {
     await db`
@@ -240,13 +247,31 @@ export async function POST(req: Request): Promise<NextResponse> {
 
   // Commands queued on the dashboard ride this reply - the bot never listens on
   // a port. Settled first from what its registry says it did with them.
+  // Registry is saved after settle so an in-flight live_fav is not wiped by a
+  // snapshot that still carries the old fav (stars flickered back on click).
   let commands: Awaited<ReturnType<typeof takeOpenCommands>> = [];
   try {
-    const reg = body.registry as { controls?: Array<{ status: string; result: string; payload?: Record<string, unknown> }> } | undefined;
+    const reg = body.registry as (Registry & { controls?: Array<{ status: string; result: string; payload?: Record<string, unknown> }> }) | undefined;
     if (reg?.controls) await settleCommands(reg.controls);
+    if (reg) {
+      await applyPendingLiveFavs(reg);
+      await db`
+        INSERT INTO meta (k, v) VALUES ('registry', ${JSON.stringify(reg)})
+        ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
+    }
     commands = await takeOpenCommands();
   } catch {
     commands = [];
+    // Still store a raw registry if settle/merge failed - better stale than blank.
+    if (body.registry) {
+      try {
+        await db`
+          INSERT INTO meta (k, v) VALUES ('registry', ${JSON.stringify(body.registry)})
+          ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;
+      } catch {
+        /* already logged path */
+      }
+    }
   }
 
   // The review history: keep what came, and say what is held so the bot sends
@@ -259,5 +284,5 @@ export async function POST(req: Request): Promise<NextResponse> {
     reviews = undefined;
   }
 
-  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, fresh: fresh.length, notified, commands, reviews });
+  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, decisions, fresh: fresh.length, notified, commands, reviews });
 }

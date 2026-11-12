@@ -12,11 +12,11 @@
  * copy decision or crash the process. It is telemetry, not a dependency.
  */
 import { apiMeter, type ApiUsageSnapshot } from './apiusage.js';
-import { type Config, type CopyBotConfig, gatesFor } from './config.js';
+import { type Config, type CopyBotConfig, formatTargetScope, gatesFor } from './config.js';
 import { walletLabel } from './format.js';
 import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
-import type { Store } from './store.js';
+import type { DecisionRow, Store } from './store.js';
 import { formatDay, startOfDayMs } from './time.js';
 import type { CopyRunner } from './copy/runner.js';
 import { acceptDashboardCommands, readReview, registrySnapshot, reviewFiles, type RegistrySnapshot, type ReviewRun } from './registry.js';
@@ -32,6 +32,13 @@ const RECENT_TRADES = 120;
  * re-sent. Set by whatever rewrote the ledger; absent in normal running.
  */
 export const RESYNC_CURSOR_KEY = 'dashboard_resync_before';
+/**
+ * Meta key holding the id of the last copy decision the dashboard accepted.
+ * Each push carries the decisions after it (copy/decisions.ts), oldest first.
+ */
+export const DECISIONS_CURSOR_KEY = 'dashboard_decisions_after';
+/** Decisions per push: ~2,500 a day across the bots, so a backlog clears in a few pushes. */
+const DECISIONS_PER_PUSH = 1000;
 /** Older rows carried per push while a resync runs. */
 const RESYNC_CHUNK = 400;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -117,6 +124,8 @@ export interface DashboardTarget extends TargetResult {
     maxBuyPrice: number;
     /** 0 = no limit of its own, only the bot's. */
     dailyLimitUsd: number;
+    /** Its own scope: gate, e.g. `esports`; null = the bot's. */
+    scope: string | null;
     /** True when a COPY<N>_TARGET_ line overrides the bot's defaults. */
     custom: boolean;
   } | null;
@@ -145,6 +154,7 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
         sizeUsd: g.sizeUsd,
         maxBuyPrice: g.maxBuyPrice,
         dailyLimitUsd: g.targetDailyLimitUsd,
+        scope: g.scope ? formatTargetScope(g.scope) : null,
         custom: bot.targets.has(wallet.toLowerCase()),
       },
       paused: bot.pausedTargets.has(wallet.toLowerCase()),
@@ -182,6 +192,12 @@ export interface DashboardSnapshot {
     sourceWallet: string;
     detail: string;
   }>;
+  /**
+   * What each bot did with its targets' fills since the last accepted push -
+   * copied, deferred, or skipped and why. The dashboard keeps the latest per
+   * target for the bot page's target cards.
+   */
+  decisions: Array<Omit<DecisionRow, 'id' | 'tokenId'> & { key: string; label: string }>;
   /** Automatic bots, event log, control queue and latest weekly review, for /pipeline. */
   registry: RegistrySnapshot;
   /**
@@ -209,6 +225,8 @@ export class DashboardReporter {
   private pollFailures = 0;
   /** Where the resync cursor moves once this push lands; 'done' clears it. */
   private pendingCursor: string | null = null;
+  /** Where the decisions cursor moves once this push lands. */
+  private pendingDecisions: number | null = null;
   /** Review ids the dashboard holds, from its last reply; null until it has said (an older dashboard never does). */
   private dashboardReviews: Set<string> | null = null;
   /**
@@ -338,6 +356,14 @@ export class DashboardReporter {
       detail: t.detail ?? '',
     }));
 
+    // Only configured slots, like the trades. A decision replaced since (a
+    // deferred entry bought) was deleted with its id, so only its latest is sent.
+    const fresh = this.store.decisionsAfter(Number(this.store.getMeta(DECISIONS_CURSOR_KEY) ?? 0), DECISIONS_PER_PUSH);
+    this.pendingDecisions = fresh.length > 0 ? fresh[fresh.length - 1]!.id : null;
+    const decisions = fresh
+      .filter((d) => labels.has(d.bot))
+      .map(({ id: _id, tokenId: _token, ...d }) => ({ ...d, key: `${d.bot}:${d.fillKey}`, label: labels.get(d.bot)! }));
+
     // Newest first, so a new report shows up on the next push even while old ones fill in.
     const reviews: ReviewRun[] = [];
     if (this.dashboardReviews) {
@@ -355,6 +381,7 @@ export class DashboardReporter {
       settle: this.runner.settleSchedule,
       bots,
       trades,
+      decisions,
       registry: registrySnapshot(this.store, this.registryView()),
       ...(reviews.length ? { reviews } : {}),
       apis: apiMeter.snapshot(),
@@ -369,6 +396,7 @@ export class DashboardReporter {
         const b = this.runner.find(id);
         return b ? this.runner.isEnabled(b) : false;
       },
+      marketScope: this.cfg.marketScope,
     };
   }
 
@@ -459,6 +487,7 @@ export class DashboardReporter {
       } else if (this.pendingCursor !== null) {
         this.store.setMeta(RESYNC_CURSOR_KEY, this.pendingCursor);
       }
+      if (this.pendingDecisions !== null) this.store.setMeta(DECISIONS_CURSOR_KEY, String(this.pendingDecisions));
       log.debug(`pushed ${snapshot.bots.length} bot(s) to the dashboard`);
 
       // The dashboard answers with the commands people queued there (pause,

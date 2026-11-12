@@ -12,6 +12,14 @@ import { sql } from "./sql";
 /** 'scheduled' = the Monday pm2 run; 'manual' = Run review now, or a hand run. */
 export type ReviewKind = "scheduled" | "manual";
 
+/** What a run graded - one category per run since 2026-11-04; every run before was esports. */
+export type ReviewCategory = "esports" | "sports";
+
+export function categoryOfRun(r: { id: string; category?: unknown }): ReviewCategory {
+  if (r.category === "sports" || r.category === "esports") return r.category;
+  return r.id.endsWith("_sports") ? "sports" : "esports";
+}
+
 export interface ReviewCell {
   roi: number;
   ci: [number, number];
@@ -35,7 +43,11 @@ export interface ReviewSubject {
     cap: number;
     roi: number;
     monthlyProfit: number;
+    /** Present on reports pushed after 2026-11-10; older rows derive it. */
+    perMonth?: number;
+    ci?: [number, number];
   } | null;
+  suggestedLetter?: string | null;
   paper: {
     closed: number;
     staked: number;
@@ -54,6 +66,8 @@ export interface ReviewRun {
   id: string;
   date: string;
   kind: ReviewKind;
+  /** Absent on runs stored before 2026-11-04 - read it with categoryOfRun. */
+  category?: ReviewCategory;
   actor: string;
   generatedAt: string;
   startedAt: string | null;
@@ -67,8 +81,8 @@ export type ReviewListItem = Omit<ReviewRun, "subjects"> & {
   actions: Record<string, number>;
 };
 
-/** 2026-11-02 (scheduled) or 2026-11-02_1435 (manual), as the bot names them. */
-const ID_RE = /^\d{4}-\d{2}-\d{2}(?:_\d{4})?$/;
+/** 2026-11-02 (scheduled) or 2026-11-02_1435 (manual), then _sports for a sports run, as the bot names them. */
+const ID_RE = /^\d{4}-\d{2}-\d{2}(?:_\d{4})?(?:_sports)?$/;
 
 let schemaReady: Promise<void> | null = null;
 
@@ -113,6 +127,7 @@ export async function storeReviews(raw: unknown): Promise<number> {
       id: r.id,
       date: r.id.slice(0, 10),
       kind,
+      category: categoryOfRun({ id: r.id, category: r.category }),
       actor: String(r.actor ?? ""),
       generatedAt: String(r.generatedAt ?? ""),
       startedAt: r.startedAt ?? null,

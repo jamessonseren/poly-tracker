@@ -12,7 +12,16 @@
  * inside the grade's 95% range) needs analyze-targets output and stays a review
  * step, not a check here.
  */
-import { type Config, type CopyBotConfig, isLiveSlot } from '../config.js';
+import {
+  type Config,
+  type CopyBotConfig,
+  copyCategories,
+  gatesFor,
+  inCopyScope,
+  isLiveSlot,
+  type MarketCategory,
+  type MarketScope,
+} from '../config.js';
 import type { Store } from '../store.js';
 
 export const PROMOTION_RULE = {
@@ -53,8 +62,39 @@ export function promotionGaps(rec: PaperRecord, now = Date.now(), rule = PROMOTI
   return gaps;
 }
 
-export function paperRecord(store: Store, bot: CopyBotConfig, now = Date.now(), rule = PROMOTION_RULE): PaperRecord {
-  const closed = store.closedTrades(bot.id, true);
+/**
+ * What a live bot copies from one target: the target's own scope, else the bot's.
+ * The categories its paper twin's record is read on.
+ */
+export function liveTargetScope(live: CopyBotConfig, wallet: string, marketScope: MarketScope): MarketCategory[] {
+  return [...(gatesFor(live, wallet).scope ?? copyCategories(live, marketScope))];
+}
+
+/**
+ * A paper bot's record, optionally on `scope` only.
+ *
+ * A twin without its own SCOPE follows MARKET_SCOPE=both and copies its wallet's
+ * NBA games too, while the live target is esports-only: on 2026-11-07 c49f's
+ * twin (bot 13) showed +$4.23 over 28 closed, +$2.49 of it NBA - on what live
+ * copies, +$1.74 over 23. Read on the live target's scope, the bar judges the
+ * trades live would have taken. A trade whose event was never categorised is
+ * left out: it is no evidence for either side.
+ */
+export function paperRecord(
+  store: Store,
+  bot: CopyBotConfig,
+  now = Date.now(),
+  rule = PROMOTION_RULE,
+  scope?: readonly MarketCategory[],
+): PaperRecord {
+  let closed = store.closedTrades(bot.id, true);
+  if (scope) {
+    const cats = store.eventCategories(closed.map((t) => t.eventSlug));
+    closed = closed.filter((t) => {
+      const info = cats.get(t.eventSlug);
+      return !!info && inCopyScope(scope, info);
+    });
+  }
   const recent = closed.filter((t) => t.closedAt >= now - rule.recentDays * DAY_MS);
   return {
     bot: bot.id,
@@ -85,7 +125,10 @@ export interface PromotionCheck {
 export function checkLivePromotion(cfg: Config, store: Store, now = Date.now()): PromotionCheck[] {
   const out: PromotionCheck[] = [];
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
-    for (const wallet of live.wallets) out.push({ liveBot: live, wallet, ...twinOf(cfg.copyBots, store, wallet, now) });
+    for (const wallet of live.wallets) {
+      const scope = liveTargetScope(live, wallet, cfg.marketScope);
+      out.push({ liveBot: live, wallet, ...twinOf(cfg.copyBots, store, wallet, now, scope) });
+    }
   }
   return out;
 }
@@ -93,16 +136,19 @@ export function checkLivePromotion(cfg: Config, store: Store, now = Date.now()):
 /**
  * One wallet's paper twin among `bots` and what keeps it short of the bar.
  * Also what the live approval DM and the dashboard's candidates show.
+ * `scope`: what the live bot copies (or would copy) from this wallet, see
+ * {@link liveTargetScope}; unset for a wallet with no live target to read it on.
  */
 export function twinOf(
   bots: readonly CopyBotConfig[],
   store: Store,
   wallet: string,
   now = Date.now(),
+  scope?: readonly MarketCategory[],
 ): { twin?: PaperRecord; gaps: string[] } {
   const twins = bots.filter((b) => b.paper && !isLiveSlot(b.id) && b.mode === 'mirror' && b.wallets.includes(wallet));
   const solo = twins.filter((b) => b.wallets.length === 1);
-  const records = (solo.length > 0 ? solo : twins).map((b) => paperRecord(store, b, now));
+  const records = (solo.length > 0 ? solo : twins).map((b) => paperRecord(store, b, now, PROMOTION_RULE, scope));
   const twin = records.sort((a, b) => b.closed - a.closed)[0];
   return { twin, gaps: twin ? promotionGaps(twin, now) : ['no paper twin mirrors this wallet'] };
 }
