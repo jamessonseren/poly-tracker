@@ -123,6 +123,8 @@ export default async function PipelinePage({
 }: {
   searchParams: Promise<{
     tab?: string;
+    /** Overview Live card: which live bot's targets to show (`?live=101`). */
+    live?: string;
     status?: string;
     review?: string;
     sort?: string;
@@ -194,8 +196,29 @@ export default async function PipelinePage({
     );
   }
 
-  const approvals = reg.approvals ?? [];
   const liveBots = reg.live ?? [];
+  // Overview Live card: one tab per live bot so 100 and 101 are not stacked
+  // (size/remove on the wrong bot looked like a dashboard bug, 2026-11-12).
+  const livePick = Number(sp.live);
+  const selectedLive =
+    liveBots.find((b) => b.bot === livePick) ??
+    liveBots.find((b) => b.enabled) ??
+    liveBots[0];
+  // Propose defaults to a buying live bot (enabled), not liveBots[0] — slot 100
+  // stopped while 101 runs used to send every Propose to the stopped one.
+  const proposeInto = liveBots.find((b) => b.enabled) ?? liveBots[0];
+  const intoFor = (wallet: string) =>
+    liveBots.map((b) => ({
+      bot: b.bot,
+      label: b.label,
+      sizeUsd: b.defaults.sizeUsd,
+      botScope: botCategories(b),
+      waiting: pendingLive(commands, b.bot, wallet),
+    }));
+  const liveHref = (bot: number) => {
+    const fallback = liveBots.find((b) => b.enabled)?.bot ?? liveBots[0]?.bot;
+    return bot === fallback ? "/pipeline" : `/pipeline?live=${bot}`;
+  };
   const candidates = reg.candidates ?? [];
   const proposals = reg.review?.proposals ?? [];
   const yours = proposals.filter((p) => p.queued === null);
@@ -206,16 +229,30 @@ export default async function PipelinePage({
   const notYet = candidates.filter((c) => c.gaps.length > 0);
   // The live rails (bot copy/guards.ts) act between reviews: a stopped live bot
   // (the loss breaker, or a stop) and a target whose paper twin fell below the bar.
+  // Overview puts those on each live-bot tab; review/promote stay fleet-wide.
   const stopped = liveBots.filter((b) => !b.enabled);
   const belowBar = liveBots.flatMap((b) =>
     b.targets.filter((t) => t.gaps.length > 0).map((t) => ({ bot: b, t })),
   );
+  const openLiveCmds = (bot: number) =>
+    commands.filter(
+      (c) =>
+        (c.kind === "live_set" || c.kind === "live_resume") &&
+        Number(c.payload.bot) === bot &&
+        (c.status === "awaiting" ||
+          c.status === "queued" ||
+          c.status === "delivered"),
+    );
+  const needsFor = (b: LiveBot) =>
+    (!b.enabled ? 1 : 0) +
+    b.targets.filter((t) => t.gaps.length > 0).length +
+    openLiveCmds(b.bot).length;
+  const fleetNeeds = yours.length + ready.length;
   const needs =
-    approvals.length +
-    yours.length +
-    ready.length +
+    fleetNeeds +
     stopped.length +
-    belowBar.length;
+    belowBar.length +
+    liveBots.reduce((n, b) => n + openLiveCmds(b.bot).length, 0);
   const paperBots = bots.filter((b) => b.paper);
   const auto = new Map(reg.autoBots.map((b) => [b.id, b]));
   const statusOf = (b: BotRow): string =>
@@ -270,44 +307,14 @@ export default async function PipelinePage({
 
       {tab === "overview" ? (
         <>
-          <section className="card">
-            <div className="card-head">
-              <h2>Needs you</h2>
-              <span className="spacer" />
-              <span className="stamp">everything else runs on its own</span>
-            </div>
-            {needs === 0 ? (
-              <div className="empty">Nothing needs you right now.</div>
-            ) : (
+          {fleetNeeds > 0 ? (
+            <section className="card">
+              <div className="card-head">
+                <h2>Fleet</h2>
+                <span className="spacer" />
+                <span className="stamp">not tied to one live bot</span>
+              </div>
               <ul className="needs">
-                {stopped.map((b) => (
-                  <li key={`s${b.bot}`}>
-                    <span className="pill off">Live stopped</span> {b.label} is
-                    not buying (a stop, or the loss breaker - see History) ·{" "}
-                    <Link href={`/bots/${b.bot}`}>resume it</Link> with a
-                    Telegram confirmation when you are ready
-                  </li>
-                ))}
-                {belowBar.map(({ bot, t }) => (
-                  <li key={`w${bot.bot}${t.wallet}`}>
-                    <span className="pill off">Below bar</span> live target{" "}
-                    {t.label || t.wallet.slice(0, 10)} on {bot.label}:{" "}
-                    {t.gaps.join(", ")} · still copied; remove it in the Live
-                    card below if you agree
-                  </li>
-                ))}
-                {approvals.map((a) => (
-                  <li key={`a${a.control}`}>
-                    <span className="pill live">Telegram</span> Live request #
-                    {a.control} ({a.kind}) waits for your Confirm in the DM ·
-                    expires in{" "}
-                    {Math.max(
-                      0,
-                      Math.round((a.expiresAt - Date.now()) / 60_000),
-                    )}{" "}
-                    min
-                  </li>
-                ))}
                 {yours.length > 0 ? (
                   <li>
                     <span className="pill paper">Review</span> {yours.length}{" "}
@@ -327,8 +334,8 @@ export default async function PipelinePage({
                   </li>
                 ))}
               </ul>
-            )}
-          </section>
+            </section>
+          ) : null}
 
           <section className="card">
             <div className="card-head">
@@ -347,7 +354,7 @@ export default async function PipelinePage({
               </div>
             ) : (
               <>
-                <div className="controls" style={{ padding: "15px 17px" }}>
+                <div className="controls" style={{ padding: "15px 17px 10px" }}>
                   {liveBots.some((b) => b.enabled) ? (
                     <CommandButton
                       label="Stop all live buying"
@@ -364,30 +371,127 @@ export default async function PipelinePage({
                     everything
                   </span>
                 </div>
-                {liveBots.map((lb) => (
-                  <div key={lb.bot}>
+                {liveBots.length > 1 ? (
+                  <nav className="live-bot-tabs" aria-label="Live bot">
+                    {liveBots.map((b) => {
+                      const n = needsFor(b);
+                      return (
+                        <Link
+                          key={b.bot}
+                          className="live-bot-tab"
+                          data-active={selectedLive?.bot === b.bot}
+                          data-stopped={b.enabled ? undefined : "true"}
+                          href={liveHref(b.bot)}
+                          scroll={false}
+                        >
+                          <span className="live-bot-tab-slot">{b.bot}</span>
+                          <span className="live-bot-tab-body">
+                            <span className="live-bot-tab-label">{b.label}</span>
+                            <span className="live-bot-tab-row">
+                              <span
+                                className={`pill ${b.enabled ? "live" : "off"}`}
+                              >
+                                {b.enabled ? "buying" : "stopped"}
+                              </span>
+                              <span className="faint">
+                                {b.targets.length} target
+                                {b.targets.length === 1 ? "" : "s"}
+                              </span>
+                              {n > 0 ? (
+                                <span className="live-bot-tab-needs">{n}</span>
+                              ) : null}
+                            </span>
+                          </span>
+                        </Link>
+                      );
+                    })}
+                  </nav>
+                ) : null}
+                {selectedLive ? (
+                  <div key={selectedLive.bot}>
+                    {(() => {
+                      const botBelow = selectedLive.targets.filter(
+                        (t) => t.gaps.length > 0,
+                      );
+                      const botOpen = openLiveCmds(selectedLive.bot);
+                      const botNeeds =
+                        (!selectedLive.enabled ? 1 : 0) +
+                        botBelow.length +
+                        botOpen.length;
+                      return (
+                        <div className="live-bot-needs">
+                          <div className="card-head live-bot-needs-head">
+                            <h3>Needs you</h3>
+                            <span className="spacer" />
+                            <span className="stamp">
+                              for slot {selectedLive.bot}
+                            </span>
+                          </div>
+                          {botNeeds === 0 ? (
+                            <div className="empty live-bot-needs-empty">
+                              Nothing needs you on this bot.
+                            </div>
+                          ) : (
+                            <ul className="needs">
+                              {!selectedLive.enabled ? (
+                                <li>
+                                  <span className="pill off">Live stopped</span>{" "}
+                                  not buying (a stop, or the loss breaker - see
+                                  History) · resume below with a Telegram
+                                  confirmation when you are ready
+                                </li>
+                              ) : null}
+                              {botBelow.map((t) => (
+                                <li key={`w${t.wallet}`}>
+                                  <span className="pill off">Below bar</span>{" "}
+                                  {t.label || t.wallet.slice(0, 10)}:{" "}
+                                  {t.gaps.join(", ")} · still copied; remove it
+                                  in the table if you agree
+                                </li>
+                              ))}
+                              {botOpen.map((c) => (
+                                <li key={`a${c.id}`}>
+                                  <span className="pill live">Telegram</span>{" "}
+                                  {c.kind} for{" "}
+                                  {String(c.payload.label || c.payload.wallet || "this bot")}{" "}
+                                  waits for your Confirm in the DM
+                                  {c.status === "awaiting"
+                                    ? " · confirm it in Telegram"
+                                    : " · queued"}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div
                       className="controls"
                       style={{ padding: "4px 17px 10px" }}
                     >
-                      <Link href={`/bots/${lb.bot}`}>
-                        <SlotLabel slot={lb.bot} label={lb.label} />
+                      <Link href={`/bots/${selectedLive.bot}`}>
+                        <SlotLabel
+                          slot={selectedLive.bot}
+                          label={selectedLive.label}
+                        />
                       </Link>
-                      <span className={`pill ${lb.enabled ? "live" : "off"}`}>
-                        {lb.enabled ? "buying" : "stopped"}
+                      <span
+                        className={`pill ${selectedLive.enabled ? "live" : "off"}`}
+                      >
+                        {selectedLive.enabled ? "buying" : "stopped"}
                       </span>
-                      {lb.enabled ? (
+                      {selectedLive.enabled ? (
                         <CommandButton
                           label="Stop"
                           tone="danger"
-                          body={{ kind: "live_stop", bot: lb.bot }}
-                          confirm={`Stop ${lb.label} buying? Open positions are held.`}
+                          body={{ kind: "live_stop", bot: selectedLive.bot }}
+                          confirm={`Stop ${selectedLive.label} buying? Open positions are held.`}
                         />
                       ) : weak ? null : (
                         <CommandButton
                           label="Resume"
-                          body={{ kind: "live_resume", bot: lb.bot }}
-                          confirm={`Resume ${lb.label} with real money? You confirm it in Telegram.`}
+                          body={{ kind: "live_resume", bot: selectedLive.bot }}
+                          confirm={`Resume ${selectedLive.label} with real money? You confirm it in Telegram.`}
                           queued="confirm it in your Telegram DM"
                         />
                       )}
@@ -406,105 +510,128 @@ export default async function PipelinePage({
                           </tr>
                         </thead>
                         <tbody>
-                          {[...lb.targets].sort(comparePortfolio).map((t) => (
-                            <tr key={t.wallet}>
-                              <td>
-                                {t.mark != null ? <MarkBadge mark={t.mark} /> : <span className="faint">—</span>}
-                              </td>
-                              <td>
-                                <div className="target-stack">
-                                  <div>
-                                    {t.paused ? <span className="pill off">paused</span> : null}
-                                    {t.paused ? " " : null}
-                                    {t.label || "—"}
+                          {[...selectedLive.targets]
+                            .sort(comparePortfolio)
+                            .map((t) => (
+                              <tr key={t.wallet}>
+                                <td>
+                                  {t.mark != null ? (
+                                    <MarkBadge mark={t.mark} />
+                                  ) : (
+                                    <span className="faint">—</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <div className="target-stack">
+                                    <div>
+                                      {t.paused ? (
+                                        <span className="pill paused">paused</span>
+                                      ) : null}
+                                      {t.paused ? " " : null}
+                                      {t.label || "—"}
+                                    </div>
+                                    <div className="faint mono">
+                                      {shortAddress(t.wallet)}
+                                    </div>
+                                    <div className="faint" title={t.actor}>
+                                      {t.source === "approved"
+                                        ? `approved ${t.since ? ago(t.since) : ""}`
+                                        : "from .env"}
+                                    </div>
                                   </div>
-                                  <div className="faint mono">{shortAddress(t.wallet)}</div>
-                                  <div className="faint" title={t.actor}>
-                                    {t.source === "approved"
-                                      ? `approved ${t.since ? ago(t.since) : ""}`
-                                      : "from .env"}
-                                  </div>
-                                </div>
-                              </td>
-                              <td>
-                                {t.fav != null || t.mark != null ? (
-                                  <FavControl bot={lb.bot} wallet={t.wallet} fav={t.fav ?? 0} />
-                                ) : (
-                                  <span className="faint">—</span>
-                                )}
-                              </td>
-                              <td>
-                                <GateChips g={t.gates} d={lb.defaults} />
-                              </td>
-                              <td>
-                                <TwinRecord r={t.twin} />
-                              </td>
-                              <td>
-                                <Bar gaps={t.gaps} />
-                              </td>
-                              <td className="live-change">
-                                {(() => {
-                                  // Pause and Remove sit on the form's action row, under the fields.
-                                  const more = (
-                                    <>
-                                      <TargetPause
-                                        bot={lb.bot}
+                                </td>
+                                <td>
+                                  {t.fav != null || t.mark != null ? (
+                                    <FavControl
+                                      bot={selectedLive.bot}
+                                      wallet={t.wallet}
+                                      fav={t.fav ?? 0}
+                                    />
+                                  ) : (
+                                    <span className="faint">—</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <GateChips
+                                    g={t.gates}
+                                    d={selectedLive.defaults}
+                                  />
+                                </td>
+                                <td>
+                                  <TwinRecord r={t.twin} />
+                                </td>
+                                <td>
+                                  <Bar gaps={t.gaps} />
+                                </td>
+                                <td className="live-change">
+                                  {(() => {
+                                    // Pause and Remove sit on the form's action row, under the fields.
+                                    const more = (
+                                      <>
+                                        <TargetPause
+                                          bot={selectedLive.bot}
+                                          wallet={t.wallet}
+                                          label={t.label}
+                                          paused={t.paused === true}
+                                          weak={weak}
+                                        />
+                                        {selectedLive.targets.length > 1 ? (
+                                          <CommandButton
+                                            label="Remove"
+                                            tone="danger"
+                                            body={{
+                                              kind: "live_remove",
+                                              bot: selectedLive.bot,
+                                              wallet: t.wallet,
+                                            }}
+                                            confirm={`Stop copying ${t.label || t.wallet} on ${selectedLive.label}? Its open positions are held to resolution.`}
+                                          />
+                                        ) : null}
+                                      </>
+                                    );
+                                    return weak ? (
+                                      <div className="gate-actions">{more}</div>
+                                    ) : (
+                                      <LiveTargetForm
+                                        bot={selectedLive.bot}
                                         wallet={t.wallet}
                                         label={t.label}
-                                        paused={t.paused === true}
-                                        weak={weak}
-                                      />
-                                      {lb.targets.length > 1 ? (
-                                        <CommandButton
-                                          label="Remove"
-                                          tone="danger"
-                                          body={{
-                                            kind: "live_remove",
-                                            bot: lb.bot,
-                                            wallet: t.wallet,
-                                          }}
-                                          confirm={`Stop copying ${t.label || t.wallet} on ${lb.label}? Its open positions are held to resolution.`}
-                                        />
-                                      ) : null}
-                                    </>
-                                  );
-                                  return weak ? (
-                                    <div className="gate-actions">{more}</div>
-                                  ) : (
-                                    <LiveTargetForm
-                                      bot={lb.bot}
-                                      wallet={t.wallet}
-                                      label={t.label}
-                                      min={
-                                        t.gates.minCopyUsd ??
-                                        lb.defaults.minCopyUsd
-                                      }
-                                      slip={
-                                        t.gates.maxSlippageCents ??
-                                        lb.defaults.maxSlippageCents
-                                      }
-                                      size={
-                                        t.gates.sizeUsd ?? lb.defaults.sizeUsd
-                                      }
-                                      own={t.gates}
-                                      scope={t.gates.scope?.join("+") ?? ""}
-                                      botScope={botCategories(lb)}
-                                      waiting={pendingLive(commands, lb.bot, t.wallet)}
-                                      action="Change gates"
-                                      belowBar={t.gaps}
-                                    >
-                                      {more}
-                                    </LiveTargetForm>
-                                  );
-                                })()}
-                              </td>
-                            </tr>
-                          ))}
+                                        min={
+                                          t.gates.minCopyUsd ??
+                                          selectedLive.defaults.minCopyUsd
+                                        }
+                                        slip={
+                                          t.gates.maxSlippageCents ??
+                                          selectedLive.defaults
+                                            .maxSlippageCents
+                                        }
+                                        size={
+                                          t.gates.sizeUsd ??
+                                          selectedLive.defaults.sizeUsd
+                                        }
+                                        own={t.gates}
+                                        scope={t.gates.scope?.join("+") ?? ""}
+                                        botScope={botCategories(selectedLive)}
+                                        waiting={pendingLive(
+                                          commands,
+                                          selectedLive.bot,
+                                          t.wallet,
+                                        )}
+                                        action="Change gates"
+                                        belowBar={t.gaps}
+                                      >
+                                        {more}
+                                      </LiveTargetForm>
+                                    );
+                                  })()}
+                                </td>
+                              </tr>
+                            ))}
                         </tbody>
                       </table>
                     </div>
                   </div>
-                ))}
+                ) : null}
               </>
             )}
           </section>
@@ -656,7 +783,12 @@ export default async function PipelinePage({
                       <th>Paper bot</th>
                       <th>Record</th>
                       <th>Bar</th>
-                      <th>Propose to {liveBots[0]!.label}</th>
+                      <th>
+                        Propose to{" "}
+                        {liveBots.length > 1
+                          ? "a live bot"
+                          : proposeInto!.label}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -680,15 +812,16 @@ export default async function PipelinePage({
                             </span>
                           ) : (
                             <LiveTargetForm
-                              bot={liveBots[0]!.bot}
+                              bot={proposeInto!.bot}
                               wallet={c.wallet}
                               label={c.label}
                               min={c.minCopyUsd}
                               slip={c.maxSlippageCents}
-                              size={liveBots[0]!.defaults.sizeUsd}
+                              size={proposeInto!.defaults.sizeUsd}
                               scope={twinScope(c.bot)}
-                              botScope={botCategories(liveBots[0]!)}
-                              waiting={pendingLive(commands, liveBots[0]!.bot, c.wallet)}
+                              botScope={botCategories(proposeInto!)}
+                              waiting={pendingLive(commands, proposeInto!.bot, c.wallet)}
+                              into={intoFor(c.wallet)}
                               action="Propose"
                               belowBar={c.gaps}
                             />
@@ -723,17 +856,18 @@ export default async function PipelinePage({
                             <Bar gaps={c.gaps} />
                           </td>
                           <td>
-                            {weak || liveBots.length === 0 ? null : (
+                            {weak || !proposeInto ? null : (
                               <ProposeAnyway
-                                bot={liveBots[0]!.bot}
+                                bot={proposeInto.bot}
                                 wallet={c.wallet}
                                 label={c.label}
                                 min={c.minCopyUsd}
                                 slip={c.maxSlippageCents}
-                                size={liveBots[0]!.defaults.sizeUsd}
+                                size={proposeInto.defaults.sizeUsd}
                                 scope={twinScope(c.bot)}
-                                botScope={botCategories(liveBots[0]!)}
-                                waiting={pendingLive(commands, liveBots[0]!.bot, c.wallet)}
+                                botScope={botCategories(proposeInto)}
+                                waiting={pendingLive(commands, proposeInto.bot, c.wallet)}
+                                into={intoFor(c.wallet)}
                                 action="Propose below the bar"
                                 belowBar={c.gaps}
                               />

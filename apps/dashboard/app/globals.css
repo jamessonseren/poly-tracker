@@ -2282,34 +2282,144 @@ td.nowrap,
   white-space: nowrap;
 }
 
+/* Target switcher: one scroll row of chips + fixed prev/next (no wrap wall). */
 .target-slider .slider-bar {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 10px;
-  margin: 18px 0 10px;
-  flex-wrap: wrap;
+  margin: 14px 0 12px;
+}
+
+.target-slider .slider-rail {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+  /* Soft fade so overflow reads as scrollable, not cut off. */
+  mask-image: linear-gradient(90deg, transparent 0, #000 12px, #000 calc(100% - 12px), transparent 100%);
 }
 
 .target-slider .slider-tabs {
-  flex-wrap: wrap;
-  max-width: 100%;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  max-width: none;
+  border: none;
+  background: transparent;
+}
+
+.target-slider .slider-tab {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 220px;
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.2;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.target-slider .slider-tab:hover {
+  color: var(--ink);
+  background: var(--raised-hover);
+}
+
+.target-slider .slider-tab[data-active='true'] {
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.target-slider .slider-tab-mark {
+  flex: 0 0 auto;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+
+.target-slider .slider-tab[data-active='true'] .slider-tab-mark {
+  opacity: 1;
+}
+
+.target-slider .slider-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-slider .slider-controls {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
+}
+
+.target-slider .slider-count {
+  min-width: 3.4rem;
+  text-align: center;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .slider-arrow {
-  border: 1px solid var(--rule);
-  background: var(--raised);
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--muted);
   border-radius: 6px;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .slider-arrow:hover {
   color: var(--ink);
   background: var(--raised-hover);
+}
+
+@media (max-width: 720px) {
+  .target-slider .slider-bar {
+    flex-wrap: wrap;
+  }
+  .target-slider .slider-controls {
+    margin-left: auto;
+  }
+  .target-slider .slider-tab {
+    max-width: 160px;
+  }
 }
 
 .pager {
@@ -2671,6 +2781,42 @@ table.activity td.n {
   border-color: rgba(248, 113, 113, 0.35);
   color: var(--down);
 }
+/* Pause / Resume / Remove must not look identical (2026-11-12). */
+.btn-warn {
+  border-color: rgba(251, 191, 36, 0.35);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.btn-warn:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.5);
+  color: var(--warn);
+}
+.btn-ok {
+  border-color: rgba(52, 211, 153, 0.3);
+  background: var(--up-soft);
+  color: var(--up);
+}
+.btn-ok:hover:not(:disabled) {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: var(--up);
+}
+/* Controls: copying = green (active), paused = amber (caution) — not the same. */
+.pill.copying {
+  background: var(--up-soft);
+  color: var(--up);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+.pill.paused {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: rgba(251, 191, 36, 0.35);
+}
+table.portfolio tr.portfolio-paused td {
+  background: rgba(251, 191, 36, 0.06);
+}
+table.portfolio tr.portfolio-paused td:first-child {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
 .controls {
   display: flex;
   gap: 10px;
@@ -2762,6 +2908,22 @@ table.activity td.n {
 .gate-box input {
   width: 52px;
   padding: 0 6px;
+}
+.gate-box.gate-select {
+  min-width: 140px;
+  padding: 0 4px;
+}
+.gate-box.gate-select select {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  outline: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 28px;
+  cursor: pointer;
 }
 .gate-actions {
   display: flex;
@@ -4049,19 +4211,31 @@ tr.line-top.line-profit > td {
 
 /* Letter (+ faint paper/suggested) and a count — keep them tight so Target / ROI get the room. */
 .exp-table .exp-grade {
-  width: 3.25rem;
+  width: 6rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .exp-table .exp-entries {
-  width: 3.5rem;
+  width: 1.75rem;
+}
+
+/* Size / $/mo / To 25th / Now — keep narrow so Target + ROI keep the room. */
+.exp-table .exp-num {
+  width: 3.6rem;
+  padding-left: 4px;
+  padding-right: 4px;
 }
 
 .exp-table th.exp-grade,
-.exp-table th.exp-entries {
+.exp-table th.exp-entries,
+.exp-table th.exp-num {
   white-space: normal;
   line-height: 1.2;
+}
+
+.exp-table tr.exp-paused td {
+  background: rgba(251, 191, 36, 0.05);
 }
 
 .exp-flag {
@@ -4079,4 +4253,116 @@ tr.line-top.line-profit > td {
   .exp-tiles {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Pipeline Overview: one tab per live bot (100 / 101), not stacked cards. */
+.live-bot-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  padding: 0 17px 12px;
+}
+.live-bot-tab {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  text-decoration: none;
+  color: var(--ink);
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--rule);
+  background: var(--raised);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.live-bot-tab:hover {
+  background: var(--raised-hover);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+.live-bot-tab[data-active='true'] {
+  background: var(--accent-dim);
+  border-color: rgba(52, 211, 153, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(52, 211, 153, 0.2);
+}
+.live-bot-tab[data-stopped='true'] {
+  opacity: 0.78;
+}
+.live-bot-tab-slot {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  background: rgba(52, 211, 153, 0.1);
+  color: var(--accent);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.live-bot-tab[data-active='true'] .live-bot-tab-slot {
+  background: rgba(52, 211, 153, 0.2);
+  border-color: rgba(52, 211, 153, 0.5);
+}
+.live-bot-tab[data-stopped='true'] .live-bot-tab-slot {
+  border-color: var(--rule);
+  background: transparent;
+  color: var(--muted);
+}
+.live-bot-tab-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.live-bot-tab-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-bot-tab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.live-bot-tab-needs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.live-bot-needs {
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  background: rgba(0, 0, 0, 0.08);
+}
+.live-bot-needs-head {
+  padding-top: 10px;
+  padding-bottom: 0;
+}
+.live-bot-needs-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+.live-bot-needs-empty {
+  padding-top: 8px;
+  padding-bottom: 12px;
 }

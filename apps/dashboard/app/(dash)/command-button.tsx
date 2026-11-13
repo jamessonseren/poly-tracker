@@ -19,7 +19,11 @@ export function CommandButton({
   body: Record<string, unknown>;
   /** Asked before sending; omit for harmless commands. */
   confirm?: string;
-  tone?: 'danger';
+  /**
+   * Visual weight so Pause / Resume / Remove are not the same grey button
+   * (2026-11-12): warn = pause (amber), ok = resume (green), danger = remove.
+   */
+  tone?: 'danger' | 'warn' | 'ok';
   /** Said once it is queued, after "queued #id - ". */
   queued?: string;
 }) {
@@ -44,9 +48,11 @@ export function CommandButton({
     }
   }
 
+  const toneClass = tone === 'danger' ? ' btn-danger' : tone === 'warn' ? ' btn-warn' : tone === 'ok' ? ' btn-ok' : '';
+
   return (
     <span className="cmd">
-      <button type="button" className={`btn${tone === 'danger' ? ' btn-danger' : ''}`} disabled={state.busy} onClick={send}>
+      <button type="button" className={`btn${toneClass}`} disabled={state.busy} onClick={send}>
         {state.busy ? '…' : label}
       </button>
       {state.note ? <span className={state.error ? 'cmd-note down' : 'cmd-note faint'}>{state.note}</span> : null}

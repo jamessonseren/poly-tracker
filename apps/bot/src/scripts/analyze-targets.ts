@@ -42,8 +42,9 @@
  *     --scope=sports --fee=market --latency=1 --max-days-to-end=3
  *                                                         (a live sports slot on polynode, as configured)
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeFileAtomic } from '../fs-atomic.js';
 import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
 import { loadClassifier, type MarketClass } from './market-class.js';
 import { reportProgress } from '../progress.js';
@@ -236,9 +237,8 @@ function cacheWrittenAt(key: string): number {
 function cacheWrite(key: string, value: unknown): void {
   if (!existsSync(CACHE_DIR)) mkdirSync(CACHE_DIR, { recursive: true });
   // Written aside and renamed, so a run stopped mid-write leaves the old file, not a torn one.
-  const file = join(CACHE_DIR, `${key}.json`);
-  writeFileSync(`${file}.tmp`, JSON.stringify(value));
-  renameSync(`${file}.tmp`, file);
+  // renameReplace retries Windows EPERM (AV lock) - sports review 2026-11-12 died on a bare rename.
+  writeFileAtomic(join(CACHE_DIR, `${key}.json`), JSON.stringify(value));
 }
 
 /**

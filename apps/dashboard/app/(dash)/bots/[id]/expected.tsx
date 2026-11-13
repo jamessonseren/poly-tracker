@@ -1,3 +1,4 @@
+import { getBotTargetDaily } from '@/lib/db';
 import type { DailyRow, TargetRow } from '@/lib/db';
 import { currentPeriod, expectationsFor, overDays, PERIOD_DAY, type TargetExpectation } from '@/lib/expected';
 import { money, shortAddress, signed, tone } from '@/lib/format';
@@ -12,7 +13,8 @@ const range = ([lo, hi]: [number, number]): string => `${signed(lo)} … ${signe
 /**
  * What this bot's targets are expected to make a month, and by the next 25th,
  * from weekly review grades at each target's current min/slip - beside what
- * the bot has actually booked since the last 25th.
+ * the bot has actually booked since the last 25th. A paused target still shows
+ * its grade in the table but is left out of Per month / Until totals.
  */
 export async function ExpectedProfit({
   bot,
@@ -23,21 +25,41 @@ export async function ExpectedProfit({
   bot: number;
   targets: TargetRow[];
   daily: DailyRow[];
-  /** Live portfolio marks, keyed by lowercased wallet. */
+  /** Live portfolio marks (+ pause), keyed by lowercased wallet. */
   meta?: PortfolioMetaMap;
 }) {
-  const exp = await expectationsFor(bot, targets);
+  const [exp, targetDaily] = await Promise.all([expectationsFor(bot, targets), getBotTargetDaily(bot).catch(() => [])]);
   const markOf = (wallet: string) => meta?.[wallet.toLowerCase()]?.mark;
+  const pausedOf = (wallet: string) => meta?.[wallet.toLowerCase()]?.paused === true;
   const period = currentPeriod(daily);
-  const { total } = exp;
-  const toEnd = overDays(total.profit, period.left);
-  const toNow = overDays(total.profit, period.elapsed);
+  // Realised this 25th→25th period, per target (JST days).
+  const currentByWallet = new Map<string, number>();
+  for (const r of targetDaily) {
+    if (r.day < period.start || r.day >= period.end) continue;
+    const w = r.wallet.toLowerCase();
+    currentByWallet.set(w, (currentByWallet.get(w) ?? 0) + r.realized);
+  }
+  // Row still shows each paused target's grade (ROI, $/mo, …); tiles omit them.
+  const knownRows = exp.targets.filter((t) => t.known && t.profit !== null);
+  const activeRows = knownRows.filter((t) => !pausedOf(t.wallet));
+  const totalProfit = activeRows.reduce((a, t) => a + (t.profit ?? 0), 0);
+  const totalEntries = activeRows.reduce((a, t) => a + (t.perMonth ?? 0), 0);
+  const totalStake = activeRows.reduce((a, t) => a + (t.stake ?? 0), 0);
+  const totalRange: [number, number] = activeRows.reduce(
+    (a, t) => {
+      if (!t.range) return a;
+      return [a[0] + t.range[0], a[1] + t.range[1]] as [number, number];
+    },
+    [0, 0] as [number, number],
+  );
+  const known = knownRows.length;
+  const toEnd = overDays(totalProfit, period.left);
+  const toNow = overDays(totalProfit, period.elapsed);
   const projected = period.realized + toEnd;
   const newest = exp.targets.reduce<TargetExpectation | null>(
     (a, t) => (t.known && t.generatedAt && (!a || t.generatedAt > a.generatedAt!) ? t : a),
     null,
   );
-  const known = exp.targets.filter((t) => t.known).length;
 
   return (
     <section className="card expected">
@@ -55,13 +77,13 @@ export async function ExpectedProfit({
           <div className="exp-tiles">
             <div className="exp-tile">
               <div className="k">Per month</div>
-              <div className={`v ${known ? tone(total.profit) : ''}`}>{known ? signed(total.profit) : '—'}</div>
+              <div className={`v ${known ? tone(totalProfit) : ''}`}>{known ? signed(totalProfit) : '—'}</div>
               <div className="s">
                 {known ? (
                   <>
-                    {Math.round(total.entries)} entries · {money(total.stake)} staked
+                    {Math.round(totalEntries)} entries · {money(totalStake)} staked
                     <br />
-                    95% {range(total.range)}
+                    95% {range(totalRange)}
                     {exp.ungraded.length > 0 ? ` · ${exp.ungraded.length} marked` : ''}
                   </>
                 ) : (
@@ -77,8 +99,8 @@ export async function ExpectedProfit({
               <div className="s">
                 {known ? (
                   <>
-                    ~{Math.round(overDays(total.entries, period.left))} entries · 95%{' '}
-                    {range([overDays(total.range[0], period.left), overDays(total.range[1], period.left)])}
+                    ~{Math.round(overDays(totalEntries, period.left))} entries · 95%{' '}
+                    {range([overDays(totalRange[0], period.left), overDays(totalRange[1], period.left)])}
                   </>
                 ) : (
                   '—'
@@ -115,62 +137,94 @@ export async function ExpectedProfit({
                 <tr>
                   <th>Target</th>
                   <th className="exp-grade">Grade</th>
-                  <th className="r exp-entries">Entries/mo</th>
+                  <th className="r exp-entries">Ent/mo</th>
                   <th className="r">ROI (95%)</th>
-                  <th className="r">Size</th>
-                  <th className="r">$/month</th>
-                  <th className="r">To {dayName(period.end)}</th>
+                  <th className="r exp-num" title="USD per copy">
+                    Size
+                  </th>
+                  <th className="r exp-num" title="Expected P&L per 30 days at this size">
+                    $/mo
+                  </th>
+                  <th
+                    className="r exp-num"
+                    title={`Expected from now until the next ${PERIOD_DAY}th (settlement day each month, JST)`}
+                  >
+                    To 25th
+                  </th>
+                  <th
+                    className="r exp-num"
+                    title={`Realised P&L this period (${dayName(period.start)} → ${dayName(period.end)}, JST)`}
+                  >
+                    Now
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {exp.targets.map((t) =>
-                  t.known && t.profit !== null && t.roi !== null && t.ci !== null && t.perMonth !== null ? (
-                    <tr key={t.wallet}>
+                {exp.targets.map((t) => {
+                  const paused = pausedOf(t.wallet);
+                  const current = currentByWallet.get(t.wallet.toLowerCase()) ?? 0;
+                  if (t.known && t.profit !== null && t.roi !== null && t.ci !== null && t.perMonth !== null) {
+                    const profit = t.profit;
+                    return (
+                      <tr key={t.wallet} className={paused ? 'exp-paused' : undefined}>
+                        <td>
+                          {markOf(t.wallet) != null && markOf(t.wallet)! > 0 ? (
+                            <>
+                              <MarkBadge mark={markOf(t.wallet)!} />{' '}
+                            </>
+                          ) : null}
+                          {t.name}
+                          {paused ? (
+                            <span className="pill paused" title="Paused — not buying; omitted from Per month totals">
+                              {' '}
+                              paused
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="exp-grade">
+                          {t.letter ?? '—'}
+                          {t.source === 'paper' ? (
+                            <span className="faint" title={`Paper twin grade from review ${t.reviewId}`}>
+                              {' '}
+                              paper
+                            </span>
+                          ) : null}
+                          {t.source === 'suggested' ? (
+                            <span className="faint" title={`Suggested (90% rule) row from review ${t.reviewId}`}>
+                              {' '}
+                              suggested
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="r exp-entries">{t.perMonth.toFixed(0)}</td>
+                        <td className="r" title={`95% ${pct(t.ci[0])} … ${pct(t.ci[1])}`}>
+                          <span className={tone(t.roi)}>{pct(t.roi)}</span>{' '}
+                          <span className="faint">
+                            ({pct(t.ci[0])}…{pct(t.ci[1])})
+                          </span>
+                        </td>
+                        <td className="r exp-num">{money(t.sizeUsd)}</td>
+                        <td
+                          className={`r exp-num ${tone(profit)}`}
+                          title={paused ? `Paused — not in Per month totals · 95% ${range(t.range!)}` : `95% ${range(t.range!)}`}
+                        >
+                          {signed(profit)}
+                        </td>
+                        <td className={`r exp-num ${tone(profit)}`}>{signed(overDays(profit, period.left))}</td>
+                        <td className={`r exp-num ${tone(current)}`}>{signed(current)}</td>
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={t.wallet} className={`exp-unknown${paused ? ' exp-paused' : ''}`}>
                       <td>
-                        {markOf(t.wallet) != null ? (
+                        {markOf(t.wallet) != null && markOf(t.wallet)! > 0 ? (
                           <>
                             <MarkBadge mark={markOf(t.wallet)!} />{' '}
                           </>
                         ) : null}
                         {t.name}
-                      </td>
-                      <td className="exp-grade">
-                        {t.letter ?? '—'}
-                        {t.source === 'paper' ? (
-                          <span className="faint" title={`Paper twin grade from review ${t.reviewId}`}>
-                            {' '}
-                            paper
-                          </span>
-                        ) : null}
-                        {t.source === 'suggested' ? (
-                          <span className="faint" title={`Suggested (90% rule) row from review ${t.reviewId}`}>
-                            {' '}
-                            suggested
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="r exp-entries">{t.perMonth.toFixed(0)}</td>
-                      <td className="r" title={`95% ${pct(t.ci[0])} … ${pct(t.ci[1])}`}>
-                        <span className={tone(t.roi)}>{pct(t.roi)}</span>{' '}
-                        <span className="faint">
-                          ({pct(t.ci[0])}…{pct(t.ci[1])})
-                        </span>
-                      </td>
-                      <td className="r">{money(t.sizeUsd)}</td>
-                      <td className={`r ${tone(t.profit)}`} title={`95% ${range(t.range!)}`}>
-                        {signed(t.profit)}
-                      </td>
-                      <td className={`r ${tone(t.profit)}`}>{signed(overDays(t.profit, period.left))}</td>
-                    </tr>
-                  ) : (
-                    <tr key={t.wallet} className="exp-unknown">
-                      <td>
-                        {markOf(t.wallet) != null ? (
-                          <>
-                            <MarkBadge mark={markOf(t.wallet)!} />{' '}
-                          </>
-                        ) : null}
-                        {t.name}
+                        {paused ? <span className="pill paused"> paused</span> : null}
                         <span
                           className="exp-flag"
                           title={`Runs at min $${t.current.minUsd} / ${t.current.cap}¢, but no kept review graded those gates. Change came outside a report, or the next review has not run yet.`}
@@ -182,19 +236,23 @@ export async function ExpectedProfit({
                       <td className="faint exp-grade">—</td>
                       <td className="r faint exp-entries">—</td>
                       <td className="r faint">—</td>
-                      <td className="r">{money(t.sizeUsd)}</td>
-                      <td className="r faint">—</td>
-                      <td className="r faint">—</td>
+                      <td className="r exp-num">{money(t.sizeUsd)}</td>
+                      <td className="r faint exp-num">—</td>
+                      <td className="r faint exp-num">—</td>
+                      <td className={`r exp-num ${tone(current)}`}>{signed(current)}</td>
                     </tr>
-                  ),
-                )}
+                  );
+                })}
               </tbody>
             </table>
           </div>
           <p className="faint card-note">
             Copies a month × ROI × copy size from a weekly report row at each target&apos;s current min / slip (live
             grade, else paper twin, else the report&apos;s suggested gates after a REGATE). Size alone differs from
-            paper ($1). Totals sum known rows only. Periods run from the {PERIOD_DAY}th to the {PERIOD_DAY}th, JST.
+            paper ($1). Paused targets still show their grade; they are left out of Per month / Until totals.{' '}
+            <b>Now</b> is realised this period (
+            {dayName(period.start)} → {dayName(period.end)}, JST). Periods run from the {PERIOD_DAY}th to the{' '}
+            {PERIOD_DAY}th.
             {exp.ungraded.length > 0 &&
               ` Marked (no matching report grade): ${exp.ungraded.map((w) => targets.find((t) => t.wallet === w)?.name ?? shortAddress(w)).join(', ')}.`}
           </p>

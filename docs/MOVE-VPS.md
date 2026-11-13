@@ -120,12 +120,13 @@ Alchemy: reuse existing `POLYGON_RPC_URL*` if CU allows; otherwise new Alchemy a
 
 ### Slot 101 (only new live portfolio)
 
-Live block is slots **100–110**. Add a full `COPY101_*` block (mirror structure from `COPY100_*` / `.env.example`), with:
+Live block is slots **100–110**. Add a `COPY101_*` shell (limits + credentials; mirror `COPY100_*` / `.env.example`), with:
 
 - `COPY101_PAPER=false`
-- `COPY101_ENABLED=true`
+- `COPY101_ENABLED=true` when funded
 - **New** `COPY101_PRIVATE_KEY` and `COPY101_FUNDER` (never the old slot 100 key)
-- `COPY101_WALLETS` / `COPY101_TARGET_*` as the user specifies
+- `COPY101_WALLETS=` (empty is fine — the key must exist so the slot loads)
+- **Targets in the DB**, not `.env`: table `live_targets` (bot=101), laid on at boot by `applyLiveOverlay`. Add/change via dashboard Pipeline (`live_set` → Telegram Confirm). Do not put `COPY101_TARGET_*` lists in `.env` on this host.
 - No polynode (global key already empty)
 
 Paper bots (1–99, 1000+, etc.): leave as in the backup so books continue; they are safe. Optional: lower RPC load later.

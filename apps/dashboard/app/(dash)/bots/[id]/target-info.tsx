@@ -23,12 +23,15 @@ export async function TargetInfo({
   bot,
   wallets,
   names,
+  marks,
   gates,
 }: {
   bot: number;
   wallets: string[];
-  /** Alias per wallet, same order - the slider's tab labels. */
+  /** Alias per wallet, same order - the slider's tab labels (no mark prefix). */
   names?: string[];
+  /** Live portfolio mark per wallet, same order. */
+  marks?: Array<number | undefined>;
   /** The gates each wallet is copied under, as text; same order. */
   gates?: Array<string | null>;
 }) {
@@ -50,7 +53,15 @@ export async function TargetInfo({
   ));
   // One target: its card as before. Several: one slider instead of a stack.
   if (cards.length === 1) return <>{cards}</>;
-  return <TargetSlider names={wallets.map((w, i) => names?.[i] ?? shortAddress(w))} slides={cards} />;
+  return (
+    <TargetSlider
+      items={wallets.map((w, i) => ({
+        name: names?.[i] ?? shortAddress(w),
+        mark: marks?.[i],
+      }))}
+      slides={cards}
+    />
+  );
 }
 
 export function TargetSkeleton({ count }: { count: number }) {

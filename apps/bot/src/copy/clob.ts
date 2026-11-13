@@ -307,22 +307,49 @@ export function priceForMinSize(spend: number, limits: MarketLimits): number {
 }
 
 /**
- * Will this host be allowed to trade at all?
+ * Polymarket's website geoblock endpoint returns `blocked: true` for three
+ * different things (docs.polymarket.com/api-reference/geoblock). Only the first
+ * two stop CLOB API orders; the third is website-only and must not page as a
+ * hard block — Ireland (IE) on this VPS was the false alarm that proved it
+ * (2026-11-12), and another Dublin host already placed live orders fine.
  *
- * Polymarket serves market data to everyone and accepts orders from a subset of
- * regions. A blocked host reads books, positions and trades perfectly and gets
- * HTTP 403 on every order — so the bot looks completely healthy right up to the
- * moment it tries to spend money, and paper mode never reveals it.
+ * Close-only on Frontend (API unrestricted): IE, JP, MT, NL, KR.
+ */
+const GEO_FRONTEND_ONLY = new Set(['IE', 'JP', 'MT', 'NL', 'KR']);
+
+export type TradingGeo =
+  | { status: 'allowed'; country?: string; region?: string }
+  | { status: 'frontend_only'; country?: string; region?: string }
+  | { status: 'api_blocked'; country?: string; region?: string };
+
+/** Pure: turn the website geoblock payload into what the CLOB API will do. */
+export function interpretGeoblock(body: {
+  blocked: boolean;
+  country?: string;
+  region?: string;
+}): TradingGeo {
+  const country = body.country?.trim().toUpperCase() || undefined;
+  const region = body.region?.trim().toUpperCase() || undefined;
+  if (!body.blocked) return { status: 'allowed', country, region };
+  if (country && GEO_FRONTEND_ONLY.has(country)) {
+    return { status: 'frontend_only', country, region };
+  }
+  return { status: 'api_blocked', country, region };
+}
+
+/**
+ * Will this host's CLOB orders be accepted?
  *
- * That is not hypothetical: it is what actually stopped this bot's first live
- * orders, and it cost two phantom positions and two wrong diagnoses before the
- * rejection text was finally logged. Checked once at startup, so a live bot
- * says so up front instead of failing one signal at a time.
+ * Checked once at startup when a live bot is configured. A truly API-blocked
+ * host reads books and trades fine and 403s only on order placement — that is
+ * what first burned two phantom live fills. The website endpoint also flags
+ * frontend-only countries (IE/…); those are reported separately so they do not
+ * scream "every live order will fail".
  *
  * Returns null when the check itself could not be made — unknown is not the
  * same as blocked, and a flaky lookup must not read as a verdict.
  */
-export async function checkTradingAllowed(): Promise<{ blocked: boolean; country?: string; region?: string } | null> {
+export async function checkTradingAllowed(): Promise<TradingGeo | null> {
   try {
     const res = await fetch('https://polymarket.com/api/geoblock', {
       headers: { accept: 'application/json' },
@@ -331,7 +358,7 @@ export async function checkTradingAllowed(): Promise<{ blocked: boolean; country
     if (!res.ok) return null;
     const body = (await res.json()) as { blocked?: boolean; country?: string; region?: string };
     if (typeof body.blocked !== 'boolean') return null;
-    return { blocked: body.blocked, country: body.country, region: body.region };
+    return interpretGeoblock({ blocked: body.blocked, country: body.country, region: body.region });
   } catch {
     return null;
   }

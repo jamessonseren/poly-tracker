@@ -456,7 +456,8 @@ export default async function BotPage({
         <TargetInfo
           bot={bot.bot}
           wallets={bot.wallets}
-          names={bot.wallets.map(labelOf)}
+          names={bot.wallets.map((w) => nameOf(w))}
+          marks={bot.wallets.map((w) => markOf(w))}
           gates={bot.wallets.map((w) => gatesText(bot.targets.find((t) => t.wallet.toLowerCase() === w.toLowerCase())?.gates))}
         />
       </Suspense>
@@ -562,7 +563,7 @@ async function twinBots(self: number, targets: TargetRow[]): Promise<Record<stri
   return out;
 }
 
-/** Mark + fav from the registry snapshot (active targets and kept removed rows). */
+/** Mark + fav + pause from the registry snapshot (active targets and kept removed rows). */
 async function livePortfolioMeta(bot: number): Promise<PortfolioMetaMap | undefined> {
   const registry = await getRegistry().catch(() => null);
   const live = registry?.live?.find((l) => l.bot === bot);
@@ -570,8 +571,15 @@ async function livePortfolioMeta(bot: number): Promise<PortfolioMetaMap | undefi
   const out: PortfolioMetaMap = {};
   for (const p of live.portfolios ?? []) out[p.wallet.toLowerCase()] = { mark: p.mark, fav: p.fav };
   for (const t of live.targets) {
-    if (t.mark == null) continue;
-    out[t.wallet.toLowerCase()] = { mark: t.mark, fav: t.fav ?? 0 };
+    const w = t.wallet.toLowerCase();
+    if (t.mark != null) {
+      out[w] = { mark: t.mark, fav: t.fav ?? 0, paused: t.paused === true };
+    } else if (out[w]) {
+      out[w] = { ...out[w]!, paused: t.paused === true };
+    } else if (t.paused) {
+      // Still highlight a paused target that has no mark yet.
+      out[w] = { mark: 0, fav: 0, paused: true };
+    }
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

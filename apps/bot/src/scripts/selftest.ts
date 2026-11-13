@@ -7,14 +7,16 @@
  *   npm run selftest
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { renameReplace, writeFileAtomic } from '../fs-atomic.js';
 import { FillAggregator, fillKey, isKnownOutcomeIndex, restFillKey, tradeKey } from '../aggregator.js';
 import { ApiMeter, apiMeter, installFetchMeter, limitResetOf, parseAlchemySummary } from '../apiusage.js';
 import { mapLimit } from '../concurrency.js';
 import { apiHealthLine, CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
+import { blocksGap, copyAsk, deferFate, nextCommitted, slipRejects } from '../copy/gap-replay.js';
 import { autoBotConfig, type Config, gatesFor, isLiveSlot, parseTargetScope, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
@@ -50,7 +52,7 @@ import {
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
 import { breakerTrips, lossWindow, noteResume, watchChanges } from '../copy/guards.js';
-import { OrderPlacer, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
+import { OrderPlacer, interpretGeoblock, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, replayRanges, toSignal } from '../copy/onchain.js';
 import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
@@ -2604,6 +2606,37 @@ console.log('\npricing to a 5-share limit-order minimum');
   check('an impossible size prices at zero', priceForMinSize(0.01, { minOrderSize: 5, tickSize: 0.01 }) === 0);
 }
 
+// ── 1a-xiii-c2. website geoblock ≠ CLOB geoblock ──────────────────────────
+//
+// polymarket.com/api/geoblock returns blocked:true for IE/JP/NL/KR/MT even
+// though those are frontend-only. Treating that as "every live order fails"
+// paged a false LIVE TRADING BLOCKED on the Dublin VPS (2026-11-12).
+
+console.log('\ngeoblock: frontend-only vs API-blocked');
+{
+  check('unblocked is allowed', interpretGeoblock({ blocked: false, country: 'IE' }).status === 'allowed');
+  check(
+    'Ireland is frontend-only (API ok)',
+    interpretGeoblock({ blocked: true, country: 'IE', region: 'L' }).status === 'frontend_only',
+  );
+  check(
+    'Netherlands is frontend-only',
+    interpretGeoblock({ blocked: true, country: 'nl' }).status === 'frontend_only',
+  );
+  check(
+    'US is API-blocked',
+    interpretGeoblock({ blocked: true, country: 'US', region: 'NY' }).status === 'api_blocked',
+  );
+  check(
+    'OFAC Iran is API-blocked',
+    interpretGeoblock({ blocked: true, country: 'IR' }).status === 'api_blocked',
+  );
+  check(
+    'unknown blocked country stays API-blocked',
+    interpretGeoblock({ blocked: true, country: 'XX' }).status === 'api_blocked',
+  );
+}
+
 // ── 1a-xiii-d. COPY_SIZE_MODE picks the ORDER TYPE ────────────────────────
 //
 // The two instruments take their size in different units and enforce different
@@ -3932,6 +3965,11 @@ console.log('\nregistry: automatic paper bots');
   const w = new OnChainWatcher('wss://example.invalid', [WALLET_A], () => undefined);
   check('a feed takes a new wallet list before it starts', w.setWallets([WALLET_A, WALLET_B]) && w.watching.length === 2);
   check('and ignores an unchanged one', !w.setWallets([WALLET_B.toUpperCase().replace('0X', '0x'), WALLET_A]));
+  // Empty = every bot on that URL paused (weather feed + off bilberry, 2026-11-12).
+  // That must not page as COPY FEED DOWN / "RPC blind for 0m".
+  const idleFeed = new OnChainWatcher('wss://example.invalid', [], () => undefined);
+  check('a feed with no wallets is healthy (idle, not blind)', idleFeed.health().healthy);
+  check('clearing the last wallet leaves it healthy without starting', w.setWallets([]) && w.health().healthy && !w.isRunning);
 
   const dir = mkdtempSync(join(tmpdir(), 'polybot-registry-'));
   const s = new Store(join(dir, 'r.db'));
@@ -4138,7 +4176,11 @@ console.log('\nlive approval');
       `${twin.minCopyUsd}/${twin.maxSlippageCents} · ${ctl(1).result}`,
     );
     line = await runner.decideLive(add.id, nonce, true, 'admin @boss');
-    check('a second press changes nothing', line.includes('no longer waiting'), line);
+    check(
+      'a second press is a quiet "already confirmed" (no scary channel ⛔)',
+      line.startsWith('Already confirmed') && !line.includes('⛔'),
+      line,
+    );
 
     check('gates without min and slip are refused at once', send(2, 'live_set', { bot: 100, wallet: WALLET_C, gates: { size: 1 } }).status === 'rejected');
     check('the same gates again are refused', send(3, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 100, slip: 2 } }).result.includes('already copies'));
@@ -4218,6 +4260,17 @@ console.log('\nlive approval');
         fresh.targets.get(WALLET_C)?.maxSlippageCents === 3 &&
         freshCfg.walletAliases.get(WALLET_C) === '13th-cs2-twin-cccc',
       JSON.stringify(fresh.targets.get(WALLET_C)),
+    );
+
+    // DB-only live portfolio: .env WALLETS empty, every target from live_targets (slot 101).
+    // Gates are whatever was last confirmed (250/3 above), not the original add.
+    const empty = testBot({ id: 100, label: 'live-db', wallets: [], paper: false });
+    const emptyCfg: Config = { ...cfg, copyBots: [empty], copyWallets: [], walletAliases: new Map() };
+    applyLiveOverlay(emptyCfg, s.listLiveTargets());
+    check(
+      'an empty .env WALLETS still receives approved live targets',
+      empty.wallets.includes(WALLET_C) && empty.targets.get(WALLET_C)?.minCopyUsd === 250,
+      `${empty.wallets.join(',')} · min ${empty.targets.get(WALLET_C)?.minCopyUsd}`,
     );
 
     const snap = registrySnapshot(s, { bots: () => runCfg.copyBots, isEnabled: () => true });
@@ -4467,7 +4520,24 @@ console.log('\nAPI usage meters');
   check('configured feeds are listed before their first call', Boolean(svc('rpc1')) && Boolean(svc('rpc3')) && Boolean(svc('dashboard')));
   check("a plan's allowance comes along", snap.accounts.polynode.allowanceBytes === 250e9);
   check('an Alchemy feed without an access key is listed as unlinked', snap.accounts.alchemy.unlinked.join() === 'POLYGON_RPC_URL,POLYGON_RPC_URL_3');
-  // Four keys on two accounts: feeds 1 and 3 share one, feed 2 has its own.
+  // Four feeds, two access keys only (the live .env shape): keyed feeds show CU, the rest stay unlinked.
+  const partial = new ApiMeter(() => clock);
+  partial.configure(
+    { ...cfg, alchemyAccessKeys: { POLYGON_RPC_URL: 'acctA', POLYGON_RPC_URL_4: 'acctD' } } as unknown as Config,
+    {
+      POLYGON_RPC_URL_2: `wss://polygon-mainnet.g.alchemy.com/v2/${KEY}2`,
+      POLYGON_RPC_URL_3: `wss://polygon-mainnet.g.alchemy.com/v2/${KEY}3`,
+      POLYGON_RPC_URL_4: `wss://polygon-mainnet.g.alchemy.com/v2/${KEY}4`,
+    },
+  );
+  const partialAccts = partial.snapshot().accounts.alchemy;
+  check(
+    'only feeds with their own access key are linked; empty slots stay unlinked',
+    partialAccts.accounts.map((a) => a.feeds.join('+')).join(' | ') === 'POLYGON_RPC_URL | POLYGON_RPC_URL_4' &&
+      partialAccts.unlinked.join() === 'POLYGON_RPC_URL_2,POLYGON_RPC_URL_3',
+    JSON.stringify(partialAccts),
+  );
+  // Four keys on two accounts: feeds 1 and 3 share one, feed 2 has its own (same key set twice on purpose).
   const multi = new ApiMeter(() => clock);
   multi.configure(
     { ...cfg, alchemyAccessKeys: { POLYGON_RPC_URL: 'acctA', POLYGON_RPC_URL_2: 'acctB', POLYGON_RPC_URL_3: 'acctA' } } as unknown as Config,
@@ -4889,6 +4959,64 @@ console.log('\nScreening history cache');
     JSON.stringify(gone),
   );
   check('the newest backup is kept however old it is', expiredBackups([days[8]!], now + 30 * D, 7).length === 0);
+}
+
+{
+  // Replaying the backup-to-restore gap (src/copy/gap-replay.ts).
+  const yes = 'yes';
+  const no = 'no';
+  const tape = [
+    { asset: yes, side: 'SELL', price: 0.4, timestamp: 100 },
+    { asset: yes, side: 'BUY', price: 0.55, timestamp: 103 },
+    { asset: no, side: 'SELL', price: 0.25, timestamp: 102 },
+    { asset: yes, side: 'BUY', price: 0.9, timestamp: 110 },
+  ];
+  check('copy price is the first taker buy of the outcome after the latency', copyAsk(tape, yes, no, 100, 3) === 0.55);
+  check('a sell of the other side is an ask at 1 − p, and it can be first', copyAsk(tape, yes, no, 99, 3) === 0.75);
+  check('no trade in the window leaves the price unmeasured', copyAsk(tape, yes, no, 200, 3) === null);
+  check('a fill inside the size window adds to the one before it', nextCommitted({ usd: 40, at: 1_000 }, 1_000 + 60_000, 20, 900_000) === 60);
+  check('a fill outside the window starts again', nextCommitted({ usd: 40, at: 1_000 }, 1_000 + 900_001, 20, 900_000) === 20);
+  check('slippage of exactly the cap is taken', !slipRejects(1, 1) && slipRejects(1.01, 1));
+  check('a claim from before the gap blocks the replay; one made after it does not', blocksGap(true, false) && !blocksGap(false, false));
+  check('a row this replay already wrote is not written again', blocksGap(false, true));
+
+  const downUntil = Date.parse('2026-11-12T11:36:07Z');
+  const grace = 10 * 60_000;
+  check(
+    'no deferral copies at the fill',
+    deferFate({ at: downUntil - 60_000, gameStartMs: downUntil + 3_600_000, deferMs: 0, downUntil, now: downUntil + 60_000, graceMs: grace }).fate === 'immediate',
+  );
+  check(
+    'a kickoff that passed while the feed was down is not bought in-play',
+    deferFate({ at: downUntil - 3_600_000, gameStartMs: downUntil - 30 * 60_000, deferMs: 15 * 60_000, downUntil, now: downUntil + 60_000, graceMs: grace }).fate === 'drop',
+  );
+  check(
+    'a window that opened during the downtime is bought then',
+    deferFate({ at: downUntil - 3_600_000, gameStartMs: downUntil + 10 * 60_000, deferMs: 20 * 60_000, downUntil, now: downUntil + 60_000, graceMs: grace }).fate === 'buy',
+  );
+  check(
+    'a window that is still in the future is queued',
+    deferFate({ at: downUntil - 60_000, gameStartMs: downUntil + 3 * 3_600_000, deferMs: 15 * 60_000, downUntil, now: downUntil + 60_000, graceMs: grace }).fate === 'queue',
+  );
+}
+
+{
+  // Atomic cache replace (src/fs-atomic.ts): Windows EPERM on rename killed the
+  // 2026-11-12 sports review mid-grade. Overwriting an existing file must work.
+  const dir = mkdtempSync(join(tmpdir(), 'poly-atomic-'));
+  try {
+    const file = join(dir, 'cslip.json');
+    writeFileAtomic(file, '{"n":1}');
+    check('atomic write creates the file', readFileSync(file, 'utf8') === '{"n":1}');
+    check('and leaves no .tmp behind', !existsSync(`${file}.tmp`));
+    writeFileAtomic(file, '{"n":2}');
+    check('atomic write replaces an existing file', readFileSync(file, 'utf8') === '{"n":2}');
+    writeFileSync(`${file}.tmp`, '{"n":3}');
+    renameReplace(`${file}.tmp`, file);
+    check('renameReplace overwrites the destination', readFileSync(file, 'utf8') === '{"n":3}' && !existsSync(`${file}.tmp`));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

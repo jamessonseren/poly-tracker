@@ -297,7 +297,7 @@ export default async function BotsPage({
                         {[...new Map(live.map((l) => [l.bot, l])).values()].map((l) => (
                           <span
                             key={l.bot}
-                            className="pill live"
+                            className={`pill ${l.paused ? 'paused' : 'copying'}`}
                             title={l.paused ? `Target of live bot ${l.bot}, paused there` : `Target of live bot ${l.bot}`}
                           >
                             {l.paused ? 'live paused' : 'live'} · {l.bot}

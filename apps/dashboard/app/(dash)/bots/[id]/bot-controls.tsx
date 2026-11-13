@@ -33,7 +33,18 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
   const auto = reg?.autoBots.find((b) => b.id === bot.bot);
   const liveView = reg?.live?.find((b) => b.bot === bot.bot);
   const candidate = reg?.candidates?.find((c) => c.bot === bot.bot);
-  const liveInto = reg?.live?.[0];
+  const liveBots = reg?.live ?? [];
+  // Prefer a buying live bot over liveBots[0] (often a stopped slot 100).
+  const liveInto = liveBots.find((b) => b.enabled) ?? liveBots[0];
+  const into = candidate
+    ? liveBots.map((b) => ({
+        bot: b.bot,
+        label: b.label,
+        sizeUsd: b.defaults.sizeUsd,
+        botScope: botCategories(b),
+        waiting: pendingLive(commands, b.bot, candidate.wallet),
+      }))
+    : undefined;
   // The registry's switch is fresher than the snapshot row for a live bot.
   const on = auto ? auto.status === 'active' : (liveView?.enabled ?? bot.enabled);
 
@@ -112,7 +123,7 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
                     {t.label || '—'} <span className="faint mono">{t.wallet.slice(0, 6)}</span>
                   </td>
                   <td>
-                    <span className={`pill ${t.paused ? 'off' : 'live'}`}>{t.paused ? 'paused' : 'copying'}</span>
+                    <span className={`pill ${t.paused ? 'paused' : 'copying'}`}>{t.paused ? 'paused' : 'copying'}</span>
                   </td>
                   <td>
                     <Bar gaps={t.gaps} />
@@ -144,7 +155,8 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               scope={twinScope(candidate.bot)}
               botScope={botCategories(liveInto)}
               waiting={pendingLive(commands, liveInto.bot, candidate.wallet)}
-              action={`Propose for ${liveInto.label} below the bar`}
+              into={into}
+              action="Propose below the bar"
               belowBar={candidate.gaps}
             />
           ) : (
@@ -158,7 +170,8 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               scope={twinScope(candidate.bot)}
               botScope={botCategories(liveInto)}
               waiting={pendingLive(commands, liveInto.bot, candidate.wallet)}
-              action={`Propose for ${liveInto.label}`}
+              into={into}
+              action="Propose"
               belowBar={candidate.gaps}
             />
           )}

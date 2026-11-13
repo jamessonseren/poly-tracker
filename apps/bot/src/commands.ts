@@ -320,30 +320,39 @@ export class CommandListener {
    */
   private async onButton(q: NonNullable<TelegramUpdate['callback_query']>): Promise<void> {
     const parsed = parseApprovalCallback(q.data ?? '');
-    let answer: string;
+    const answerCb = (text: string) =>
+      fetch(`${this.base}/answerCallbackQuery`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ callback_query_id: q.id, text: text.slice(0, 190) }),
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => undefined);
+
     if (!parsed) {
-      answer = 'Unknown button.';
-    } else if (!this.cfg.telegramAdminIds.has(q.from.id)) {
-      answer = 'Only an admin can decide this.';
-      log.warn(`live request #${parsed.controlId}: button from user ${q.from.id} ignored - not in TELEGRAM_ADMIN_IDS`);
-    } else if (q.message?.chat.type !== 'private') {
-      answer = 'Decide this in your private chat with the bot.';
-      log.warn(`live request #${parsed.controlId}: button outside a private chat ignored`);
-    } else {
-      const who = `admin ${q.from.username ? `@${q.from.username}` : q.from.id}`;
-      try {
-        answer = await this.copy.decideLive(parsed.controlId, parsed.nonce, parsed.approve, who);
-      } catch (err) {
-        log.error(`live request #${parsed.controlId}: deciding failed`, err);
-        answer = 'Failed - nothing was changed. See the logs.';
-      }
+      await answerCb('Unknown button.');
+      return;
     }
-    await fetch(`${this.base}/answerCallbackQuery`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ callback_query_id: q.id, text: answer.slice(0, 190) }),
-      signal: AbortSignal.timeout(10_000),
-    }).catch(() => undefined);
+    if (!this.cfg.telegramAdminIds.has(q.from.id)) {
+      log.warn(`live request #${parsed.controlId}: button from user ${q.from.id} ignored - not in TELEGRAM_ADMIN_IDS`);
+      await answerCb('Only an admin can decide this.');
+      return;
+    }
+    if (q.message?.chat.type !== 'private') {
+      log.warn(`live request #${parsed.controlId}: button outside a private chat ignored`);
+      await answerCb('Decide this in your private chat with the bot.');
+      return;
+    }
+
+    // Clear Telegram's spinner at once so a laggy Confirm is not tapped again
+    // while we apply (duplicate callbacks still happen; decideLive stays quiet on them).
+    await answerCb(parsed.approve ? 'Confirming…' : 'Rejecting…');
+    const who = `admin ${q.from.username ? `@${q.from.username}` : q.from.id}`;
+    try {
+      await this.copy.decideLive(parsed.controlId, parsed.nonce, parsed.approve, who);
+    } catch (err) {
+      log.error(`live request #${parsed.controlId}: deciding failed`, err);
+      // Callback already answered; the channel/DM stay unchanged on a throw.
+    }
   }
 
   /**

@@ -360,8 +360,21 @@ export class OnChainWatcher {
    * dropped filter that silently stops delivering. The copy module's only
    * source of trades is this subscription, so blindness here is invisible
    * everywhere else.
+   *
+   * Zero wallets is also healthy: the weather feed with only a paused auto
+   * bot (wx1-bilberry, 2026-11-12) never starts, and reporting that as
+   * COPY FEED DOWN looked like a dead RPC after every restart.
    */
   health(): WatcherHealth {
+    if (this.wallets.length === 0) {
+      return {
+        healthy: true,
+        lastEventAt: this.lastEventAt,
+        lastBlockAt: this.lastBlockAt,
+        consecutiveErrors: this.consecutiveErrors,
+        resubscribes: this.resubscribes,
+      };
+    }
     const blind = this.started && this.lastBlockAt > 0 && Date.now() - this.lastBlockAt > BLIND_AFTER_MS;
     return {
       healthy: this.started && !blind,

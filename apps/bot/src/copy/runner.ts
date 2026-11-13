@@ -46,6 +46,13 @@ import { FeedRace, PolynodeWatcher } from './polynode.js';
 
 const log = logger('copy');
 
+/**
+ * Live Confirm/Reject in flight, by control id. Telegram can deliver the same
+ * callback twice before the first finishes; without this both saw awaiting and
+ * the channel got ✅ then ⛔ (2026-11-12 #301/#302).
+ */
+const liveDecisionsInFlight = new Set<number>();
+
 /** How often unconfirmed live orders are read back from the exchange. */
 const RECONCILE_INTERVAL_MS = 60_000;
 /** A timer tick may find up to this much less than the settle interval elapsed and still sweep. */
@@ -422,8 +429,12 @@ export class CopyRunner {
         const line = `${icon} registry ${item.kind} (${item.actor}): ${outcome.result}`;
         if (outcome.status === 'rejected') log.warn(line);
         else log.info(line);
-        // Fav is preference metadata only — no channel noise for −/+ clicks.
-        if (item.kind !== 'live_fav') void this.notifier.send(escapeHtml(line));
+        // Fav: preference only. Awaiting live_set/live_resume: the admin DM is
+        // enough — posting "waiting for confirm" to the alert channel next to
+        // the later ✅ made duplicate-callback ⛔ look like a failed add.
+        if (item.kind !== 'live_fav' && outcome.status !== 'awaiting') {
+          void this.notifier.send(escapeHtml(line));
+        }
       }
       for (const item of expireApprovals(this.store)) {
         const line = `⌛ live request #${item.id} (${item.kind}) expired - no admin confirmed it`;
@@ -489,20 +500,34 @@ export class CopyRunner {
 
   /**
    * An admin's Confirm / Reject from the DM (commands.ts checks it is an admin,
-   * in a private chat). Returns the line the DM is rewritten to.
+   * in a private chat). Returns the toast / DM line. Only a fresh decision is
+   * posted to the alert channel: a duplicate callback after Confirm used to
+   * post ⛔ "no longer waiting" next to the real ✅ (2026-11-12).
    */
   async decideLive(controlId: number, nonce: string, approve: boolean, who: string): Promise<string> {
-    const out = decideApproval(this.store, this.registryHost(), controlId, nonce, approve, who);
-    const icon = out.status === 'applied' ? '✅' : '⛔';
-    const line = `${icon} live request #${controlId}: ${out.result}`;
-    if (out.status === 'applied') log.warn(line);
-    else log.info(line);
-    // A stray or stale button leaves the real request (and its DMs) as it is.
-    if (this.store.getControl(controlId)?.status !== 'awaiting') {
-      void this.notifier.send(escapeHtml(line));
-      await this.closeApprovalDms(controlId, line);
+    if (liveDecisionsInFlight.has(controlId)) {
+      log.info(`live request #${controlId}: duplicate callback ignored (already confirming)`);
+      return 'Already confirming — wait for the result';
     }
-    return line;
+    liveDecisionsInFlight.add(controlId);
+    try {
+      const out = decideApproval(this.store, this.registryHost(), controlId, nonce, approve, who);
+      if (!out.fresh) {
+        // Toast / log only — never a second channel ⛔ after a real ✅.
+        log.info(`live request #${controlId}: stale button ignored (${out.result})`);
+        return out.result;
+      }
+      const icon = out.status === 'applied' ? '✅' : '⛔';
+      const line = `${icon} live request #${controlId}: ${out.result}`;
+      if (out.status === 'applied') log.warn(line);
+      else log.info(line);
+      // Strip buttons before the channel post so a twin tap has nothing left to press.
+      await this.closeApprovalDms(controlId, line);
+      void this.notifier.send(escapeHtml(line));
+      return line;
+    } finally {
+      liveDecisionsInFlight.delete(controlId);
+    }
   }
 
   /** Rewrite a request's DMs to its outcome, removing the buttons. */
@@ -1012,7 +1037,9 @@ export class CopyRunner {
           (this.cfg.polynodeMode === 'shadow' ? ' - measured only, the chain acts' : ' - first feed to report a fill acts'),
       );
     }
-    const idle = this.feeds.filter((f) => !f.watcher.isRunning);
+    // Empty feeds (every bot on that URL paused) stay down on purpose - do not
+    // verify or page them as COPY FEED DOWN (weather + off bilberry, 2026-11-12).
+    const idle = this.feeds.filter((f) => !f.watcher.isRunning && f.watcher.watching.length > 0);
     if (idle.length === 0) return;
 
     const verified: ChainFeed[] = [];
@@ -1037,16 +1064,17 @@ export class CopyRunner {
     }
     if (verified.length === 0) return;
 
-    // Can this host place an order at all? Only worth asking when something
-    // would actually try. A blocked host reads every public endpoint normally
-    // and 403s on orders alone, so without this the module reports itself
-    // healthy and fails one signal at a time — which is exactly how two
-    // rejected orders got recorded as fills before anyone knew why.
+    // Can this host place a CLOB order? Only worth asking when something would
+    // actually try. A truly API-blocked host reads every public endpoint
+    // normally and 403s on orders alone — that is how two rejected orders were
+    // recorded as fills before anyone knew why. The website geoblock flag also
+    // covers frontend-only countries (IE/JP/NL/KR/MT) where the API still
+    // accepts orders; those must not page as a hard block (Dublin VPS, 2026-11-12).
     if (this.bots.some((b) => !b.cfg.paper)) {
       const geo = await checkTradingAllowed();
-      if (geo?.blocked) {
+      if (geo?.status === 'api_blocked') {
         const where = [geo.region, geo.country].filter(Boolean).join(', ') || 'this location';
-        log.error(`TRADING BLOCKED: Polymarket refuses orders from ${where} — every live order will return 403`);
+        log.error(`TRADING BLOCKED: Polymarket refuses CLOB orders from ${where} — every live order will return 403`);
         await this.notifier.send(
           [
             '⛔ <b>LIVE TRADING BLOCKED</b>',
@@ -1056,6 +1084,11 @@ export class CopyRunner {
             '',
             `<i>Every live order will fail with HTTP 403. Paper bots keep running normally.</i>`,
           ].join('\n'),
+        );
+      } else if (geo?.status === 'frontend_only') {
+        const where = [geo.region, geo.country].filter(Boolean).join(', ') || 'this location';
+        log.info(
+          `geoblock: ${where} is close-only on the Polymarket website; CLOB API orders are still allowed`,
         );
       } else if (geo === null) {
         log.warn('could not check whether this host is allowed to trade - proceeding');
@@ -1919,6 +1952,11 @@ export class CopyRunner {
     if (!this.modules.copy) return;
     await this.reportPolynode();
     for (const feed of this.feeds) {
+      // Idle URL (no wallets left after pause/retire): stay quiet, not DOWN.
+      if (feed.watcher.watching.length === 0) {
+        feed.lastHealthy = true;
+        continue;
+      }
       const h = feed.watcher.health();
       if (h.healthy === feed.lastHealthy) continue;
       feed.lastHealthy = h.healthy;

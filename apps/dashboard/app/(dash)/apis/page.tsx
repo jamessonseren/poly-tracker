@@ -495,32 +495,35 @@ function AlchemyCard({ usage, rows }: { usage: ApiUsage; rows: Row[] }) {
             );
           })}
 
-          {unlinked.length > 0 ? (
-            <div className="api-acct api-acct-unlinked">
-              <div className="api-acct-head">
-                {unlinked.map((f) => (
-                  <span className="api-feed-chip off" key={f} title={f}>
+          {/* One empty credit card per feed with no ALCHEMY_ACCESS_KEY_* - the
+              RPC socket still runs; only the CU gauge is blank until a key is set. */}
+          {unlinked.map((f) => {
+            const m = measured([f]);
+            const empty = paceOf(0, allowanceDefault, period);
+            return (
+              <div className="api-acct api-acct-unlinked" key={f}>
+                <div className="api-acct-head">
+                  <span className="api-feed-chip off" title={f}>
                     {FEED_NAME[f] ?? f}
                   </span>
-                ))}
-                <span className="api-acct-key">not linked</span>
+                  <span className="api-acct-key">{accessVar(f)} · not set</span>
+                </div>
+                <div className="api-acct-main">
+                  <Gauge share={0} tone="ok" caption="no CU" />
+                  <PaceStats pace={empty} fmt={() => '—'} unit="CU" allowanceNote="no access key" />
+                </div>
+                <p className="api-hint">
+                  Set <code>{accessVar(f)}</code> in <code>apps/bot/.env</code> to an access key with the{' '}
+                  <b>Usage</b> scope from the Alchemy account that holds this feed (Alchemy dashboard → Security →
+                  Access Keys). The socket keeps running either way.
+                </p>
+                <div className="api-acct-local">
+                  bot counted <b className="n">{count(m.calls)}</b> calls, <b className="n">{count(m.events)}</b> logs this
+                  month
+                </div>
               </div>
-              <p className="api-hint">
-                Set{' '}
-                {unlinked.map((f, i) => (
-                  <span key={f}>
-                    {i > 0 ? ', ' : ''}
-                    <code>{accessVar(f)}</code>
-                  </span>
-                ))}{' '}
-                in <code>apps/bot/.env</code>: an access key with the <b>Usage</b> scope from the Alchemy account that holds
-                that feed (Alchemy dashboard → Security → Access Keys).
-              </p>
-              <div className="api-acct-local">
-                bot counted <b className="n">{count(measured(unlinked).calls)}</b> calls, <b className="n">{count(measured(unlinked).events)}</b> logs this month
-              </div>
-            </div>
-          ) : null}
+            );
+          })}
         </div>
       </div>
     </div>

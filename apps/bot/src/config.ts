@@ -445,9 +445,10 @@ export interface Config {
   /**
    * Alchemy access keys with the Usage scope (Alchemy dashboard → Security), NOT
    * RPC app keys, by the feed they cover: POLYGON_RPC_URL takes
-   * ALCHEMY_ACCESS_KEY, POLYGON_RPC_URL_<n> takes ALCHEMY_ACCESS_KEY_<n> and
-   * falls back to ALCHEMY_ACCESS_KEY (one account holding every feed's app).
-   * A feed without one shows the bot's own counts only on the APIs page.
+   * ALCHEMY_ACCESS_KEY, POLYGON_RPC_URL_<n> takes ALCHEMY_ACCESS_KEY_<n>.
+   * No fallback across feeds: an unset key leaves that feed unlinked on the
+   * APIs page (CU empty; the bot's own call counts still show). Sharing one
+   * account across feeds means setting the same access key on each of them.
    */
   alchemyAccessKeys: Record<string, string>;
   /**
@@ -494,15 +495,14 @@ const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 class ConfigError extends Error {}
 
 /**
- * Each chain feed's Alchemy access key, by its RPC variable. The four feeds run
- * on four Alchemy keys, which may be four accounts: each account needs its own
- * access key, or the APIs page would show one account's units as the total.
+ * Each chain feed's Alchemy access key, by its RPC variable. Only an explicitly
+ * set ALCHEMY_ACCESS_KEY / _2 / _3 / _4 links that feed; empty means the APIs
+ * page shows that feed with no CU (two keys + two empty → two credits, two blank).
  */
 function alchemyAccessKeys(): Record<string, string> {
-  const shared = raw('ALCHEMY_ACCESS_KEY');
   const out: Record<string, string> = {};
   for (const n of ['', '_2', '_3', '_4']) {
-    const key = n === '' ? shared : (raw(`ALCHEMY_ACCESS_KEY${n}`) ?? shared);
+    const key = raw(n === '' ? 'ALCHEMY_ACCESS_KEY' : `ALCHEMY_ACCESS_KEY${n}`);
     if (key) out[`POLYGON_RPC_URL${n}`] = key;
   }
   return out;
@@ -792,7 +792,10 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
 
   for (let id = 1; id <= MAX_COPY_BOTS; id++) {
     const p = `COPY${id}_`;
-    if (raw(`${p}WALLETS`) === undefined) continue;
+    // Presence of the key matters, not a non-empty value: a live bot whose
+    // targets all live in live_targets (applyLiveOverlay) keeps COPY<N>_WALLETS=
+    // empty so .env is not a second source of truth. raw() treats '' as unset.
+    if (process.env[`${p}WALLETS`] === undefined) continue;
     bots.push(readBot(id, p, tracked));
   }
 

@@ -58,6 +58,7 @@ export function TargetPause({
     return (
       <CommandButton
         label="Pause"
+        tone="warn"
         body={{ kind: 'live_pause', bot, wallet }}
         confirm={`Pause ${name}? No new buys from it; its gates and open positions are kept. Resuming needs a Telegram confirmation.`}
         queued="paused within seconds"
@@ -68,6 +69,7 @@ export function TargetPause({
   return (
     <CommandButton
       label="Resume"
+      tone="ok"
       body={{ kind: 'live_resume', bot, wallet }}
       confirm={`Resume ${name} with real money? You confirm it in Telegram.`}
       queued="confirm it in your Telegram DM"

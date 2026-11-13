@@ -949,6 +949,9 @@ function describeLive(store: Store, host: RegistryHost, item: ControlItem, check
 /**
  * An admin pressed Confirm or Reject in the DM. The request is re-checked on
  * Confirm - up to 30 minutes have passed - and applied, or rejected with why.
+ * `fresh: false` = a duplicate / late press on an already-finished request: the
+ * toast may say so, but the alert channel must not get a second ⛔ (2026-11-12:
+ * one Confirm still fired twice and posted ✅ then ⛔ together).
  */
 export function decideApproval(
   store: Store,
@@ -958,28 +961,35 @@ export function decideApproval(
   approve: boolean,
   who: string,
   now = Date.now(),
-): ControlOutcome & { item: ControlItem | null } {
+): ControlOutcome & { item: ControlItem | null; fresh: boolean } {
   const item = store.getControl(controlId);
-  const fail = (result: string) => ({ status: 'rejected' as const, result, item });
-  if (!item || item.status !== 'awaiting') return fail('this request is no longer waiting - already decided or expired');
+  const fail = (result: string, fresh = true) => ({ status: 'rejected' as const, result, item, fresh });
+  if (!item || item.status !== 'awaiting') {
+    // Duplicate callback after a real Confirm/Reject - say what already happened.
+    if (item?.status === 'applied') return fail(`Already confirmed — ${item.result}`, false);
+    if (item?.status === 'rejected') return fail(`Already rejected — ${item.result}`, false);
+    if (item?.status === 'expired') return fail('Already expired — no admin confirmed in time', false);
+    return fail('This request is no longer open', false);
+  }
   const ap = store.getApproval(controlId);
   const given = Buffer.from(nonce);
   if (!ap || given.length !== Buffer.byteLength(ap.nonce) || !timingSafeEqual(given, Buffer.from(ap.nonce))) {
-    return fail('this button does not belong to the request');
+    return fail('this button does not belong to the request', false);
   }
   if (now > ap.expiresAt) {
     store.decideApproval(controlId, 'expired', now);
     store.finishControl(controlId, 'expired', 'no admin confirmed in time', now);
     return fail('the request expired');
   }
-  if (!store.decideApproval(controlId, who, now)) return fail('already decided');
+  // Twin press while the first is still applying: approvals row is taken, queue still awaiting.
+  if (!store.decideApproval(controlId, who, now)) return fail('Already handled — another Confirm just finished', false);
 
   const bot = num(item.payload.bot) ?? undefined;
   if (!approve) {
     const result = `declined in Telegram by ${who}`;
     store.finishControl(controlId, 'rejected', result, now);
     store.addRegistryEvent({ bot, wallet: str(item.payload.wallet), action: 'live declined', detail: item.kind, actor: who }, now);
-    return { status: 'rejected', result, item };
+    return { status: 'rejected', result, item, fresh: true };
   }
 
   const reason = str(item.payload.reason).slice(0, 500);
@@ -988,7 +998,7 @@ export function decideApproval(
     const why = typeof check === 'string' ? check : 'this process cannot change live targets';
     const result = `confirmed by ${who}, but no longer valid: ${why}`;
     store.finishControl(controlId, 'rejected', result, now);
-    return { status: 'rejected', result, item };
+    return { status: 'rejected', result, item, fresh: true };
   }
   const actor = `${item.actor}, confirmed by ${who}`;
   if (check.kind === 'live_resume' && check.wallet) {
@@ -997,14 +1007,14 @@ export function decideApproval(
     store.addRegistryEvent({ bot: check.bot.id, wallet: check.wallet, action: 'live target resumed', detail: reason, actor }, now);
     const result = `bot ${check.bot.id}: ${check.wallet} buying again (confirmed by ${who})`;
     store.finishControl(controlId, 'applied', result, now);
-    return { status: 'applied', result, item };
+    return { status: 'applied', result, item, fresh: true };
   }
   if (check.kind === 'live_resume') {
     host.setEnabled(check.bot.id, true);
     store.addRegistryEvent({ bot: check.bot.id, action: 'live resumed', detail: reason, actor }, now);
     const result = `bot ${check.bot.id} ${check.bot.label} buying again (confirmed by ${who})`;
     store.finishControl(controlId, 'applied', result, now);
-    return { status: 'applied', result, item };
+    return { status: 'applied', result, item, fresh: true };
   }
   // A gate change from Pipeline often omits the label; keep the one we already
   // stored so a restart still shows the paper twin's name.
@@ -1030,7 +1040,7 @@ export function decideApproval(
     `bot ${check.bot.id}: ${kept || check.wallet} ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
     (twinNote ? ` · ${twinNote}` : '');
   store.finishControl(controlId, 'applied', result, now);
-  return { status: 'applied', result, item };
+  return { status: 'applied', result, item, fresh: true };
 }
 
 /**

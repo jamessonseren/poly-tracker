@@ -4,7 +4,8 @@ Parked **2026-09-23** and **2026-10-11**. These are **not** loaded by the bot.
 
 **Restore a bot:** copy its `COPYN_*` block into `.env` (use a free slot number), add its wallet to `TARGET_WALLETS` + `WALLET_ALIASES`, then `pm2 restart poly-bot --update-env`.
 
-**Active slots in `.env`:** 9, 10, 11, 15, 18, 19, 20
+**Active slots in `.env`:** live 100–101 only. Manual paper bots were migrated into
+`auto_bots` on 2026-11-12 (see `docs/SLOT-HISTORY.md`).
 
 ---
 

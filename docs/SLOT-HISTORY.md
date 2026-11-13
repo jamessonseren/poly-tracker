@@ -4,6 +4,39 @@ What each slot held before it was cleaned or renumbered. The database rows are d
 `scripts/slot-admin.ts clean`, so this file is the only record of a cleaned slot. Per-bot text trade
 logs stay in `apps/bot/logs/<label>-paper.log` / `-real.log` (or `.bak`).
 
+## Migrated to auto_bots 2026-11-12 (new VPS restore)
+
+Manual paper slots in `.env` (1–99) moved into the registry with their books
+(`apps/bot/src/scripts/migrate-env-paper-to-auto.ts --apply`). Live slots 100–101 stay in `.env`.
+Auto bots only store min/slip; shared `COPY_*` supplies the rest. Slot 10’s `EXIT_MODE=flip` and
+per-bot signer were not carried (autos are hold-to-resolution / no key) — that key remains in the
+pre-migrate `.env` inside the backup archive.
+
+| Old .env | New auto | Label | Status |
+|---|---|---|---|
+| 1 | E-1067 | 11th-dota-korandnik-309c | active |
+| 2 | E-1068 | 8th-dota-web3boss-149a | active |
+| 5 | E-1069 | 7th-lol-6918 | active |
+| 8 | E-1070 | 8th-lol-pepeludo-061c | active |
+| 9 | E-1071 | 4th-lol-8c0b | active |
+| 10 | E-1072 | 4th-loldota-d3b0 | active |
+| 11 | E-1073 | 9th-cs2lol-anon-4468 | active |
+| 13 | E-1074 | 7th-cs2-jizz-c49f | active |
+| 14 | E-1075 | 12th-dota-anon-bfab | active |
+| 15 | E-1076 | 11th-loldota-alliwant-d3cd | active |
+| 16 | E-1077 | 8th-cs2-swiftfoxx-aaad | active |
+| 18 | E-1078 | 11th-dota-okalright-9055 | active |
+| 20 | E-1079 | 11th-lol-am999-ace0 | active |
+| 21 | E-1080 | 12th-dotacs2-anon-f395 | active |
+| 52 | W-6000 | wx1-bilberry-b91a | paused |
+| 71 | S-4039 | 10th-multi-anon-bedb | active |
+| 72 | S-4040 | 13th-multi-anon-8f12 | active |
+| 73 | S-4041 | 10th-usfb-anon-20d6 | active |
+| 76 | S-4042 | 10th-soccer-anon-7d3b | active |
+| 77 | S-4043 | 11th-soccer-coockroach1-d6f2 | paused |
+| 78 | S-4044 | 13th-nba-anon-c576 | active |
+| 79 | S-4045 | 13th-soccer-anon-de5d | active |
+
 ## Cleaned 2026-10-21
 
 Results are as booked by the bot, paper books net of the taker fee (backfilled 2026-10-19).

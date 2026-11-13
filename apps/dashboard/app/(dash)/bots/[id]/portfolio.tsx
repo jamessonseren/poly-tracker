@@ -201,11 +201,12 @@ function ActiveTable({
             const todayWins = d?.wins ?? 0;
             const todaySpent = d?.spent ?? 0;
             const todayEntries = d?.entries ?? 0;
+            const paused = m?.paused === true;
             return (
-              <tr key={t.wallet}>
+              <tr key={t.wallet} className={paused ? 'portfolio-paused' : undefined}>
                 {showMeta ? (
                   <>
-                    <td>{m ? <MarkBadge mark={m.mark} /> : <span className="faint">—</span>}</td>
+                    <td>{m && m.mark > 0 ? <MarkBadge mark={m.mark} /> : <span className="faint">—</span>}</td>
                     <td>
                       {bot != null && m ? (
                         <FavControl bot={bot} wallet={t.wallet} fav={m.fav} edit={edit} />
@@ -218,6 +219,8 @@ function ActiveTable({
                   </>
                 ) : null}
                 <td>
+                  {paused ? <span className="pill paused">paused</span> : null}
+                  {paused ? ' ' : null}
                   <TargetLink t={t} twins={twins} />
                   <span className="stamp">
                     {' · '}

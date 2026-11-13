@@ -8,8 +8,8 @@ export interface TwinLink {
   label: string;
 }
 
-/** Mark + fav from the registry, keyed by lowercased wallet. Plain object for RSC → client. */
-export type PortfolioMetaMap = Record<string, { mark: number; fav: number }>;
+/** Mark + fav (+ pause) from the registry, keyed by lowercased wallet. Plain object for RSC → client. */
+export type PortfolioMetaMap = Record<string, { mark: number; fav: number; paused?: boolean }>;
 
 /** Today's closed-lot stats per target (JST day), for the Results columns. */
 export type TodayByWallet = Record<
