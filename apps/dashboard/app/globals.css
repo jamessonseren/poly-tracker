@@ -4436,3 +4436,17 @@ tr.line-top.line-profit > td {
   padding: 4px 10px;
   font-size: 12px;
 }
+.ww-field select {
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--rule);
+  background: var(--ground);
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+.ww-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}

@@ -8,6 +8,7 @@ import {
   changeSince,
   cleanLabel,
   dailyPnl,
+  fromLedger,
   jstDayKey,
   jstDayStart,
   jstMonthStart,
@@ -126,6 +127,7 @@ const row = (address: string, all: number | null, day: number | null = 0): Walle
   daily: [],
   known: true,
   error: all === null ? 'Polymarket answered 500' : null,
+  source: { kind: 'polymarket' },
 });
 const rows = [row(a, 120.5, -3), row(b, null, null), row(c, -20)];
 const t = watchTotals(rows);
@@ -142,5 +144,37 @@ const al = alignDaily([
 ]);
 assert.deepEqual(al.total, [['2026-11-13', 1], ['2026-11-14', 2], ['2026-11-15', 13]]);
 assert.deepEqual(al.byWallet.get(b), [['2026-11-13', 0], ['2026-11-14', 0], ['2026-11-15', 10]]);
+
+// ── bot-linked: the ledger as the bot page reads it ──
+// Slot 101 on 2026-11-15 (Sun): closed-position P&L per JST day 11/13 +26.3,
+// 11/14 -0.3, 11/15 -74.25; Overview: Realised -48.23, Total -48.38.
+const led = fromLedger(
+  b,
+  'num1110',
+  { bot: 101, label: 'live-esports-portfolio-101' },
+  [
+    ['2026-11-15', -74.25],
+    ['2026-11-13', 26.32],
+    ['2026-11-14', -0.3],
+  ],
+  -48.38,
+  ms('2026-11-15T07:52:00'),
+);
+assert.equal(led.pnl.day!.toFixed(2), '-74.25'); // the bot page's 11/15 bar
+assert.equal(led.pnl.week!.toFixed(2), '-48.23'); // Mon 11/9 on: all three days
+assert.equal(led.pnl.month!.toFixed(2), '-48.23');
+assert.equal(led.pnl.all, -48.38); // bot_state.total_pnl = the Overview's Total
+assert.deepEqual(led.daily.map(([d]) => d), ['2026-11-13', '2026-11-14', '2026-11-15']);
+assert.deepEqual(led.source, { kind: 'bot', bot: 101, label: 'live-esports-portfolio-101' });
+assert.equal(led.fees, null);
+// Quiet days are filled with 0 through today; a close dated after today is ignored.
+const gap = fromLedger(b, null, { bot: 100, label: 'x' }, [['2026-11-12', 5], ['2026-11-16', 9]], 0, ms('2026-11-15T07:52:00'));
+assert.deepEqual(gap.daily, [['2026-11-12', 5], ['2026-11-13', 0], ['2026-11-14', 0], ['2026-11-15', 0]]);
+assert.equal(gap.pnl.day, 0);
+// The week turns on Monday JST: on Mon 11-16 09:00 JST only that day counts.
+const mon = fromLedger(b, null, { bot: 100, label: 'x' }, [['2026-11-15', -3], ['2026-11-16', 2]], -1, ms('2026-11-16T00:00:00'));
+assert.equal(mon.pnl.week, 2);
+assert.equal(mon.pnl.month, -1);
+assert.equal(mon.pnl.all, -1);
 
 console.log('wallet-watch checks passed');

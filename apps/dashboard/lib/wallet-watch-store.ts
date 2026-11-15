@@ -3,7 +3,8 @@
  * their P&L from Polymarket. See lib/wallet-watch.ts for the pure part.
  */
 import { sql } from './sql';
-import { summarize, type PnlPoint, type WalletPnl, type WatchEntry } from './wallet-watch';
+import { getBot, getDaily } from './db';
+import { fromLedger, summarize, type PnlPoint, type WalletPnl, type WatchEntry } from './wallet-watch';
 
 let schemaReady: Promise<void> | null = null;
 
@@ -16,6 +17,10 @@ export function ensureWatchSchema(): Promise<void> {
         added_by TEXT NOT NULL,
         added_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
+    // The live bot this wallet funds, if any (2026-11-15): its figures then
+    // come from that bot's ledger, so they match the bot pages. The dashboard
+    // is never told a bot's funder, so the user links it.
+    await sql()`ALTER TABLE watch_wallets ADD COLUMN IF NOT EXISTS bot INTEGER`;
   })();
   return schemaReady;
 }
@@ -25,6 +30,7 @@ export interface WatchedWallet {
   label: string;
   added_by: string;
   added_at: string;
+  bot: number | null;
 }
 
 export async function listWatched(): Promise<WatchedWallet[]> {
@@ -32,19 +38,25 @@ export async function listWatched(): Promise<WatchedWallet[]> {
   return (await sql()`SELECT * FROM watch_wallets ORDER BY added_at, address`) as unknown as WatchedWallet[];
 }
 
-/** Adds new wallets; one already on the list keeps its place and takes the new name only when one was given. */
-export async function addWatched(username: string, entries: WatchEntry[]): Promise<void> {
-  if (entries.length === 0) return;
+/**
+ * Adds a wallet. One already on the list keeps its place, takes the new name
+ * only when one was given, and its linked bot only when one was chosen.
+ */
+export async function addWatched(username: string, entry: WatchEntry, bot: number | null): Promise<void> {
   await ensureWatchSchema();
-  const db = sql();
-  await db.transaction(
-    entries.map(
-      (e) => db`
-        INSERT INTO watch_wallets (address, label, added_by) VALUES (${e.address}, ${e.label}, ${username})
-        ON CONFLICT (address) DO UPDATE
-          SET label = CASE WHEN EXCLUDED.label <> '' THEN EXCLUDED.label ELSE watch_wallets.label END`,
-    ),
-  );
+  await sql()`
+    INSERT INTO watch_wallets (address, label, added_by, bot) VALUES (${entry.address}, ${entry.label}, ${username}, ${bot})
+    ON CONFLICT (address) DO UPDATE
+      SET label = CASE WHEN EXCLUDED.label <> '' THEN EXCLUDED.label ELSE watch_wallets.label END,
+          bot = COALESCE(EXCLUDED.bot, watch_wallets.bot)`;
+}
+
+/** Edit: sets the name and the linked bot exactly ('' / null clear them). */
+export async function updateWatched(address: string, label: string, bot: number | null): Promise<boolean> {
+  await ensureWatchSchema();
+  const rows = (await sql()`
+    UPDATE watch_wallets SET label = ${label}, bot = ${bot} WHERE address = ${address} RETURNING address`) as unknown as unknown[];
+  return rows.length > 0;
 }
 
 export async function removeWatched(address: string): Promise<boolean> {
@@ -112,9 +124,10 @@ async function readWallet(address: string, now: number): Promise<WalletPnl> {
       daily: [],
       known: true,
       error: reason instanceof Error ? reason.message : String(reason),
+      source: { kind: 'polymarket' },
     };
   }
-  return { ...summarize(address, who, history.value, now), error: null };
+  return { ...summarize(address, who, history.value, now), error: null, source: { kind: 'polymarket' } };
 }
 
 /** P&L for each address, from a minute-long cache; a failed read is not cached. */
@@ -137,6 +150,27 @@ export async function walletPnls(addresses: string[], now = Date.now()): Promise
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker));
   return out;
+}
+
+/**
+ * A linked wallet's figures from its bot, read as the Overview reads them:
+ * the realised P&L the bot reports per JST day (bot_daily - the Overview's
+ * Today / 7D / 30D) and its total (bot_state.total_pnl, the Overview's Total).
+ * Not a replay of the trades (getBotChartDaily): that drifted from the bot's
+ * own figures by cents - slot 100's all-time read +$254.50 against +$254.52
+ * (2026-11-15). Null when the bot has never reported.
+ */
+export async function ledgerPnl(address: string, name: string | null, bot: number, now = Date.now()): Promise<WalletPnl | null> {
+  const [state, days] = await Promise.all([getBot(bot), getDaily(null, bot)]);
+  if (!state) return null;
+  return fromLedger(
+    address,
+    name,
+    { bot, label: state.label },
+    days.map((d) => [d.day, Number(d.realized) || 0] as [string, number]),
+    Number(state.total_pnl) || 0,
+    now,
+  );
 }
 
 /** Drops a wallet's cached figures (removed from the list). */

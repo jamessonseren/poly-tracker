@@ -59,6 +59,10 @@ export interface WalletPnl {
   /** False when Polymarket has no history for the wallet - most often an EOA typed instead of the profile's proxy address. */
   known: boolean;
   error: string | null;
+  /** Where the figures come from: Polymarket's history, or the ledger of the live bot this wallet funds. */
+  source: { kind: 'polymarket' } | { kind: 'bot'; bot: number; label: string };
+  /** For a bot-linked wallet: the whole wallet's all-time on Polymarket (trades before the bot included), when read. */
+  walletAll?: number | null;
 }
 
 // ── JST calendar ──────────────────────────────────────────────────────────
@@ -163,7 +167,7 @@ export function summarize(
   name: string | null,
   points: PnlPoint[],
   nowMs: number,
-): Omit<WalletPnl, 'error'> {
+): Omit<WalletPnl, 'error' | 'source'> {
   const pnl = cumulative(points, 'economic_pnl');
   const fees = cumulative(points, 'fees');
   const starts = periodStarts(nowMs);
@@ -180,6 +184,62 @@ export function summarize(
     fees: fees.length ? fees[fees.length - 1]!.v : 0,
     daily: dailyPnl(pnl, nowMs),
     known: pnl.length > 0,
+  };
+}
+
+/** Every JST day from `first` through `last`, inclusive (YYYY-MM-DD). */
+function dayRun(first: string, last: string): string[] {
+  const out: string[] = [];
+  for (let t = Date.parse(`${first}T12:00:00Z`); ; t += DAY_MS) {
+    const d = new Date(t).toISOString().slice(0, 10);
+    if (d > last) break;
+    out.push(d);
+  }
+  return out;
+}
+
+/**
+ * A bot-linked wallet's figures from its bot, as the Overview shows them:
+ * `days` is the realised P&L the bot reports per JST day (bot_daily; today's
+ * is the Overview's Today), `total` its realised + open (bot_state.total_pnl,
+ * the Overview's Total). 1D / 1W / 1M add up the days in the period; All time
+ * is `total`. Days without a close are filled with 0 through today.
+ *
+ * Realised, not marked: a position counts on the day it settles, whole.
+ * Polymarket's history marks open positions as prices move, so its days
+ * differ (slot 101, 15 Nov: -$74.25 realised here, -$75.19 there).
+ */
+export function fromLedger(
+  address: string,
+  name: string | null,
+  bot: { bot: number; label: string },
+  days: Array<[string, number]>,
+  total: number,
+  nowMs: number,
+): WalletPnl {
+  const today = jstDayKey(nowMs / 1000);
+  const starts = periodStarts(nowMs);
+  const from = (t: number) => jstDayKey(t);
+  const sorted = [...days].filter(([d]) => d <= today).sort(([x], [y]) => x.localeCompare(y));
+  const own = new Map<string, number>();
+  for (const [d, v] of sorted) own.set(d, (own.get(d) ?? 0) + v);
+  const sumFrom = (day: string) => [...own].reduce((s, [d, v]) => (d >= day ? s + v : s), 0);
+  const daily: Array<[string, number]> = sorted.length ? dayRun(sorted[0]![0], today).map((d) => [d, own.get(d) ?? 0]) : [];
+  return {
+    address,
+    name,
+    pnl: {
+      day: sumFrom(from(starts.day)),
+      week: sumFrom(from(starts.week)),
+      month: sumFrom(from(starts.month)),
+      all: total,
+    },
+    // Fees sit inside the bot's fill amounts (CLAUDE.md: Fees and simulation), not apart.
+    fees: null,
+    daily,
+    known: true,
+    error: null,
+    source: { kind: 'bot', ...bot },
   };
 }
 
