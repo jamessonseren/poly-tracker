@@ -177,9 +177,9 @@ async function makeBackup(): Promise<string[]> {
 
     try {
       const text = await (await dashboard('/api/backup')).text();
-      const n = (JSON.parse(text) as { tables: { auth_users: unknown[]; push_subscriptions: unknown[]; commands: unknown[] } }).tables;
+      const n = (JSON.parse(text) as { tables: { auth_users: unknown[]; push_subscriptions: unknown[]; commands: unknown[]; watch_wallets?: unknown[] } }).tables;
       writeFileSync(join(stage, 'dashboard-core.json'), text);
-      console.log(`dashboard: ${n.auth_users.length} login(s), ${n.push_subscriptions.length} alert sign-up(s), ${n.commands.length} command(s)`);
+      console.log(`dashboard: ${n.auth_users.length} login(s), ${n.push_subscriptions.length} alert sign-up(s), ${n.commands.length} command(s), ${n.watch_wallets?.length ?? 0} watched wallet(s)`);
     } catch (err) {
       problems.push(`dashboard tables left out: ${(err as Error).message}`);
     }

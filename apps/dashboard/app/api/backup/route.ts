@@ -3,11 +3,13 @@
  *
  * Only the tables nothing else can rebuild are carried: the logins
  * (auth_users), the phones signed up for alerts (push_subscriptions) and the
- * history of commands queued here (commands). Everything else - trades, bot
+ * history of commands queued here (commands), and the Wallets page's list
+ * (watch_wallets, since 2026-11-14; an export without it still loads).
+ * Everything else - trades, bot
  * state, the daily series, meta, reviews - is the bot's, and the bot sends it
  * again once its resync cursor is set. Measured 2026-11-04: the PGlite store
  * was 3.3 GB on disk (2.0 GB of it write-ahead log, 243 MB of tables, mostly
- * trades); these three tables are a few KB.
+ * trades); these tables are a few KB.
  *
  * GET exports them, POST loads an export back. Both take the bot's bearer
  * token (DASHBOARD_SECRET). POST can write a login, which that token cannot do
@@ -18,6 +20,7 @@ import { NextResponse } from 'next/server';
 import { ensureAuthSchema } from '@/lib/auth';
 import { botSecretOk, ensureCommandsSchema } from '@/lib/commands';
 import { ensureSchema, sql } from '@/lib/db';
+import { ensureWatchSchema } from '@/lib/wallet-watch-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,10 +29,11 @@ interface CoreTables {
   auth_users: unknown[];
   push_subscriptions: unknown[];
   commands: unknown[];
+  watch_wallets?: unknown[];
 }
 
 async function ready(): Promise<void> {
-  await Promise.all([ensureSchema(), ensureAuthSchema(), ensureCommandsSchema()]);
+  await Promise.all([ensureSchema(), ensureAuthSchema(), ensureCommandsSchema(), ensureWatchSchema()]);
 }
 
 export async function GET(req: Request): Promise<NextResponse> {
@@ -38,12 +42,13 @@ export async function GET(req: Request): Promise<NextResponse> {
   }
   await ready();
   const db = sql();
-  const [authUsers, pushSubscriptions, commands] = await Promise.all([
+  const [authUsers, pushSubscriptions, commands, watchWallets] = await Promise.all([
     db`SELECT * FROM auth_users ORDER BY username`,
     db`SELECT * FROM push_subscriptions ORDER BY created_at`,
     db`SELECT * FROM commands ORDER BY id`,
+    db`SELECT * FROM watch_wallets ORDER BY added_at, address`,
   ]);
-  const tables: CoreTables = { auth_users: authUsers, push_subscriptions: pushSubscriptions, commands };
+  const tables: CoreTables = { auth_users: authUsers, push_subscriptions: pushSubscriptions, commands, watch_wallets: watchWallets };
   return NextResponse.json({ at: Date.now(), tables });
 }
 
@@ -59,6 +64,7 @@ export async function POST(req: Request): Promise<NextResponse> {
   if (!t || !Array.isArray(t.auth_users) || !Array.isArray(t.push_subscriptions) || !Array.isArray(t.commands)) {
     return NextResponse.json({ error: 'expected { tables: { auth_users, push_subscriptions, commands } }' }, { status: 400 });
   }
+  const watch = Array.isArray(t.watch_wallets) ? t.watch_wallets : [];
   await ready();
   const db = sql();
   // jsonb_populate_recordset matches columns by name, so no column name from
@@ -77,9 +83,11 @@ export async function POST(req: Request): Promise<NextResponse> {
     // Restored ids are explicit, so the serial must move past them or the next
     // queued command collides with a restored one.
     db`SELECT setval(pg_get_serial_sequence('commands', 'id'), GREATEST((SELECT COALESCE(MAX(id), 0) FROM commands), 1))`,
+    db`INSERT INTO watch_wallets SELECT * FROM jsonb_populate_recordset(NULL::watch_wallets, ${JSON.stringify(watch)}::jsonb)
+       ON CONFLICT (address) DO NOTHING`,
   ]);
   return NextResponse.json({
     ok: true,
-    restored: { auth_users: t.auth_users.length, push_subscriptions: t.push_subscriptions.length, commands: t.commands.length },
+    restored: { auth_users: t.auth_users.length, push_subscriptions: t.push_subscriptions.length, commands: t.commands.length, watch_wallets: watch.length },
   });
 }

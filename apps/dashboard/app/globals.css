@@ -4366,3 +4366,52 @@ tr.line-top.line-profit > td {
   padding-top: 8px;
   padding-bottom: 12px;
 }
+
+/* ── wallets page (app/(dash)/wallets) ── */
+.ww-form {
+  padding: 14px 18px 16px;
+  display: grid;
+  gap: 10px;
+}
+.ww-form textarea {
+  font: inherit;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  width: 100%;
+  min-height: 64px;
+  resize: vertical;
+  border: 1px solid var(--rule);
+  background: var(--ground);
+  color: var(--ink);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  box-sizing: border-box;
+}
+.ww-form textarea:focus {
+  outline: none;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.ww-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.ww-hint {
+  font-size: 12px;
+}
+.ww-table tfoot td {
+  border-top: 1px solid var(--rule);
+  background: var(--raised);
+}
+.ww-name {
+  font-weight: 560;
+}
+.ww-warn {
+  color: var(--warn);
+  font-family: inherit;
+}
+.ww-remove {
+  padding: 4px 10px;
+  font-size: 12px;
+}

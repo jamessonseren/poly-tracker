@@ -8,6 +8,7 @@ const LINKS = [
   { href: '/bots', label: 'Bots' },
   { href: '/trades', label: 'Trades' },
   { href: '/pipeline', label: 'Pipeline' },
+  { href: '/wallets', label: 'Wallets' },
   { href: '/apis', label: 'APIs' },
 ];
 
