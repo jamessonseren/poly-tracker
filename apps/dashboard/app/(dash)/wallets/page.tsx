@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { compactUsd, formatStamp, shortAddress, signed } from '@/lib/format';
 import { parseRange } from '@/lib/range';
 import {
@@ -12,12 +11,11 @@ import {
   type WalletPnl,
   type WatchPeriod,
 } from '@/lib/wallet-watch';
-import { getBots } from '@/lib/db';
-import { ledgerPnl, listWatched, walletPnls, type WatchedWallet } from '@/lib/wallet-watch-store';
+import { listWatched, walletPnls, type WatchedWallet } from '@/lib/wallet-watch-store';
 import { CopyAddress } from '../bots/[id]/copy-address';
 import { PnlChartSection } from '../pnl-chart-section';
 import { RangeFilter } from '../range-filter';
-import { RemoveWalletButton, WalletDialog, type LiveBotOption } from './wallet-form';
+import { RemoveWalletButton, WalletDialog } from './wallet-form';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -39,10 +37,11 @@ function sinceLabel(period: WatchPeriod, starts: Record<Exclude<WatchPeriod, 'al
 }
 
 /**
- * Any wallets the user wants to watch: P&L net of fees for today, this week,
- * this month (JST calendar) and all time, the total across them, and the
- * daily P&L as a chart. The list is the dashboard's (watch_wallets); the bot
- * neither reads nor copies it.
+ * Any wallets the user wants to watch: P&L for today, this week, this month
+ * (JST calendar) and all time, the total across them, and the daily P&L as a
+ * chart - worked out from each wallet's Polymarket trades by the rule the bot
+ * books its own ledger with (lib/wallet-watch.ts). The list is the
+ * dashboard's (watch_wallets); the bot neither reads nor copies it.
  */
 export default async function WalletsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
   const sp = await searchParams;
@@ -57,31 +56,12 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
     dbError = e instanceof Error ? e.message : String(e);
   }
 
-  // Polymarket is read for every wallet: the name, and for a bot-linked one
-  // the whole wallet's figure beside the bot's (trades before the bot count there).
-  const [pnls, bots] = await Promise.all([
-    walletPnls(
-      watched.map((w) => w.address),
-      now,
-    ),
-    getBots().catch(() => []),
-  ]);
-  const liveBots: LiveBotOption[] = bots.filter((b) => !b.paper).map((b) => ({ bot: b.bot, label: b.label }));
-  const labels = new Map(watched.map((w) => [w.address, w.label]));
-  const links = new Map(watched.map((w) => [w.address, w.bot]));
-  const rows = sortByAllTime(
-    (
-      await Promise.all(
-        watched.map(async (w) => {
-          const poly = pnls.get(w.address);
-          if (w.bot == null) return poly;
-          // Linked: the bot's own ledger, read as its bot page reads it.
-          const ledger = await ledgerPnl(w.address, poly?.name ?? null, w.bot, now).catch(() => null);
-          return ledger ? { ...ledger, walletAll: poly?.error ? null : (poly?.pnl.all ?? null) } : poly;
-        }),
-      )
-    ).filter((r): r is WalletPnl => Boolean(r)),
+  const pnls = await walletPnls(
+    watched.map((w) => w.address),
+    now,
   );
+  const labels = new Map(watched.map((w) => [w.address, w.label]));
+  const rows = sortByAllTime(watched.map((w) => pnls.get(w.address)).filter((r): r is WalletPnl => Boolean(r)));
   const totals = watchTotals(rows);
   const failed = rows.filter((r) => r.error).length;
   const starts = periodStarts(now);
@@ -101,14 +81,14 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
         <div>
           <h1>Wallets</h1>
           <p className="sub">
-            1D / 1W / 1M are today, this week (from Monday) and this month, from 00:00 JST. A wallet linked to its live
-            bot shows that bot&apos;s own P&amp;L, as on its bot page (realised by the day a position closes; open positions
-            in All time); any other wallet, Polymarket&apos;s figure net of fees, open positions at their price.
+            Worked out from each wallet&apos;s trades on Polymarket by the same rules as the rest of the dashboard: fees
+            included, a position&apos;s P&amp;L realised on the day it is sold or its market settles. 1D / 1W / 1M are today, this week
+            (from Monday) and this month, from 00:00 JST; All time adds open positions at their current price.
             {rows.length ? ` As of ${formatStamp(now)}.` : ''}
           </p>
         </div>
         <div className="page-head-filters">
-          <WalletDialog bots={liveBots} />
+          <WalletDialog />
         </div>
       </div>
 
@@ -156,7 +136,7 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                       {PERIOD_LABEL[p]}
                     </th>
                   ))}
-                  <th className="r" title="All-time trading fees paid - already taken out of the P&L">
+                  <th className="r" title="All-time trading fees paid - already inside the P&L">
                     Fees
                   </th>
                   <th />
@@ -169,8 +149,6 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                     row={r}
                     title={titleOf(r)}
                     label={labels.get(r.address) ?? ''}
-                    linked={links.get(r.address) ?? null}
-                    bots={liveBots}
                   />
                 ))}
               </tbody>
@@ -185,9 +163,7 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                         <strong>{pnlText(totals.pnl[p])}</strong>
                       </td>
                     ))}
-                    <td className="r num faint" title="Fees of the wallets shown from Polymarket; a bot-linked wallet's are inside its fills">
-                      {rows.some((r) => r.fees !== null) ? pnlText(totals.fees) : 'incl.'}
-                    </td>
+                    <td className="r num faint">{pnlText(totals.fees)}</td>
                     <td />
                   </tr>
                 </tfoot>
@@ -221,24 +197,7 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
   );
 }
 
-function WalletRow({
-  row,
-  title,
-  label,
-  linked,
-  bots,
-}: {
-  row: WalletPnl;
-  title: string;
-  label: string;
-  linked: number | null;
-  bots: LiveBotOption[];
-}) {
-  const fromBot = row.source.kind === 'bot' ? row.source : null;
-  const allTitle =
-    fromBot && row.walletAll != null
-      ? `Bot ${fromBot.bot}'s P&L since it started. The whole wallet on Polymarket: ${signed(row.walletAll)} (net of fees, trades before the bot included).`
-      : PERIOD_HINT.all;
+function WalletRow({ row, title, label }: { row: WalletPnl; title: string; label: string }) {
   return (
     <tr>
       <td>
@@ -252,20 +211,7 @@ function WalletRow({
           {shortAddress(row.address)} <CopyAddress address={row.address} />
           {!row.known ? <span className="ww-warn"> no Polymarket record - is this the profile address?</span> : null}
           {row.error ? <span className="down"> {row.error}</span> : null}
-        </div>
-        <div className="cell-sub">
-          {fromBot ? (
-            <>
-              figures from{' '}
-              <Link href={`/bots/${fromBot.bot}`}>
-                bot {fromBot.bot} · {fromBot.label}
-              </Link>
-            </>
-          ) : linked != null ? (
-            <span className="ww-warn">linked to bot {linked}, which has not reported - Polymarket figures shown</span>
-          ) : (
-            'figures from Polymarket'
-          )}
+          {row.truncated ? <span className="ww-warn"> very long history - only the newest 20,000 rows read</span> : null}
         </div>
       </td>
       {WATCH_PERIODS.map((p) => {
@@ -275,20 +221,17 @@ function WalletRow({
           <td
             key={p}
             className={`r num ${tone(v)}`}
-            title={row.pnl[p] === null ? 'Could not be read' : p === 'all' ? allTitle : PERIOD_HINT[p] + (fromBot ? ' - realised, by the day positions closed' : '')}
+            title={row.pnl[p] === null ? 'Could not be read' : PERIOD_HINT[p]}
           >
             {v === null ? '—' : pnlText(v)}
           </td>
         );
       })}
-      <td
-        className="r num faint"
-        title={fromBot ? "Inside the bot's fill amounts, as on its bot page" : 'All-time trading fees paid - already taken out of the P&L'}
-      >
-        {row.known && row.fees !== null ? pnlText(row.fees) : fromBot ? 'incl.' : '—'}
+      <td className="r num faint" title="All-time trading fees paid - already inside the P&L">
+        {row.known && row.fees !== null ? pnlText(row.fees) : '—'}
       </td>
       <td className="r ww-actions">
-        <WalletDialog bots={bots} edit={{ address: row.address, label, bot: linked, title }} />
+        <WalletDialog edit={{ address: row.address, label, title }} />
         <RemoveWalletButton address={row.address} name={title} />
       </td>
     </tr>

@@ -313,7 +313,6 @@ export function PnlChartSection({
             showPnl={showPnl}
             showRoi={showRoi && !pnlOnly}
             showEntries={showEntries && !pnlOnly}
-            measure={pnlOnly ? 'P&L (net of fees)' : undefined}
             seriesNoun={pnlOnly ? 'wallet' : undefined}
           />
         )}

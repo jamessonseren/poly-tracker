@@ -1,20 +1,34 @@
 /**
  * The Wallets page: any Polymarket wallets the user wants to keep an eye on,
  * with their P&L. Nothing here touches the bot - the list is the dashboard's
- * own (table watch_wallets, lib/wallet-watch-store.ts) and the figures come
- * from the wallet's P&L history on Polymarket (/v2/user-pnl).
+ * own (table watch_wallets, lib/wallet-watch-store.ts) and the figures are
+ * worked out from the wallet's own trade history on Polymarket.
  *
- * The figure is `economic_pnl`: realised and open positions (at their current
- * price), NET of trading fees - the way this dashboard counts the bots
- * (2026-11-15, at the user's request). Polymarket's profile shows
- * `trade_pnl`, which is before fees: num1110's 15 Nov read -$67.76 there
- * against -$75.19 net, and slot 101's own dashboard row -$74.25.
+ * Worked out the way the bot books its own ledger (apps/bot/src/store.ts
+ * `activitySince` / `realizedPnl`), so a wallet reads the same here as its bot
+ * does on the bot pages - and a wallet traded from another instance, which
+ * this dashboard never hears about, is measured by the same rule:
  *
- * 1D / 1W / 1M are calendar periods in JST - since 00:00 today, since Monday
- * 00:00, since the 1st 00:00 - not Polymarket's rolling windows.
+ *  - buys cost what was paid, fee included; sells and redemptions bring in
+ *    what was received, net of fee (Polymarket's activity `usdc_size` is
+ *    exactly that - checked 2026-11-15);
+ *  - every sell books `proceeds - shares x average buy cost of that outcome`,
+ *    on the JST day it happened - a settlement on the day the market resolved
+ *    (Gamma `closedTime`), not the day it was redeemed: losers are often
+ *    redeemed days later in a batch (num1110's 13 Nov losers on 15 Nov);
+ *  - a settled outcome still held is booked at its payout on that day;
+ *  - All time adds the outcomes still open, at their current price.
  *
- * This file is the pure part (parsing what was typed, the periods, adding up
- * the rows), so lib/wallet-watch.check.ts can test it without a database.
+ * Checked 2026-11-15 against the bots' own ledgers: num1110 (slot 101)
+ * 13-15 Nov +26.28 / -0.27 / -74.24 against +26.28 / -0.27 / -74.25, and
+ * num1955 (slot 100) equal to the cent on every day 4-10 Nov.
+ *
+ * Only trades and redemptions count, as in the bot's ledger: splits, merges,
+ * conversions and rewards (which the bot never does) are left out.
+ *
+ * This file is the pure part (parsing what was typed, the ledger, the periods,
+ * adding up the rows), so lib/wallet-watch.check.ts can test it without a
+ * database or the network.
  */
 
 export const WATCH_PERIODS = ['day', 'week', 'month', 'all'] as const;
@@ -23,13 +37,13 @@ export type WatchPeriod = (typeof WATCH_PERIODS)[number];
 export const PERIOD_LABEL: Record<WatchPeriod, string> = { day: '1D', week: '1W', month: '1M', all: 'All time' };
 
 export const PERIOD_HINT: Record<WatchPeriod, string> = {
-  day: 'Today, since 00:00 JST',
-  week: 'This week, since Monday 00:00 JST',
-  month: 'This month, since the 1st 00:00 JST',
-  all: 'Since the wallet first traded',
+  day: 'Realised today, since 00:00 JST',
+  week: 'Realised this week, since Monday 00:00 JST',
+  month: 'Realised this month, since the 1st 00:00 JST',
+  all: 'Everything realised since the first trade, plus open positions at their current price',
 };
 
-/** A list of a few hundred is already 2 requests × hundreds per page view. */
+/** A list of a few hundred is already a few requests × hundreds per page view. */
 export const MAX_WATCHED = 200;
 export const MAX_LABEL = 40;
 
@@ -39,30 +53,40 @@ export interface WatchEntry {
   label: string;
 }
 
-/** One point of /v2/user-pnl: cumulative figures since the wallet's first trade. */
-export interface PnlPoint {
+/** One row of /v2/activity, the fields the ledger reads. */
+export interface ActivityRow {
+  type: string;
+  side?: string;
+  token_id: string;
+  condition_id: string;
+  size: number;
+  usdc_size: number;
+  price?: number;
   timestamp: number;
-  economic_pnl?: number | null;
-  fees?: number | null;
+}
+
+/** What /v2/positions says about an outcome still held. */
+export interface HeldPrice {
+  current_price: number;
+  /** The market has resolved: the holding is worth its payout (current_price 0, 0.5 or 1). */
+  redeemable: boolean;
 }
 
 export interface WalletPnl {
   address: string;
   /** Polymarket name (or its generated pseudonym), null without a profile. */
   name: string | null;
-  /** P&L per period, net of fees. Null means the read failed. */
+  /** Realised in each period; All time adds open positions. Null means the read failed. */
   pnl: Record<WatchPeriod, number | null>;
-  /** All-time trading fees paid (negative; already inside the P&L), null when unread. */
+  /** Trading fees paid, all time (negative; already inside the P&L), null when unread. */
   fees: number | null;
-  /** P&L per JST day, oldest first, from the wallet's first day through today. */
+  /** Realised P&L per JST day, oldest first, from the first trade through today. */
   daily: Array<[day: string, pnl: number]>;
-  /** False when Polymarket has no history for the wallet - most often an EOA typed instead of the profile's proxy address. */
+  /** False when Polymarket has no trades for the wallet - most often an EOA typed instead of the profile's proxy address. */
   known: boolean;
   error: string | null;
-  /** Where the figures come from: Polymarket's history, or the ledger of the live bot this wallet funds. */
-  source: { kind: 'polymarket' } | { kind: 'bot'; bot: number; label: string };
-  /** For a bot-linked wallet: the whole wallet's all-time on Polymarket (trades before the bot included), when read. */
-  walletAll?: number | null;
+  /** Only the newest part of a very long history was read. */
+  truncated?: boolean;
 }
 
 // ── JST calendar ──────────────────────────────────────────────────────────
@@ -105,88 +129,6 @@ export function periodStarts(nowMs: number): Record<Exclude<WatchPeriod, 'all'>,
   return { day: jstDayStart(nowMs), week: jstWeekStart(nowMs), month: jstMonthStart(nowMs) };
 }
 
-// ── the series ────────────────────────────────────────────────────────────
-
-type Num = { timestamp: number; v: number };
-
-function cumulative(points: PnlPoint[], key: 'economic_pnl' | 'fees'): Num[] {
-  return points
-    .map((p) => ({ timestamp: p.timestamp, v: p[key] }))
-    .filter((p): p is Num => typeof p.v === 'number' && Number.isFinite(p.v) && Number.isFinite(p.timestamp))
-    .sort((a, b) => a.timestamp - b.timestamp);
-}
-
-/**
- * The cumulative figure at moment `t`: the last point at or before it. Before
- * the first point it is 0 - a history starts at the wallet's first trade
- * (checked 2026-11-15: 2-19 trades into its first 3 h step), and nothing was
- * made or lost before that.
- */
-export function valueAt(series: Num[], t: number): number {
-  let v = 0;
-  for (const p of series) {
-    if (p.timestamp > t) break;
-    v = p.v;
-  }
-  return v;
-}
-
-/**
- * The change since `sinceSec`: the latest point minus the figure at that
- * moment. Nothing newer than `sinceSec` yet (just past midnight, before the
- * next snapshot) is no change.
- */
-export function changeSince(series: Num[], sinceSec: number): number {
-  const last = series[series.length - 1];
-  if (!last || last.timestamp <= sinceSec) return 0;
-  return last.v - valueAt(series, sinceSec);
-}
-
-/**
- * P&L per JST day from the wallet's first day through today; today runs to the
- * latest point. A point closes the step before it, so the first trades fell
- * just BEFORE the first point - the first day is the one holding that moment
- * (a first point at exactly 00:00 JST belongs to the day before), and the days
- * add up to the all-time figure.
- */
-export function dailyPnl(series: Num[], nowMs: number): Array<[string, number]> {
-  if (series.length === 0) return [];
-  const out: Array<[string, number]> = [];
-  const today = jstDayStart(nowMs);
-  for (let start = jstDayStart((series[0]!.timestamp - 1) * 1000); start <= today; start += DAY_MS / 1000) {
-    const end = start + DAY_MS / 1000;
-    const close = end > series[series.length - 1]!.timestamp ? series[series.length - 1]!.v : valueAt(series, end);
-    out.push([jstDayKey(start), close - valueAt(series, start)]);
-  }
-  return out;
-}
-
-/** Every figure the page shows for one wallet, from its /v2/user-pnl history. */
-export function summarize(
-  address: string,
-  name: string | null,
-  points: PnlPoint[],
-  nowMs: number,
-): Omit<WalletPnl, 'error' | 'source'> {
-  const pnl = cumulative(points, 'economic_pnl');
-  const fees = cumulative(points, 'fees');
-  const starts = periodStarts(nowMs);
-  const last = pnl[pnl.length - 1];
-  return {
-    address,
-    name,
-    pnl: {
-      day: changeSince(pnl, starts.day),
-      week: changeSince(pnl, starts.week),
-      month: changeSince(pnl, starts.month),
-      all: last ? last.v : 0,
-    },
-    fees: fees.length ? fees[fees.length - 1]!.v : 0,
-    daily: dailyPnl(pnl, nowMs),
-    known: pnl.length > 0,
-  };
-}
-
 /** Every JST day from `first` through `last`, inclusive (YYYY-MM-DD). */
 function dayRun(first: string, last: string): string[] {
   const out: string[] = [];
@@ -198,48 +140,131 @@ function dayRun(first: string, last: string): string[] {
   return out;
 }
 
+// ── the ledger ────────────────────────────────────────────────────────────
+
+const isBuy = (r: ActivityRow) => r.type === 'TRADE' && r.side === 'BUY';
+const isSell = (r: ActivityRow) => r.type === 'TRADE' && r.side === 'SELL';
+const isRedeem = (r: ActivityRow) => r.type === 'REDEEM';
+/** Shares left below this are dust, as in the dashboard's close rule (lib/db.ts, 0.01). */
+const DUST = 0.01;
+
+interface Outcome {
+  condition: string;
+  buyUsd: number;
+  buyShares: number;
+  soldShares: number;
+}
+
+function outcomes(rows: ActivityRow[]): Map<string, Outcome> {
+  const out = new Map<string, Outcome>();
+  for (const r of rows) {
+    if (!isBuy(r) && !isSell(r) && !isRedeem(r)) continue;
+    let o = out.get(r.token_id);
+    if (!o) out.set(r.token_id, (o = { condition: r.condition_id.toLowerCase(), buyUsd: 0, buyShares: 0, soldShares: 0 }));
+    if (isBuy(r)) {
+      o.buyUsd += r.usdc_size;
+      o.buyShares += r.size;
+    } else o.soldShares += r.size;
+  }
+  return out;
+}
+
+/** Markets whose resolution time the ledger needs: every one redeemed, and every resolved one still held. */
+export function conditionsToResolve(rows: ActivityRow[], held: Map<string, HeldPrice>): string[] {
+  const out = new Set<string>();
+  for (const r of rows) if (isRedeem(r)) out.add(r.condition_id.toLowerCase());
+  for (const [token, o] of outcomes(rows)) {
+    if (o.buyShares - o.soldShares > DUST && held.get(token)?.redeemable) out.add(o.condition);
+  }
+  return [...out];
+}
+
+export interface Ledger {
+  /** Every booked close: [epoch seconds, realised P&L]. */
+  closes: Array<[number, number]>;
+  realized: number;
+  unrealized: number;
+  /** Fees paid (negative): what a buy cost over price x shares, what a sell brought in under it. */
+  fees: number;
+  /** The first trade, epoch seconds; null with no trades. */
+  firstAt: number | null;
+}
+
 /**
- * A bot-linked wallet's figures from its bot, as the Overview shows them:
- * `days` is the realised P&L the bot reports per JST day (bot_daily; today's
- * is the Overview's Today), `total` its realised + open (bot_state.total_pnl,
- * the Overview's Total). 1D / 1W / 1M add up the days in the period; All time
- * is `total`. Days without a close are filled with 0 through today.
- *
- * Realised, not marked: a position counts on the day it settles, whole.
- * Polymarket's history marks open positions as prices move, so its days
- * differ (slot 101, 15 Nov: -$74.25 realised here, -$75.19 there).
+ * The bot's ledger rule on a wallet's Polymarket activity (see the file
+ * header). `resolvedAt` maps a market (condition id, lower case) to its
+ * resolution time; a redemption without one falls back to its own time, a
+ * settled holding without one to `nowSec`.
  */
-export function fromLedger(
-  address: string,
-  name: string | null,
-  bot: { bot: number; label: string },
-  days: Array<[string, number]>,
-  total: number,
-  nowMs: number,
-): WalletPnl {
-  const today = jstDayKey(nowMs / 1000);
+export function walletLedger(
+  rows: ActivityRow[],
+  held: Map<string, HeldPrice>,
+  resolvedAt: Map<string, number>,
+  nowSec: number,
+): Ledger {
+  const book = outcomes(rows);
+  const avg = (o: Outcome) => o.buyUsd / o.buyShares;
+  const closes: Array<[number, number]> = [];
+  let fees = 0;
+  let firstAt: number | null = null;
+  for (const r of rows) {
+    if (!isBuy(r) && !isSell(r) && !isRedeem(r)) continue;
+    if (isBuy(r) || isSell(r)) {
+      firstAt = firstAt === null ? r.timestamp : Math.min(firstAt, r.timestamp);
+      const notional = r.size * (r.price ?? 0);
+      if (r.price) fees += isBuy(r) ? notional - r.usdc_size : r.usdc_size - notional;
+    }
+    if (isBuy(r)) continue;
+    const o = book.get(r.token_id)!;
+    // Shares that never came from a buy (a split, a transfer) have no cost to
+    // book against; the bot's ledger skips them too (its `b.shares > 0` join).
+    if (!(o.buyShares > 0)) continue;
+    const when = isRedeem(r) ? (resolvedAt.get(o.condition) ?? r.timestamp) : r.timestamp;
+    closes.push([when, r.usdc_size - avg(o) * r.size]);
+  }
+  let unrealized = 0;
+  for (const [token, o] of book) {
+    const left = o.buyShares - o.soldShares;
+    const p = held.get(token);
+    if (left <= DUST || !p || !(o.buyShares > 0)) continue;
+    // Counted from the activity, not the positions list, which can still show
+    // an outcome for a while after it was redeemed.
+    if (p.redeemable) closes.push([resolvedAt.get(o.condition) ?? nowSec, left * p.current_price - avg(o) * left]);
+    else unrealized += left * p.current_price - avg(o) * left;
+  }
+  closes.sort((x, y) => x[0] - y[0]);
+  const realized = closes.reduce((s, [, v]) => s + v, 0);
+  return { closes, realized, unrealized, fees, firstAt };
+}
+
+/** Every figure the page shows for one wallet, from its ledger. */
+export function summarize(address: string, name: string | null, ledger: Ledger, nowMs: number): Omit<WalletPnl, 'error'> {
+  const nowSec = nowMs / 1000;
   const starts = periodStarts(nowMs);
-  const from = (t: number) => jstDayKey(t);
-  const sorted = [...days].filter(([d]) => d <= today).sort(([x], [y]) => x.localeCompare(y));
-  const own = new Map<string, number>();
-  for (const [d, v] of sorted) own.set(d, (own.get(d) ?? 0) + v);
-  const sumFrom = (day: string) => [...own].reduce((s, [d, v]) => (d >= day ? s + v : s), 0);
-  const daily: Array<[string, number]> = sorted.length ? dayRun(sorted[0]![0], today).map((d) => [d, own.get(d) ?? 0]) : [];
+  const since = (t: number) => ledger.closes.reduce((s, [at, v]) => (at >= t && at <= nowSec ? s + v : s), 0);
+  const byDay = new Map<string, number>();
+  for (const [at, v] of ledger.closes) {
+    if (at > nowSec) continue;
+    const d = jstDayKey(at);
+    byDay.set(d, (byDay.get(d) ?? 0) + v);
+  }
+  const first = [ledger.firstAt, ...ledger.closes.map(([at]) => at)].filter((t): t is number => t !== null);
+  const today = jstDayKey(nowSec);
+  const daily: Array<[string, number]> = first.length
+    ? dayRun(jstDayKey(Math.min(...first)), today).map((d) => [d, byDay.get(d) ?? 0])
+    : [];
   return {
     address,
     name,
     pnl: {
-      day: sumFrom(from(starts.day)),
-      week: sumFrom(from(starts.week)),
-      month: sumFrom(from(starts.month)),
-      all: total,
+      day: since(starts.day),
+      week: since(starts.week),
+      month: since(starts.month),
+      all: ledger.realized + ledger.unrealized,
     },
-    // Fees sit inside the bot's fill amounts (CLAUDE.md: Fees and simulation), not apart.
-    fees: null,
+    fees: ledger.fees,
     daily,
-    known: true,
-    error: null,
-    source: { kind: 'bot', ...bot },
+    known: ledger.firstAt !== null,
   };
 }
 

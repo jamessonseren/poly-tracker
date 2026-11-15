@@ -1,10 +1,18 @@
 /**
  * The watched wallets (Wallets page): the list in the dashboard's database and
- * their P&L from Polymarket. See lib/wallet-watch.ts for the pure part.
+ * the Polymarket reads their P&L is worked out from. See lib/wallet-watch.ts
+ * for the ledger rule and the pure part.
  */
 import { sql } from './sql';
-import { getBot, getDaily } from './db';
-import { fromLedger, summarize, type PnlPoint, type WalletPnl, type WatchEntry } from './wallet-watch';
+import {
+  conditionsToResolve,
+  summarize,
+  walletLedger,
+  type ActivityRow,
+  type HeldPrice,
+  type WalletPnl,
+  type WatchEntry,
+} from './wallet-watch';
 
 let schemaReady: Promise<void> | null = null;
 
@@ -17,10 +25,9 @@ export function ensureWatchSchema(): Promise<void> {
         added_by TEXT NOT NULL,
         added_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`;
-    // The live bot this wallet funds, if any (2026-11-15): its figures then
-    // come from that bot's ledger, so they match the bot pages. The dashboard
-    // is never told a bot's funder, so the user links it.
-    await sql()`ALTER TABLE watch_wallets ADD COLUMN IF NOT EXISTS bot INTEGER`;
+    // A wallet was briefly linked to a bot slot (2026-11-15) and shown that
+    // bot's ledger; every wallet is now worked out from Polymarket alone.
+    await sql()`ALTER TABLE watch_wallets DROP COLUMN IF EXISTS bot`;
   })();
   return schemaReady;
 }
@@ -30,7 +37,6 @@ export interface WatchedWallet {
   label: string;
   added_by: string;
   added_at: string;
-  bot: number | null;
 }
 
 export async function listWatched(): Promise<WatchedWallet[]> {
@@ -38,24 +44,19 @@ export async function listWatched(): Promise<WatchedWallet[]> {
   return (await sql()`SELECT * FROM watch_wallets ORDER BY added_at, address`) as unknown as WatchedWallet[];
 }
 
-/**
- * Adds a wallet. One already on the list keeps its place, takes the new name
- * only when one was given, and its linked bot only when one was chosen.
- */
-export async function addWatched(username: string, entry: WatchEntry, bot: number | null): Promise<void> {
+/** Adds a wallet; one already on the list keeps its place and takes the new name only when one was given. */
+export async function addWatched(username: string, entry: WatchEntry): Promise<void> {
   await ensureWatchSchema();
   await sql()`
-    INSERT INTO watch_wallets (address, label, added_by, bot) VALUES (${entry.address}, ${entry.label}, ${username}, ${bot})
+    INSERT INTO watch_wallets (address, label, added_by) VALUES (${entry.address}, ${entry.label}, ${username})
     ON CONFLICT (address) DO UPDATE
-      SET label = CASE WHEN EXCLUDED.label <> '' THEN EXCLUDED.label ELSE watch_wallets.label END,
-          bot = COALESCE(EXCLUDED.bot, watch_wallets.bot)`;
+      SET label = CASE WHEN EXCLUDED.label <> '' THEN EXCLUDED.label ELSE watch_wallets.label END`;
 }
 
-/** Edit: sets the name and the linked bot exactly ('' / null clear them). */
-export async function updateWatched(address: string, label: string, bot: number | null): Promise<boolean> {
+/** Edit: sets the name exactly ('' clears it). */
+export async function updateWatched(address: string, label: string): Promise<boolean> {
   await ensureWatchSchema();
-  const rows = (await sql()`
-    UPDATE watch_wallets SET label = ${label}, bot = ${bot} WHERE address = ${address} RETURNING address`) as unknown as unknown[];
+  const rows = (await sql()`UPDATE watch_wallets SET label = ${label} WHERE address = ${address} RETURNING address`) as unknown as unknown[];
   return rows.length > 0;
 }
 
@@ -65,29 +66,20 @@ export async function removeWatched(address: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-// ── P&L from Polymarket ───────────────────────────────────────────────────
+// ── Polymarket reads ──────────────────────────────────────────────────────
 
-/*
- * One request per wallet: its whole P&L history, /v2/user-pnl?interval=all
- * &fidelity=3h. The 3 h grid runs 00, 03 ... 15, 18, 21 UTC, so it holds
- * 15:00 UTC = 00:00 JST every day - each day's, Monday's and the 1st's
- * baseline - and ends with a live point. Checked 2026-11-15: identical to the
- * hourly series at all 30 JST midnights compared, and a third of its size
- * (169 KB for num1110, 1.2 MB for a seven-month whale; hourly was 3.6 MB).
- *
- * Tried before (see git history): the leaderboard (/v2/leaderboard?user=),
- * whose `all` is settled P&L only and whose windows follow no series; and the
- * profile's own reads (trade_pnl over rolling windows), which are before fees.
- */
 const DATA_API = 'https://data-api.polymarket.com/v2';
 const GAMMA = 'https://gamma-api.polymarket.com';
-/** The page refreshes on its own; a minute keeps a reload from re-asking for every wallet. */
+/** The page refreshes on its own; a minute keeps a reload from re-reading every wallet. */
 const CACHE_MS = 60_000;
-/** Wallets read at once (each is 2 requests). */
-const CONCURRENCY = 4;
+const CONCURRENCY = 3;
 const TIMEOUT_MS = 15_000;
-
-const cache = new Map<string, { at: number; value: WalletPnl }>();
+const PAGE = 500;
+/** A history past this many rows is read newest first and cut (a whale's), and the row says so. */
+const MAX_ROWS = 20_000;
+/** A top-up re-reads from this far before the newest row held, so a row indexed late is not missed. */
+const OVERLAP_S = 3_600;
+const GAMMA_BATCH = 40;
 
 async function getJson<T>(url: string, allow404 = false): Promise<T | null> {
   const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -96,38 +88,136 @@ async function getJson<T>(url: string, allow404 = false): Promise<T | null> {
   return (await res.json()) as T;
 }
 
-/** The wallet's P&L history; no points = no record (never traded, or not a proxy address). */
-async function readHistory(address: string): Promise<PnlPoint[]> {
-  const body = await getJson<{ data?: { points?: PnlPoint[] } | null }>(
-    `${DATA_API}/user-pnl?user=${address}&interval=all&fidelity=3h`,
+interface Page<T> {
+  data?: T[] | null;
+  pagination?: { next_cursor?: string | null };
+}
+
+/** A v2 cursor walk, newest first, until `stop` says the page reached known ground. */
+async function walk<T>(route: string, params: Record<string, string>, stop: (page: T[]) => boolean, max: number): Promise<{ rows: T[]; cut: boolean }> {
+  const rows: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const q: URLSearchParams = new URLSearchParams({ ...params, limit: String(PAGE), ...(cursor ? { cursor } : {}) });
+    const body: Page<T> | null = await getJson<Page<T>>(`${DATA_API}/${route}?${q}`);
+    const page: T[] = body?.data ?? [];
+    rows.push(...page);
+    if (page.length === 0 || stop(page)) return { rows, cut: false };
+    if (rows.length >= max) return { rows, cut: true };
+    cursor = body?.pagination?.next_cursor ?? null;
+  } while (cursor);
+  return { rows, cut: false };
+}
+
+const rowKey = (r: ActivityRow & { transaction_hash?: string }) =>
+  `${r.transaction_hash ?? ''}|${r.type}|${r.token_id}|${r.side ?? ''}|${r.size}|${r.usdc_size}|${r.timestamp}`;
+
+/**
+ * Each wallet's whole activity, kept in memory and topped up: after the first
+ * full read, only the newest pages back to an hour before the newest row held.
+ * A restart reads it again in full.
+ */
+const histories = new Map<string, { rows: Map<string, ActivityRow>; newest: number; cut: boolean }>();
+
+const num = (v: unknown): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+};
+
+function toRow(r: Record<string, unknown>): ActivityRow & { transaction_hash?: string } {
+  return {
+    type: String(r.type ?? ''),
+    side: typeof r.side === 'string' ? r.side : undefined,
+    token_id: String(r.token_id ?? ''),
+    condition_id: String(r.condition_id ?? ''),
+    size: num(r.size),
+    usdc_size: num(r.usdc_size),
+    price: num(r.price),
+    timestamp: num(r.timestamp),
+    transaction_hash: typeof r.transaction_hash === 'string' ? r.transaction_hash : undefined,
+  };
+}
+
+async function readActivity(address: string): Promise<{ rows: ActivityRow[]; cut: boolean }> {
+  const have = histories.get(address);
+  const since = have ? have.newest - OVERLAP_S : -Infinity;
+  const got = await walk<Record<string, unknown>>(
+    'activity',
+    { user: address },
+    (page) => num(page[page.length - 1]?.timestamp) < since,
+    MAX_ROWS,
   );
-  return body?.data?.points ?? [];
+  const h = have ?? { rows: new Map<string, ActivityRow>(), newest: 0, cut: got.cut };
+  for (const raw of got.rows) {
+    const r = toRow(raw);
+    h.rows.set(rowKey(r), r);
+    if (r.timestamp > h.newest) h.newest = r.timestamp;
+  }
+  histories.set(address, h);
+  return { rows: [...h.rows.values()], cut: h.cut };
+}
+
+/** Outcomes still held, with their price and whether the market has resolved. */
+async function readHeld(address: string): Promise<Map<string, HeldPrice>> {
+  const got = await walk<Record<string, unknown>>('positions', { user: address, status: 'OPEN' }, () => false, 5_000);
+  return new Map(got.rows.map((p) => [String(p.token_id), { current_price: num(p.current_price), redeemable: p.redeemable === true }]));
+}
+
+/** When each market resolved (Gamma `closedTime`), kept for good once known - it never changes. */
+const resolved = new Map<string, number>();
+
+/** Gamma writes `2026-11-15 03:42:57.6183+00`. */
+function parseClosedTime(s: unknown): number | null {
+  if (typeof s !== 'string' || !s) return null;
+  const t = Date.parse(s.replace(' ', 'T').replace(/\+00(:00)?$/, 'Z'));
+  return Number.isFinite(t) ? t / 1000 : null;
+}
+
+async function readResolved(conditions: string[]): Promise<Map<string, number>> {
+  const todo = conditions.filter((c) => !resolved.has(c));
+  for (let i = 0; i < todo.length; i += GAMMA_BATCH) {
+    const part = todo.slice(i, i + GAMMA_BATCH);
+    const q = part.map((c) => `condition_ids=${c}`).join('&');
+    const markets = (await getJson<Array<{ conditionId?: string; closedTime?: string }>>(`${GAMMA}/markets?${q}&closed=true&limit=${GAMMA_BATCH * 2}`)) ?? [];
+    for (const m of markets) {
+      const t = parseClosedTime(m.closedTime);
+      if (m.conditionId && t !== null) resolved.set(m.conditionId.toLowerCase(), t);
+    }
+  }
+  return resolved;
 }
 
 /** Polymarket name, else its generated pseudonym; a wallet with no profile has neither (404). */
+const names = new Map<string, string | null>();
 async function readName(address: string): Promise<string | null> {
+  if (names.has(address)) return names.get(address)!;
   const p = await getJson<{ name?: string | null; pseudonym?: string | null }>(`${GAMMA}/public-profile?address=${address}`, true);
-  return p?.name || p?.pseudonym || null;
+  const name = p?.name || p?.pseudonym || null;
+  names.set(address, name);
+  return name;
 }
 
+const cache = new Map<string, { at: number; value: WalletPnl }>();
+
 async function readWallet(address: string, now: number): Promise<WalletPnl> {
-  const [history, name] = await Promise.allSettled([readHistory(address), readName(address)]);
   // The name is a nicety: a failed read costs the label, not the row.
-  const who = name.status === 'fulfilled' ? name.value : null;
-  if (history.status === 'rejected') {
-    const reason = history.reason;
+  const name = await readName(address).catch(() => null);
+  try {
+    const [activity, held] = await Promise.all([readActivity(address), readHeld(address)]);
+    const at = await readResolved(conditionsToResolve(activity.rows, held));
+    const ledger = walletLedger(activity.rows, held, at, now / 1000);
+    return { ...summarize(address, name, ledger, now), error: null, truncated: activity.cut };
+  } catch (e) {
     return {
       address,
-      name: who,
+      name,
       pnl: { day: null, week: null, month: null, all: null },
       fees: null,
       daily: [],
       known: true,
-      error: reason instanceof Error ? reason.message : String(reason),
-      source: { kind: 'polymarket' },
+      error: e instanceof Error ? e.message : String(e),
     };
   }
-  return { ...summarize(address, who, history.value, now), error: null, source: { kind: 'polymarket' } };
 }
 
 /** P&L for each address, from a minute-long cache; a failed read is not cached. */
@@ -152,28 +242,8 @@ export async function walletPnls(addresses: string[], now = Date.now()): Promise
   return out;
 }
 
-/**
- * A linked wallet's figures from its bot, read as the Overview reads them:
- * the realised P&L the bot reports per JST day (bot_daily - the Overview's
- * Today / 7D / 30D) and its total (bot_state.total_pnl, the Overview's Total).
- * Not a replay of the trades (getBotChartDaily): that drifted from the bot's
- * own figures by cents - slot 100's all-time read +$254.50 against +$254.52
- * (2026-11-15). Null when the bot has never reported.
- */
-export async function ledgerPnl(address: string, name: string | null, bot: number, now = Date.now()): Promise<WalletPnl | null> {
-  const [state, days] = await Promise.all([getBot(bot), getDaily(null, bot)]);
-  if (!state) return null;
-  return fromLedger(
-    address,
-    name,
-    { bot, label: state.label },
-    days.map((d) => [d.day, Number(d.realized) || 0] as [string, number]),
-    Number(state.total_pnl) || 0,
-    now,
-  );
-}
-
-/** Drops a wallet's cached figures (removed from the list). */
+/** Drops everything held for a wallet (removed from the list). */
 export function forgetPnl(address: string): void {
   cache.delete(address);
+  histories.delete(address);
 }
