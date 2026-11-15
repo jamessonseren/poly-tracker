@@ -1,8 +1,8 @@
 /**
  * The Wallets page: any Polymarket wallets the user wants to keep an eye on,
  * with their P&L. Nothing here touches the bot - the list is the dashboard's
- * own (table watch_wallets, lib/wallet-watch-store.ts) and the figures come
- * straight from Polymarket's leaderboard.
+ * own (table watch_wallets, lib/wallet-watch-store.ts) and the figures are
+ * read from Polymarket the way each wallet's profile page reads them.
  *
  * This file is the pure part (parsing what was typed, adding up the rows), so
  * lib/wallet-watch.check.ts can test it without a database.
@@ -29,10 +29,12 @@ export interface WalletPnl {
   /** Polymarket username, null when the wallet has none or no record. */
   name: string | null;
   /**
-   * P&L per window. A wallet that did not trade in a window is 0 (Polymarket
-   * answers `data: null`); null means the request itself failed.
+   * P&L per window, as the wallet's Polymarket profile shows it (`trade_pnl`:
+   * open positions at their price, before fees). Null means the read failed.
    */
   pnl: Record<WatchPeriod, number | null>;
+  /** All-time trading fees paid (negative), null when unread. */
+  fees: number | null;
   /** False when Polymarket has no record of the wallet in any window - most often an EOA typed instead of the profile's proxy address. */
   known: boolean;
   /** Set when at least one window could not be read. */
@@ -76,23 +78,37 @@ export function cleanLabel(raw: string): string {
     .trim();
 }
 
+/**
+ * A window's P&L from a /v2/user-pnl series: its last `trade_pnl` minus its
+ * first, as the profile's Profit/Loss box computes it. Fewer than two points
+ * (a wallet that has not traded yet) is no change.
+ */
+export function windowChange(points: Array<{ trade_pnl?: number | null }>): number {
+  const vals = points.map((p) => p.trade_pnl).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  return vals.length < 2 ? 0 : vals[vals.length - 1]! - vals[0]!;
+}
+
 export interface WatchTotals {
   pnl: Record<WatchPeriod, number>;
   /** Wallets left out of a window's sum because their figure could not be read. */
   missing: Record<WatchPeriod, number>;
+  /** All-time fees across the wallets read (negative). */
+  fees: number;
 }
 
 export function watchTotals(rows: WalletPnl[]): WatchTotals {
   const pnl = { day: 0, week: 0, month: 0, all: 0 };
   const missing = { day: 0, week: 0, month: 0, all: 0 };
+  let fees = 0;
   for (const r of rows) {
+    fees += r.fees ?? 0;
     for (const p of WATCH_PERIODS) {
       const v = r.pnl[p];
       if (v === null) missing[p]++;
       else pnl[p] += v;
     }
   }
-  return { pnl, missing };
+  return { pnl, missing, fees };
 }
 
 /** Best all-time first; unreadable rows last, then by address so the order is stable. */

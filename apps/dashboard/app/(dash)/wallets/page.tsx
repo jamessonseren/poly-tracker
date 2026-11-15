@@ -47,7 +47,8 @@ export default async function WalletsPage() {
         <div>
           <h1>Wallets</h1>
           <p className="sub">
-            P&amp;L of the wallets you watch, as Polymarket counts it on each profile (realised and open positions).
+            P&amp;L of the wallets you watch - the Profit/Loss each Polymarket profile shows (open positions at their
+            price, before trading fees; fees paid are in their own column).
             {rows.length ? ` As of ${formatStamp(Date.now())}.` : ''}
           </p>
         </div>
@@ -95,6 +96,9 @@ export default async function WalletsPage() {
                       {PERIOD_LABEL[p]}
                     </th>
                   ))}
+                  <th className="r" title="All-time trading fees paid; P&L net of fees = All time + this">
+                    Fees
+                  </th>
                   <th />
                 </tr>
               </thead>
@@ -113,6 +117,7 @@ export default async function WalletsPage() {
                       <strong>{pnlText(totals.pnl[p])}</strong>
                     </td>
                   ))}
+                  <td className="r num faint">{pnlText(totals.fees)}</td>
                   <td />
                 </tr>
               </tfoot>
@@ -160,6 +165,7 @@ function WalletRow({ row, label }: { row: WalletPnl; label: string }) {
           </td>
         );
       })}
+      <td className="r num faint">{row.known && row.fees !== null ? pnlText(row.fees) : '—'}</td>
       <td className="r">
         <RemoveWalletButton address={row.address} name={title} />
       </td>

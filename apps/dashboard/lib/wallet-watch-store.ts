@@ -3,7 +3,7 @@
  * their P&L from Polymarket. See lib/wallet-watch.ts for the pure part.
  */
 import { sql } from './sql';
-import { WATCH_PERIODS, type WalletPnl, type WatchEntry, type WatchPeriod } from './wallet-watch';
+import { windowChange, type WalletPnl, type WatchEntry, type WatchPeriod } from './wallet-watch';
 
 let schemaReady: Promise<void> | null = null;
 
@@ -55,54 +55,101 @@ export async function removeWatched(address: string): Promise<boolean> {
 
 // ── P&L from Polymarket ───────────────────────────────────────────────────
 
-const LEADERBOARD = 'https://data-api.polymarket.com/v2/leaderboard';
+/*
+ * Read the way polymarket.com/profile reads them (its JS, checked 2026-11-15):
+ * the headline "Total PnL" is `all_time_pnl.trade_pnl` from /v2/user-stats, and
+ * the Profit/Loss box for 1D / 1W / 1M is the last `trade_pnl` of
+ * /v2/user-pnl?interval=… minus the first, at 1h / 3h / 18h fidelity. Both
+ * matched the profile to the cent for two wallets.
+ *
+ * Not the leaderboard (/v2/leaderboard?user=), which this page used first:
+ * its `all` is settled P&L only (open positions left out) and its day / week /
+ * month figures follow neither series - one wallet's day read +$0.55 there
+ * against -$45.42 on its profile.
+ *
+ * trade_pnl counts open positions at their price and is BEFORE trading fees
+ * (economic_pnl = trade_pnl + fees, fees negative). It is shown because it is
+ * the profile's figure; the fees are carried alongside.
+ */
+const DATA_API = 'https://data-api.polymarket.com/v2';
+const GAMMA = 'https://gamma-api.polymarket.com';
 /** The page refreshes on its own; a minute keeps a reload from re-asking for every wallet. */
 const CACHE_MS = 60_000;
-/** Wallets read at once (each is 4 requests, one per window). */
-const CONCURRENCY = 6;
+/** Wallets read at once (each is 5 small requests). */
+const CONCURRENCY = 4;
 const TIMEOUT_MS = 8_000;
+
+/** The profile's own series step per window (1D → 1h, 1W → 3h, 1M → 18h). */
+const SERIES: Record<Exclude<WatchPeriod, 'all'>, { interval: string; fidelity: string }> = {
+  day: { interval: '1d', fidelity: '1h' },
+  week: { interval: '1w', fidelity: '3h' },
+  month: { interval: '1m', fidelity: '18h' },
+};
 
 const cache = new Map<string, { at: number; value: WalletPnl }>();
 
-interface LbUser {
-  pnl?: number;
-  user_name?: string;
+async function getJson<T>(url: string, allow404 = false): Promise<T | null> {
+  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (allow404 && res.status === 404) return null;
+  if (!res.ok) throw new Error(`Polymarket answered ${res.status}`);
+  return (await res.json()) as T;
 }
 
-/**
- * One window of one wallet from `GET /v2/leaderboard?user=` - the figure
- * Polymarket's profile shows. `category=overall` covers every market.
- * `data: null` = no trading in that window (checked 2026-11-14), not an error.
- */
-async function readWindow(address: string, period: WatchPeriod): Promise<LbUser | null> {
-  const url = `${LEADERBOARD}?category=overall&time_period=${period}&sort_by=PNL&user=${address}`;
-  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
-  if (!res.ok) throw new Error(`Polymarket answered ${res.status}`);
-  const body = (await res.json()) as { data?: LbUser | null };
-  return body?.data ?? null;
+interface PnlPoint {
+  trade_pnl?: number | null;
+  fees?: number | null;
+}
+
+/** All-time from /v2/user-stats; null `all_time_pnl` = no record of the wallet. */
+async function readAllTime(address: string): Promise<{ pnl: number; fees: number } | null> {
+  const body = await getJson<{ data?: { all_time_pnl?: PnlPoint | null } | null }>(`${DATA_API}/user-stats?user=${address}`);
+  const p = body?.data?.all_time_pnl;
+  return p ? { pnl: Number(p.trade_pnl ?? 0), fees: Number(p.fees ?? 0) } : null;
+}
+
+/** A window's change in trade_pnl, last point minus first; no points (no trading yet) = 0. */
+async function readWindow(address: string, period: Exclude<WatchPeriod, 'all'>): Promise<number> {
+  const { interval, fidelity } = SERIES[period];
+  const body = await getJson<{ data?: { points?: PnlPoint[] } | null }>(
+    `${DATA_API}/user-pnl?user=${address}&interval=${interval}&fidelity=${fidelity}`,
+  );
+  return windowChange(body?.data?.points ?? []);
+}
+
+/** Polymarket name, else its generated pseudonym; a wallet with no profile has neither (404). */
+async function readName(address: string): Promise<string | null> {
+  const p = await getJson<{ name?: string | null; pseudonym?: string | null }>(`${GAMMA}/public-profile?address=${address}`, true);
+  return p?.name || p?.pseudonym || null;
 }
 
 async function readWallet(address: string): Promise<WalletPnl> {
-  const results = await Promise.allSettled(WATCH_PERIODS.map((p) => readWindow(address, p)));
+  const windows = ['day', 'week', 'month'] as const;
+  const [all, name, ...series] = await Promise.allSettled([
+    readAllTime(address),
+    readName(address),
+    ...windows.map((p) => readWindow(address, p)),
+  ]);
   const pnl = { day: null, week: null, month: null, all: null } as Record<WatchPeriod, number | null>;
-  let name: string | null = null;
-  let known = false;
   let error: string | null = null;
-  results.forEach((r, i) => {
-    const p = WATCH_PERIODS[i]!;
-    if (r.status === 'rejected') {
-      error ??= r.reason instanceof Error ? r.reason.message : String(r.reason);
-      return;
-    }
-    if (r.value) {
-      known = true;
-      name ||= r.value.user_name || null;
-    }
-    const v = Number(r.value?.pnl ?? 0);
-    pnl[p] = Number.isFinite(v) ? v : 0;
+  const fail = (r: PromiseRejectedResult) => {
+    error ??= r.reason instanceof Error ? r.reason.message : String(r.reason);
+  };
+  windows.forEach((p, i) => {
+    const r = series[i] as PromiseSettledResult<number>;
+    if (r.status === 'fulfilled') pnl[p] = r.value;
+    else fail(r);
   });
-  // Every window read and none on record: say so rather than show four $0s as fact.
-  return { address, name, pnl, known: known || error !== null, error };
+  let fees: number | null = null;
+  let known = true;
+  if (all!.status === 'fulfilled') {
+    const v = all!.value as { pnl: number; fees: number } | null;
+    known = v !== null;
+    pnl.all = v ? v.pnl : 0;
+    fees = v ? v.fees : 0;
+  } else fail(all as PromiseRejectedResult);
+  // The name is a nicety: a failed read costs the label, not the row.
+  const who = name!.status === 'fulfilled' ? (name!.value as string | null) : null;
+  return { address, name: who, pnl, fees, known, error };
 }
 
 /** P&L for each address, from a minute-long cache; a failed read is not cached. */

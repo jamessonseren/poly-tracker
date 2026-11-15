@@ -3,7 +3,7 @@
  *   npx tsx lib/wallet-watch.check.ts
  */
 import assert from 'node:assert/strict';
-import { cleanLabel, parseWatchInput, sortByAllTime, watchTotals, type WalletPnl } from './wallet-watch';
+import { cleanLabel, parseWatchInput, sortByAllTime, watchTotals, windowChange, type WalletPnl } from './wallet-watch';
 
 const a = '0x4f1d5ae26fc31472966e951af3183308736d8de2';
 const b = '0x1c0f3e4c90a48e4dd93d0abcdf719a5a5f1599d0';
@@ -40,6 +40,7 @@ const row = (address: string, all: number | null, day: number | null = 0): Walle
   address,
   name: null,
   pnl: { day, week: 0, month: 0, all },
+  fees: all === null ? null : -2,
   known: true,
   error: all === null ? 'Polymarket answered 500' : null,
 });
@@ -48,6 +49,15 @@ const t = watchTotals(rows);
 assert.equal(t.pnl.all, 100.5);
 assert.equal(t.pnl.day, -3);
 assert.deepEqual(t.missing, { day: 1, week: 0, month: 0, all: 1 });
+assert.equal(t.fees, -4);
+
+// A window is last minus first trade_pnl, as the profile shows it: b2b6's 1D
+// on 2026-11-15 went 216.895 → 171.48 = -45.42 (the profile said -$45.42;
+// the leaderboard said +$0.55). Nulls skipped; under two points = no change.
+assert.equal(windowChange([{ trade_pnl: 216.895013 }, { trade_pnl: 190 }, { trade_pnl: 171.48 }]).toFixed(2), '-45.42');
+assert.equal(windowChange([{ trade_pnl: null }, { trade_pnl: 5 }, { trade_pnl: 8 }, {}]), 3);
+assert.equal(windowChange([{ trade_pnl: 7 }]), 0);
+assert.equal(windowChange([]), 0);
 
 // Best all-time first, unread last.
 assert.deepEqual(sortByAllTime(rows).map((r) => r.address), [a, c, b]);
