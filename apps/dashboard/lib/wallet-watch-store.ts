@@ -6,6 +6,7 @@
 import { sql } from './sql';
 import {
   conditionsToResolve,
+  fromStart,
   summarize,
   walletLedger,
   type ActivityRow,
@@ -28,6 +29,9 @@ export function ensureWatchSchema(): Promise<void> {
     // A wallet was briefly linked to a bot slot (2026-11-15) and shown that
     // bot's ledger; every wallet is now worked out from Polymarket alone.
     await sql()`ALTER TABLE watch_wallets DROP COLUMN IF EXISTS bot`;
+    // "Count from": trades before it are ignored, as a bot's ledger holds only
+    // its own run (2026-11-15). Null = from the wallet's first trade.
+    await sql()`ALTER TABLE watch_wallets ADD COLUMN IF NOT EXISTS since_at TIMESTAMPTZ`;
   })();
   return schemaReady;
 }
@@ -37,6 +41,7 @@ export interface WatchedWallet {
   label: string;
   added_by: string;
   added_at: string;
+  since_at: string | null;
 }
 
 export async function listWatched(): Promise<WatchedWallet[]> {
@@ -44,19 +49,28 @@ export async function listWatched(): Promise<WatchedWallet[]> {
   return (await sql()`SELECT * FROM watch_wallets ORDER BY added_at, address`) as unknown as WatchedWallet[];
 }
 
-/** Adds a wallet; one already on the list keeps its place and takes the new name only when one was given. */
-export async function addWatched(username: string, entry: WatchEntry): Promise<void> {
+const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+
+/**
+ * Adds a wallet. One already on the list keeps its place, and takes the new
+ * name and start only when they were given.
+ */
+export async function addWatched(username: string, entry: WatchEntry, sinceMs: number | null): Promise<void> {
   await ensureWatchSchema();
   await sql()`
-    INSERT INTO watch_wallets (address, label, added_by) VALUES (${entry.address}, ${entry.label}, ${username})
+    INSERT INTO watch_wallets (address, label, added_by, since_at)
+    VALUES (${entry.address}, ${entry.label}, ${username}, ${iso(sinceMs)}::timestamptz)
     ON CONFLICT (address) DO UPDATE
-      SET label = CASE WHEN EXCLUDED.label <> '' THEN EXCLUDED.label ELSE watch_wallets.label END`;
+      SET label = CASE WHEN EXCLUDED.label <> '' THEN EXCLUDED.label ELSE watch_wallets.label END,
+          since_at = COALESCE(EXCLUDED.since_at, watch_wallets.since_at)`;
 }
 
-/** Edit: sets the name exactly ('' clears it). */
-export async function updateWatched(address: string, label: string): Promise<boolean> {
+/** Edit: sets the name and the start exactly ('' / null clear them). */
+export async function updateWatched(address: string, label: string, sinceMs: number | null): Promise<boolean> {
   await ensureWatchSchema();
-  const rows = (await sql()`UPDATE watch_wallets SET label = ${label} WHERE address = ${address} RETURNING address`) as unknown as unknown[];
+  const rows = (await sql()`
+    UPDATE watch_wallets SET label = ${label}, since_at = ${iso(sinceMs)}::timestamptz
+     WHERE address = ${address} RETURNING address`) as unknown as unknown[];
   return rows.length > 0;
 }
 
@@ -199,20 +213,20 @@ async function readName(address: string): Promise<string | null> {
 
 const cache = new Map<string, { at: number; value: WalletPnl }>();
 
-async function readWallet(address: string, now: number): Promise<WalletPnl> {
+async function readWallet(address: string, sinceMs: number | null, now: number): Promise<WalletPnl> {
   // The name is a nicety: a failed read costs the label, not the row.
   const name = await readName(address).catch(() => null);
   try {
     const [activity, held] = await Promise.all([readActivity(address), readHeld(address)]);
-    const at = await readResolved(conditionsToResolve(activity.rows, held));
-    const ledger = walletLedger(activity.rows, held, at, now / 1000);
+    const rows = fromStart(activity.rows, sinceMs === null ? null : sinceMs / 1000);
+    const at = await readResolved(conditionsToResolve(rows, held));
+    const ledger = walletLedger(rows, held, at, now / 1000);
     return { ...summarize(address, name, ledger, now), error: null, truncated: activity.cut };
   } catch (e) {
     return {
       address,
       name,
       pnl: { day: null, week: null, month: null, all: null },
-      fees: null,
       daily: [],
       known: true,
       error: e instanceof Error ? e.message : String(e),
@@ -220,22 +234,26 @@ async function readWallet(address: string, now: number): Promise<WalletPnl> {
   }
 }
 
-/** P&L for each address, from a minute-long cache; a failed read is not cached. */
-export async function walletPnls(addresses: string[], now = Date.now()): Promise<Map<string, WalletPnl>> {
+/**
+ * P&L for each wallet (address and start, epoch ms or null), from a
+ * minute-long cache keyed by both; a failed read is not cached.
+ */
+export async function walletPnls(wallets: Array<{ address: string; sinceMs: number | null }>, now = Date.now()): Promise<Map<string, WalletPnl>> {
   const out = new Map<string, WalletPnl>();
-  const todo: string[] = [];
-  for (const a of addresses) {
-    const hit = cache.get(a);
-    if (hit && now - hit.at < CACHE_MS) out.set(a, hit.value);
-    else todo.push(a);
+  const todo: Array<{ address: string; sinceMs: number | null }> = [];
+  const key = (w: { address: string; sinceMs: number | null }) => `${w.address}|${w.sinceMs ?? ''}`;
+  for (const w of wallets) {
+    const hit = cache.get(key(w));
+    if (hit && now - hit.at < CACHE_MS) out.set(w.address, hit.value);
+    else todo.push(w);
   }
   let next = 0;
   async function worker() {
     while (next < todo.length) {
-      const a = todo[next++]!;
-      const value = await readWallet(a, now);
-      out.set(a, value);
-      if (!value.error) cache.set(a, { at: Date.now(), value });
+      const w = todo[next++]!;
+      const value = await readWallet(w.address, w.sinceMs, now);
+      out.set(w.address, value);
+      if (!value.error) cache.set(key(w), { at: Date.now(), value });
     }
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker));
@@ -244,6 +262,6 @@ export async function walletPnls(addresses: string[], now = Date.now()): Promise
 
 /** Drops everything held for a wallet (removed from the list). */
 export function forgetPnl(address: string): void {
-  cache.delete(address);
+  for (const k of [...cache.keys()]) if (k.startsWith(`${address}|`)) cache.delete(k);
   histories.delete(address);
 }

@@ -7,6 +7,7 @@ import {
   alignDaily,
   cleanLabel,
   conditionsToResolve,
+  fromStart,
   jstDayKey,
   jstDayStart,
   jstMonthStart,
@@ -104,8 +105,6 @@ near(L.closes[3]![1], -2.05);
 assert.equal(L.closes.length, 4); // X skipped, REWARD ignored, L not twice
 near(L.unrealized, 5 * 0.8 - 2.06);
 near(L.realized, 6.895 + 10 - 5.125 - 6.12 - 2.075 - 2.05);
-// Fees: what buys cost over price x shares, what sells fetched under it.
-near(L.fees, -(0.125 + 0.12 + 0.075 + 0.05 + 0.06) - (7 - 6.895));
 assert.equal(L.firstAt, T('2026-11-12T23:00:00'));
 
 const sm = summarize(b, 'num1110', L, now);
@@ -122,6 +121,24 @@ assert.equal(sm.known, true);
 // A redemption with no resolution time known falls back to its own time.
 const fallback = walletLedger([buy('L', '0xC2', 8, 0.25, 2.075, '2026-11-12T23:00:00'), redeem('L', '0xC2', 8, 0, '2026-11-15T06:16:00')], new Map(), new Map(), now / 1000);
 assert.equal(fallback.closes[0]![0], T('2026-11-15T06:16:00'));
+// The start: nothing before it counts. From 11-14 00:00 JST, W's buys (11-13)
+// are gone, so its sale and redemption have no cost on record and book
+// nothing - as in a bot's ledger, which holds only its own run; L's buy is
+// gone too. S (bought 11-14 19:00 JST) and O remain.
+const start = T('2026-11-13T15:00:00');
+const kept = fromStart(rows, start);
+assert.ok(kept.every((r) => r.timestamp >= start)); // W's 11-13 buys and L's buy dropped...
+assert.equal(rows.length - kept.length, 3);
+const Ls = walletLedger(kept, held, resolvedAt, now / 1000);
+assert.equal(Ls.closes.length, 1); // ...but only S books: W and L have no buys left
+near(Ls.realized, -2.05);
+near(Ls.unrealized, 5 * 0.8 - 2.06);
+assert.equal(Ls.firstAt, T('2026-11-14T01:00:00')); // W's sale: the first trade after the start, though it books nothing
+const ss = summarize(b, null, Ls, now);
+assert.deepEqual(ss.daily.map(([d]) => d), ['2026-11-14', '2026-11-15']); // from the first trade after the start
+near(ss.pnl.all!, -2.05 + 5 * 0.8 - 2.06);
+assert.equal(fromStart(rows, null), rows);
+
 // No trades: no record.
 const none = summarize(c, null, walletLedger([], new Map(), new Map(), now / 1000), now);
 assert.equal(none.known, false);
@@ -132,7 +149,6 @@ const row = (address: string, all: number | null, day: number | null = 0): Walle
   address,
   name: null,
   pnl: { day, week: 0, month: 0, all },
-  fees: all === null ? null : -2,
   daily: [],
   known: true,
   error: all === null ? 'Polymarket answered 500' : null,
@@ -141,7 +157,6 @@ const rs = [row(a, 120.5, -3), row(b, null, null), row(c, -20)];
 const t = watchTotals(rs);
 assert.equal(t.pnl.all, 100.5);
 assert.deepEqual(t.missing, { day: 1, week: 0, month: 0, all: 1 });
-assert.equal(t.fees, -4);
 assert.deepEqual(sortByAllTime(rs).map((r) => r.address), [a, c, b]);
 
 // ── alignment: one run of days, 0 before a wallet started, summed ──

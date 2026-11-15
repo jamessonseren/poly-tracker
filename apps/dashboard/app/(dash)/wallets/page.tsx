@@ -28,10 +28,19 @@ const tone = (v: number | null): 'up' | 'down' | 'flat' => (v === null || Math.a
 const pnlText = (v: number): string => (Math.abs(v) >= 1_000 ? compactUsd(v, true) : signed(v));
 
 const jstShort = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tokyo', weekday: 'short', month: 'numeric', day: 'numeric' });
+const jstStamp = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Tokyo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
 
 /** "since Mon 11/10" - where each period started, for the tiles. */
 function sinceLabel(period: WatchPeriod, starts: Record<Exclude<WatchPeriod, 'all'>, number>): string {
-  if (period === 'all') return 'since first trade';
+  if (period === 'all') return 'since each start';
   if (period === 'day') return 'since 00:00 JST';
   return `since ${jstShort.format(starts[period] * 1000)}`;
 }
@@ -56,11 +65,13 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
     dbError = e instanceof Error ? e.message : String(e);
   }
 
+  const sinceOf = (w: WatchedWallet): number | null => (w.since_at ? Date.parse(w.since_at) : null);
   const pnls = await walletPnls(
-    watched.map((w) => w.address),
+    watched.map((w) => ({ address: w.address, sinceMs: sinceOf(w) })),
     now,
   );
   const labels = new Map(watched.map((w) => [w.address, w.label]));
+  const starts_ = new Map(watched.map((w) => [w.address, sinceOf(w)]));
   const rows = sortByAllTime(watched.map((w) => pnls.get(w.address)).filter((r): r is WalletPnl => Boolean(r)));
   const totals = watchTotals(rows);
   const failed = rows.filter((r) => r.error).length;
@@ -81,8 +92,9 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
         <div>
           <h1>Wallets</h1>
           <p className="sub">
-            Worked out from each wallet&apos;s trades on Polymarket by the same rules as the rest of the dashboard: fees
-            included, a position&apos;s P&amp;L realised on the day it is sold or its market settles. 1D / 1W / 1M are today, this week
+            Worked out from each wallet&apos;s trades on Polymarket by the same rules as the rest of the dashboard, from
+            the wallet&apos;s start: fees included in every figure, a position&apos;s P&amp;L realised on the day it is sold
+            or its market settles. 1D / 1W / 1M are today, this week
             (from Monday) and this month, from 00:00 JST; All time adds open positions at their current price.
             {rows.length ? ` As of ${formatStamp(now)}.` : ''}
           </p>
@@ -136,9 +148,6 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                       {PERIOD_LABEL[p]}
                     </th>
                   ))}
-                  <th className="r" title="All-time trading fees paid - already inside the P&L">
-                    Fees
-                  </th>
                   <th />
                 </tr>
               </thead>
@@ -149,6 +158,7 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                     row={r}
                     title={titleOf(r)}
                     label={labels.get(r.address) ?? ''}
+                    sinceMs={starts_.get(r.address) ?? null}
                   />
                 ))}
               </tbody>
@@ -163,7 +173,6 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                         <strong>{pnlText(totals.pnl[p])}</strong>
                       </td>
                     ))}
-                    <td className="r num faint">{pnlText(totals.fees)}</td>
                     <td />
                   </tr>
                 </tfoot>
@@ -197,7 +206,7 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
   );
 }
 
-function WalletRow({ row, title, label }: { row: WalletPnl; title: string; label: string }) {
+function WalletRow({ row, title, label, sinceMs }: { row: WalletPnl; title: string; label: string; sinceMs: number | null }) {
   return (
     <tr>
       <td>
@@ -213,6 +222,7 @@ function WalletRow({ row, title, label }: { row: WalletPnl; title: string; label
           {row.error ? <span className="down"> {row.error}</span> : null}
           {row.truncated ? <span className="ww-warn"> very long history - only the newest 20,000 rows read</span> : null}
         </div>
+        <div className="cell-sub">{sinceMs === null ? 'from the first trade' : `from ${jstStamp.format(sinceMs)} JST`}</div>
       </td>
       {WATCH_PERIODS.map((p) => {
         // No record anywhere: $0.00s would read as a measured result.
@@ -227,11 +237,8 @@ function WalletRow({ row, title, label }: { row: WalletPnl; title: string; label
           </td>
         );
       })}
-      <td className="r num faint" title="All-time trading fees paid - already inside the P&L">
-        {row.known && row.fees !== null ? pnlText(row.fees) : '—'}
-      </td>
       <td className="r ww-actions">
-        <WalletDialog edit={{ address: row.address, label, title }} />
+        <WalletDialog edit={{ address: row.address, label, title, sinceMs }} />
         <RemoveWalletButton address={row.address} name={title} />
       </td>
     </tr>

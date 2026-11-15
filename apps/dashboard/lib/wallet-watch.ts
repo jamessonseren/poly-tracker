@@ -17,7 +17,15 @@
  *    (Gamma `closedTime`), not the day it was redeemed: losers are often
  *    redeemed days later in a batch (num1110's 13 Nov losers on 15 Nov);
  *  - a settled outcome still held is booked at its payout on that day;
- *  - All time adds the outcomes still open, at their current price.
+ *  - All time adds the outcomes still open, at their current price;
+ *  - a wallet can be given a start ("Count from"): nothing before it counts,
+ *    as a bot's ledger holds only its own run - an outcome bought before the
+ *    start has no cost on record, so its later sale or redemption books
+ *    nothing (the bot's `b.shares > 0` join). num1955 from 2026-10-20 16:29
+ *    JST and num1110 from 2026-11-12 20:36 JST, their bots' run starts.
+ *
+ * Fees are inside every figure - in what each buy cost and each sell fetched -
+ * so no figure adds or subtracts them again.
  *
  * Checked 2026-11-15 against the bots' own ledgers: num1110 (slot 101)
  * 13-15 Nov +26.28 / -0.27 / -74.24 against +26.28 / -0.27 / -74.25, and
@@ -40,7 +48,7 @@ export const PERIOD_HINT: Record<WatchPeriod, string> = {
   day: 'Realised today, since 00:00 JST',
   week: 'Realised this week, since Monday 00:00 JST',
   month: 'Realised this month, since the 1st 00:00 JST',
-  all: 'Everything realised since the first trade, plus open positions at their current price',
+  all: 'Everything realised since the start, plus open positions at their current price',
 };
 
 /** A list of a few hundred is already a few requests × hundreds per page view. */
@@ -76,11 +84,9 @@ export interface WalletPnl {
   address: string;
   /** Polymarket name (or its generated pseudonym), null without a profile. */
   name: string | null;
-  /** Realised in each period; All time adds open positions. Null means the read failed. */
+  /** Realised in each period, fees in; All time adds open positions. Null means the read failed. */
   pnl: Record<WatchPeriod, number | null>;
-  /** Trading fees paid, all time (negative; already inside the P&L), null when unread. */
-  fees: number | null;
-  /** Realised P&L per JST day, oldest first, from the first trade through today. */
+  /** Realised P&L per JST day, oldest first, from the first trade (or the start) through today. */
   daily: Array<[day: string, pnl: number]>;
   /** False when Polymarket has no trades for the wallet - most often an EOA typed instead of the profile's proxy address. */
   known: boolean;
@@ -179,13 +185,16 @@ export function conditionsToResolve(rows: ActivityRow[], held: Map<string, HeldP
   return [...out];
 }
 
+/** The rows from the wallet's start on (epoch seconds; null = all of them). */
+export function fromStart(rows: ActivityRow[], sinceSec: number | null): ActivityRow[] {
+  return sinceSec === null ? rows : rows.filter((r) => r.timestamp >= sinceSec);
+}
+
 export interface Ledger {
   /** Every booked close: [epoch seconds, realised P&L]. */
   closes: Array<[number, number]>;
   realized: number;
   unrealized: number;
-  /** Fees paid (negative): what a buy cost over price x shares, what a sell brought in under it. */
-  fees: number;
   /** The first trade, epoch seconds; null with no trades. */
   firstAt: number | null;
 }
@@ -205,15 +214,10 @@ export function walletLedger(
   const book = outcomes(rows);
   const avg = (o: Outcome) => o.buyUsd / o.buyShares;
   const closes: Array<[number, number]> = [];
-  let fees = 0;
   let firstAt: number | null = null;
   for (const r of rows) {
     if (!isBuy(r) && !isSell(r) && !isRedeem(r)) continue;
-    if (isBuy(r) || isSell(r)) {
-      firstAt = firstAt === null ? r.timestamp : Math.min(firstAt, r.timestamp);
-      const notional = r.size * (r.price ?? 0);
-      if (r.price) fees += isBuy(r) ? notional - r.usdc_size : r.usdc_size - notional;
-    }
+    if (isBuy(r) || isSell(r)) firstAt = firstAt === null ? r.timestamp : Math.min(firstAt, r.timestamp);
     if (isBuy(r)) continue;
     const o = book.get(r.token_id)!;
     // Shares that never came from a buy (a split, a transfer) have no cost to
@@ -234,7 +238,7 @@ export function walletLedger(
   }
   closes.sort((x, y) => x[0] - y[0]);
   const realized = closes.reduce((s, [, v]) => s + v, 0);
-  return { closes, realized, unrealized, fees, firstAt };
+  return { closes, realized, unrealized, firstAt };
 }
 
 /** Every figure the page shows for one wallet, from its ledger. */
@@ -262,7 +266,6 @@ export function summarize(address: string, name: string | null, ledger: Ledger, 
       month: since(starts.month),
       all: ledger.realized + ledger.unrealized,
     },
-    fees: ledger.fees,
     daily,
     known: ledger.firstAt !== null,
   };
@@ -335,23 +338,19 @@ export interface WatchTotals {
   pnl: Record<WatchPeriod, number>;
   /** Wallets left out of a period's sum because their figure could not be read. */
   missing: Record<WatchPeriod, number>;
-  /** All-time fees across the wallets read (negative). */
-  fees: number;
 }
 
 export function watchTotals(rows: WalletPnl[]): WatchTotals {
   const pnl = { day: 0, week: 0, month: 0, all: 0 };
   const missing = { day: 0, week: 0, month: 0, all: 0 };
-  let fees = 0;
   for (const r of rows) {
-    fees += r.fees ?? 0;
     for (const p of WATCH_PERIODS) {
       const v = r.pnl[p];
       if (v === null) missing[p]++;
       else pnl[p] += v;
     }
   }
-  return { pnl, missing, fees };
+  return { pnl, missing };
 }
 
 /** Best all-time first; unreadable rows last, then by address so the order is stable. */
