@@ -16,7 +16,7 @@ import { ApiMeter, apiMeter, installFetchMeter, limitResetOf, parseAlchemySummar
 import { mapLimit } from '../concurrency.js';
 import { apiHealthLine, CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
-import { blocksGap, copyAsk, deferFate, nextCommitted, slipRejects } from '../copy/gap-replay.js';
+import { blocksGap, copyAsk, deferFate, nextCommitted, parseBotList, slipRejects } from '../copy/gap-replay.js';
 import { autoBotConfig, type Config, gatesFor, isLiveSlot, parseTargetScope, slotRange } from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
@@ -681,6 +681,35 @@ console.log('\nCopy entry gates');
     check('slot 70 defaults to weather scope', JSON.stringify(slotRange(70).scope) === '["weather"]');
     check('slot 71 is the sports block on POLYGON_RPC_URL_3', slotRange(71).category === 'sports' && slotRange(71).rpcKey === 'POLYGON_RPC_URL_3');
     check('slot 99 defaults to sports scope', JSON.stringify(slotRange(99).scope) === '["sports"]');
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── 1a-v-a. module switches written as 'true' / 'false' ─────────────────
+// The 2026-11-12 .env migration wrote 'true', which isModuleEnabled reads as
+// off: 16 active paper bots copied nothing for two days.
+
+console.log('\nModule switch spelling');
+{
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-modflag-'));
+  const path = join(dir, 'm.db');
+  let s = new Store(path);
+  try {
+    s.setMeta('module_copy1071', 'true');
+    s.setMeta('module_copy4043', 'false');
+    s.setMeta('module_copy1000', '1');
+    s.setMeta('module_alerts', 'TRUE');
+    s.setMeta('modulex_copy9', 'true');
+    check("'true' alone reads as off (why the bots froze)", !s.isModuleEnabled('copy1071', true));
+    s.close();
+    s = new Store(path);
+    check("reopening rewrites 'true' as '1'", s.getMeta('module_copy1071') === '1' && s.isModuleEnabled('copy1071', false));
+    check("and 'false' as '0'", s.getMeta('module_copy4043') === '0' && !s.isModuleEnabled('copy4043', true));
+    check('case is ignored', s.getMeta('module_alerts') === '1');
+    check("'1' is left alone", s.getMeta('module_copy1000') === '1');
+    check('keys outside module_ are not touched', s.getMeta('modulex_copy9') === 'true');
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -4998,6 +5027,35 @@ console.log('\nScreening history cache');
     'a window that is still in the future is queued',
     deferFate({ at: downUntil - 60_000, gameStartMs: downUntil + 3 * 3_600_000, deferMs: 15 * 60_000, downUntil, now: downUntil + 60_000, graceMs: grace }).fate === 'queue',
   );
+  // Frozen bots (feed up, bot off): a running bot would have bought at the
+  // window, so a kickoff inside a 2.5-day gap is no reason to drop it.
+  const frozen = deferFate({
+    at: downUntil - 2 * 86_400_000,
+    gameStartMs: downUntil - 86_400_000,
+    deferMs: 15 * 60_000,
+    downUntil,
+    now: downUntil + 60_000,
+    graceMs: grace,
+    feedUp: true,
+  });
+  check('feed up: a window that opened inside the gap is bought then', frozen.fate === 'buy' && frozen.readyAt === downUntil - 86_400_000 - 15 * 60_000);
+  check(
+    'and the same entry after an outage is still dropped',
+    deferFate({ at: downUntil - 2 * 86_400_000, gameStartMs: downUntil - 86_400_000, deferMs: 15 * 60_000, downUntil, now: downUntil + 60_000, graceMs: grace }).fate === 'drop',
+  );
+  check(
+    'feed up: a window after the gap is still queued',
+    deferFate({ at: downUntil - 60_000, gameStartMs: downUntil + 3 * 3_600_000, deferMs: 15 * 60_000, downUntil, now: downUntil + 60_000, graceMs: grace, feedUp: true }).fate === 'queue',
+  );
+  check('--bots parses a list', JSON.stringify([...(parseBotList('1070, 1071,4042') ?? [])]) === '[1070,1071,4042]');
+  check('--bots unset replays every bot', parseBotList(undefined) === null);
+  let badBots = false;
+  try {
+    parseBotList('1070,abc');
+  } catch {
+    badBots = true;
+  }
+  check('--bots refuses a bad id', badBots);
 }
 
 {

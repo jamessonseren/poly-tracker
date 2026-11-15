@@ -18,12 +18,20 @@
  *
  * Defaults are this restore: backup poly-backup-2026-11-12_0910, feed up
  * 11:36:07 UTC (20:36:07 JST).
+ *
+ *   --bots=1070,1071,...   replay only these paper bots (default: every active one)
+ *   --feed-up              the feed ran through the gap and only those bots were
+ *                          off, so a deferred entry is bought when its window
+ *                          opened even if kickoff fell inside the gap
+ *
+ * The frozen twins (module flag 'true' from the 2026-11-12 migration):
+ *   --from=2026-11-12T11:36:07Z --until=2026-11-14T23:48:18Z --feed-up --bots=1067,...
  */
 import { pathToFileURL } from 'node:url';
 import Database from 'better-sqlite3';
 import { mapLimit } from '../concurrency.js';
 import { autoBotConfig, copyScopeOf, gatesFor, inCopyScope, loadConfig, type CopyBotConfig } from '../config.js';
-import { blocksGap, copyAsk, deferFate, nextCommitted, slipRejects, type TapeTrade } from '../copy/gap-replay.js';
+import { blocksGap, copyAsk, deferFate, nextCommitted, parseBotList, slipRejects, type TapeTrade } from '../copy/gap-replay.js';
 import { DEFER_MAX_DROP_CENTS, SLIP_EPSILON_CENTS, feeOn, planEntry, type MarketMeta } from '../copy/copier.js';
 import { RESYNC_CURSOR_KEY } from '../dashboard.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
@@ -37,6 +45,8 @@ const GRACE_MS = 10 * 60_000;
 const GAP_FROM = Date.parse(flag('from') ?? '2026-11-12T09:10:46.771Z');
 const GAP_UNTIL = Date.parse(flag('until') ?? '2026-11-12T11:36:07.000Z');
 const DB_PATH = flag('db') ?? './data/poly-bot.db';
+const FEED_UP = process.argv.includes('--feed-up');
+const ONLY_BOTS = parseBotList(flag('bots'));
 
 function flag(name: string): string | undefined {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -109,12 +119,20 @@ async function main(): Promise<void> {
   const bots = autos.filter((a) => a.status === 'active').map((a) => autoBotConfig(a));
   const envPaper = cfg.copyBots.filter((b) => b.paper && b.enabled);
   for (const b of envPaper) bots.push(b);
+  if (ONLY_BOTS) {
+    const missing = [...ONLY_BOTS].filter((id) => !bots.some((b) => b.id === id));
+    if (missing.length > 0) throw new Error(`--bots: ${missing.join(', ')} not an active paper bot`);
+    bots.splice(0, bots.length, ...bots.filter((b) => ONLY_BOTS.has(b.id)));
+  }
 
   const deferMs = bots[0]?.deferUntilStartMs ?? 0;
   console.log(
     `${APPLY ? 'APPLY' : 'DRY RUN'}  gap ${new Date(GAP_FROM).toISOString()} → ${new Date(GAP_UNTIL).toISOString()}`,
   );
-  console.log(`paper bots ${bots.length} (paused/retired autos left out) · defer ${deferMs}ms · latency ${LATENCY_S}s`);
+  console.log(
+    `paper bots ${bots.length}${ONLY_BOTS ? ' (--bots)' : ' (paused/retired autos left out)'} · defer ${deferMs}ms · latency ${LATENCY_S}s` +
+      `${FEED_UP ? ' · feed up through the gap' : ''}`,
+  );
   if (bots.length === 0) return;
 
   const windowMs = Math.max(...bots.map((b) => b.minCopyWindowMs));
@@ -340,7 +358,10 @@ async function main(): Promise<void> {
         bump('no end date');
         continue;
       }
-      if (bot.maxDaysToEnd > 0 && meta.endMs && meta.endMs - fill.at > bot.maxDaysToEnd * 86_400_000) {
+      // Counted from when the copy would be bought, as the copier counts it
+      // since 2026-11-05: kickoff minus the defer for a deferred entry.
+      const buyAt = Math.max(fill.at, meta.gameStartMs > 0 && bot.deferUntilStartMs > 0 ? meta.gameStartMs - bot.deferUntilStartMs : 0);
+      if (bot.maxDaysToEnd > 0 && meta.endMs && meta.endMs - buyAt > bot.maxDaysToEnd * 86_400_000) {
         bump('ends too late');
         continue;
       }
@@ -357,6 +378,7 @@ async function main(): Promise<void> {
         downUntil: GAP_UNTIL,
         now,
         graceMs: GRACE_MS,
+        feedUp: FEED_UP,
       });
       if (fate.fate === 'drop') {
         bump('deferred, kickoff passed while down');

@@ -200,9 +200,12 @@ try {
       const toKeys = metaKeys(p.newId);
       fromKeys.forEach((k, i) => db.prepare('UPDATE meta SET k = ? WHERE k = ?').run(toKeys[i], k));
       // Registry status owns on/off for autos; keep module flag in sync.
+      // '1' / '0' as setModuleEnabled writes them: isModuleEnabled reads
+      // anything else as off, and 'true' here froze 16 active bots from
+      // 2026-11-12 to 11-14 (see Store.migrateModuleFlags).
       db.prepare(
         `INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`,
-      ).run(`module_copy${p.newId}`, p.status === 'active' ? 'true' : 'false');
+      ).run(`module_copy${p.newId}`, p.status === 'active' ? '1' : '0');
 
       db.prepare(
         'INSERT INTO registry_events (at, bot, wallet, action, detail, actor) VALUES (?, ?, ?, ?, ?, ?)',

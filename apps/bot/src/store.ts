@@ -551,6 +551,25 @@ export class Store {
     this.migrateBook();
     this.migrateUnconfirmedStatus();
     this.migrateCopyFee();
+    this.migrateModuleFlags();
+  }
+
+  /**
+   * Module switches are '1' / '0' (`setModuleEnabled`), and `isModuleEnabled`
+   * reads anything but '1' as off. The 2026-11-12 .env migration wrote 'true' /
+   * 'false', so its 16 active paper bots ran as switched off - loaded, marking,
+   * but on no chain feed and copying nothing - until 2026-11-14, freezing the
+   * paper twins of four live targets (8c0b, 061c, 7d3b, c49f). Spelled the
+   * canonical way here so the value means what it says.
+   */
+  private migrateModuleFlags(): void {
+    const res = this.db
+      .prepare(
+        `UPDATE meta SET v = CASE WHEN lower(v) = 'true' THEN '1' ELSE '0' END
+          WHERE k LIKE 'module\\_%' ESCAPE '\\' AND lower(v) IN ('true', 'false')`,
+      )
+      .run();
+    if (res.changes > 0) log.warn(`module switches: ${res.changes} 'true'/'false' value(s) rewritten as '1'/'0'`);
   }
 
   /**
