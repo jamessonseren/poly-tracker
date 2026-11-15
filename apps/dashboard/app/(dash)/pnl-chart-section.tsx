@@ -61,6 +61,9 @@ export function PnlChartSection({
   title = 'P&L chart',
   compare,
   portfolios,
+  allLabel = 'All targets',
+  pnlOnly = false,
+  emptyText = 'Nothing has settled yet.',
 }: {
   /**
    * Full available daily series. Prefer ChartDay (realized + entries + spent);
@@ -75,6 +78,14 @@ export function PnlChartSection({
   compare?: CompareSource;
   /** Multi-target bots: check several to draw them as lines together. */
   portfolios?: ChartPortfolio[];
+  /** Name of the bot-wide (first) series. */
+  allLabel?: string;
+  /**
+   * Days carry P&L only (the Wallets page: no entries, no dollars spent), so
+   * the ROI and Entries toggles would show nothing.
+   */
+  pnlOnly?: boolean;
+  emptyText?: string;
 }) {
   const [view, setView] = useState<PnlChartVariant>('daily');
   const [style, setStyle] = useState<PnlChartStyle>('bar');
@@ -96,7 +107,7 @@ export function PnlChartSection({
     if (picked.has('all')) {
       out.push({
         id: 'all',
-        label: 'All targets',
+        label: allLabel,
         color: SERIES_COLORS[0]!,
         days: sliceChartDays(allDays, range),
       });
@@ -112,8 +123,8 @@ export function PnlChartSection({
     });
     return out.length > 0
       ? out
-      : [{ id: 'all', label: 'All targets', color: SERIES_COLORS[0]!, days: sliceChartDays(allDays, range) }];
-  }, [allDays, portfolios, range, selected]);
+      : [{ id: 'all', label: allLabel, color: SERIES_COLORS[0]!, days: sliceChartDays(allDays, range) }];
+  }, [allDays, portfolios, range, selected, allLabel]);
 
   const stamp = [stampPrefix, pnlRangeStamp(range, activeSeries[0]?.days.length ?? 0)]
     .filter(Boolean)
@@ -202,26 +213,30 @@ export function PnlChartSection({
             >
               P&amp;L
             </button>
-            <button
-              type="button"
-              className="mode-filter-btn"
-              data-active={showRoi ? 'true' : undefined}
-              aria-pressed={showRoi}
-              title="Show ROI as a number above each day"
-              onClick={() => setShowRoi((v) => !v)}
-            >
-              ROI
-            </button>
-            <button
-              type="button"
-              className="mode-filter-btn"
-              data-active={showEntries ? 'true' : undefined}
-              aria-pressed={showEntries}
-              title="Show entry count as a number above each day"
-              onClick={() => setShowEntries((v) => !v)}
-            >
-              Entries
-            </button>
+            {!pnlOnly && (
+              <>
+                <button
+                  type="button"
+                  className="mode-filter-btn"
+                  data-active={showRoi ? 'true' : undefined}
+                  aria-pressed={showRoi}
+                  title="Show ROI as a number above each day"
+                  onClick={() => setShowRoi((v) => !v)}
+                >
+                  ROI
+                </button>
+                <button
+                  type="button"
+                  className="mode-filter-btn"
+                  data-active={showEntries ? 'true' : undefined}
+                  aria-pressed={showEntries}
+                  title="Show entry count as a number above each day"
+                  onClick={() => setShowEntries((v) => !v)}
+                >
+                  Entries
+                </button>
+              </>
+            )}
           </div>
         )}
         {!comparing && (
@@ -281,7 +296,7 @@ export function PnlChartSection({
 
       <div className="pnl-chart-panel">
         {activeSeries[0]!.days.length === 0 ? (
-          <p style={{ color: 'var(--muted)', margin: 0 }}>Nothing has settled yet.</p>
+          <p style={{ color: 'var(--muted)', margin: 0 }}>{emptyText}</p>
         ) : comparing ? (
           rows ? (
             <CompareChart rows={rows} variant={view} targetLabel={compare!.label} />
@@ -296,8 +311,10 @@ export function PnlChartSection({
             variant={view}
             style={style}
             showPnl={showPnl}
-            showRoi={showRoi}
-            showEntries={showEntries}
+            showRoi={showRoi && !pnlOnly}
+            showEntries={showEntries && !pnlOnly}
+            measure={pnlOnly ? 'P&L (net of fees)' : undefined}
+            seriesNoun={pnlOnly ? 'wallet' : undefined}
           />
         )}
       </div>

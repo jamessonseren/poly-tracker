@@ -3,7 +3,7 @@
  * their P&L from Polymarket. See lib/wallet-watch.ts for the pure part.
  */
 import { sql } from './sql';
-import { changeSince, jstMidnight, windowChange, type WalletPnl, type WatchEntry, type WatchPeriod } from './wallet-watch';
+import { summarize, type PnlPoint, type WalletPnl, type WatchEntry } from './wallet-watch';
 
 let schemaReady: Promise<void> | null = null;
 
@@ -56,35 +56,24 @@ export async function removeWatched(address: string): Promise<boolean> {
 // ── P&L from Polymarket ───────────────────────────────────────────────────
 
 /*
- * Read the way polymarket.com/profile reads them (its JS, checked 2026-11-15):
- * the headline "Total PnL" is `all_time_pnl.trade_pnl` from /v2/user-stats, and
- * the Profit/Loss box for 1D / 1W / 1M is the last `trade_pnl` of
- * /v2/user-pnl?interval=… minus the first, at 1h / 3h / 18h fidelity. Both
- * matched the profile to the cent for two wallets.
+ * One request per wallet: its whole P&L history, /v2/user-pnl?interval=all
+ * &fidelity=3h. The 3 h grid runs 00, 03 ... 15, 18, 21 UTC, so it holds
+ * 15:00 UTC = 00:00 JST every day - each day's, Monday's and the 1st's
+ * baseline - and ends with a live point. Checked 2026-11-15: identical to the
+ * hourly series at all 30 JST midnights compared, and a third of its size
+ * (169 KB for num1110, 1.2 MB for a seven-month whale; hourly was 3.6 MB).
  *
- * Not the leaderboard (/v2/leaderboard?user=), which this page used first:
- * its `all` is settled P&L only (open positions left out) and its day / week /
- * month figures follow neither series - one wallet's day read +$0.55 there
- * against -$45.42 on its profile.
- *
- * trade_pnl counts open positions at their price and is BEFORE trading fees
- * (economic_pnl = trade_pnl + fees, fees negative). It is shown because it is
- * the profile's figure; the fees are carried alongside.
+ * Tried before (see git history): the leaderboard (/v2/leaderboard?user=),
+ * whose `all` is settled P&L only and whose windows follow no series; and the
+ * profile's own reads (trade_pnl over rolling windows), which are before fees.
  */
 const DATA_API = 'https://data-api.polymarket.com/v2';
 const GAMMA = 'https://gamma-api.polymarket.com';
 /** The page refreshes on its own; a minute keeps a reload from re-asking for every wallet. */
 const CACHE_MS = 60_000;
-/** Wallets read at once (each is 5 small requests). */
+/** Wallets read at once (each is 2 requests). */
 const CONCURRENCY = 4;
-const TIMEOUT_MS = 8_000;
-
-/** The profile's own series step per window (1D → 1h, 1W → 3h, 1M → 18h). */
-const SERIES: Record<RollingPeriod, { interval: string; fidelity: string }> = {
-  day: { interval: '1d', fidelity: '1h' },
-  week: { interval: '1w', fidelity: '3h' },
-  month: { interval: '1m', fidelity: '18h' },
-};
+const TIMEOUT_MS = 15_000;
 
 const cache = new Map<string, { at: number; value: WalletPnl }>();
 
@@ -95,26 +84,10 @@ async function getJson<T>(url: string, allow404 = false): Promise<T | null> {
   return (await res.json()) as T;
 }
 
-type RollingPeriod = 'day' | 'week' | 'month';
-
-interface PnlPoint {
-  timestamp: number;
-  trade_pnl?: number | null;
-  fees?: number | null;
-}
-
-/** All-time from /v2/user-stats; null `all_time_pnl` = no record of the wallet. */
-async function readAllTime(address: string): Promise<{ pnl: number; fees: number } | null> {
-  const body = await getJson<{ data?: { all_time_pnl?: PnlPoint | null } | null }>(`${DATA_API}/user-stats?user=${address}`);
-  const p = body?.data?.all_time_pnl;
-  return p ? { pnl: Number(p.trade_pnl ?? 0), fees: Number(p.fees ?? 0) } : null;
-}
-
-/** A rolling window's series; no points = a wallet that has not traded yet. */
-async function readSeries(address: string, period: RollingPeriod): Promise<PnlPoint[]> {
-  const { interval, fidelity } = SERIES[period];
+/** The wallet's P&L history; no points = no record (never traded, or not a proxy address). */
+async function readHistory(address: string): Promise<PnlPoint[]> {
   const body = await getJson<{ data?: { points?: PnlPoint[] } | null }>(
-    `${DATA_API}/user-pnl?user=${address}&interval=${interval}&fidelity=${fidelity}`,
+    `${DATA_API}/user-pnl?user=${address}&interval=all&fidelity=3h`,
   );
   return body?.data?.points ?? [];
 }
@@ -125,41 +98,23 @@ async function readName(address: string): Promise<string | null> {
   return p?.name || p?.pseudonym || null;
 }
 
-async function readWallet(address: string): Promise<WalletPnl> {
-  const windows = ['day', 'week', 'month'] as const;
-  const [all, name, ...series] = await Promise.allSettled([
-    readAllTime(address),
-    readName(address),
-    ...windows.map((p) => readSeries(address, p)),
-  ]);
-  const pnl = { today: null, day: null, week: null, month: null, all: null } as Record<WatchPeriod, number | null>;
-  let error: string | null = null;
-  const fail = (r: PromiseRejectedResult) => {
-    error ??= r.reason instanceof Error ? r.reason.message : String(r.reason);
-  };
-  const got: Partial<Record<RollingPeriod, PnlPoint[]>> = {};
-  windows.forEach((p, i) => {
-    const r = series[i] as PromiseSettledResult<PnlPoint[]>;
-    if (r.status === 'rejected') return fail(r);
-    got[p] = r.value;
-    pnl[p] = windowChange(r.value);
-  });
-  // Today: the 1D series (hourly, ending at the last full hour, so its first
-  // point is 23 h back - 00:00 JST exactly at 23:xx JST) carries the latest
-  // figure. The 1W series backs up the baseline: its 3 h grid (UTC 00, 03 ...)
-  // always holds 15:00 UTC = 00:00 JST, in case the hourly one lags.
-  if (got.day) pnl.today = changeSince([...(got.week ?? []), ...got.day], jstMidnight(Date.now()));
-  let fees: number | null = null;
-  let known = true;
-  if (all!.status === 'fulfilled') {
-    const v = all!.value as { pnl: number; fees: number } | null;
-    known = v !== null;
-    pnl.all = v ? v.pnl : 0;
-    fees = v ? v.fees : 0;
-  } else fail(all as PromiseRejectedResult);
+async function readWallet(address: string, now: number): Promise<WalletPnl> {
+  const [history, name] = await Promise.allSettled([readHistory(address), readName(address)]);
   // The name is a nicety: a failed read costs the label, not the row.
-  const who = name!.status === 'fulfilled' ? (name!.value as string | null) : null;
-  return { address, name: who, pnl, fees, known, error };
+  const who = name.status === 'fulfilled' ? name.value : null;
+  if (history.status === 'rejected') {
+    const reason = history.reason;
+    return {
+      address,
+      name: who,
+      pnl: { day: null, week: null, month: null, all: null },
+      fees: null,
+      daily: [],
+      known: true,
+      error: reason instanceof Error ? reason.message : String(reason),
+    };
+  }
+  return { ...summarize(address, who, history.value, now), error: null };
 }
 
 /** P&L for each address, from a minute-long cache; a failed read is not cached. */
@@ -175,7 +130,7 @@ export async function walletPnls(addresses: string[], now = Date.now()): Promise
   async function worker() {
     while (next < todo.length) {
       const a = todo[next++]!;
-      const value = await readWallet(a);
+      const value = await readWallet(a, now);
       out.set(a, value);
       if (!value.error) cache.set(a, { at: Date.now(), value });
     }

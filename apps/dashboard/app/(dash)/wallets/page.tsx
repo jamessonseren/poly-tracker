@@ -1,8 +1,11 @@
 import { compactUsd, formatStamp, shortAddress, signed } from '@/lib/format';
+import { parseRange } from '@/lib/range';
 import {
   PERIOD_HINT,
   PERIOD_LABEL,
   WATCH_PERIODS,
+  alignDaily,
+  periodStarts,
   sortByAllTime,
   watchTotals,
   type WalletPnl,
@@ -10,7 +13,9 @@ import {
 } from '@/lib/wallet-watch';
 import { listWatched, walletPnls, type WatchedWallet } from '@/lib/wallet-watch-store';
 import { CopyAddress } from '../bots/[id]/copy-address';
-import { AddWalletsForm, RemoveWalletButton } from './wallet-form';
+import { PnlChartSection } from '../pnl-chart-section';
+import { RangeFilter } from '../range-filter';
+import { AddWalletButton, RemoveWalletButton } from './wallet-form';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -22,12 +27,26 @@ const tone = (v: number | null): 'up' | 'down' | 'flat' => (v === null || Math.a
 /** Cents while small, $2.03K once a wallet's figures run to thousands. */
 const pnlText = (v: number): string => (Math.abs(v) >= 1_000 ? compactUsd(v, true) : signed(v));
 
+const jstShort = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tokyo', weekday: 'short', month: 'numeric', day: 'numeric' });
+
+/** "since Mon 11/10" - where each period started, for the tiles. */
+function sinceLabel(period: WatchPeriod, starts: Record<Exclude<WatchPeriod, 'all'>, number>): string {
+  if (period === 'all') return 'since first trade';
+  if (period === 'day') return 'since 00:00 JST';
+  return `since ${jstShort.format(starts[period] * 1000)}`;
+}
+
 /**
- * Any wallets the user wants to watch, with their P&L over Polymarket's own
- * windows (1D / 1W / 1M / all time) and the total across them. The list is the
- * dashboard's (watch_wallets); the bot neither reads nor copies it.
+ * Any wallets the user wants to watch: P&L net of fees for today, this week,
+ * this month (JST calendar) and all time, the total across them, and the
+ * daily P&L as a chart. The list is the dashboard's (watch_wallets); the bot
+ * neither reads nor copies it.
  */
-export default async function WalletsPage() {
+export default async function WalletsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
+  const sp = await searchParams;
+  const range = parseRange(sp.range);
+  const now = Date.now();
+
   let watched: WatchedWallet[] = [];
   let dbError: string | null = null;
   try {
@@ -36,11 +55,24 @@ export default async function WalletsPage() {
     dbError = e instanceof Error ? e.message : String(e);
   }
 
-  const pnls = await walletPnls(watched.map((w) => w.address));
+  const pnls = await walletPnls(
+    watched.map((w) => w.address),
+    now,
+  );
   const labels = new Map(watched.map((w) => [w.address, w.label]));
   const rows = sortByAllTime(watched.map((w) => pnls.get(w.address)!).filter(Boolean));
   const totals = watchTotals(rows);
   const failed = rows.filter((r) => r.error).length;
+  const starts = periodStarts(now);
+  const titleOf = (r: WalletPnl) => labels.get(r.address) || r.name || shortAddress(r.address);
+  const { total, byWallet } = alignDaily(rows.filter((r) => r.known && !r.error));
+  const portfolios = rows
+    .filter((r) => byWallet.has(r.address))
+    .map((r) => ({
+      id: r.address,
+      label: titleOf(r),
+      days: byWallet.get(r.address)!.map(([day, realized]) => ({ day, realized, entries: 0, spent: 0 })),
+    }));
 
   return (
     <>
@@ -48,10 +80,12 @@ export default async function WalletsPage() {
         <div>
           <h1>Wallets</h1>
           <p className="sub">
-            P&amp;L of the wallets you watch - the Profit/Loss each Polymarket profile shows (open positions at their
-            price, before trading fees; fees paid are in their own column).
-            {rows.length ? ` As of ${formatStamp(Date.now())}.` : ''}
+            P&amp;L net of fees, open positions at their current price. 1D / 1W / 1M are today, this week (from Monday) and
+            this month, from 00:00 JST.{rows.length ? ` As of ${formatStamp(now)}.` : ''}
           </p>
+        </div>
+        <div className="page-head-filters">
+          <AddWalletButton />
         </div>
       </div>
 
@@ -64,28 +98,30 @@ export default async function WalletsPage() {
       {rows.length ? (
         <div className="tiles">
           {[...WATCH_PERIODS].reverse().map((p) => (
-            <TotalTile key={p} period={p} value={totals.pnl[p]} missing={totals.missing[p]} count={rows.length} />
+            <div className="tile" key={p} title={PERIOD_HINT[p]}>
+              <div className="k">Total · {PERIOD_LABEL[p]}</div>
+              <div className={`v ${tone(totals.pnl[p])}`}>{pnlText(totals.pnl[p])}</div>
+              <div className="s">
+                {sinceLabel(p, starts)}
+                {totals.missing[p] ? ` · ${totals.missing[p]} unread` : ''}
+              </div>
+            </div>
           ))}
         </div>
       ) : null}
 
       <section className="card" style={{ marginBottom: 24 }}>
         <div className="card-head">
-          <h2>Add wallets</h2>
-          <span className="spacer" />
-          <span className="faint">{watched.length} watched</span>
-        </div>
-        <AddWalletsForm />
-      </section>
-
-      <section className="card">
-        <div className="card-head">
           <h2>Watched wallets</h2>
           <span className="spacer" />
-          {failed ? <span className="down">Polymarket did not answer for {failed} - left out of the totals; reload to retry</span> : null}
+          {failed ? (
+            <span className="down">Polymarket did not answer for {failed} - left out of the totals; reload to retry</span>
+          ) : (
+            <span className="faint">{rows.length} watched</span>
+          )}
         </div>
         {rows.length === 0 ? (
-          <div className="empty">No wallets yet. Paste an address above to start watching it.</div>
+          <div className="empty">No wallets yet. Use + Add wallet to start watching one.</div>
         ) : (
           <div className="scroll">
             <table className="ww-table">
@@ -97,7 +133,7 @@ export default async function WalletsPage() {
                       {PERIOD_LABEL[p]}
                     </th>
                   ))}
-                  <th className="r" title="All-time trading fees paid; P&L net of fees = All time + this">
+                  <th className="r" title="All-time trading fees paid - already taken out of the P&L">
                     Fees
                   </th>
                   <th />
@@ -105,45 +141,55 @@ export default async function WalletsPage() {
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <WalletRow key={r.address} row={r} label={labels.get(r.address) ?? ''} />
+                  <WalletRow key={r.address} row={r} title={titleOf(r)} label={labels.get(r.address) ?? ''} />
                 ))}
               </tbody>
-              <tfoot>
-                <tr>
-                  <td>
-                    <strong>Total</strong> <span className="faint">· {rows.length} wallets</span>
-                  </td>
-                  {WATCH_PERIODS.map((p) => (
-                    <td key={p} className={`r num ${tone(totals.pnl[p])}`}>
-                      <strong>{pnlText(totals.pnl[p])}</strong>
+              {rows.length > 1 ? (
+                <tfoot>
+                  <tr>
+                    <td>
+                      <strong>Total</strong> <span className="faint">· {rows.length} wallets</span>
                     </td>
-                  ))}
-                  <td className="r num faint">{pnlText(totals.fees)}</td>
-                  <td />
-                </tr>
-              </tfoot>
+                    {WATCH_PERIODS.map((p) => (
+                      <td key={p} className={`r num ${tone(totals.pnl[p])}`}>
+                        <strong>{pnlText(totals.pnl[p])}</strong>
+                      </td>
+                    ))}
+                    <td className="r num faint">{pnlText(totals.fees)}</td>
+                    <td />
+                  </tr>
+                </tfoot>
+              ) : null}
             </table>
           </div>
         )}
       </section>
+
+      {total.length ? (
+        <>
+          <div className="page-head" style={{ marginBottom: 10 }}>
+            <span />
+            <div className="page-head-filters">
+              <RangeFilter range={range} />
+            </div>
+          </div>
+          <PnlChartSection
+            days={total}
+            range={range}
+            title="Daily P&L"
+            stampPrefix="JST days, net of fees"
+            portfolios={portfolios}
+            allLabel={rows.length > 1 ? 'All wallets' : portfolios[0]?.label ?? 'Wallet'}
+            pnlOnly
+            emptyText="No trading yet."
+          />
+        </>
+      ) : null}
     </>
   );
 }
 
-function TotalTile({ period, value, missing, count }: { period: WatchPeriod; value: number; missing: number; count: number }) {
-  return (
-    <div className="tile">
-      <div className="k" title={PERIOD_HINT[period]}>
-        Total · {period === 'today' ? 'Today (JST)' : PERIOD_LABEL[period]}
-      </div>
-      <div className={`v ${tone(value)}`}>{pnlText(value)}</div>
-      <div className="s">{missing ? `${count - missing} of ${count} wallets - ${missing} unread` : `${count} wallet${count === 1 ? '' : 's'}`}</div>
-    </div>
-  );
-}
-
-function WalletRow({ row, label }: { row: WalletPnl; label: string }) {
-  const title = label || row.name || shortAddress(row.address);
+function WalletRow({ row, title, label }: { row: WalletPnl; title: string; label: string }) {
   return (
     <tr>
       <td>
@@ -160,10 +206,10 @@ function WalletRow({ row, label }: { row: WalletPnl; label: string }) {
         </div>
       </td>
       {WATCH_PERIODS.map((p) => {
-        // No record anywhere: four $0.00s would read as a measured result.
+        // No record anywhere: $0.00s would read as a measured result.
         const v = row.known ? row.pnl[p] : null;
         return (
-          <td key={p} className={`r num ${tone(v)}`} title={row.pnl[p] === null ? 'Could not be read' : undefined}>
+          <td key={p} className={`r num ${tone(v)}`} title={row.pnl[p] === null ? 'Could not be read' : PERIOD_HINT[p]}>
             {v === null ? '—' : pnlText(v)}
           </td>
         );

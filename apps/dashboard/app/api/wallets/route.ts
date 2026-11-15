@@ -2,7 +2,7 @@
  * The Wallets page's list (table watch_wallets). Dashboard-only: the bot never
  * reads it, so adding a wallet here copies nothing.
  *
- *   POST   { text }     add every address in the text (one per line, optional name after it)
+ *   POST   { address, label? }  add one wallet (or rename one already listed)
  *   DELETE { address }  take one off the list
  *
  * The middleware already demands a session; this re-reads it for the name the
@@ -11,14 +11,14 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { SESSION_COOKIE, readSessionToken } from '@/lib/auth';
-import { MAX_WATCHED, parseWatchInput } from '@/lib/wallet-watch';
+import { MAX_WATCHED, cleanLabel, parseWatchInput } from '@/lib/wallet-watch';
 import { addWatched, forgetPnl, listWatched, removeWatched } from '@/lib/wallet-watch-store';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const ADDRESS = /^0x[0-9a-f]{40}$/;
-const MAX_TEXT = 50_000;
+const MAX_TEXT = 500;
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -35,19 +35,24 @@ async function guard(req: Request): Promise<{ username: string } | NextResponse>
 export async function POST(req: Request): Promise<NextResponse> {
   const who = await guard(req);
   if (who instanceof NextResponse) return who;
-  const body = (await req.json().catch(() => null)) as { text?: unknown } | null;
-  if (!body || typeof body.text !== 'string') return bad('text required');
-  if (body.text.length > MAX_TEXT) return bad('too much text');
+  const body = (await req.json().catch(() => null)) as { address?: unknown; label?: unknown } | null;
+  if (!body || typeof body.address !== 'string') return bad('address required');
+  if (body.address.length > MAX_TEXT || (typeof body.label === 'string' && body.label.length > MAX_TEXT)) return bad('too long');
 
-  const entries = parseWatchInput(body.text);
-  if (entries.length === 0) return bad('no 0x address found - paste the address from the Polymarket profile');
+  // One wallet per request (the Add wallet dialog). The address field may hold
+  // a profile link; two addresses in it are refused rather than guessed at.
+  const found = parseWatchInput(body.address);
+  if (found.length === 0) return bad('no 0x address found - use the address from the Polymarket profile');
+  if (found.length > 1) return bad('one wallet at a time');
+  const label = typeof body.label === 'string' ? cleanLabel(body.label) : '';
+  const entry = { address: found[0]!.address, label: label || found[0]!.label };
 
   const have = new Set((await listWatched()).map((w) => w.address));
-  const fresh = entries.filter((e) => !have.has(e.address)).length;
-  if (have.size + fresh > MAX_WATCHED) return bad(`the list holds at most ${MAX_WATCHED} wallets (${have.size} now)`);
+  const fresh = !have.has(entry.address);
+  if (fresh && have.size >= MAX_WATCHED) return bad(`the list holds at most ${MAX_WATCHED} wallets`);
 
-  await addWatched(who.username, entries);
-  return NextResponse.json({ ok: true, added: fresh, updated: entries.length - fresh });
+  await addWatched(who.username, [entry]);
+  return NextResponse.json({ ok: true, added: fresh, address: entry.address });
 }
 
 export async function DELETE(req: Request): Promise<NextResponse> {

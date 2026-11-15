@@ -1,9 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-
-type Note = { text: string; error: boolean } | null;
+import { useRef, useState } from 'react';
 
 async function send(method: 'POST' | 'DELETE', body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const res = await fetch('/api/wallets', {
@@ -16,54 +14,94 @@ async function send(method: 'POST' | 'DELETE', body: Record<string, unknown>): P
   return json;
 }
 
-/** Paste one address per line, a name after it if wanted. */
-export function AddWalletsForm() {
+/**
+ * A small "+ Add wallet" button that opens a dialog for one wallet: its
+ * address (or profile link) and an optional name. A native <dialog> gives the
+ * focus trap and Esc for free; a click on the backdrop closes it too.
+ */
+export function AddWalletButton() {
   const router = useRouter();
-  const [text, setText] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [address, setAddress] = useState('');
+  const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<Note>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  function open() {
+    setAddress('');
+    setLabel('');
+    setError(null);
+    dialog.current?.showModal();
+  }
+
+  function close() {
+    dialog.current?.close();
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!text.trim()) return;
+    if (!address.trim()) return;
     setBusy(true);
-    setNote(null);
+    setError(null);
     try {
-      const r = await send('POST', { text });
-      const added = Number(r.added ?? 0);
-      const updated = Number(r.updated ?? 0);
-      const parts = [`${added} added`];
-      if (updated) parts.push(`${updated} already on the list`);
-      setNote({ text: parts.join(', '), error: false });
-      setText('');
+      await send('POST', { address, label });
+      close();
       router.refresh();
     } catch (err) {
-      setNote({ text: err instanceof Error ? err.message : String(err), error: true });
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <form className="ww-form" onSubmit={submit}>
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={3}
-        spellCheck={false}
-        placeholder={'0x1234…abcd  optional name\n0x5678…ef01'}
-        aria-label="Wallet addresses, one per line, optionally followed by a name"
-      />
-      <div className="ww-form-row">
-        <button type="submit" className="btn btn-primary" disabled={busy || !text.trim()}>
-          {busy ? 'Adding…' : 'Add wallets'}
-        </button>
-        <span className="faint ww-hint">
-          Use the address on the wallet&apos;s Polymarket profile. A name typed after it renames a wallet already on the list.
-        </span>
-        {note ? <span className={note.error ? 'cmd-note down' : 'cmd-note faint'}>{note.text}</span> : null}
-      </div>
-    </form>
+    <>
+      <button type="button" className="btn btn-primary ww-add" onClick={open}>
+        + Add wallet
+      </button>
+      <dialog
+        ref={dialog}
+        className="ww-modal"
+        aria-labelledby="ww-modal-title"
+        onClick={(e) => {
+          if (e.target === dialog.current) close();
+        }}
+      >
+        <form onSubmit={submit} className="ww-modal-body">
+          <h2 id="ww-modal-title">Add wallet</h2>
+          <label className="ww-field">
+            <span>Address</span>
+            <input
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              placeholder="0x… or polymarket.com/profile/0x…"
+              spellCheck={false}
+              autoComplete="off"
+              autoFocus
+              required
+            />
+          </label>
+          <label className="ww-field">
+            <span>
+              Name <span className="faint">(optional)</span>
+            </span>
+            <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} placeholder="e.g. main wallet" autoComplete="off" />
+          </label>
+          <p className="faint ww-modal-note">
+            Use the address on the wallet&apos;s Polymarket profile. Adding one already on the list renames it.
+          </p>
+          {error ? <p className="down ww-modal-note">{error}</p> : null}
+          <div className="ww-modal-actions">
+            <button type="button" className="btn" onClick={close} disabled={busy}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy || !address.trim()}>
+              {busy ? 'Adding…' : 'Add'}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }
 

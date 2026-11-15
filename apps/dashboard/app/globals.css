@@ -4368,37 +4368,58 @@ tr.line-top.line-profit > td {
 }
 
 /* ── wallets page (app/(dash)/wallets) ── */
-.ww-form {
-  padding: 14px 18px 16px;
-  display: grid;
-  gap: 10px;
+.ww-add {
+  padding: 5px 11px;
+  font-size: 12px;
 }
-.ww-form textarea {
+.ww-modal {
+  width: min(420px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.ww-modal::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+.ww-modal-body {
+  display: grid;
+  gap: 12px;
+  padding: 18px 18px 16px;
+}
+.ww-modal-body h2 {
+  margin: 0 0 2px;
+}
+.ww-field {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ww-field input {
   font: inherit;
-  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  font-size: 12.5px;
-  width: 100%;
-  min-height: 64px;
-  resize: vertical;
+  font-size: 13px;
   border: 1px solid var(--rule);
   background: var(--ground);
   color: var(--ink);
   border-radius: var(--radius-sm);
   padding: 8px 10px;
-  box-sizing: border-box;
 }
-.ww-form textarea:focus {
+.ww-field input:focus {
   outline: none;
   border-color: rgba(52, 211, 153, 0.45);
 }
-.ww-form-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.ww-hint {
+.ww-modal-note {
+  margin: 0;
   font-size: 12px;
+}
+.ww-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
 }
 .ww-table tfoot td {
   border-top: 1px solid var(--rule);

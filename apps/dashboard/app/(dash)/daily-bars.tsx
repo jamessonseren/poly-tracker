@@ -48,6 +48,8 @@ export function DailyBars({
   showPnl = true,
   showRoi = false,
   showEntries = false,
+  measure = 'realised P&L',
+  seriesNoun = 'portfolio',
 }: {
   series: ChartSeries[];
   variant?: PnlChartVariant;
@@ -55,6 +57,9 @@ export function DailyBars({
   showPnl?: boolean;
   showRoi?: boolean;
   showEntries?: boolean;
+  /** What the values are, for the heading: the Wallets page charts P&L with open positions, not realised. */
+  measure?: string;
+  seriesNoun?: string;
 }) {
   const uid = useId().replace(/:/g, '');
   const svgRef = useRef<SVGSVGElement>(null);
@@ -67,13 +72,7 @@ export function DailyBars({
   const multi = series.length > 1;
   const isBar = style === 'bar';
   const valueAt = (p: Point, s: number) => (variant === 'cumulative' ? p.rows[s]!.cumPnl : p.values[s]!);
-  const label = multi
-    ? variant === 'cumulative'
-      ? 'Cumulative realised P&L by portfolio'
-      : 'Daily realised P&L by portfolio'
-    : variant === 'cumulative'
-      ? 'Cumulative realised P&L'
-      : 'Daily realised P&L';
+  const label = `${variant === 'cumulative' ? 'Cumulative' : 'Daily'} ${measure}${multi ? ` by ${seriesNoun}` : ''}`;
 
   useEffect(() => {
     if (points.length === 0) return;
