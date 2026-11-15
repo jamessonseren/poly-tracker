@@ -8,13 +8,35 @@
  * lib/wallet-watch.check.ts can test it without a database.
  */
 
-/** Polymarket's leaderboard windows, shortest first, as its profile page shows them. */
-export const WATCH_PERIODS = ['day', 'week', 'month', 'all'] as const;
+/**
+ * The columns, shortest first. `today` is the calendar day since 00:00 JST
+ * (added 2026-11-15 at the user's request); day / week / month are the
+ * profile's rolling 1D / 1W / 1M, which start wherever "now minus a day"
+ * falls, so they never match a calendar day.
+ */
+export const WATCH_PERIODS = ['today', 'day', 'week', 'month', 'all'] as const;
 export type WatchPeriod = (typeof WATCH_PERIODS)[number];
 
-export const PERIOD_LABEL: Record<WatchPeriod, string> = { day: '1D', week: '1W', month: '1M', all: 'All time' };
+export const PERIOD_LABEL: Record<WatchPeriod, string> = { today: 'Today', day: '1D', week: '1W', month: '1M', all: 'All time' };
 
-/** A list of a few hundred is already 4 requests × hundreds per page view. */
+export const PERIOD_HINT: Record<WatchPeriod, string> = {
+  today: 'Since 00:00 JST today, to the latest hourly snapshot',
+  day: "Rolling ~24h, as the Polymarket profile's 1D",
+  week: "Rolling ~7 days, as the profile's 1W",
+  month: "Rolling ~30 days, as the profile's 1M",
+  all: "The profile's Total PnL",
+};
+
+/** JST is UTC+9 all year (Japan keeps no daylight saving); DASHBOARD_TIMEZONE in lib/format.ts. */
+const JST_OFFSET_MS = 9 * 3_600_000;
+const DAY_MS = 86_400_000;
+
+/** Epoch seconds of the latest 00:00 JST at or before `nowMs` (15:00 UTC the day before). */
+export function jstMidnight(nowMs: number): number {
+  return (Math.floor((nowMs + JST_OFFSET_MS) / DAY_MS) * DAY_MS - JST_OFFSET_MS) / 1000;
+}
+
+/** A list of a few hundred is already 5 requests × hundreds per page view. */
 export const MAX_WATCHED = 200;
 export const MAX_LABEL = 40;
 
@@ -88,6 +110,27 @@ export function windowChange(points: Array<{ trade_pnl?: number | null }>): numb
   return vals.length < 2 ? 0 : vals[vals.length - 1]! - vals[0]!;
 }
 
+/**
+ * The change in `trade_pnl` since `sinceSec`, from an hourly series: the latest
+ * point minus the last point at or before `sinceSec` (the snapshot taken at
+ * midnight itself, when there is one). A series that starts after `sinceSec`
+ * is measured from its first point; one with nothing after `sinceSec` yet
+ * (just past midnight, before the next snapshot) is no change.
+ */
+export function changeSince(points: Array<{ timestamp: number; trade_pnl?: number | null }>, sinceSec: number): number {
+  const pts = points
+    .filter((p): p is { timestamp: number; trade_pnl: number } => typeof p.trade_pnl === 'number' && Number.isFinite(p.trade_pnl))
+    .sort((a, b) => a.timestamp - b.timestamp);
+  const last = pts[pts.length - 1];
+  if (!last || last.timestamp <= sinceSec) return 0;
+  let base = pts[0]!;
+  for (const p of pts) {
+    if (p.timestamp > sinceSec) break;
+    base = p;
+  }
+  return last.trade_pnl - base.trade_pnl;
+}
+
 export interface WatchTotals {
   pnl: Record<WatchPeriod, number>;
   /** Wallets left out of a window's sum because their figure could not be read. */
@@ -97,8 +140,8 @@ export interface WatchTotals {
 }
 
 export function watchTotals(rows: WalletPnl[]): WatchTotals {
-  const pnl = { day: 0, week: 0, month: 0, all: 0 };
-  const missing = { day: 0, week: 0, month: 0, all: 0 };
+  const pnl = { today: 0, day: 0, week: 0, month: 0, all: 0 };
+  const missing = { today: 0, day: 0, week: 0, month: 0, all: 0 };
   let fees = 0;
   for (const r of rows) {
     fees += r.fees ?? 0;

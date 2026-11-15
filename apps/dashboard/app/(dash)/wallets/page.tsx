@@ -1,5 +1,6 @@
 import { compactUsd, formatStamp, shortAddress, signed } from '@/lib/format';
 import {
+  PERIOD_HINT,
   PERIOD_LABEL,
   WATCH_PERIODS,
   sortByAllTime,
@@ -92,7 +93,7 @@ export default async function WalletsPage() {
                 <tr>
                   <th>Wallet</th>
                   {WATCH_PERIODS.map((p) => (
-                    <th key={p} className="r">
+                    <th key={p} className="r" title={PERIOD_HINT[p]}>
                       {PERIOD_LABEL[p]}
                     </th>
                   ))}
@@ -132,7 +133,9 @@ export default async function WalletsPage() {
 function TotalTile({ period, value, missing, count }: { period: WatchPeriod; value: number; missing: number; count: number }) {
   return (
     <div className="tile">
-      <div className="k">Total · {PERIOD_LABEL[period]}</div>
+      <div className="k" title={PERIOD_HINT[period]}>
+        Total · {period === 'today' ? 'Today (JST)' : PERIOD_LABEL[period]}
+      </div>
       <div className={`v ${tone(value)}`}>{pnlText(value)}</div>
       <div className="s">{missing ? `${count - missing} of ${count} wallets - ${missing} unread` : `${count} wallet${count === 1 ? '' : 's'}`}</div>
     </div>

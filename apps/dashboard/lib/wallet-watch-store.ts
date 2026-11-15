@@ -3,7 +3,7 @@
  * their P&L from Polymarket. See lib/wallet-watch.ts for the pure part.
  */
 import { sql } from './sql';
-import { windowChange, type WalletPnl, type WatchEntry, type WatchPeriod } from './wallet-watch';
+import { changeSince, jstMidnight, windowChange, type WalletPnl, type WatchEntry, type WatchPeriod } from './wallet-watch';
 
 let schemaReady: Promise<void> | null = null;
 
@@ -80,7 +80,7 @@ const CONCURRENCY = 4;
 const TIMEOUT_MS = 8_000;
 
 /** The profile's own series step per window (1D → 1h, 1W → 3h, 1M → 18h). */
-const SERIES: Record<Exclude<WatchPeriod, 'all'>, { interval: string; fidelity: string }> = {
+const SERIES: Record<RollingPeriod, { interval: string; fidelity: string }> = {
   day: { interval: '1d', fidelity: '1h' },
   week: { interval: '1w', fidelity: '3h' },
   month: { interval: '1m', fidelity: '18h' },
@@ -95,7 +95,10 @@ async function getJson<T>(url: string, allow404 = false): Promise<T | null> {
   return (await res.json()) as T;
 }
 
+type RollingPeriod = 'day' | 'week' | 'month';
+
 interface PnlPoint {
+  timestamp: number;
   trade_pnl?: number | null;
   fees?: number | null;
 }
@@ -107,13 +110,13 @@ async function readAllTime(address: string): Promise<{ pnl: number; fees: number
   return p ? { pnl: Number(p.trade_pnl ?? 0), fees: Number(p.fees ?? 0) } : null;
 }
 
-/** A window's change in trade_pnl, last point minus first; no points (no trading yet) = 0. */
-async function readWindow(address: string, period: Exclude<WatchPeriod, 'all'>): Promise<number> {
+/** A rolling window's series; no points = a wallet that has not traded yet. */
+async function readSeries(address: string, period: RollingPeriod): Promise<PnlPoint[]> {
   const { interval, fidelity } = SERIES[period];
   const body = await getJson<{ data?: { points?: PnlPoint[] } | null }>(
     `${DATA_API}/user-pnl?user=${address}&interval=${interval}&fidelity=${fidelity}`,
   );
-  return windowChange(body?.data?.points ?? []);
+  return body?.data?.points ?? [];
 }
 
 /** Polymarket name, else its generated pseudonym; a wallet with no profile has neither (404). */
@@ -127,18 +130,25 @@ async function readWallet(address: string): Promise<WalletPnl> {
   const [all, name, ...series] = await Promise.allSettled([
     readAllTime(address),
     readName(address),
-    ...windows.map((p) => readWindow(address, p)),
+    ...windows.map((p) => readSeries(address, p)),
   ]);
-  const pnl = { day: null, week: null, month: null, all: null } as Record<WatchPeriod, number | null>;
+  const pnl = { today: null, day: null, week: null, month: null, all: null } as Record<WatchPeriod, number | null>;
   let error: string | null = null;
   const fail = (r: PromiseRejectedResult) => {
     error ??= r.reason instanceof Error ? r.reason.message : String(r.reason);
   };
+  const got: Partial<Record<RollingPeriod, PnlPoint[]>> = {};
   windows.forEach((p, i) => {
-    const r = series[i] as PromiseSettledResult<number>;
-    if (r.status === 'fulfilled') pnl[p] = r.value;
-    else fail(r);
+    const r = series[i] as PromiseSettledResult<PnlPoint[]>;
+    if (r.status === 'rejected') return fail(r);
+    got[p] = r.value;
+    pnl[p] = windowChange(r.value);
   });
+  // Today: the 1D series (hourly, ending at the last full hour, so its first
+  // point is 23 h back - 00:00 JST exactly at 23:xx JST) carries the latest
+  // figure. The 1W series backs up the baseline: its 3 h grid (UTC 00, 03 ...)
+  // always holds 15:00 UTC = 00:00 JST, in case the hourly one lags.
+  if (got.day) pnl.today = changeSince([...(got.week ?? []), ...got.day], jstMidnight(Date.now()));
   let fees: number | null = null;
   let known = true;
   if (all!.status === 'fulfilled') {
