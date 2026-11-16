@@ -47,9 +47,11 @@ import {
   type CopyBotConfig,
   gatesFor,
   isLiveSlot,
+  livePortfolios,
   loadConfig,
   type MarketCategory,
   type MarketScope,
+  slotCategory,
   slotRange,
   SLOT_RANGES,
 } from '../config.js';
@@ -107,6 +109,8 @@ const CATEGORY: R.ReviewCategory = CATEGORY_ARG;
 const SUFFIX = CATEGORY === 'sports' ? '_sports' : '';
 const RUN_ID = `${RUN_KIND === 'scheduled' ? DATE : `${DATE}_${STARTED.toTimeString().slice(0, 5).replace(':', '')}`}${SUFFIX}`;
 const RUN_ACTOR = flag('actor') ?? (RUN_KIND === 'scheduled' ? 'schedule' : 'console');
+/** "Scheduled weekly review" / "Manual review": only the schedule is weekly. */
+const RUN_TITLE = R.reviewTitle(RUN_KIND);
 const REPORTS = join(REPO, 'docs', 'reviews');
 /** Per category: a same-day sports run (or its retry, --reuse) must never read the esports run's grades. */
 const RAW = join(ROOT, '.analyze-cache', 'reviews', `${DATE}${SUFFIX}`);
@@ -217,6 +221,9 @@ const runOf = (b: CopyBotConfig, market: MarketScope): R.ReviewCategory =>
 interface Subject {
   kind: 'paper' | 'live' | 'candidate';
   wallet: string;
+  /** A live portfolio's key and category (one wallet can be an esports and a sports portfolio). */
+  key?: string;
+  category?: MarketCategory;
   bot?: CopyBotConfig;
   gates: R.Gates;
   args: string[];
@@ -257,10 +264,10 @@ function readGrades(file: string, k: string, latency: number): void {
 
 // ── discovery ──────────────────────────────────────────────────────────────
 
-/** Every address named in a file: retired and parked wallets are not re-discovered. */
-function addressesIn(file: string): Set<string> {
-  if (!existsSync(file)) return new Set();
-  return new Set((readFileSync(file, 'utf8').match(/0x[0-9a-fA-F]{40}/g) ?? []).map((a) => a.toLowerCase()));
+/** Every address named in a file, in the category its slot says: retired and parked wallets are not re-discovered there. */
+function historyWallets(file: string): R.KnownWallet[] {
+  if (!existsSync(file)) return [];
+  return R.historyWallets(readFileSync(file, 'utf8'), slotCategory);
 }
 
 async function discover(known: Set<string>): Promise<{ wallet: string; name: string; predScore: number }[]> {
@@ -425,17 +432,21 @@ async function main(): Promise<void> {
   // else on the esports run (same split as paper). Until 2026-11-10 every live
   // target was graded only in the esports run, so sports portfolios missed the
   // sports report.
+  // Per PORTFOLIO (config.ts targetKey): a wallet live in esports and sports
+  // is graded in each run on that category's trades, at that portfolio's gates.
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
-    for (const w of live.wallets) {
-      const g = gatesFor(live, w);
-      const scope = targetScope(g.scope, scopeOf(live, cfg.marketScope));
+    for (const p of livePortfolios(live, cfg.marketScope)) {
+      const g = gatesFor(live, p.key);
+      const scope = targetScope(p.scope, scopeOf(live, cfg.marketScope));
       if (R.reviewCategoryOfScope(scope) !== CATEGORY) {
         otherLive++;
         continue;
       }
       subjects.push({
         kind: 'live',
-        wallet: w,
+        wallet: p.wallet,
+        key: p.key,
+        category: p.category ?? undefined,
         bot: live,
         gates: { minUsd: g.minCopyUsd, cap: g.maxSlippageCents },
         // A target's own scope: gate narrows what it is graded on, as it narrows what is copied.
@@ -483,16 +494,28 @@ async function main(): Promise<void> {
   let candidates: { wallet: string; name: string; predScore: number }[] = [];
   if (!SKIP_DISCOVERY) {
     console.log('discovery');
-    const known = new Set([
-      ...cfg.targetWallets.map((w) => w.toLowerCase()),
-      ...cfg.copyWallets.map((w) => w.toLowerCase()),
-      ...addressesIn(join(REPO, 'docs', 'SLOT-HISTORY.md')),
-      ...addressesIn(join(ROOT, 'saved-bots.md')),
-      // Every automatic bot, retired ones too: one bot per wallet, and a retired
-      // wallet is not re-added by the next week's grade.
-      ...store.listAutoBots().map((b) => b.wallet.toLowerCase()),
-    ]);
-    candidates = await discover(known);
+    // Only wallets already covered in THIS category are left out (R.knownIn):
+    // a wallet with an E- bot is still graded here on its sports trades, and
+    // the reverse, so one strong at both is not missed.
+    const covered: R.KnownWallet[] = [
+      // Every automatic bot, retired ones too: one bot per wallet and category,
+      // and a retired wallet is not re-added in its category by the next grade.
+      ...store.listAutoBots().map((b) => ({ wallet: b.wallet, category: b.category })),
+      // .env paper bots by the run that grades them; live portfolios by theirs.
+      ...cfg.copyBots
+        .filter((b) => b.paper && !isLiveSlot(b.id))
+        .flatMap((b) => b.wallets.map((wallet) => ({ wallet, category: slotCategory(b.id) === 'weather' ? 'weather' : runOf(b, cfg.marketScope) }))),
+      // A live portfolio of no category covers every category its bot copies.
+      ...cfg.copyBots
+        .filter((b) => !b.paper)
+        .flatMap((b) => livePortfolios(b, cfg.marketScope).flatMap((p) => (p.category ? [p.category] : p.scope).map((category) => ({ wallet: p.wallet, category })))),
+      ...historyWallets(join(REPO, 'docs', 'SLOT-HISTORY.md')),
+      ...historyWallets(join(ROOT, 'saved-bots.md')),
+    ];
+    const withBot = new Set(covered.map((k) => k.wallet.toLowerCase()));
+    // A watched wallet with no bot at all (parked, or alerts only) stays out of both, as before.
+    for (const w of cfg.targetWallets) if (!withBot.has(w.toLowerCase())) covered.push({ wallet: w, category: 'any' });
+    candidates = await discover(R.knownIn(CATEGORY, covered));
     planIndex++;
     console.log(`  ${candidates.length} new candidate(s) pass the filters\n`);
     // Graded as the live bots run: that is where an A would eventually go.
@@ -536,17 +559,23 @@ async function main(): Promise<void> {
       const rec = paperRecord(store, s.bot!);
       const paper = toPaper(rec);
       const gaps = promotionGaps(rec);
-      const isLiveTarget = cfg.copyBots.some((b) => !b.paper && b.wallets.includes(s.wallet));
+      // A twin of a live portfolio in ITS category: a wallet live in esports
+      // only does not make its S- bot a live target's twin.
+      const twinCat = slotCategory(s.bot!.id);
+      const isLiveTarget = cfg.copyBots.some(
+        (b) => !b.paper && livePortfolios(b, cfg.marketScope).some((p) => p.wallet === s.wallet && p.scope.includes(twinCat as MarketCategory)),
+      );
       const proposal = R.proposePaper({ ...e, gates: s.gates, paper, gaps, isLiveTarget });
       // The analyzer grades hold-to-resolution; a flip bot sells on a target's flip.
       if (s.bot!.exitMode === 'flip') proposal.reasons.push('graded as hold-to-resolution - its EXIT_MODE=flip is not modelled');
       evaluated.push({ ...e, slot: s.bot!.id, label: s.bot!.label, paper, gaps, proposal });
     } else if (s.kind === 'live') {
-      const c = promo.find((c) => c.liveBot.id === s.bot!.id && c.wallet === s.wallet);
+      const c = promo.find((c) => c.liveBot.id === s.bot!.id && c.key === s.key);
       const paper = toPaper(c?.twin);
       const gaps = c?.gaps ?? [];
       const proposal = R.proposeLive({ ...e, gates: s.gates, paper, gaps, hasTwin: !!c?.twin });
-      evaluated.push({ ...e, slot: s.bot!.id, label: `${s.bot!.label} · ${alias(s.wallet)}`, paper, gaps, proposal });
+      const label = `${s.bot!.label} · ${alias(s.wallet)}${s.category ? ` (${s.category})` : ''}`;
+      evaluated.push({ ...e, slot: s.bot!.id, label, paper, gaps, proposal });
     } else {
       const proposal = R.proposeCandidate(e.suggestedLetter ?? 'WATCH', e.suggested, gradeOf(s, 3)?.spanDays);
       evaluated.push({ ...e, label: s.name || s.wallet.slice(0, 10), gaps: [], proposal });
@@ -620,6 +649,8 @@ async function main(): Promise<void> {
         subjects: evaluated.map((e) => ({
           kind: e.subject.kind,
           wallet: e.subject.wallet,
+          // A live portfolio's category: one wallet can be graded as two.
+          ...(e.subject.category ? { category: e.subject.category } : {}),
           slot: e.slot ?? null,
           label: e.label,
           gates: e.subject.kind === 'candidate' ? null : e.subject.gates,
@@ -650,7 +681,7 @@ async function main(): Promise<void> {
   if (TELEGRAM) {
     const tg = new TelegramNotifier(cfg.telegramBotToken, cfg.telegramChatId, cfg.dryRun);
     const lines = [
-      `<b>Weekly review ${DATE} · ${CATEGORY}</b>${RUN_KIND === 'manual' ? ` · manual run (${escapeHtml(RUN_ACTOR)})` : ''}`,
+      `<b>${RUN_TITLE} ${DATE} · ${CATEGORY}</b>${RUN_KIND === 'manual' ? ` · started by ${escapeHtml(RUN_ACTOR)}` : ''}`,
       `${evaluated.filter((e) => e.subject.kind === 'paper').length} paper bots · ${evaluated.filter((e) => e.subject.kind === 'live').length} live targets · ${candidates.length} candidates`,
       actionable.length ? '' : 'No proposals.',
       ...actionable.map(
@@ -667,7 +698,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
   const by = (k: Subject['kind']) => ev.filter((e) => e.subject.kind === k);
   const actionable = ev.filter((e) => ['RETIRE', 'REGATE', 'PROMOTE', 'DROP', 'ADD'].includes(e.proposal.action));
   const out: string[] = [];
-  out.push(`# Weekly review ${DATE} · ${CATEGORY}${RUN_KIND === 'manual' ? ` (manual run ${STARTED.toTimeString().slice(0, 5)}, ${RUN_ACTOR})` : ''}`, '');
+  out.push(`# ${RUN_TITLE} ${DATE} · ${CATEGORY}${RUN_KIND === 'manual' ? ` (${STARTED.toTimeString().slice(0, 5)}, started by ${RUN_ACTOR})` : ''}`, '');
   out.push(
     `${by('paper').length} paper bots, ${by('live').length} live targets and ${nCandidates} new candidates graded over ${DAYS} days ` +
       `(\`analyze-targets --copy-slip\` at ${LATENCIES.join(' s and ')} s, each at its own bot's filters). ` +
@@ -678,7 +709,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
   );
 
   out.push('## Proposals', '');
-  if (!actionable.length) out.push('None this week.', '');
+  if (!actionable.length) out.push('None in this run.', '');
   else {
     out.push('| Action | Slot | Bot / wallet | Why | Status |', '|---|---|---|---|---|');
     for (const e of actionable) {
@@ -692,7 +723,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
         `Re-gate ${e.label}:`,
         '```',
         e.subject.kind === 'live'
-          ? `COPY${e.slot}_TARGET_${e.subject.wallet}=min:${g.minUsd},slip:${g.cap}   # review ${DATE}`
+          ? `COPY${e.slot}_TARGET_${e.subject.wallet}${e.subject.category ? `_${e.subject.category.toUpperCase()}` : ''}=min:${g.minUsd},slip:${g.cap}   # review ${DATE}`
           : `COPY${e.slot}_MIN_COPY_USD=${g.minUsd}   # review ${DATE}\nCOPY${e.slot}_MAX_SLIPPAGE_CENTS=${g.cap}   # review ${DATE}`,
         '```',
         '',
@@ -829,7 +860,7 @@ async function runWithRetry(): Promise<void> {
     console.error(err);
     releaseOwnLock();
     await alertFailure(
-      `⚠️ <b>Weekly review ${DATE} · ${CATEGORY} failed</b>\n${why(err)}\n\nRetrying once in ${RETRY_AFTER_MS / 60_000} min; the steps that finished are reused.`,
+      `⚠️ <b>${RUN_TITLE} ${DATE} · ${CATEGORY} failed</b>\n${why(err)}\n\nRetrying once in ${RETRY_AFTER_MS / 60_000} min; the steps that finished are reused.`,
     );
   }
   await new Promise((r) => setTimeout(r, RETRY_AFTER_MS));
@@ -837,11 +868,11 @@ async function runWithRetry(): Promise<void> {
   console.log('\nretrying the review');
   try {
     await main();
-    await alertFailure(`✅ <b>Weekly review ${DATE} · ${CATEGORY}</b> finished on the retry.`);
+    await alertFailure(`✅ <b>${RUN_TITLE} ${DATE} · ${CATEGORY}</b> finished on the retry.`);
   } catch (err) {
     releaseOwnLock();
     await alertFailure(
-      `🛑 <b>Weekly review ${DATE} · ${CATEGORY} failed again</b>\n${why(err)}\n\nNothing more was queued. Run it from the Pipeline page (Run review now) once the cause is fixed; log: apps/bot/logs/review-error.log`,
+      `🛑 <b>${RUN_TITLE} ${DATE} · ${CATEGORY} failed again</b>\n${why(err)}\n\nNothing more was queued. Run it from Pipeline → Review (Run ${CATEGORY} review) once the cause is fixed; log: apps/bot/logs/review-error.log`,
     );
     throw err;
   }

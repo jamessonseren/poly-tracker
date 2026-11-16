@@ -12,7 +12,18 @@
  * copy decision or crash the process. It is telemetry, not a dependency.
  */
 import { apiMeter, type ApiUsageSnapshot } from './apiusage.js';
-import { type Config, type CopyBotConfig, formatTargetScope, gatesFor } from './config.js';
+import {
+  type Config,
+  type CopyBotConfig,
+  formatTargetScope,
+  gatesFor,
+  isTargetPaused,
+  type MarketCategory,
+  parseTargetKey,
+  portfolioFor,
+  targetKey,
+  walletPortfolios,
+} from './config.js';
 import { walletLabel } from './format.js';
 import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
@@ -109,7 +120,14 @@ export interface DashboardBot {
 
 type TargetResult = ReturnType<Store['targetBreakdown']>[number];
 
-export interface DashboardTarget extends TargetResult {
+export interface DashboardTarget extends Omit<TargetResult, 'category'> {
+  /**
+   * The portfolio's key in its bot (config.ts targetKey): `<wallet>` or
+   * `<wallet>:<category>`. One wallet can be two portfolios of one bot.
+   */
+  key: string;
+  /** The portfolio's category; null = a wallet-wide one (a paper bot's, an unscoped .env line). */
+  category: MarketCategory | null;
   /** WALLET_ALIASES name, or the short address. */
   name: string;
   /**
@@ -139,32 +157,61 @@ export interface DashboardTarget extends TargetResult {
  * the settings the copier actually trades with, not the bot's defaults.
  */
 export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: TargetResult[]): DashboardTarget[] {
-  const byWallet = new Map(results.map((r) => [r.wallet.toLowerCase(), r]));
   const empty = { entries: 0, staked: 0, closed: 0, wins: 0, realized: 0, open: 0 };
-  const followed = bot.wallets.map((wallet): DashboardTarget => {
-    const g = gatesFor(bot, wallet);
-    return {
-      ...empty,
-      ...byWallet.get(wallet.toLowerCase()),
-      wallet,
-      name: walletLabel(wallet, cfg),
-      gates: {
-        minCopyUsd: g.minCopyUsd,
-        maxSlippageCents: g.maxSlippageCents,
-        sizeUsd: g.sizeUsd,
-        maxBuyPrice: g.maxBuyPrice,
-        dailyLimitUsd: g.targetDailyLimitUsd,
-        scope: g.scope ? formatTargetScope(g.scope) : null,
-        custom: bot.targets.has(wallet.toLowerCase()),
-      },
-      paused: bot.pausedTargets.has(wallet.toLowerCase()),
-    };
+  const add = (a: typeof empty, b: typeof empty): typeof empty => ({
+    entries: a.entries + b.entries,
+    staked: a.staked + b.staked,
+    closed: a.closed + b.closed,
+    wins: a.wins + b.wins,
+    realized: a.realized + b.realized,
+    open: a.open + b.open,
   });
-  const followedSet = new Set(bot.wallets.map((w) => w.toLowerCase()));
-  const former = results
-    .filter((r) => !followedSet.has(r.wallet.toLowerCase()))
-    .map((r): DashboardTarget => ({ ...r, name: walletLabel(r.wallet, cfg), gates: null }));
-  return [...followed, ...former];
+  // Each result row (wallet, market category) goes to one portfolio: the
+  // wallet's only one, else the one of its category, else its unkeyed one.
+  // A row no portfolio takes is a former one, shown under its own key.
+  const sums = new Map<string, typeof empty>();
+  const former = new Map<string, { wallet: string; category: MarketCategory | null; sum: typeof empty }>();
+  for (const r of results) {
+    const wallet = r.wallet.toLowerCase();
+    const category = (r.category || null) as MarketCategory | null;
+    const followed = bot.wallets.some((w) => w.toLowerCase() === wallet);
+    const key = followed ? portfolioFor(bot, wallet, category) : undefined;
+    const { entries, staked, closed, wins, realized, open } = r;
+    const row = { entries, staked, closed, wins, realized, open };
+    if (key) sums.set(key, add(sums.get(key) ?? empty, row));
+    else {
+      const k = targetKey(wallet, category);
+      const f = former.get(k) ?? { wallet, category, sum: empty };
+      former.set(k, { ...f, sum: add(f.sum, row) });
+    }
+  }
+  const followed = bot.wallets.flatMap((wallet) =>
+    walletPortfolios(bot, wallet).map((key): DashboardTarget => {
+      const g = gatesFor(bot, key);
+      const category = parseTargetKey(key).category ?? (g.scope?.length === 1 ? g.scope[0]! : null);
+      return {
+        ...(sums.get(key) ?? empty),
+        wallet,
+        key,
+        category,
+        name: walletLabel(wallet, cfg),
+        gates: {
+          minCopyUsd: g.minCopyUsd,
+          maxSlippageCents: g.maxSlippageCents,
+          sizeUsd: g.sizeUsd,
+          maxBuyPrice: g.maxBuyPrice,
+          dailyLimitUsd: g.targetDailyLimitUsd,
+          scope: g.scope ? formatTargetScope(g.scope) : null,
+          custom: bot.targets.has(key),
+        },
+        paused: isTargetPaused(bot, key),
+      };
+    }),
+  );
+  const gone = [...former].map(
+    ([key, f]): DashboardTarget => ({ ...f.sum, wallet: f.wallet, key, category: f.category, name: walletLabel(f.wallet, cfg), gates: null }),
+  );
+  return [...followed, ...gone];
 }
 
 export interface DashboardSnapshot {
@@ -190,6 +237,8 @@ export interface DashboardSnapshot {
     /** Taker fee in dollars, already inside usd/shares. */
     fee: number;
     sourceWallet: string;
+    /** The market's category ('' unknown): with sourceWallet, the portfolio the row is in. */
+    category: string;
     detail: string;
   }>;
   /**
@@ -353,6 +402,7 @@ export class DashboardReporter {
       shares: t.shares,
       fee: t.fee,
       sourceWallet: t.sourceWallet,
+      category: t.category ?? '',
       detail: t.detail ?? '',
     }));
 

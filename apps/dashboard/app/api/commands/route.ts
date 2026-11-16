@@ -15,6 +15,12 @@
  *                one paused target) buys again          }
  *   live_fav     set a live portfolio's favourite rate (0..13) - at once
  *
+ * A live target is a portfolio: one wallet in one category (esports, sports or
+ * weather), so one wallet can be two targets of the same bot. Every live_*
+ * request about a target names its `category` - required on live_set, whose
+ * scope is that one category; optional on the others for a legacy target that
+ * has none.
+ *
  * The middleware already demands a session; this re-reads it for the name the
  * command is filed under, and refuses cross-site posts. A user still on the
  * password published in git cannot ask for live_set / live_resume.
@@ -23,6 +29,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { SESSION_COOKIE, mustChangePassword, readSessionToken } from '@/lib/auth';
 import { getCommands, pendingLive, queueCommand } from '@/lib/commands';
+import { asPortfolioCategory } from '@/lib/portfolio-key';
 import { patchLiveFav } from '@/lib/registry';
 
 export const runtime = 'nodejs';
@@ -34,8 +41,12 @@ const ADDRESS = /^0x[0-9a-f]{40}$/;
 const LABEL = /^[a-z0-9][a-z0-9-]{2,47}$/;
 /** The COPY<N>_TARGET_ fields; the bot checks the ranges again. */
 const GATES = ['min', 'slip', 'size', 'maxbuy', 'daily'];
-/** The one gate that is not a number: the categories copied from the target, joined by +. */
-const SCOPE = /^(esports|sports|weather)(\+(esports|sports|weather)){0,2}$/;
+/**
+ * The one gate that is not a number: the category copied from the target. One
+ * only since 2026-11-16 - a wallet strong at two categories is two portfolios,
+ * each graded and gated apart (the user's decision).
+ */
+const SCOPE = /^(esports|sports|weather)$/;
 /** What a review run grades - one category per run. */
 const REVIEW_CATEGORIES = ['esports', 'sports'];
 /** Open commands at once - a stuck bot should not collect an unbounded backlog. */
@@ -59,6 +70,12 @@ type Body = {
   fav?: unknown;
 };
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+/** A live portfolio's category: the value, null when none was sent, false when it is not one. */
+function targetCategory(v: unknown): 'esports' | 'sports' | 'weather' | null | false {
+  if (v === undefined || v === null || v === '') return null;
+  return asPortfolioCategory(v) ?? false;
+}
 
 export async function POST(req: Request): Promise<NextResponse> {
   const jar = await cookies();
@@ -111,7 +128,9 @@ export async function POST(req: Request): Promise<NextResponse> {
       if (!Number.isInteger(fav) || fav < 0 || fav > FAV_MAX) {
         return bad(`fav must be an integer 0-${FAV_MAX} (0…5 stars, then big★1–3)`);
       }
-      payload = { bot, wallet, fav, reason };
+      const category = targetCategory(body.category);
+      if (category === false) return bad('category must be esports, sports or weather');
+      payload = category ? { bot, wallet, category, fav, reason } : { bot, wallet, fav, reason };
       break;
     }
     case 'live_remove':
@@ -125,10 +144,15 @@ export async function POST(req: Request): Promise<NextResponse> {
       }
       const wallet = typeof body.wallet === 'string' ? body.wallet.toLowerCase() : '';
       if (!ADDRESS.test(wallet)) return bad('wallet must be a 0x address');
+      const category = targetCategory(body.category);
+      if (category === false) return bad('category must be esports, sports or weather');
       if (body.kind === 'live_remove' || body.kind === 'live_pause' || body.kind === 'live_resume') {
-        payload = { bot, wallet, reason };
+        // No category = a legacy target (one per wallet); the bot refuses it where the wallet has two.
+        payload = category ? { bot, wallet, category, reason } : { bot, wallet, reason };
         break;
       }
+      // live_set: which portfolio it adds or changes - always named.
+      if (!category) return bad('category required: the portfolio (esports, sports or weather) this target is copied on');
       const label = typeof body.label === 'string' ? body.label.toLowerCase() : '';
       if (label && !LABEL.test(label)) return bad('label must be 3-48 of a-z, 0-9 and -');
       const raw = body.gates && typeof body.gates === 'object' && !Array.isArray(body.gates) ? (body.gates as Record<string, unknown>) : null;
@@ -136,7 +160,7 @@ export async function POST(req: Request): Promise<NextResponse> {
       const gates: Record<string, number | string> = {};
       for (const [k, v] of Object.entries(raw)) {
         if (k === 'scope') {
-          if (typeof v !== 'string' || !SCOPE.test(v)) return bad('scope must be esports, sports, weather or a + list of them');
+          if (typeof v !== 'string' || !SCOPE.test(v)) return bad('scope must be one category: esports, sports or weather');
           gates.scope = v;
           continue;
         }
@@ -146,9 +170,11 @@ export async function POST(req: Request): Promise<NextResponse> {
       }
       if (gates.min === undefined || gates.slip === undefined) return bad('gates need at least min and slip');
       // Always named: a target left on the bot's scope follows MARKET_SCOPE,
-      // and `all` there would copy politics and crypto no grade measured.
-      if (gates.scope === undefined) return bad('gates need a scope: esports, sports, weather or a + list of them');
-      payload = { bot, wallet, label, gates, reason };
+      // and `all` there would copy politics and crypto no grade measured. It
+      // is the portfolio's category - the bot refuses any other.
+      if (gates.scope === undefined) gates.scope = category;
+      if (gates.scope !== category) return bad(`scope ${String(gates.scope)} is not this portfolio's category (${category})`);
+      payload = { bot, wallet, category, label, gates, reason };
       break;
     }
     default:
@@ -165,7 +191,12 @@ export async function POST(req: Request): Promise<NextResponse> {
   if (open.length >= MAX_OPEN) return bad(`${open.length} commands are still waiting for the bot - is it running?`, 429);
   if (body.kind === 'run_review' && open.some((c) => c.kind === 'run_review')) return bad('a review request is already waiting for the bot', 409);
   if (body.kind === 'live_set' || body.kind === 'live_resume') {
-    const twin = pendingLive(await getCommands(200), Number(payload.bot), String(payload.wallet ?? ''));
+    const twin = pendingLive(
+      await getCommands(200),
+      Number(payload.bot),
+      String(payload.wallet ?? ''),
+      typeof payload.category === 'string' ? payload.category : null,
+    );
     if (twin) return bad(`request #${twin.id} for this ${payload.wallet ? 'target' : 'bot'} is still waiting (${twin.status}) - confirm or reject it in Telegram first`, 409);
   }
 
@@ -173,7 +204,7 @@ export async function POST(req: Request): Promise<NextResponse> {
   // Fav is display-only: patch the cached registry so −/+ shows at once, while
   // the bot still applies the durable row on its next command poll (~15s).
   if (body.kind === 'live_fav') {
-    await patchLiveFav(Number(payload.bot), String(payload.wallet), Number(payload.fav));
+    await patchLiveFav(Number(payload.bot), String(payload.wallet), asPortfolioCategory(payload.category), Number(payload.fav));
   }
   return NextResponse.json({ ok: true, id });
 }

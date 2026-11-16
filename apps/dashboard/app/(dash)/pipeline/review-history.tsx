@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CATEGORY_SHORT } from "@/lib/category";
+import { CATEGORY_SHORT, categoryOf } from "@/lib/category";
 import type { CommandRow } from "@/lib/commands";
 import { formatStamp, shortAddress, signed } from "@/lib/format";
 import {
@@ -60,10 +60,21 @@ const ACTION_PILL: Record<string, string> = {
  */
 interface Current {
   bySlot: Map<number, string>;
+  /**
+   * A wallet's paper bot per category, keyed `<wallet>:<category>` (the bot's
+   * slot block). One wallet can have an E- and an S- bot since 2026-11-16, and a
+   * run is about one category: a sports candidate whose wallet already has an
+   * E- bot still has no sports bot, so it can still be added.
+   */
   byWallet: Map<string, { bot: number; label: string }>;
-  /** The latest "Add to paper" asked for each wallet, until its bot shows up. */
+  /** The latest "Add to paper" asked for each wallet, by the category of the run it named, until its bot shows up. */
   asked: Map<string, CommandRow>;
+  /** The category of the run on show: which of a wallet's bots it is about. */
+  category: string;
 }
+
+/** A wallet's bot (or request) in the run's category. */
+const inRun = (current: Current, wallet: string): string => `${wallet.toLowerCase()}:${current.category}`;
 
 export function ReviewHistory({
   list,
@@ -84,14 +95,22 @@ export function ReviewHistory({
   sort?: string;
   dir?: string;
 }) {
-  const current: Current = { bySlot: new Map(), byWallet: new Map(), asked: new Map() };
+  const current: Current = {
+    bySlot: new Map(),
+    byWallet: new Map(),
+    asked: new Map(),
+    category: run ? categoryOfRun(run) : "esports",
+  };
   for (const c of [...commands].sort((a, b) => a.id - b.id)) {
-    if (c.kind === "add_candidate" && typeof c.payload.wallet === "string") current.asked.set(c.payload.wallet, c);
+    if (c.kind === "add_candidate" && typeof c.payload.wallet === "string" && typeof c.payload.review === "string") {
+      current.asked.set(`${c.payload.wallet.toLowerCase()}:${categoryOfRun({ id: c.payload.review })}`, c);
+    }
   }
   // Lowest slot first, so an automatic bot (1000+) wins a wallet a .env bot also follows.
   for (const b of [...bots].sort((x, y) => x.bot - y.bot)) {
     current.bySlot.set(b.bot, b.label);
-    if (b.wallets.length === 1) current.byWallet.set(b.wallets[0]!.toLowerCase(), { bot: b.bot, label: b.label });
+    const cat = categoryOf(b.bot);
+    if (b.wallets.length === 1 && cat) current.byWallet.set(`${b.wallets[0]!.toLowerCase()}:${cat}`, { bot: b.bot, label: b.label });
   }
   const weeks = new Map<string, ReviewListItem[]>();
   for (const r of list) {
@@ -230,7 +249,7 @@ function Who({ s, current }: { s: ReviewSubject; current: Current }) {
     const label =
       s.kind === "live"
         ? `${current.bySlot.get(s.slot) ?? s.label.split(" · ")[0]} · ${
-            current.byWallet.get(s.wallet.toLowerCase())?.label ?? s.label.split(" · ").slice(1).join(" · ")
+            current.byWallet.get(inRun(current, s.wallet))?.label ?? s.label.split(" · ").slice(1).join(" · ")
           }`
         : (current.bySlot.get(s.slot) ?? s.label);
     return (
@@ -239,7 +258,7 @@ function Who({ s, current }: { s: ReviewSubject; current: Current }) {
       </Link>
     );
   }
-  const added = current.byWallet.get(s.wallet.toLowerCase());
+  const added = current.byWallet.get(inRun(current, s.wallet));
   if (added) {
     return (
       <>
@@ -586,10 +605,10 @@ function LastRun({ s, before }: { s: ReviewSubject; before: ReviewSubject | null
  */
 function AddToPaper({ s, runId, current }: { s: ReviewSubject; runId: string; current: Current }) {
   const wallet = s.wallet.toLowerCase();
-  if (current.byWallet.has(wallet)) return <span className="faint">has a bot</span>;
+  if (current.byWallet.has(inRun(current, wallet))) return <span className="faint">has a {current.category} bot</span>;
   if (!ADDRESS_RE.test(s.wallet)) return null;
   if (!s.suggested) return <span className="faint" title="No slippage cap was profitable in this review">no gates</span>;
-  const asked = current.asked.get(wallet);
+  const asked = current.asked.get(inRun(current, wallet));
   if (asked && (asked.status === "queued" || asked.status === "delivered")) {
     return <span className="pill paper">requested</span>;
   }

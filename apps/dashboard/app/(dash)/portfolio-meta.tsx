@@ -53,11 +53,14 @@ export function FavStars({ fav }: { fav: number }) {
 export function FavControl({
   bot,
   wallet,
+  category,
   fav,
   edit = false,
 }: {
   bot: number;
   wallet: string;
+  /** The portfolio's category; each of a wallet's portfolios has its own fav. */
+  category?: string | null;
   fav: number;
   /** When false, stars only — no − / +. */
   edit?: boolean;
@@ -81,7 +84,7 @@ export function FavControl({
       const res = await fetch('/api/commands', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ kind: 'live_fav', bot, wallet, fav: next }),
+        body: JSON.stringify(category ? { kind: 'live_fav', bot, wallet, category, fav: next } : { kind: 'live_fav', bot, wallet, fav: next }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);

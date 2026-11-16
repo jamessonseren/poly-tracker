@@ -2,7 +2,9 @@ import { getBotTargetDaily } from '@/lib/db';
 import type { DailyRow, TargetRow } from '@/lib/db';
 import { currentPeriod, expectationsFor, overDays, PERIOD_DAY, type TargetExpectation } from '@/lib/expected';
 import { money, shortAddress, signed, tone } from '@/lib/format';
+import { keyOf, portfolioResolver } from '@/lib/portfolio-key';
 import { MarkBadge } from '../../portfolio-meta';
+import { PortfolioCat } from '../../slot-label';
 import type { PortfolioMetaMap } from './portfolio-shared';
 
 const dayName = (day: string): string =>
@@ -25,23 +27,26 @@ export async function ExpectedProfit({
   bot: number;
   targets: TargetRow[];
   daily: DailyRow[];
-  /** Live portfolio marks (+ pause), keyed by lowercased wallet. */
+  /** Live portfolio marks (+ pause), keyed by portfolio key (lib/portfolio-key.ts). */
   meta?: PortfolioMetaMap;
 }) {
   const [exp, targetDaily] = await Promise.all([expectationsFor(bot, targets), getBotTargetDaily(bot).catch(() => [])]);
-  const markOf = (wallet: string) => meta?.[wallet.toLowerCase()]?.mark;
-  const pausedOf = (wallet: string) => meta?.[wallet.toLowerCase()]?.paused === true;
+  const markOf = (key: string) => meta?.[key]?.mark;
+  const pausedOf = (key: string) => meta?.[key]?.paused === true;
   const period = currentPeriod(daily);
-  // Realised this 25th→25th period, per target (JST days).
-  const currentByWallet = new Map<string, number>();
+  // Realised this 25th→25th period, per portfolio (JST days): a wallet's sports
+  // lots count toward its sports portfolio only.
+  const resolve = portfolioResolver(targets.map(keyOf));
+  const currentByKey = new Map<string, number>();
   for (const r of targetDaily) {
     if (r.day < period.start || r.day >= period.end) continue;
-    const w = r.wallet.toLowerCase();
-    currentByWallet.set(w, (currentByWallet.get(w) ?? 0) + r.realized);
+    const k = resolve(r.wallet, r.category);
+    if (!k) continue;
+    currentByKey.set(k, (currentByKey.get(k) ?? 0) + r.realized);
   }
   // Row still shows each paused target's grade (ROI, $/mo, …); tiles omit them.
   const knownRows = exp.targets.filter((t) => t.known && t.profit !== null);
-  const activeRows = knownRows.filter((t) => !pausedOf(t.wallet));
+  const activeRows = knownRows.filter((t) => !pausedOf(t.key));
   const totalProfit = activeRows.reduce((a, t) => a + (t.profit ?? 0), 0);
   const totalEntries = activeRows.reduce((a, t) => a + (t.perMonth ?? 0), 0);
   const totalStake = activeRows.reduce((a, t) => a + (t.stake ?? 0), 0);
@@ -161,19 +166,19 @@ export async function ExpectedProfit({
               </thead>
               <tbody>
                 {exp.targets.map((t) => {
-                  const paused = pausedOf(t.wallet);
-                  const current = currentByWallet.get(t.wallet.toLowerCase()) ?? 0;
+                  const paused = pausedOf(t.key);
+                  const current = currentByKey.get(t.key) ?? 0;
                   if (t.known && t.profit !== null && t.roi !== null && t.ci !== null && t.perMonth !== null) {
                     const profit = t.profit;
                     return (
-                      <tr key={t.wallet} className={paused ? 'exp-paused' : undefined}>
+                      <tr key={t.key} className={paused ? 'exp-paused' : undefined}>
                         <td>
-                          {markOf(t.wallet) != null && markOf(t.wallet)! > 0 ? (
+                          {markOf(t.key) != null && markOf(t.key)! > 0 ? (
                             <>
-                              <MarkBadge mark={markOf(t.wallet)!} />{' '}
+                              <MarkBadge mark={markOf(t.key)!} />{' '}
                             </>
                           ) : null}
-                          {t.name}
+                          {t.name} <PortfolioCat category={t.category} />
                           {paused ? (
                             <span className="pill paused" title="Paused — not buying; omitted from Per month totals">
                               {' '}
@@ -216,14 +221,14 @@ export async function ExpectedProfit({
                     );
                   }
                   return (
-                    <tr key={t.wallet} className={`exp-unknown${paused ? ' exp-paused' : ''}`}>
+                    <tr key={t.key} className={`exp-unknown${paused ? ' exp-paused' : ''}`}>
                       <td>
-                        {markOf(t.wallet) != null && markOf(t.wallet)! > 0 ? (
+                        {markOf(t.key) != null && markOf(t.key)! > 0 ? (
                           <>
-                            <MarkBadge mark={markOf(t.wallet)!} />{' '}
+                            <MarkBadge mark={markOf(t.key)!} />{' '}
                           </>
                         ) : null}
-                        {t.name}
+                        {t.name} <PortfolioCat category={t.category} />
                         {paused ? <span className="pill paused"> paused</span> : null}
                         <span
                           className="exp-flag"
@@ -254,7 +259,13 @@ export async function ExpectedProfit({
             {dayName(period.start)} → {dayName(period.end)}, JST). Periods run from the {PERIOD_DAY}th to the{' '}
             {PERIOD_DAY}th.
             {exp.ungraded.length > 0 &&
-              ` Marked (no matching report grade): ${exp.ungraded.map((w) => targets.find((t) => t.wallet === w)?.name ?? shortAddress(w)).join(', ')}.`}
+              ` Marked (no matching report grade): ${exp.ungraded
+                .map((k) => {
+                  const t = targets.find((x) => keyOf(x) === k);
+                  const name = t?.name ?? shortAddress(k.split(':')[0]!);
+                  return t?.category ? `${name} (${t.category})` : name;
+                })
+                .join(', ')}.`}
           </p>
         </>
       )}

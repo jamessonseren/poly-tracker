@@ -13,6 +13,8 @@ const RETENTION_MS = 7 * 86_400_000;
 const EVENT_CACHE_TTL_MS = 14 * 86_400_000;
 /** Below this a remaining position is rounding dust rather than a holding. */
 const OPEN_DUST_SHARES = 0.01;
+/** A ledger row's market category from `event_cache e`, as markets.ts decides it (esports wins); '' when uncategorised. */
+const EVENT_CATEGORY_SQL = `CASE WHEN e.is_esports = 1 THEN 'esports' WHEN e.is_sport = 1 THEN 'sports' WHEN e.is_weather = 1 THEN 'weather' ELSE '' END`;
 /** Copy decisions kept for the dashboard's target cards, which show the latest few. */
 const DECISION_KEEP_DAYS = 14;
 
@@ -38,6 +40,8 @@ export interface DecisionRow {
   reason: string;
   price: number | null;
   usd: number | null;
+  /** The market's category, read from the event cache ('' when unknown); not stored - recordDecision ignores it. */
+  category?: string;
 }
 
 /** One automatic paper bot in the registry. `status`: active, paused or retired. */
@@ -101,6 +105,8 @@ export interface ApprovalRow {
 export interface LiveTargetRow {
   bot: number;
   wallet: string;
+  /** The portfolio's category; '' = a target from before portfolios had one. */
+  category?: string;
   label: string;
   /** Numbers, and `scope` as a list of categories. */
   gates: Record<string, number | readonly string[]>;
@@ -117,6 +123,8 @@ export interface LiveTargetRow {
 export interface LivePortfolioRow {
   bot: number;
   wallet: string;
+  /** '' = a portfolio from before they had a category. */
+  category: string;
   mark: number;
   fav: number;
   updatedAt: number;
@@ -496,37 +504,42 @@ export class Store {
       -- Telegram DM confirmation by an admin). Laid over COPY<N>_WALLETS and
       -- COPY<N>_TARGET_* at boot, so an approved change survives a restart
       -- without the bot ever writing .env. status: active | removed.
+      -- One row per PORTFOLIO - a wallet in one category (config.ts targetKey);
+      -- category '' = a target from before portfolios had one (the whole wallet).
       CREATE TABLE IF NOT EXISTS live_targets (
         bot        INTEGER NOT NULL,
         wallet     TEXT    NOT NULL,
+        category   TEXT    NOT NULL DEFAULT '',
         label      TEXT    NOT NULL DEFAULT '',
         gates      TEXT    NOT NULL DEFAULT '{}',
         status     TEXT    NOT NULL,
         actor      TEXT    NOT NULL,
         control_id INTEGER,
         updated_at INTEGER NOT NULL,
-        PRIMARY KEY (bot, wallet)
+        PRIMARY KEY (bot, wallet, category)
       );
       -- Live targets paused one by one (registry live_pause): the target and
       -- its gates stay, new buys from it stop. Kept apart from live_targets so
       -- pausing a .env target never turns its .env gates into stored ones.
       CREATE TABLE IF NOT EXISTS live_paused (
-        bot    INTEGER NOT NULL,
-        wallet TEXT    NOT NULL,
-        actor  TEXT    NOT NULL,
-        reason TEXT    NOT NULL DEFAULT '',
-        at     INTEGER NOT NULL,
-        PRIMARY KEY (bot, wallet)
+        bot      INTEGER NOT NULL,
+        wallet   TEXT    NOT NULL,
+        category TEXT    NOT NULL DEFAULT '',
+        actor    TEXT    NOT NULL,
+        reason   TEXT    NOT NULL DEFAULT '',
+        at       INTEGER NOT NULL,
+        PRIMARY KEY (bot, wallet, category)
       );
       -- Mark + fav for each live portfolio (target). Rows survive removal so a
       -- mark is never handed to a new wallet; fav is display/sort only.
       CREATE TABLE IF NOT EXISTS live_portfolio (
         bot        INTEGER NOT NULL,
         wallet     TEXT    NOT NULL,
+        category   TEXT    NOT NULL DEFAULT '',
         mark       INTEGER NOT NULL,
         fav        INTEGER NOT NULL DEFAULT 0,
         updated_at INTEGER NOT NULL,
-        PRIMARY KEY (bot, wallet)
+        PRIMARY KEY (bot, wallet, category)
       );
       CREATE UNIQUE INDEX IF NOT EXISTS live_portfolio_bot_mark
         ON live_portfolio (bot, mark);
@@ -552,6 +565,72 @@ export class Store {
     this.migrateUnconfirmedStatus();
     this.migrateCopyFee();
     this.migrateModuleFlags();
+    this.migrateLivePortfolioCategory();
+  }
+
+  /**
+   * Give live targets, pauses and marks a category (2026-11-16): one wallet
+   * can be an esports and a sports portfolio of one live bot. Each existing
+   * target becomes the portfolio of its own scope when that is one category
+   * (all 36 were, on slots 100/101); its pause and mark follow it. Then the
+   * dashboard re-receives the history, whose trades now carry a category.
+   */
+  private migrateLivePortfolioCategory(): void {
+    const cols = this.db.prepare('PRAGMA table_info(live_targets)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'category')) return;
+    log.warn('live targets: adding a category to each portfolio');
+    this.db.transaction(() => {
+      const targets = this.db.prepare('SELECT * FROM live_targets').all() as Array<Record<string, unknown> & { bot: number; wallet: string; gates: string }>;
+      const categoryOf = new Map<string, string>();
+      for (const t of targets) {
+        let scope: unknown;
+        try {
+          scope = (JSON.parse(t.gates) as { scope?: unknown }).scope;
+        } catch {
+          // an unreadable row keeps no category, as before
+        }
+        const one = Array.isArray(scope) && scope.length === 1 && ['esports', 'sports', 'weather'].includes(String(scope[0])) ? String(scope[0]) : '';
+        categoryOf.set(`${t.bot}:${t.wallet}`, one);
+      }
+      const cat = (bot: number, wallet: string): string => categoryOf.get(`${bot}:${wallet}`) ?? '';
+      const paused = this.db.prepare('SELECT * FROM live_paused').all() as Array<{ bot: number; wallet: string; actor: string; reason: string; at: number }>;
+      const marks = this.db.prepare('SELECT * FROM live_portfolio').all() as Array<{ bot: number; wallet: string; mark: number; fav: number; updated_at: number }>;
+      this.db.exec(`
+        DROP INDEX IF EXISTS live_portfolio_bot_mark;
+        ALTER TABLE live_targets RENAME TO live_targets_old;
+        ALTER TABLE live_paused RENAME TO live_paused_old;
+        ALTER TABLE live_portfolio RENAME TO live_portfolio_old;
+        CREATE TABLE live_targets (
+          bot INTEGER NOT NULL, wallet TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '',
+          gates TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL, actor TEXT NOT NULL, control_id INTEGER,
+          updated_at INTEGER NOT NULL, PRIMARY KEY (bot, wallet, category));
+        CREATE TABLE live_paused (
+          bot INTEGER NOT NULL, wallet TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL,
+          reason TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (bot, wallet, category));
+        CREATE TABLE live_portfolio (
+          bot INTEGER NOT NULL, wallet TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', mark INTEGER NOT NULL,
+          fav INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (bot, wallet, category));
+        CREATE UNIQUE INDEX live_portfolio_bot_mark ON live_portfolio (bot, mark);
+      `);
+      const putT = this.db.prepare(
+        'INSERT INTO live_targets (bot, wallet, category, label, gates, status, actor, control_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      for (const t of targets) {
+        putT.run(t.bot, t.wallet, cat(t.bot, t.wallet), t.label, t.gates, t.status, t.actor, t.control_id ?? null, t.updated_at);
+      }
+      const putP = this.db.prepare('INSERT INTO live_paused (bot, wallet, category, actor, reason, at) VALUES (?, ?, ?, ?, ?, ?)');
+      for (const p of paused) putP.run(p.bot, p.wallet, cat(p.bot, p.wallet), p.actor, p.reason, p.at);
+      const putM = this.db.prepare('INSERT INTO live_portfolio (bot, wallet, category, mark, fav, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+      for (const m of marks) putM.run(m.bot, m.wallet, cat(m.bot, m.wallet), m.mark, m.fav, m.updated_at);
+      this.db.exec('DROP TABLE live_targets_old; DROP TABLE live_paused_old; DROP TABLE live_portfolio_old;');
+      // Trades now reach the dashboard with their category: send the history
+      // again (the cursor is a copy_positions id - every row below it is re-sent).
+      const max = (this.db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM copy_positions').get() as { m: number }).m;
+      this.db
+        .prepare("INSERT INTO meta (k, v) VALUES ('dashboard_resync_before', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+        .run(String(max + 1));
+      log.info(`live portfolios: ${targets.length} target(s), ${paused.length} pause(s), ${marks.length} mark(s) given a category`);
+    })();
   }
 
   /**
@@ -944,7 +1023,9 @@ export class Store {
   listLiveTargets(): LiveTargetRow[] {
     return (
       this.db
-        .prepare('SELECT bot, wallet, label, gates, status, actor, control_id AS controlId, updated_at AS updatedAt FROM live_targets ORDER BY bot, updated_at')
+        .prepare(
+          'SELECT bot, wallet, category, label, gates, status, actor, control_id AS controlId, updated_at AS updatedAt FROM live_targets ORDER BY bot, updated_at',
+        )
         .all() as Array<Omit<LiveTargetRow, 'gates'> & { gates: string }>
     ).map((r) => {
       let gates: Record<string, number> = {};
@@ -960,66 +1041,69 @@ export class Store {
   upsertLiveTarget(row: Omit<LiveTargetRow, 'updatedAt'>, now = Date.now()): void {
     this.db
       .prepare(
-        `INSERT INTO live_targets (bot, wallet, label, gates, status, actor, control_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (bot, wallet) DO UPDATE SET label = excluded.label, gates = excluded.gates, status = excluded.status,
+        `INSERT INTO live_targets (bot, wallet, category, label, gates, status, actor, control_id, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (bot, wallet, category) DO UPDATE SET label = excluded.label, gates = excluded.gates, status = excluded.status,
                 actor = excluded.actor, control_id = excluded.control_id, updated_at = excluded.updated_at`,
       )
-      .run(row.bot, row.wallet, row.label, JSON.stringify(row.gates), row.status, row.actor, row.controlId, now);
+      .run(row.bot, row.wallet, row.category ?? '', row.label, JSON.stringify(row.gates), row.status, row.actor, row.controlId, now);
   }
 
-  listPausedTargets(): Array<{ bot: number; wallet: string; actor: string; reason: string; at: number }> {
-    return this.db.prepare('SELECT bot, wallet, actor, reason, at FROM live_paused ORDER BY bot, at').all() as Array<{
+  listPausedTargets(): Array<{ bot: number; wallet: string; category: string; actor: string; reason: string; at: number }> {
+    return this.db.prepare('SELECT bot, wallet, category, actor, reason, at FROM live_paused ORDER BY bot, at').all() as Array<{
       bot: number;
       wallet: string;
+      category: string;
       actor: string;
       reason: string;
       at: number;
     }>;
   }
 
-  setTargetPaused(bot: number, wallet: string, paused: boolean, actor = '', reason = '', now = Date.now()): void {
+  /** One portfolio's pause (category '' = a whole-wallet pause from before portfolios had one). */
+  setTargetPaused(bot: number, wallet: string, category: string, paused: boolean, actor = '', reason = '', now = Date.now()): void {
     if (paused) {
       this.db
         .prepare(
-          `INSERT INTO live_paused (bot, wallet, actor, reason, at) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT (bot, wallet) DO UPDATE SET actor = excluded.actor, reason = excluded.reason, at = excluded.at`,
+          `INSERT INTO live_paused (bot, wallet, category, actor, reason, at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT (bot, wallet, category) DO UPDATE SET actor = excluded.actor, reason = excluded.reason, at = excluded.at`,
         )
-        .run(bot, wallet, actor, reason, now);
+        .run(bot, wallet, category, actor, reason, now);
     } else {
-      this.db.prepare('DELETE FROM live_paused WHERE bot = ? AND wallet = ?').run(bot, wallet);
+      this.db.prepare('DELETE FROM live_paused WHERE bot = ? AND wallet = ? AND category = ?').run(bot, wallet, category);
     }
   }
 
-  getLivePortfolio(bot: number, wallet: string): LivePortfolioRow | undefined {
+  getLivePortfolio(bot: number, wallet: string, category = ''): LivePortfolioRow | undefined {
     return this.db
       .prepare(
-        `SELECT bot, wallet, mark, fav, updated_at AS updatedAt FROM live_portfolio
-          WHERE bot = ? AND wallet = ?`,
+        `SELECT bot, wallet, category, mark, fav, updated_at AS updatedAt FROM live_portfolio
+          WHERE bot = ? AND wallet = ? AND category = ?`,
       )
-      .get(bot, wallet.toLowerCase()) as LivePortfolioRow | undefined;
+      .get(bot, wallet.toLowerCase(), category) as LivePortfolioRow | undefined;
   }
 
   listLivePortfolios(bot?: number): LivePortfolioRow[] {
     if (bot === undefined) {
       return this.db
-        .prepare('SELECT bot, wallet, mark, fav, updated_at AS updatedAt FROM live_portfolio ORDER BY bot, mark')
+        .prepare('SELECT bot, wallet, category, mark, fav, updated_at AS updatedAt FROM live_portfolio ORDER BY bot, mark')
         .all() as LivePortfolioRow[];
     }
     return this.db
       .prepare(
-        'SELECT bot, wallet, mark, fav, updated_at AS updatedAt FROM live_portfolio WHERE bot = ? ORDER BY mark',
+        'SELECT bot, wallet, category, mark, fav, updated_at AS updatedAt FROM live_portfolio WHERE bot = ? ORDER BY mark',
       )
       .all(bot) as LivePortfolioRow[];
   }
 
   /**
-   * Guarantee a mark for this live target. Existing rows (including removed
-   * wallets that kept their row) are returned as-is; a new wallet takes
-   * max(mark)+1 for that bot so numbers never go backwards.
+   * Guarantee a mark for this live portfolio. Existing rows (including removed
+   * ones that kept their row) are returned as-is; a new portfolio takes
+   * max(mark)+1 for that bot so numbers never go backwards - a wallet's second
+   * category is a new portfolio with its own mark.
    */
-  ensureLivePortfolio(bot: number, wallet: string, now = Date.now()): LivePortfolioRow {
+  ensureLivePortfolio(bot: number, wallet: string, category = '', now = Date.now()): LivePortfolioRow {
     const w = wallet.toLowerCase();
-    const existing = this.getLivePortfolio(bot, w);
+    const existing = this.getLivePortfolio(bot, w, category);
     if (existing) return existing;
     const next =
       (
@@ -1028,17 +1112,17 @@ export class Store {
         }
       ).n ?? 1;
     this.db
-      .prepare('INSERT INTO live_portfolio (bot, wallet, mark, fav, updated_at) VALUES (?, ?, ?, 0, ?)')
-      .run(bot, w, next, now);
-    return { bot, wallet: w, mark: next, fav: 0, updatedAt: now };
+      .prepare('INSERT INTO live_portfolio (bot, wallet, category, mark, fav, updated_at) VALUES (?, ?, ?, ?, 0, ?)')
+      .run(bot, w, category, next, now);
+    return { bot, wallet: w, category, mark: next, fav: 0, updatedAt: now };
   }
 
-  /** Operator fav 0..13; applies at once. False when the wallet has no mark yet. */
-  setLiveFav(bot: number, wallet: string, fav: number, now = Date.now()): boolean {
+  /** Operator fav 0..13; applies at once. False when the portfolio has no mark yet. */
+  setLiveFav(bot: number, wallet: string, category: string, fav: number, now = Date.now()): boolean {
     return (
       this.db
-        .prepare('UPDATE live_portfolio SET fav = ?, updated_at = ? WHERE bot = ? AND wallet = ?')
-        .run(fav, now, bot, wallet.toLowerCase()).changes === 1
+        .prepare('UPDATE live_portfolio SET fav = ?, updated_at = ? WHERE bot = ? AND wallet = ? AND category = ?')
+        .run(fav, now, bot, wallet.toLowerCase(), category).changes === 1
     );
   }
 
@@ -1134,11 +1218,15 @@ export class Store {
   targetBreakdown(
     bot: number,
     paper: boolean,
-  ): Array<{ wallet: string; entries: number; staked: number; closed: number; wins: number; realized: number; open: number }> {
+  ): Array<{ wallet: string; category: string; entries: number; staked: number; closed: number; wins: number; realized: number; open: number }> {
     const p = paper ? 1 : 0;
+    // Per portfolio (wallet and its market's category, from the event cache,
+    // which holds every ledger row's event): one wallet can be an esports and
+    // a sports portfolio of one bot. '' = an event never categorised.
     return this.db
       .prepare(
         `SELECT b.source_wallet AS wallet,
+                ${EVENT_CATEGORY_SQL} AS category,
                 COUNT(*) AS entries,
                 COALESCE(SUM(b.usd), 0) AS staked,
                 COALESCE(SUM(CASE WHEN s.closed = 1 THEN 1 ELSE 0 END), 0) AS closed,
@@ -1150,8 +1238,9 @@ export class Store {
                              CASE WHEN buy_shares - sell_shares <= ${OPEN_DUST_SHARES} THEN 1 ELSE 0 END AS closed,
                              CASE WHEN sell_shares > 0 THEN sell_usd / sell_shares ELSE 0 END AS price
                         FROM copy_book WHERE bot = ? AND paper = ?) s ON s.token_id = b.token_id
+           LEFT JOIN event_cache e ON e.slug = b.event_slug
           WHERE b.bot = ? AND b.paper = ? AND b.side = 'BUY' AND b.status = 'filled'
-          GROUP BY b.source_wallet
+          GROUP BY b.source_wallet, category
           ORDER BY realized DESC`,
       )
       .all(bot, p, bot, p) as ReturnType<Store['targetBreakdown']>;
@@ -1243,19 +1332,24 @@ export class Store {
    * those as spending would let a round trip burn the daily budget twice.
    */
   /** Dollars spent on entries today - by the whole bot, or one of its targets. */
-  spentToday(bot: number, paper: boolean, sourceWallet?: string): number {
+  /** `category`: one portfolio's spend only - a wallet's esports and sports portfolios each have their own daily limit. */
+  spentToday(bot: number, paper: boolean, sourceWallet?: string, category?: string): number {
     const row = this.db
       .prepare(
-        "SELECT COALESCE(SUM(usd), 0) AS usd FROM copy_positions" +
+        'SELECT COALESCE(SUM(p.usd), 0) AS usd FROM copy_positions p' +
+          (category ? ' LEFT JOIN event_cache e ON e.slug = p.event_slug' : '') +
           // Unconfirmed too: a delayed order being confirmed in the background
           // carries the dollars it sent, and must count before it is booked.
-          " WHERE status IN ('filled', 'unconfirmed') AND side = 'BUY' AND bot = ? AND paper = ? AND created_at >= ?" +
-          (sourceWallet ? ' AND source_wallet = ?' : ''),
+          " WHERE p.status IN ('filled', 'unconfirmed') AND p.side = 'BUY' AND p.bot = ? AND p.paper = ? AND p.created_at >= ?" +
+          (sourceWallet ? ' AND p.source_wallet = ?' : '') +
+          (category ? ` AND ${EVENT_CATEGORY_SQL} = ?` : ''),
       )
       // Scoped to the book, so simulated spending cannot eat a real daily
       // limit on the day a bot is promoted - and midnight is the operator's,
       // not the host's.
-      .get(...[bot, paper ? 1 : 0, startOfDayMs(), ...(sourceWallet ? [sourceWallet.toLowerCase()] : [])]) as {
+      .get(
+        ...[bot, paper ? 1 : 0, startOfDayMs(), ...(sourceWallet ? [sourceWallet.toLowerCase()] : []), ...(category ? [category] : [])],
+      ) as {
       usd: number;
     };
     return row?.usd ?? 0;
@@ -1646,13 +1740,16 @@ export class Store {
     detail: string | null;
     createdAt: number;
     fee: number;
+    /** The market's category - with source_wallet, the portfolio a row belongs to. */
+    category: string;
   }> {
     return this.db
       .prepare(
-        `SELECT id, bot, token_id AS tokenId, outcome, title, event_slug AS eventSlug,
-                source_wallet AS sourceWallet, side, fill_price AS fillPrice, usd, shares,
-                paper, status, detail, created_at AS createdAt, fee
-           FROM copy_positions ORDER BY created_at DESC LIMIT ?`,
+        `SELECT p.id, p.bot, p.token_id AS tokenId, p.outcome, p.title, p.event_slug AS eventSlug,
+                p.source_wallet AS sourceWallet, p.side, p.fill_price AS fillPrice, p.usd, p.shares,
+                p.paper, p.status, p.detail, p.created_at AS createdAt, p.fee, ${EVENT_CATEGORY_SQL} AS category
+           FROM copy_positions p LEFT JOIN event_cache e ON e.slug = p.event_slug
+          ORDER BY p.created_at DESC LIMIT ?`,
       )
       .all(limit) as ReturnType<Store['recentCopies']>;
   }
@@ -1683,10 +1780,11 @@ export class Store {
   decisionsAfter(afterId: number, limit: number): DecisionRow[] {
     const rows = this.db
       .prepare(
-        `SELECT id, bot, paper, fill_key AS fillKey, source_wallet AS sourceWallet, at, decided_at AS decidedAt, side,
-                token_id AS tokenId, outcome, title, event_slug AS eventSlug, source_price AS sourcePrice,
-                source_usd AS sourceUsd, action, kind, reason, price, usd
-           FROM copy_decisions WHERE id > ? ORDER BY id LIMIT ?`,
+        `SELECT d.id, d.bot, d.paper, d.fill_key AS fillKey, d.source_wallet AS sourceWallet, d.at, d.decided_at AS decidedAt, d.side,
+                d.token_id AS tokenId, d.outcome, d.title, d.event_slug AS eventSlug, d.source_price AS sourcePrice,
+                d.source_usd AS sourceUsd, d.action, d.kind, d.reason, d.price, d.usd, ${EVENT_CATEGORY_SQL} AS category
+           FROM copy_decisions d LEFT JOIN event_cache e ON e.slug = d.event_slug
+          WHERE d.id > ? ORDER BY d.id LIMIT ?`,
       )
       .all(afterId, limit) as Array<Omit<DecisionRow, 'paper'> & { paper: number }>;
     return rows.map((r) => ({ ...r, paper: r.paper === 1 }));
@@ -1696,10 +1794,11 @@ export class Store {
   copiesBefore(beforeId: number, limit: number): ReturnType<Store['recentCopies']> {
     return this.db
       .prepare(
-        `SELECT id, bot, token_id AS tokenId, outcome, title, event_slug AS eventSlug,
-                source_wallet AS sourceWallet, side, fill_price AS fillPrice, usd, shares,
-                paper, status, detail, created_at AS createdAt, fee
-           FROM copy_positions WHERE id < ? ORDER BY id DESC LIMIT ?`,
+        `SELECT p.id, p.bot, p.token_id AS tokenId, p.outcome, p.title, p.event_slug AS eventSlug,
+                p.source_wallet AS sourceWallet, p.side, p.fill_price AS fillPrice, p.usd, p.shares,
+                p.paper, p.status, p.detail, p.created_at AS createdAt, p.fee, ${EVENT_CATEGORY_SQL} AS category
+           FROM copy_positions p LEFT JOIN event_cache e ON e.slug = p.event_slug
+          WHERE p.id < ? ORDER BY p.id DESC LIMIT ?`,
       )
       .all(beforeId, limit) as ReturnType<Store['recentCopies']>;
   }

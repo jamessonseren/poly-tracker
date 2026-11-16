@@ -45,6 +45,8 @@ interface IncomingTrade {
   usd: number; shares: number; sourceWallet: string; detail: string;
   /** Taker fee in dollars. Absent from bots older than the fee column. */
   fee?: number;
+  /** The market's category ('' unknown), which picks a two-portfolio wallet's portfolio; from 2026-11-16. */
+  category?: string;
 }
 interface Incoming {
   at: number; timezone: string; bots: IncomingBot[]; trades: IncomingTrade[];
@@ -204,13 +206,17 @@ export async function POST(req: Request): Promise<NextResponse> {
     (body.trades ?? []).map(
       (t) => db`
       INSERT INTO trades (key, at, bot, label, paper, side, status, outcome, title,
-        event_slug, price, usd, shares, source_wallet, detail, fee)
+        event_slug, price, usd, shares, source_wallet, detail, fee, category)
       VALUES (${t.key}, ${new Date(t.at).toISOString()}, ${t.bot}, ${t.label}, ${t.paper},
         ${t.side}, ${t.status}, ${t.outcome}, ${t.title}, ${t.eventSlug ?? ''}, ${t.price},
-        ${t.usd}, ${t.shares}, ${t.sourceWallet ?? ''}, ${t.detail ?? ''}, ${Number(t.fee) || 0})
+        ${t.usd}, ${t.shares}, ${t.sourceWallet ?? ''}, ${t.detail ?? ''}, ${Number(t.fee) || 0},
+        ${typeof t.category === 'string' ? t.category : ''})
       ON CONFLICT (key) DO UPDATE SET
         status = EXCLUDED.status, price = EXCLUDED.price, usd = EXCLUDED.usd,
         shares = EXCLUDED.shares, detail = EXCLUDED.detail, fee = EXCLUDED.fee,
+        -- The resync after 2026-11-16 re-sends old rows with their category;
+        -- a push that names none never blanks one already known.
+        category = CASE WHEN EXCLUDED.category <> '' THEN EXCLUDED.category ELSE trades.category END,
         -- A slot renumbered on the bot (slot-admin move) re-sends its rows
         -- under the new number; without these they stay filed under the old.
         bot = EXCLUDED.bot, label = EXCLUDED.label`,

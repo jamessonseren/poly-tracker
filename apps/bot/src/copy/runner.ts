@@ -3,7 +3,19 @@ import { join } from 'node:path';
 import type { ModuleState } from '../commands.js';
 import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
-import { autoBotConfig, autoRange, type Config, type CopyBotConfig, formatCopyScope, type TargetSettings } from '../config.js';
+import {
+  autoBotConfig,
+  autoRange,
+  type Config,
+  type CopyBotConfig,
+  formatCopyScope,
+  livePortfolios,
+  type MarketCategory,
+  marketCategoryOf,
+  parseTargetKey,
+  portfolioFor,
+  type TargetSettings,
+} from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { formatPortfolioTag } from '../portfolio-meta.js';
@@ -460,7 +472,7 @@ export class CopyRunner {
         const b = this.find(id);
         return b ? this.isEnabled(b) : false;
       },
-      setLiveTarget: (id, wallet, change) => this.setLiveTarget(id, wallet, change),
+      setLiveTarget: (id, wallet, category, change) => this.setLiveTarget(id, wallet, category, change),
       requestApproval: (item, nonce, lines) => this.requestApproval(item.id, nonce, lines),
       marketScope: this.cfg.marketScope,
     };
@@ -605,14 +617,21 @@ export class CopyRunner {
 
   private async watchTargets(bot: BotRuntime, now: number): Promise<void> {
     const key = `target_watch_${bot.cfg.id}`;
-    const prev = parseJson<Record<string, boolean>>(this.store.getMeta(key));
+    const stored = parseJson<Record<string, boolean>>(this.store.getMeta(key));
     const bots = this.bots.map((b) => b.cfg);
-    const gaps = new Map(
-      [...bot.wallets].map((w) => [w, twinOf(bots, this.store, w, now, liveTargetScope(bot.cfg, w, this.cfg.marketScope)).gaps] as const),
-    );
-    const next = Object.fromEntries([...gaps].map(([w, g]) => [w, g.length === 0]));
+    // Per portfolio (config.ts targetKey), each on its own twin: a wallet live
+    // in esports and sports can be above the bar in one and below in the other.
+    const ports = livePortfolios(bot.cfg, this.cfg.marketScope);
+    const gaps = new Map(ports.map((p) => [p.key, twinOf(bots, this.store, p.wallet, now, p.scope).gaps] as const));
+    // Checks recorded before portfolios (keyed by wallet) carry over, so the
+    // upgrade itself announces nothing.
+    const prev = stored && Object.fromEntries(ports.map((p) => [p.key, stored[p.key] ?? stored[p.wallet]]).filter(([, v]) => v !== undefined));
+    const next = Object.fromEntries([...gaps].map(([k, g]) => [k, g.length === 0]));
     this.store.setMeta(key, JSON.stringify(next));
-    const name = (w: string) => escapeHtml(walletLabel(w, this.cfg));
+    const name = (k: string) => {
+      const { wallet, category } = parseTargetKey(k);
+      return escapeHtml(`${walletLabel(wallet, this.cfg)}${category ? ` (${category})` : ''}`);
+    };
     if (!prev) {
       // First check ever: one summary, so a target already below the bar is said once.
       const below = [...gaps].filter(([, g]) => g.length > 0);
@@ -630,17 +649,21 @@ export class CopyRunner {
       return;
     }
     for (const c of watchChanges(prev, next)) {
+      // c.wallet is the portfolio key here: the request names its wallet and category.
       const g = gaps.get(c.wallet) ?? [];
+      const port = parseTargetKey(c.wallet);
+      const target = { bot: bot.cfg.id, wallet: port.wallet, ...(port.category ? { category: port.category } : {}) };
+      const plain = `${walletLabel(port.wallet, this.cfg)}${port.category ? ` (${port.category})` : ''}`;
       if (c.became === 'back') {
-        log.info(`[${bot.cfg.label}] live target ${walletLabel(c.wallet, this.cfg)} clears the paper bar again`);
+        log.info(`[${bot.cfg.label}] live target ${plain} clears the paper bar again`);
         await this.notifier.send(`✅ <b>Target back above the bar</b> · ${escapeHtml(bot.cfg.label)}\n${name(c.wallet)}: its paper twin clears the promotion bar again.`);
         continue;
       }
-      log.warn(`[${bot.cfg.label}] live target ${walletLabel(c.wallet, this.cfg)} fell below the paper bar: ${g.join(', ')}`);
+      log.warn(`[${bot.cfg.label}] live target ${plain} fell below the paper bar: ${g.join(', ')}`);
       let action = 'Still copied. Pause or remove it on the Pipeline page (Live card) if you agree.';
       if (bot.cfg.targetWatch === 'pause') {
         const reason = `target watch: paper twin below the bar (${g.join(', ')})`;
-        const id = this.store.enqueueControl('target-watch', 'live_pause', { bot: bot.cfg.id, wallet: c.wallet, reason });
+        const id = this.store.enqueueControl('target-watch', 'live_pause', { ...target, reason });
         this.syncRegistry();
         const done = this.store.getControl(id);
         action =
@@ -649,7 +672,7 @@ export class CopyRunner {
             : `Not paused: ${done?.result ?? 'not applied yet'}.`;
       } else if (bot.cfg.targetWatch === 'remove') {
         const reason = `target watch: paper twin below the bar (${g.join(', ')})`;
-        const id = this.store.enqueueControl('target-watch', 'live_remove', { bot: bot.cfg.id, wallet: c.wallet, reason });
+        const id = this.store.enqueueControl('target-watch', 'live_remove', { ...target, reason });
         this.syncRegistry();
         const done = this.store.getControl(id);
         action = done?.status === 'applied' ? 'Removed from the bot: no new buys from it; its open positions are held.' : `Not removed: ${done?.result ?? 'not applied yet'}.`;
@@ -670,19 +693,31 @@ export class CopyRunner {
    * at boot, see applyLiveOverlay), its wallet set, the live prewarm list,
    * the chain feed and the single polynode subscription.
    */
-  private setLiveTarget(id: number, wallet: string, change: { gates: TargetSettings; label: string } | null): void {
+  private setLiveTarget(
+    id: number,
+    wallet: string,
+    category: MarketCategory | null,
+    change: { gates: TargetSettings; label: string } | null,
+  ): void {
     const bot = this.find(id);
     if (!bot || bot.cfg.paper) throw new Error(`bot ${id} is not a live bot`);
-    setTargetInConfig(this.cfg, bot.cfg, wallet, change);
+    setTargetInConfig(this.cfg, bot.cfg, wallet, category, change);
     if (change) {
       bot.wallets.add(wallet);
-      this.store.ensureLivePortfolio(id, wallet);
-    } else bot.wallets.delete(wallet);
+      this.store.ensureLivePortfolio(id, wallet, category ?? '');
+    } else if (!bot.cfg.wallets.includes(wallet)) {
+      // Its last portfolio went: the wallet leaves the feeds. A wallet still
+      // copied in its other category stays on them (one subscription per wallet).
+      bot.wallets.delete(wallet);
+    }
     this.liveWallets.clear();
     for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
     this.refreshPolynode();
     this.refreshFeeds();
-    log.warn(`[${bot.cfg.label}] live target ${change ? `set: ${change.label || wallet}` : `removed: ${wallet}`} · now ${bot.wallets.size} target(s)`);
+    const what = `${change?.label || wallet}${category ? ` (${category})` : ''}`;
+    log.warn(
+      `[${bot.cfg.label}] live target ${change ? `set: ${what}` : `removed: ${what}`} · now ${livePortfolios(bot.cfg, this.cfg.marketScope).length} portfolio(s) on ${bot.wallets.size} wallet(s)`,
+    );
   }
 
   /** polynode follows the live block's wallets as they are now - on its one socket. */
@@ -721,10 +756,11 @@ export class CopyRunner {
   reportInterruptedReview(): void {
     const lock = takeAbandonedReviewLock(this.store);
     if (!lock) return;
-    const line = `the weekly review started ${formatDateTime(lock.startedAt)} (${lock.actor}) stopped before it finished - its process is gone and no report was written`;
+    // The lock names who started the run but not its kind, so the title stays neutral.
+    const line = `the ${lock.category ?? 'esports'} review started ${formatDateTime(lock.startedAt)} (${lock.actor}) stopped before it finished - its process is gone and no report was written`;
     log.warn(line);
     void this.notifier.send(
-      ['⚠️ <b>Weekly review interrupted</b>', '', escapeHtml(line) + '.', '', 'Run it again from Pipeline → Review.'].join('\n'),
+      ['⚠️ <b>Review interrupted</b>', '', escapeHtml(line) + '.', '', 'Run it again from Pipeline → Review.'].join('\n'),
     );
   }
 
@@ -2212,7 +2248,7 @@ export class CopyRunner {
     const money = (v: number) => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
     const icon = pnl >= 0 ? '🏆' : '💀';
     const url = eventUrl(eventSlug);
-    const portfolio = this.portfolioLine(bot, this.store.positionSources(bot.cfg.id, bot.cfg.paper).get(pos.tokenId) ?? []);
+    const portfolio = this.portfolioLine(bot, this.store.positionSources(bot.cfg.id, bot.cfg.paper).get(pos.tokenId) ?? [], eventSlug);
     return [
       `${icon} <b>MARKET RESOLVED — ${escapeHtml(verdict)}</b> <i>· ${escapeHtml(botName(bot.cfg))}</i>`,
       '',
@@ -2235,18 +2271,26 @@ export class CopyRunner {
     ].join('\n');
   }
 
-  /** Mark (+ fav when set) for live Telegram lines; empty for paper / unknown. */
-  private portfolioTag(bot: BotRuntime, wallet: string): string {
+  /**
+   * Mark (+ fav when set) for live Telegram lines; empty for paper / unknown.
+   * By the market's category: one wallet can be two portfolios, each its own mark.
+   */
+  private portfolioTag(bot: BotRuntime, wallet: string, category: MarketCategory | null = null): string {
     if (bot.cfg.paper) return '';
-    const row = this.store.getLivePortfolio(bot.cfg.id, wallet) ?? this.store.ensureLivePortfolio(bot.cfg.id, wallet);
+    const key = portfolioFor(bot.cfg, wallet, category);
+    if (!key) return '';
+    const cat = parseTargetKey(key).category ?? '';
+    const row = this.store.getLivePortfolio(bot.cfg.id, wallet, cat) ?? this.store.ensureLivePortfolio(bot.cfg.id, wallet, cat);
     return formatPortfolioTag(row.mark, row.fav);
   }
 
   /** One or more portfolio tags for a settled position's source wallets. */
-  private portfolioLine(bot: BotRuntime, wallets: string[]): string {
+  private portfolioLine(bot: BotRuntime, wallets: string[], eventSlug = ''): string {
     if (bot.cfg.paper || wallets.length === 0) return '';
+    const info = eventSlug ? this.store.eventCategories([eventSlug]).get(eventSlug) : undefined;
+    const category = info ? marketCategoryOf(info) : null;
     const tags = [...new Set(wallets.map((w) => w.toLowerCase()).filter((w) => w.startsWith('0x')))]
-      .map((w) => this.portfolioTag(bot, w))
+      .map((w) => this.portfolioTag(bot, w, category))
       .filter(Boolean);
     return tags.map((t) => `<code>${escapeHtml(t)}</code>`).join(' · ');
   }
@@ -2405,7 +2449,7 @@ export class CopyRunner {
       // the bet - "Iron Wing vs Team Liquid" says nothing about who was backed,
       // and that is the single most important fact in the message.
       ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
-      `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet)}`,
+      `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet, market)}`,
       `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
       '',
       `<b>We ${paper ? 'would' : ''} ${isExit ? 'sold at' : 'paid'}:</b> ${((d.fillPrice ?? 0) * 100).toFixed(1)}¢`,
@@ -2460,7 +2504,7 @@ export class CopyRunner {
       '',
       ...(market?.title ? [escapeHtml(market.title), ''] : []),
       ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
-      `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet)}`,
+      `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet, market)}`,
       `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
       `<b>We tried:</b> $${bot.cfg.sizeUsd.toFixed(2)} · COPY_SIZE_MODE=${bot.cfg.sizeMode}`,
       '',
@@ -2475,8 +2519,8 @@ export class CopyRunner {
   }
 
   /** Source wallet line with the live portfolio mark (and fav when set). */
-  private sourceWithMark(bot: BotRuntime, wallet: string): string {
-    const tag = this.portfolioTag(bot, wallet);
+  private sourceWithMark(bot: BotRuntime, wallet: string, market?: MarketMeta | null): string {
+    const tag = this.portfolioTag(bot, wallet, market ? marketCategoryOf(market) : null);
     const name = `${escapeHtml(walletLabel(wallet, this.cfg))} <code>${escapeHtml(shortAddress(wallet))}</code>`;
     return tag ? `<code>${escapeHtml(tag)}</code> ${name}` : name;
   }

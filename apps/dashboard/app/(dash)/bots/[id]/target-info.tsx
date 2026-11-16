@@ -7,6 +7,7 @@ import { CopyAddress } from './copy-address';
 import { TargetCalendar } from './target-calendar';
 import { TargetChart } from './target-chart';
 import { TargetSlider } from './target-slider';
+import { PortfolioCat } from '../../slot-label';
 
 /**
  * Target trades shown per card. The list fills the right column (figures +
@@ -14,40 +15,49 @@ import { TargetSlider } from './target-slider';
  */
 const RECENT_TRADES = 12;
 
+/** One target card: a portfolio (a wallet in one category, or a legacy wallet with none). */
+export interface TargetCardSpec {
+  /** The portfolio key (lib/portfolio-key.ts). */
+  key: string;
+  wallet: string;
+  category: string | null;
+  /** Alias - the slider's tab label (no mark prefix). */
+  name?: string;
+  /** Live portfolio mark. */
+  mark?: number;
+  /** The gates it is copied under, as text. */
+  gates?: string | null;
+}
+
 /**
  * Who this bot copies, how they are doing right now, and what the bot did with
- * their latest trades - one card per wallet, the wallet's figures read live
- * from Polymarket. Streams in after the rest of the page.
+ * their latest trades - one card per portfolio, the wallet's figures read live
+ * from Polymarket. A wallet that is an esports and a sports portfolio is two
+ * cards: the same Polymarket figures, each with its own copy decisions (split
+ * by market category) and its own gates. Streams in after the rest of the page.
  */
-export async function TargetInfo({
-  bot,
-  wallets,
-  names,
-  marks,
-  gates,
-}: {
-  bot: number;
-  wallets: string[];
-  /** Alias per wallet, same order - the slider's tab labels (no mark prefix). */
-  names?: string[];
-  /** Live portfolio mark per wallet, same order. */
-  marks?: Array<number | undefined>;
-  /** The gates each wallet is copied under, as text; same order. */
-  gates?: Array<string | null>;
-}) {
-  if (wallets.length === 0) return null;
+export async function TargetInfo({ bot, portfolios }: { bot: number; portfolios: TargetCardSpec[] }) {
+  if (portfolios.length === 0) return null;
+  const wallets = [...new Set(portfolios.map((p) => p.wallet.toLowerCase()))];
   const [stats, decisions] = await Promise.all([
+    // getTargetStats caches per address, so a two-portfolio wallet is read once.
     Promise.all(wallets.map((w) => getTargetStats(w).catch(() => null))),
-    getTargetDecisions(bot, wallets, RECENT_TRADES).catch(() => new Map<string, TargetDecisions>()),
+    getTargetDecisions(
+      bot,
+      portfolios.map((p) => p.key),
+      RECENT_TRADES,
+    ).catch(() => new Map<string, TargetDecisions>()),
   ]);
+  const statsOf = new Map(wallets.map((w, i) => [w, stats[i] ?? null]));
   const today = new Date().toISOString().slice(0, 10);
-  const cards = wallets.map((w, i) => (
+  const cards = portfolios.map((p) => (
     <TargetCard
-      key={w}
-      address={w}
-      s={stats[i] ?? null}
-      trades={decisions.get(w) ?? { recent: [], counts: {} }}
-      gates={gates?.[i] ?? null}
+      key={p.key}
+      address={p.wallet}
+      category={p.category}
+      s={statsOf.get(p.wallet.toLowerCase()) ?? null}
+      trades={decisions.get(p.key.toLowerCase()) ?? { recent: [], counts: {} }}
+      gates={p.gates ?? null}
       today={today}
     />
   ));
@@ -55,9 +65,10 @@ export async function TargetInfo({
   if (cards.length === 1) return <>{cards}</>;
   return (
     <TargetSlider
-      items={wallets.map((w, i) => ({
-        name: names?.[i] ?? shortAddress(w),
-        mark: marks?.[i],
+      items={portfolios.map((p) => ({
+        name: p.name ?? shortAddress(p.wallet),
+        mark: p.mark,
+        category: p.category,
       }))}
       slides={cards}
     />
@@ -77,12 +88,15 @@ export function TargetSkeleton({ count }: { count: number }) {
 
 function TargetCard({
   address,
+  category,
   s,
   trades,
   gates,
   today,
 }: {
   address: string;
+  /** The portfolio's category: its trades below are this category's only. */
+  category: string | null;
   s: TargetStats | null;
   trades: TargetDecisions;
   gates: string | null;
@@ -99,7 +113,10 @@ function TargetCard({
   return (
     <section className="card target-card">
       <div className="card-head">
-        <h2>Target</h2>
+        <h2>
+          Target{category ? ' ' : ''}
+          <PortfolioCat category={category} />
+        </h2>
         <span className="spacer" />
         <span className="stamp">{s ? `Polymarket · read ${ago(s.fetchedAt)}` : 'Polymarket unreachable'}</span>
       </div>

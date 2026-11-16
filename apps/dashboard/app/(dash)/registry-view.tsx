@@ -43,23 +43,28 @@ export function Bar({ gaps }: { gaps: string[] }) {
 export function TargetPause({
   bot,
   wallet,
+  category,
   label,
   paused,
   weak,
 }: {
   bot: number;
   wallet: string;
+  /** The portfolio's category: one wallet can be an esports and a sports target of the same bot. */
+  category?: string | null;
   label: string;
   paused: boolean;
   weak: boolean;
 }) {
-  const name = label || wallet;
+  const name = `${label || wallet}${category ? ` (${category})` : ''}`;
+  // Only a target with a category names one; a legacy target is the wallet's only one.
+  const target = category ? { bot, wallet, category } : { bot, wallet };
   if (!paused) {
     return (
       <CommandButton
         label="Pause"
         tone="warn"
-        body={{ kind: 'live_pause', bot, wallet }}
+        body={{ kind: 'live_pause', ...target }}
         confirm={`Pause ${name}? No new buys from it; its gates and open positions are kept. Resuming needs a Telegram confirmation.`}
         queued="paused within seconds"
       />
@@ -70,7 +75,7 @@ export function TargetPause({
     <CommandButton
       label="Resume"
       tone="ok"
-      body={{ kind: 'live_resume', bot, wallet }}
+      body={{ kind: 'live_resume', ...target }}
       confirm={`Resume ${name} with real money? You confirm it in Telegram.`}
       queued="confirm it in your Telegram DM"
     />

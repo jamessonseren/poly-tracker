@@ -2,12 +2,15 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatMark } from '@/lib/portfolio-meta';
+import { PortfolioCat } from '../../slot-label';
 
 export type TargetSliderItem = {
   /** Display name without the mark prefix. */
   name: string;
   /** Live portfolio mark (001…), when set. */
   mark?: number;
+  /** The portfolio's category: a wallet that is two portfolios has two tabs of the same name. */
+  category?: string | null;
 };
 
 /**
@@ -70,6 +73,12 @@ export function TargetSlider({ items, slides }: { items: TargetSliderItem[]; sli
                   <span className="slider-tab-mark">{formatMark(item.mark)}</span>
                 ) : null}
                 <span className="slider-tab-name">{item.name}</span>
+                {item.category ? (
+                  <>
+                    {' '}
+                    <PortfolioCat category={item.category} />
+                  </>
+                ) : null}
               </button>
             ))}
           </div>

@@ -7,6 +7,7 @@ import {
   readSessionToken,
 } from "@/lib/auth";
 import { twinScope } from "@/lib/category";
+import { keyOf } from "@/lib/portfolio-key";
 import { getCommands, pendingLive, type CommandRow } from "@/lib/commands";
 import { getBots, getDaily, type BotRow } from "@/lib/db";
 import {
@@ -30,7 +31,7 @@ import { LiveTargetForm, ProposeAnyway } from "../live-target-form";
 import { FavControl, MarkBadge } from "../portfolio-meta";
 import { comparePortfolio } from "@/lib/portfolio-meta";
 import { Bar, TargetPause, TwinRecord } from "../registry-view";
-import { SlotLabel } from "../slot-label";
+import { PortfolioCat, SlotLabel } from "../slot-label";
 import { Sparkline } from "../sparkline";
 import {
   categoryOfRun,
@@ -75,7 +76,11 @@ const STATUS_PILL: Record<string, string> = {
   retired: "off",
 };
 
-/** A target's gates as chips; the scope as the category badges the bots wear. */
+/**
+ * A target's gates as chips; the scope as the category badge the bots wear -
+ * one, a portfolio's category, for every target added since 2026-11-16; a
+ * legacy target may still show several, or "all scopes".
+ */
 function GateChips({ g, d }: { g: Gates; d: LiveBot["defaults"] }) {
   const chips: Array<[string, string]> = [
     ["min", `$${g.minCopyUsd ?? d.minCopyUsd}`],
@@ -207,14 +212,17 @@ export default async function PipelinePage({
   // Propose defaults to a buying live bot (enabled), not liveBots[0] — slot 100
   // stopped while 101 runs used to send every Propose to the stopped one.
   const proposeInto = liveBots.find((b) => b.enabled) ?? liveBots[0];
-  const intoFor = (wallet: string) =>
+  // Per portfolio: a request for a wallet's sports portfolio does not hold up its esports one.
+  const intoFor = (wallet: string, category: string | null) =>
     liveBots.map((b) => ({
       bot: b.bot,
       label: b.label,
       sizeUsd: b.defaults.sizeUsd,
       botScope: botCategories(b),
-      waiting: pendingLive(commands, b.bot, wallet),
+      waiting: pendingLive(commands, b.bot, wallet, category),
     }));
+  /** The portfolio a candidate would become: what the bot says, else its paper slot's block. */
+  const candidateCat = (c: { bot: number; category?: string }): string => c.category ?? twinScope(c.bot);
   const liveHref = (bot: number) => {
     const fallback = liveBots.find((b) => b.enabled)?.bot ?? liveBots[0]?.bot;
     return bot === fallback ? "/pipeline" : `/pipeline?live=${bot}`;
@@ -270,8 +278,8 @@ export default async function PipelinePage({
         <div>
           <h1>Pipeline</h1>
           <p className="sub">
-            Weekly: discover → grade → paper bots added, paused and re-gated
-            automatically. Live changes always wait for your Telegram
+            Reviews (scheduled every Monday, or run by hand): discover → grade →
+            paper bots added, paused and re-gated automatically. Live changes always wait for your Telegram
             confirmation.
           </p>
         </div>
@@ -442,9 +450,10 @@ export default async function PipelinePage({
                                 </li>
                               ) : null}
                               {botBelow.map((t) => (
-                                <li key={`w${t.wallet}`}>
+                                <li key={`w${keyOf(t)}`}>
                                   <span className="pill off">Below bar</span>{" "}
-                                  {t.label || t.wallet.slice(0, 10)}:{" "}
+                                  {t.label || t.wallet.slice(0, 10)}{" "}
+                                  <PortfolioCat category={t.category} />:{" "}
                                   {t.gaps.join(", ")} · still copied; remove it
                                   in the table if you agree
                                 </li>
@@ -513,7 +522,7 @@ export default async function PipelinePage({
                           {[...selectedLive.targets]
                             .sort(comparePortfolio)
                             .map((t) => (
-                              <tr key={t.wallet}>
+                              <tr key={keyOf(t)}>
                                 <td>
                                   {t.mark != null ? (
                                     <MarkBadge mark={t.mark} />
@@ -528,7 +537,8 @@ export default async function PipelinePage({
                                         <span className="pill paused">paused</span>
                                       ) : null}
                                       {t.paused ? " " : null}
-                                      {t.label || "—"}
+                                      {t.label || "—"}{" "}
+                                      <PortfolioCat category={t.category} />
                                     </div>
                                     <div className="faint mono">
                                       {shortAddress(t.wallet)}
@@ -545,6 +555,7 @@ export default async function PipelinePage({
                                     <FavControl
                                       bot={selectedLive.bot}
                                       wallet={t.wallet}
+                                      category={t.category}
                                       fav={t.fav ?? 0}
                                     />
                                   ) : (
@@ -571,6 +582,7 @@ export default async function PipelinePage({
                                         <TargetPause
                                           bot={selectedLive.bot}
                                           wallet={t.wallet}
+                                          category={t.category}
                                           label={t.label}
                                           paused={t.paused === true}
                                           weak={weak}
@@ -583,8 +595,9 @@ export default async function PipelinePage({
                                               kind: "live_remove",
                                               bot: selectedLive.bot,
                                               wallet: t.wallet,
+                                              ...(t.category ? { category: t.category } : {}),
                                             }}
-                                            confirm={`Stop copying ${t.label || t.wallet} on ${selectedLive.label}? Its open positions are held to resolution.`}
+                                            confirm={`Stop copying ${t.label || t.wallet}${t.category ? ` (its ${t.category} portfolio)` : ""} on ${selectedLive.label}? Its open positions are held to resolution.`}
                                           />
                                         ) : null}
                                       </>
@@ -610,12 +623,14 @@ export default async function PipelinePage({
                                           selectedLive.defaults.sizeUsd
                                         }
                                         own={t.gates}
+                                        category={t.category}
                                         scope={t.gates.scope?.join("+") ?? ""}
                                         botScope={botCategories(selectedLive)}
                                         waiting={pendingLive(
                                           commands,
                                           selectedLive.bot,
                                           t.wallet,
+                                          t.category ?? null,
                                         )}
                                         action="Change gates"
                                         belowBar={t.gaps}
@@ -642,7 +657,8 @@ export default async function PipelinePage({
         <>
           <section className="card">
             <div className="card-head">
-              <h2>Weekly review</h2>
+              {/* Scheduled (weekly) and manual runs both live here; each run says which. */}
+              <h2>Reviews</h2>
               <span className="spacer" />
               {reg.reviewRunning ? (
                 <span className="pill paper">
@@ -660,12 +676,12 @@ export default async function PipelinePage({
                   <CommandButton
                     label="Run esports review"
                     body={{ kind: "run_review", category: "esports" }}
-                    confirm="Start the esports review now? It grades the esports paper bots, live targets scoped to esports (not sports-only) and the esports leaderboard, in 1-2 hours; new paper bots, retirements and re-gates it finds are applied automatically (live never)."
+                    confirm="Start the esports review now? It grades the esports paper bots, the live bots' esports portfolios and the esports leaderboard (a wallet already copied for sports is graded again on its esports trades), in 1-2 hours; new paper bots, retirements and re-gates it finds are applied automatically (live never)."
                   />
                   <CommandButton
                     label="Run sports review"
                     body={{ kind: "run_review", category: "sports" }}
-                    confirm="Start the sports review now? It grades the sports paper bots, live targets scoped to sports only and the sports leaderboard (each market's own fee, stale in-play snipes left out); new S- paper bots, retirements and re-gates it finds are applied automatically (live never). Sports wallets trade more, so it can run longer than the esports one."
+                    confirm="Start the sports review now? It grades the sports paper bots, the live bots' sports portfolios and the sports leaderboard (each market's own fee, stale in-play snipes left out; a wallet already copied for esports is graded again on its sports trades); new S- paper bots, retirements and re-gates it finds are applied automatically (live never). Sports wallets trade more, so it can run longer than the esports one."
                   />
                 </span>
               )}
@@ -733,6 +749,12 @@ export default async function PipelinePage({
                                   </span>
                                 </>
                               )}
+                              {p.category ? (
+                                <>
+                                  {" "}
+                                  <PortfolioCat category={p.category} />
+                                </>
+                              ) : null}
                             </td>
                             <td>{p.reasons.join("; ")}</td>
                             <td>
@@ -767,7 +789,9 @@ export default async function PipelinePage({
             </div>
             <p className="faint card-note">
               Paper bots that clear the bar, copying a wallet no live bot
-              follows yet. Proposing one sends you a Telegram DM to confirm.
+              follows yet in that category - an E- and an S- bot of one wallet
+              are two candidates, each proposed as its own portfolio.
+              Proposing one sends you a Telegram DM to confirm.
             </p>
             {ready.length === 0 || liveBots.length === 0 ? (
               <div className="empty">
@@ -793,7 +817,7 @@ export default async function PipelinePage({
                   </thead>
                   <tbody>
                     {ready.map((c) => (
-                      <tr key={c.wallet}>
+                      <tr key={`${c.wallet}:${candidateCat(c)}`}>
                         <td>
                           <Link href={`/bots/${c.bot}`}>
                             <SlotLabel slot={c.bot} label={c.label} />
@@ -818,10 +842,10 @@ export default async function PipelinePage({
                               min={c.minCopyUsd}
                               slip={c.maxSlippageCents}
                               size={proposeInto!.defaults.sizeUsd}
-                              scope={twinScope(c.bot)}
+                              scope={candidateCat(c)}
                               botScope={botCategories(proposeInto!)}
-                              waiting={pendingLive(commands, proposeInto!.bot, c.wallet)}
-                              into={intoFor(c.wallet)}
+                              waiting={pendingLive(commands, proposeInto!.bot, c.wallet, candidateCat(c) || null)}
+                              into={intoFor(c.wallet, candidateCat(c) || null)}
                               action="Propose"
                               belowBar={c.gaps}
                             />
@@ -843,7 +867,7 @@ export default async function PipelinePage({
                   <table>
                     <tbody>
                       {notYet.map((c) => (
-                        <tr key={c.wallet}>
+                        <tr key={`${c.wallet}:${candidateCat(c)}`}>
                           <td>
                             <Link href={`/bots/${c.bot}`}>
                               <SlotLabel slot={c.bot} label={c.label} />
@@ -864,10 +888,10 @@ export default async function PipelinePage({
                                 min={c.minCopyUsd}
                                 slip={c.maxSlippageCents}
                                 size={proposeInto.defaults.sizeUsd}
-                                scope={twinScope(c.bot)}
+                                scope={candidateCat(c)}
                                 botScope={botCategories(proposeInto)}
-                                waiting={pendingLive(commands, proposeInto.bot, c.wallet)}
-                                into={intoFor(c.wallet)}
+                                waiting={pendingLive(commands, proposeInto.bot, c.wallet, candidateCat(c) || null)}
+                                into={intoFor(c.wallet, candidateCat(c) || null)}
                                 action="Propose below the bar"
                                 belowBar={c.gaps}
                               />

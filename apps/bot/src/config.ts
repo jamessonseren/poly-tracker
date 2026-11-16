@@ -51,7 +51,7 @@ export function inScope(scope: MarketScope, info: { isEsports: boolean; isSport:
 /** One market category a copy bot can be scoped to. */
 export type MarketCategory = 'esports' | 'sports' | 'weather';
 
-const MARKET_CATEGORIES: readonly MarketCategory[] = ['esports', 'sports', 'weather'];
+export const MARKET_CATEGORIES: readonly MarketCategory[] = ['esports', 'sports', 'weather'];
 
 /**
  * A copy bot's own scope: a list of categories, or everything.
@@ -114,10 +114,95 @@ export interface TargetSettings {
   scope?: readonly MarketCategory[];
 }
 
-/** The gates that apply to one signal: the target's overrides over the bot's values. */
+/**
+ * A target's key inside its bot - one PORTFOLIO: `<wallet>:<category>`, or the
+ * bare wallet for a target with no category of its own (a paper bot's wallet,
+ * an unscoped .env line). One wallet can be two portfolios of one live bot, an
+ * esports and a sports one, each with its own gates, pause, mark and P&L: a
+ * wallet strong at both is graded on each category apart, and its best gates
+ * differ (user, 2026-11-16). A market is in one category only, so every fill
+ * belongs to exactly one portfolio and is never copied twice.
+ */
+export const targetKey = (wallet: string, category?: MarketCategory | '' | null): string =>
+  category ? `${wallet.toLowerCase()}:${category}` : wallet.toLowerCase();
+
+export function parseTargetKey(key: string): { wallet: string; category: MarketCategory | null } {
+  const [wallet = '', cat = ''] = key.toLowerCase().split(':');
+  return { wallet, category: MARKET_CATEGORIES.includes(cat as MarketCategory) ? (cat as MarketCategory) : null };
+}
+
+/** The category a market belongs to, if any (esports wins over sports, as the tags are read). */
+export function marketCategoryOf(info: { isEsports: boolean; isSport: boolean; isWeather?: boolean }): MarketCategory | null {
+  return info.isEsports ? 'esports' : info.isSport ? 'sports' : info.isWeather ? 'weather' : null;
+}
+
+/** One wallet's portfolios in a bot: its target lines, or the wallet alone (the bot's own gates). */
+export function walletPortfolios(bot: CopyBotConfig, wallet: string): string[] {
+  const w = wallet.toLowerCase();
+  const keys = [...bot.targets.keys()].filter((k) => k === w || k.startsWith(`${w}:`));
+  return keys.length ? keys : [w];
+}
+
+/**
+ * The portfolio a fill of `wallet` in a market of `category` belongs to.
+ * One portfolio: that one (its scope: gate then skips another category, as
+ * before). Several: the one of this category, else an unkeyed line; none =
+ * the wallet is followed here in other categories only.
+ */
+export function portfolioFor(bot: CopyBotConfig, wallet: string, category: MarketCategory | null): string | undefined {
+  const keys = walletPortfolios(bot, wallet);
+  if (keys.length === 1) return keys[0];
+  const exact = category ? targetKey(wallet, category) : undefined;
+  if (exact && keys.includes(exact)) return exact;
+  return keys.find((k) => !k.includes(':'));
+}
+
+/** A target's own settings, by key; a bare wallet finds its one portfolio when it has exactly one. */
+export function targetSettings(bot: CopyBotConfig, keyOrWallet: string): TargetSettings | undefined {
+  const k = keyOrWallet.toLowerCase();
+  const exact = bot.targets.get(k);
+  if (exact || k.includes(':')) return exact;
+  const keys = walletPortfolios(bot, k);
+  return keys.length === 1 ? bot.targets.get(keys[0]!) : undefined;
+}
+
+/** Paused on its own (live_pause): this portfolio, or a pause from before portfolios had a category (the whole wallet). */
+export function isTargetPaused(bot: CopyBotConfig, key: string): boolean {
+  const k = key.toLowerCase();
+  if (bot.pausedTargets.has(k)) return true;
+  const { wallet } = parseTargetKey(k);
+  if (k.includes(':')) return bot.pausedTargets.has(wallet);
+  // A bare wallet with one keyed portfolio is asked about that one.
+  const keys = walletPortfolios(bot, wallet);
+  return keys.length === 1 && bot.pausedTargets.has(keys[0]!);
+}
+
+/**
+ * A live bot's portfolios: every (wallet, category) it copies, with what each
+ * copies. `category` is the key's, else its scope's when that is one category,
+ * else null (an unscoped target on a multi-category bot - graded on the
+ * categories the bot copies).
+ */
+export function livePortfolios(
+  bot: CopyBotConfig,
+  marketScope: MarketScope,
+): Array<{ key: string; wallet: string; category: MarketCategory | null; scope: MarketCategory[] }> {
+  const botScope = copyCategories(bot, marketScope);
+  return bot.wallets.flatMap((wallet) =>
+    walletPortfolios(bot, wallet).map((key) => {
+      const own = parseTargetKey(key).category;
+      const t = bot.targets.get(key);
+      const inside = (own ? [own] : (t?.scope ?? botScope)).filter((c) => botScope.includes(c));
+      const scope = inside.length ? inside : own ? [own] : botScope;
+      return { key, wallet: wallet.toLowerCase(), category: own ?? (scope.length === 1 ? scope[0]! : null), scope };
+    }),
+  );
+}
+
+/** The gates that apply to one signal: the target's overrides over the bot's values. `target` is a portfolio key or a wallet. */
 export function gatesFor(
   bot: CopyBotConfig,
-  wallet: string,
+  target: string,
 ): {
   minCopyUsd: number;
   maxSlippageCents: number;
@@ -127,15 +212,24 @@ export function gatesFor(
   /** The target's own scope; undefined = the bot's. */
   scope: readonly MarketCategory[] | undefined;
 } {
-  const t = bot.targets.get(wallet.toLowerCase()) ?? {};
+  const t = targetSettings(bot, target) ?? {};
   return {
     minCopyUsd: t.minCopyUsd ?? bot.minCopyUsd,
     maxSlippageCents: t.maxSlippageCents ?? bot.maxSlippageCents,
     sizeUsd: t.sizeUsd ?? bot.sizeUsd,
     maxBuyPrice: t.maxBuyPrice ?? bot.maxBuyPrice,
     targetDailyLimitUsd: t.dailySpendLimitUsd ?? 0,
-    scope: t.scope,
+    // A portfolio of one category copies that category, whatever its line says.
+    scope: categoryOfTarget(bot, target) ? [categoryOfTarget(bot, target)!] : t.scope,
   };
+}
+
+/** The category of the portfolio `target` names (a key, or a wallet with one keyed portfolio). */
+function categoryOfTarget(bot: CopyBotConfig, target: string): MarketCategory | null {
+  const k = target.toLowerCase();
+  if (k.includes(':')) return parseTargetKey(k).category;
+  const keys = walletPortfolios(bot, k);
+  return keys.length === 1 ? parseTargetKey(keys[0]!).category : null;
 }
 
 /**
@@ -184,7 +278,8 @@ export interface CopyBotConfig {
    */
   rpcUrl?: string;
   /**
-   * Per-target overrides of the bot's gates, from `COPY<N>_TARGET_<wallet>`.
+   * Per-target overrides of the bot's gates, from `COPY<N>_TARGET_<wallet>`
+   * (and `..._<CATEGORY>`), keyed by portfolio ({@link targetKey}).
    *
    * A portfolio bot follows several targets whose best settings differ - one
    * survives 1¢ of slippage, another 6¢ - and one set of gates for all of them
@@ -711,6 +806,8 @@ export const autoRange = (id: number): (typeof AUTO_RANGES)[number] | undefined 
   AUTO_RANGES.find((r) => id >= r.first && id <= r.last);
 export const autoBlock = (category: string): (typeof AUTO_RANGES)[number] | undefined =>
   AUTO_RANGES.find((r) => r.category === category);
+/** Any slot's category - .env blocks and automatic ones (slotRange alone reads E-/S-/W- numbers as esports). */
+export const slotCategory = (id: number): MarketCategory | 'live' => autoRange(id)?.category ?? slotRange(id).category;
 
 /** The registry's view of an automatic bot - the fields a CopyBotConfig is built from. */
 export interface AutoBotSpec {
@@ -838,18 +935,26 @@ export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 
 };
 
 /**
- * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports`.
+ * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports`,
+ * or `COPY<N>_TARGET_<wallet>_SPORTS=...` for a wallet's second portfolio.
  *
  * The address in the key must be one of the bot's wallets: an override for a
  * wallet it does not follow is a typo that would otherwise silently do nothing.
+ * A line of one category (by its suffix or its scope:) is that category's
+ * portfolio; on a live bot a line must be one category - two categories are
+ * two portfolios with their own gates, so two lines (user, 2026-11-16).
  */
-function parseTargets(id: number, wallets: string[]): Map<string, TargetSettings> {
+export function parseTargets(id: number, wallets: string[]): Map<string, TargetSettings> {
   const out = new Map<string, TargetSettings>();
   const prefix = `COPY${id}_TARGET_`;
   for (const [key, value] of Object.entries(process.env)) {
     if (!key.toUpperCase().startsWith(prefix) || value === undefined || value.trim() === '') continue;
-    const wallet = key.slice(prefix.length).toLowerCase();
+    const [walletRaw = '', suffix] = key.slice(prefix.length).toLowerCase().split('_');
+    const wallet = walletRaw;
     if (!ADDRESS_RE.test(wallet)) throw new ConfigError(`${key}: "${wallet}" is not a wallet address`);
+    if (suffix !== undefined && !MARKET_CATEGORIES.includes(suffix as MarketCategory)) {
+      throw new ConfigError(`${key}: "_${suffix.toUpperCase()}" is not a category - use _${MARKET_CATEGORIES.join(', _').toUpperCase()}`);
+    }
     if (!wallets.includes(wallet)) {
       throw new ConfigError(`${key}: ${wallet} is not in COPY${id}_WALLETS - add it there or drop the line`);
     }
@@ -870,7 +975,20 @@ function parseTargets(id: number, wallets: string[]): Map<string, TargetSettings
       }
       settings[field.key] = n;
     }
-    out.set(wallet, settings);
+    const category = (suffix as MarketCategory | undefined) ?? (settings.scope?.length === 1 ? settings.scope[0] : undefined);
+    if (suffix && settings.scope && (settings.scope.length !== 1 || settings.scope[0] !== suffix)) {
+      throw new ConfigError(`${key}: scope:${formatTargetScope(settings.scope)} contradicts its _${suffix.toUpperCase()} suffix - drop the scope`);
+    }
+    if (!category && settings.scope && settings.scope.length > 1 && isLiveSlot(id)) {
+      throw new ConfigError(
+        `${key}: scope:${formatTargetScope(settings.scope)} - a live portfolio is one category. ` +
+          `Write one line per category (${prefix}${wallet}_ESPORTS=..., ${prefix}${wallet}_SPORTS=...)`,
+      );
+    }
+    if (category) settings.scope = [category];
+    const k = targetKey(wallet, category);
+    if (out.has(k)) throw new ConfigError(`${key}: a second line for the same portfolio (${k})`);
+    out.set(k, settings);
   }
   return out;
 }

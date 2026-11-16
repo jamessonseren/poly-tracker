@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getActivityPage, getTradesPage, type ActivityRow } from '@/lib/db';
 import { cents, eventUrl, formatStamp, money, signed, sourceLabel, tone } from '@/lib/format';
+import { portfolioResolver } from '@/lib/portfolio-key';
 import { markedLabel } from '@/lib/portfolio-meta';
 import { MarkBadge } from '../../portfolio-meta';
 import { TradeTable } from '../../trade-table';
@@ -28,6 +29,7 @@ export async function History({
   tab,
   page,
   names,
+  portfolioKeys = [],
   marks,
   showSource,
   href,
@@ -37,7 +39,9 @@ export async function History({
   page: number;
   /** wallet (lowercase) -> alias, for the Source column. */
   names: Map<string, string>;
-  /** wallet (lowercase) -> portfolio mark, highlighted on Activity Source. */
+  /** The bot's portfolio keys (lib/portfolio-key.ts), to place each row's source. */
+  portfolioKeys?: string[];
+  /** portfolio key -> mark, highlighted on Activity Source. */
   marks?: Record<string, number>;
   /** Portfolio bots: say which target each row came from. */
   showSource: boolean;
@@ -47,9 +51,15 @@ export async function History({
   const data = tab === 'log' ? await getTradesPage(botId, page, PER_PAGE) : await getActivityPage(botId, page, PER_PAGE);
   const pages = Math.max(1, Math.ceil(data.total / PER_PAGE));
   const name = (w: string) => sourceLabel(w, names);
-  const markOf = (w: string) => marks?.[w.toLowerCase()];
+  // A row's portfolio from its source wallet and market category: one wallet
+  // can be an esports and a sports portfolio, each with its own mark.
+  const resolve = portfolioResolver(portfolioKeys);
+  const markOf = (w: string, category?: string | null) => {
+    const k = resolve(w, category);
+    return k ? marks?.[k] : undefined;
+  };
   // Log is a plain string table; keep the mark as a text prefix there.
-  const logName = (w: string) => markedLabel(name(w), markOf(w));
+  const logName = (w: string, category?: string | null) => markedLabel(name(w), markOf(w, category));
   return (
     <section className="card">
       <div className="card-head">
@@ -106,7 +116,7 @@ function ActivityTable({
 }: {
   rows: ActivityRow[];
   name?: (wallet: string) => string;
-  markOf?: (wallet: string) => number | undefined;
+  markOf?: (wallet: string, category?: string | null) => number | undefined;
 }) {
   if (rows.length === 0) return <div className="empty">No positions yet.</div>;
   return (
@@ -190,7 +200,7 @@ function ActivityTable({
                   <td className="source source-stack">
                     {r.sources.length > 0
                       ? r.sources.map((w) => {
-                          const mark = markOf?.(w);
+                          const mark = markOf?.(w, r.category);
                           return (
                             <div key={w}>
                               {mark != null ? (

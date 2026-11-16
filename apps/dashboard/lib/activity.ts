@@ -27,6 +27,8 @@ export interface ActivityFill {
   fee: number;
   at: string | Date;
   source_wallet: string;
+  /** The market's category ('' unknown); absent in older callers' fills. */
+  category?: string;
   detail: string;
 }
 
@@ -42,6 +44,12 @@ export interface ActivityRow {
   first_entry: string;
   final_exit: string | null;
   sources: string[];
+  /**
+   * The position's market category ('' unknown). One outcome is one market, so
+   * one category: with each source wallet it names the portfolio the row is
+   * from, for a wallet that is an esports and a sports portfolio of one bot.
+   */
+  category: string;
   /** Set when this row was split off a flip so the two exits can be told apart. */
   exit_kind: 'flip' | 'redeem' | null;
 }
@@ -56,6 +64,7 @@ interface Lot {
   firstEntry: number;
   lastBuy: number;
   wallet: string;
+  category: string;
 }
 
 interface FlipLot {
@@ -124,7 +133,9 @@ export function buildActivityRows(fills: ActivityFill[]): ActivityRow[] {
         firstEntry: at,
         lastBuy: at,
         wallet,
+        category: '',
       };
+      if (!lot.category && fill.category) lot.category = fill.category;
       lot.buyShares += shares;
       lot.buyUsd += usd;
       lot.buyFee += fee;
@@ -194,6 +205,7 @@ export function buildActivityRows(fills: ActivityFill[]): ActivityRow[] {
           first_entry: iso(lot.firstEntry),
           final_exit: iso(flip.at),
           sources: lot.wallet ? [lot.wallet] : [],
+          category: lot.category,
           exit_kind: 'flip',
         });
       }
@@ -223,6 +235,7 @@ export function buildActivityRows(fills: ActivityFill[]): ActivityRow[] {
         first_entry: iso(holdFirst),
         final_exit: sold > 0 && other ? iso(other.at) : null,
         sources: holdSources.sort(),
+        category: lots.find((l) => l.category)?.category ?? '',
         exit_kind: anyFlip && redeemed ? 'redeem' : null,
       });
     }

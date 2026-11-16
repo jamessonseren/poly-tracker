@@ -54,16 +54,30 @@ const CONFIRM_WINDOW_MS = 35 * 60_000;
  * the bot, or for an admin's Confirm in Telegram. A second one would only send
  * a second DM (6918's scope change went twice on 2026-11-04). wallet '' = the
  * whole bot's resume.
+ *
+ * Per portfolio (2026-11-16): a wallet's esports and sports portfolios are
+ * separate targets, so a request for one does not hold up the other. A request
+ * or a question that names no category (older ones, a legacy target) covers
+ * every portfolio of the wallet.
  */
-export function pendingLive(commands: CommandRow[], bot: number, wallet: string, now = Date.now()): CommandRow | undefined {
+export function pendingLive(
+  commands: CommandRow[],
+  bot: number,
+  wallet: string,
+  category: string | null = null,
+  now = Date.now(),
+): CommandRow | undefined {
   const w = wallet.toLowerCase();
-  return commands.find(
-    (c) =>
+  return commands.find((c) => {
+    const theirs = typeof c.payload.category === 'string' && c.payload.category ? c.payload.category : null;
+    return (
       (c.kind === 'live_set' || c.kind === 'live_resume') &&
       Number(c.payload.bot) === bot &&
       String(c.payload.wallet ?? '').toLowerCase() === w &&
-      (c.status === 'queued' || c.status === 'delivered' || (c.status === 'awaiting' && now - Date.parse(c.at) < CONFIRM_WINDOW_MS)),
-  );
+      (theirs === null || category === null || theirs === category) &&
+      (c.status === 'queued' || c.status === 'delivered' || (c.status === 'awaiting' && now - Date.parse(c.at) < CONFIRM_WINDOW_MS))
+    );
+  });
 }
 
 export async function getCommands(limit = 50): Promise<CommandRow[]> {

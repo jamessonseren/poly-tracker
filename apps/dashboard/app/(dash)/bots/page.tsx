@@ -120,12 +120,14 @@ export default async function BotsPage({
   const auto = new Map((reg?.autoBots ?? []).map((a) => [a.id, a]));
   const statusOf = (b: BotRow): string => auto.get(b.bot)?.status ?? (b.enabled ? 'active' : 'paused');
 
-  // Which live bots already copy a wallet, so a paper twin shows it has graduated.
-  const liveOf = new Map<string, { bot: number; paused: boolean }[]>();
+  // Which live bots already copy a wallet, so a paper twin shows it has graduated -
+  // in the twin's own category: a wallet's live esports portfolio does not make
+  // its S- bot graduated. A legacy target (no category) counts for every twin.
+  const liveOf = new Map<string, { bot: number; paused: boolean; category: string | null }[]>();
   for (const lb of reg?.live ?? []) {
     for (const t of lb.targets) {
       const w = t.wallet.toLowerCase();
-      liveOf.set(w, [...(liveOf.get(w) ?? []), { bot: lb.bot, paused: !!t.paused }]);
+      liveOf.set(w, [...(liveOf.get(w) ?? []), { bot: lb.bot, paused: !!t.paused, category: t.category ?? null }]);
     }
   }
 
@@ -283,7 +285,9 @@ export default async function BotsPage({
             ) : (
               rows.map(({ b, gates, w, expected }, i) => {
                 const status = statusOf(b);
-                const live = b.wallets.flatMap((x) => liveOf.get(x.toLowerCase()) ?? []);
+                const live = b.wallets
+                  .flatMap((x) => liveOf.get(x.toLowerCase()) ?? [])
+                  .filter((l) => l.category === null || l.category === categoryOf(b.bot));
                 const unreal = Number(b.unrealized);
                 const pending = b.deferred.length;
                 return (
@@ -343,7 +347,7 @@ function GateCell({ b, gates }: { b: BotRow; gates: { minCopyUsd: number; maxSli
   const custom = b.targets.filter((t) => t.gates?.custom);
   if (custom.length > 0) {
     const list = custom
-      .map((t) => `${t.name ?? t.wallet}: ${t.gates!.minCopyUsd}/${t.gates!.maxSlippageCents}`)
+      .map((t) => `${t.name ?? t.wallet}${t.category ? ` (${t.category})` : ''}: ${t.gates!.minCopyUsd}/${t.gates!.maxSlippageCents}`)
       .join('\n');
     return (
       <td className="r n faint" data-label="Gate" title={list}>

@@ -8,6 +8,7 @@
 import { ensureCommandsSchema, type CommandRow } from './commands';
 import { getMeta } from './db';
 import { shortAddress } from './format';
+import { asPortfolioCategory, keyOf, portfolioKey, type PortfolioCategory } from './portfolio-key';
 import { sql } from './sql';
 
 export interface AutoBot {
@@ -50,6 +51,8 @@ export interface Proposal {
   action: string;
   reasons: string[];
   queued: number | null;
+  /** A live subject's portfolio category, when the bot names one (from 2026-11-16). */
+  category?: PortfolioCategory | null;
 }
 export interface PaperRecord {
   bot: number;
@@ -85,6 +88,14 @@ export interface LiveBot {
   };
   targets: Array<{
     wallet: string;
+    /**
+     * The portfolio (lib/portfolio-key.ts): `<wallet>:<category>`, or the bare
+     * wallet for a legacy target. One wallet can be two rows - its esports and
+     * its sports portfolio. Absent from bots older than 2026-11-16.
+     */
+    key?: string;
+    /** null / absent = a legacy target that copies the bot's whole scope. */
+    category?: PortfolioCategory | null;
     label: string;
     gates: Gates;
     source: 'env' | 'approved';
@@ -99,8 +110,8 @@ export interface LiveBot {
     /** Operator fav 0..13; absent from bots older than 2026-11-10. */
     fav?: number;
   }>;
-  /** All mark/fav rows for the bot (incl. removed); absent from older bots. */
-  portfolios?: Array<{ wallet: string; mark: number; fav: number }>;
+  /** All mark/fav rows for the bot (incl. removed), one per portfolio; absent from older bots. */
+  portfolios?: Array<{ wallet: string; key?: string; category?: PortfolioCategory | null; mark: number; fav: number }>;
 }
 /** The categories a live bot copies; bots older than 2026-11-04 do not send them (MARKET_SCOPE=both then). */
 export const botCategories = (lb: Pick<LiveBot, 'defaults'>): string[] => lb.defaults.scope ?? ['esports', 'sports'];
@@ -113,6 +124,12 @@ export interface Candidate {
   maxSlippageCents: number;
   twin: PaperRecord;
   gaps: string[];
+  /**
+   * The paper twin's category - the portfolio it would become. A wallet with an
+   * E- and an S- bot is two candidates. Absent from bots older than 2026-11-16
+   * (read the slot's block then: twinScope in lib/category.ts).
+   */
+  category?: PortfolioCategory;
 }
 /** A running review's place (ReviewProgress in apps/bot/src/review.ts). */
 export interface ReviewProgress {
@@ -153,7 +170,7 @@ export async function getRegistry(): Promise<Registry | null> {
   return reg;
 }
 
-/** Latest queued/delivered live_fav per bot+wallet, painted onto a registry view. */
+/** Latest queued/delivered live_fav per bot+portfolio, painted onto a registry view. */
 export async function applyPendingLiveFavs(reg: Registry): Promise<boolean> {
   if (!reg.live?.length) return false;
   await ensureCommandsSchema();
@@ -162,37 +179,46 @@ export async function applyPendingLiveFavs(reg: Registry): Promise<boolean> {
      WHERE kind = 'live_fav' AND status IN ('queued', 'delivered')
      ORDER BY id ASC`) as unknown as Array<{ id: number; payload: Record<string, unknown> }>;
   if (rows.length === 0) return false;
-  const want = new Map<string, number>();
+  const want = new Map<string, { bot: number; key: string; fav: number }>();
   for (const r of rows) {
     const bot = Number(r.payload.bot);
     const wallet = typeof r.payload.wallet === 'string' ? r.payload.wallet.toLowerCase() : '';
     const fav = Number(r.payload.fav);
     if (!Number.isInteger(bot) || !wallet.startsWith('0x') || !Number.isInteger(fav)) continue;
-    want.set(`${bot}:${wallet}`, fav);
+    const key = portfolioKey(wallet, asPortfolioCategory(r.payload.category));
+    want.set(`${bot}|${key}`, { bot, key, fav });
   }
   if (want.size === 0) return false;
   let changed = false;
-  for (const [key, fav] of want) {
-    const [botStr, wallet] = key.split(':');
-    if (setFavOnRegistry(reg, Number(botStr), wallet!, fav)) changed = true;
+  for (const w of want.values()) {
+    if (setFavOnRegistry(reg, w.bot, w.key, w.fav)) changed = true;
   }
   return changed;
 }
 
-function setFavOnRegistry(reg: Registry, bot: number, wallet: string, fav: number): boolean {
-  const w = wallet.toLowerCase();
+/**
+ * One portfolio's fav. `key` is the portfolio key; a bare wallet (a request
+ * from before categories, or a legacy target) matches that wallet's rows only
+ * when it has just one, so a fav meant for one portfolio never lands on both.
+ */
+function setFavOnRegistry(reg: Registry, bot: number, key: string, fav: number): boolean {
+  const k = key.toLowerCase();
   let changed = false;
+  const hits = <T extends { wallet: string; key?: string; category?: PortfolioCategory | null }>(rows: T[]): T[] => {
+    const exact = rows.filter((r) => keyOf(r) === k);
+    if (exact.length > 0 || k.includes(':')) return exact;
+    const same = rows.filter((r) => r.wallet.toLowerCase() === k);
+    return same.length === 1 ? same : [];
+  };
   for (const lb of reg.live ?? []) {
     if (lb.bot !== bot) continue;
-    for (const t of lb.targets) {
-      if (t.wallet.toLowerCase() !== w) continue;
+    for (const t of hits(lb.targets)) {
       if (t.fav !== fav) {
         t.fav = fav;
         changed = true;
       }
     }
-    for (const p of lb.portfolios ?? []) {
-      if (p.wallet.toLowerCase() !== w) continue;
+    for (const p of hits(lb.portfolios ?? [])) {
       if (p.fav !== fav) {
         p.fav = fav;
         changed = true;
@@ -207,10 +233,10 @@ function setFavOnRegistry(reg: Registry, bot: number, wallet: string, fav: numbe
  * do not wait for the next bot snapshot (the command still rides to the bot
  * for Telegram tags and the durable store).
  */
-export async function patchLiveFav(bot: number, wallet: string, fav: number): Promise<void> {
+export async function patchLiveFav(bot: number, wallet: string, category: PortfolioCategory | null, fav: number): Promise<void> {
   const reg = await getMeta<Registry>('registry');
   if (!reg?.live) return;
-  if (!setFavOnRegistry(reg, bot, wallet, fav)) return;
+  if (!setFavOnRegistry(reg, bot, portfolioKey(wallet, category), fav)) return;
   await sql()`
     INSERT INTO meta (k, v) VALUES ('registry', ${JSON.stringify(reg)})
     ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`;

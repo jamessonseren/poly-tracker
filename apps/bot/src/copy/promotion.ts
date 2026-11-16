@@ -19,8 +19,10 @@ import {
   gatesFor,
   inCopyScope,
   isLiveSlot,
+  livePortfolios,
   type MarketCategory,
   type MarketScope,
+  slotCategory,
 } from '../config.js';
 import type { Store } from '../store.js';
 
@@ -63,11 +65,22 @@ export function promotionGaps(rec: PaperRecord, now = Date.now(), rule = PROMOTI
 }
 
 /**
- * What a live bot copies from one target: the target's own scope, else the bot's.
- * The categories its paper twin's record is read on.
+ * What a live bot copies from one target (a portfolio key, or a wallet with
+ * one portfolio): the portfolio's category or own scope, else the bot's. The
+ * categories its paper twin's record is read on.
  */
-export function liveTargetScope(live: CopyBotConfig, wallet: string, marketScope: MarketScope): MarketCategory[] {
-  return [...(gatesFor(live, wallet).scope ?? copyCategories(live, marketScope))];
+export function liveTargetScope(live: CopyBotConfig, target: string, marketScope: MarketScope): MarketCategory[] {
+  return [...(gatesFor(live, target).scope ?? copyCategories(live, marketScope))];
+}
+
+/**
+ * A paper twin's category: its block's (E-/S-/W-, or the .env block), which
+ * its scope keeps to. An E- twin is the evidence for an esports portfolio and
+ * an S- twin for a sports one, even on the same wallet.
+ */
+export function twinCategory(b: CopyBotConfig): MarketCategory {
+  const c = slotCategory(b.id);
+  return c === 'live' ? 'esports' : c;
 }
 
 /**
@@ -111,6 +124,9 @@ export function paperRecord(
 export interface PromotionCheck {
   liveBot: CopyBotConfig;
   wallet: string;
+  /** The portfolio judged (config.ts targetKey) and its category. */
+  key: string;
+  category: MarketCategory | null;
   /** The twin judged: the one with the most closed trades. Undefined = no paper twin at all. */
   twin?: PaperRecord;
   gaps: string[];
@@ -125,9 +141,9 @@ export interface PromotionCheck {
 export function checkLivePromotion(cfg: Config, store: Store, now = Date.now()): PromotionCheck[] {
   const out: PromotionCheck[] = [];
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
-    for (const wallet of live.wallets) {
-      const scope = liveTargetScope(live, wallet, cfg.marketScope);
-      out.push({ liveBot: live, wallet, ...twinOf(cfg.copyBots, store, wallet, now, scope) });
+    // Per portfolio: a wallet live in esports and sports is judged twice, each on its own twin.
+    for (const p of livePortfolios(live, cfg.marketScope)) {
+      out.push({ liveBot: live, wallet: p.wallet, key: p.key, category: p.category, ...twinOf(cfg.copyBots, store, p.wallet, now, p.scope) });
     }
   }
   return out;
@@ -146,7 +162,11 @@ export function twinOf(
   now = Date.now(),
   scope?: readonly MarketCategory[],
 ): { twin?: PaperRecord; gaps: string[] } {
-  const twins = bots.filter((b) => b.paper && !isLiveSlot(b.id) && b.mode === 'mirror' && b.wallets.includes(wallet));
+  const all = bots.filter((b) => b.paper && !isLiveSlot(b.id) && b.mode === 'mirror' && b.wallets.includes(wallet));
+  // A twin of the portfolio's own category first: a wallet's E- twin is no
+  // record of its sports trades (it never copied them), nor its S- twin of esports.
+  const own = scope ? all.filter((b) => scope.includes(twinCategory(b))) : [];
+  const twins = own.length ? own : all;
   const solo = twins.filter((b) => b.wallets.length === 1);
   const records = (solo.length > 0 ? solo : twins).map((b) => paperRecord(store, b, now, PROMOTION_RULE, scope));
   const twin = records.sort((a, b) => b.closed - a.closed)[0];
@@ -156,7 +176,8 @@ export function twinOf(
 /** One line per check, for logs and preflight. */
 export function formatPromotion(c: PromotionCheck, alias = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`): string {
   const twin = c.twin ? ` (paper ${c.twin.bot} ${c.twin.label})` : '';
+  const who = `${alias(c.wallet)}${c.category ? ` ${c.category}` : ''}`;
   return c.gaps.length === 0
-    ? `${c.liveBot.label} · ${alias(c.wallet)}${twin}: clears the paper bar`
-    : `${c.liveBot.label} · ${alias(c.wallet)}${twin}: below the paper bar - ${c.gaps.join(', ')}`;
+    ? `${c.liveBot.label} · ${who}${twin}: clears the paper bar`
+    : `${c.liveBot.label} · ${who}${twin}: below the paper bar - ${c.gaps.join(', ')}`;
 }

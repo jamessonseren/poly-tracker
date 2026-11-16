@@ -12,6 +12,7 @@
 import { buildActivityRows, type ActivityFill, type ActivityRow } from './activity';
 import { sql, type Sql } from './sql';
 import { categoryRanges, type CategoryFilter } from './category';
+import { portfolioResolver, walletOfKey } from './portfolio-key';
 import type { BotMode } from './mode';
 
 export type { ActivityRow };
@@ -119,6 +120,11 @@ export function ensureSchema(): Promise<void> {
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS targets JSONB NOT NULL DEFAULT '[]'`;
     await db`ALTER TABLE bot_state ADD COLUMN IF NOT EXISTS rails JSONB`;
     await db`ALTER TABLE trades ADD COLUMN IF NOT EXISTS fee DOUBLE PRECISION NOT NULL DEFAULT 0`;
+    // The market's category per row (2026-11-16): one wallet can be an esports
+    // and a sports portfolio of the same live bot, and only the category tells
+    // their trades and decisions apart. '' = unknown, or from before the bot sent it.
+    await db`ALTER TABLE trades ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
+    await db`ALTER TABLE decisions ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
   })();
   return schemaReady;
 }
@@ -185,6 +191,14 @@ export interface DeferredRow {
 
 export interface TargetRow {
   wallet: string;
+  /**
+   * The portfolio: `<wallet>:<category>`, or the bare wallet for one with no
+   * category. Absent from bots older than 2026-11-16 - read it with keyOf
+   * (lib/portfolio-key.ts). One wallet can appear twice, once per category.
+   */
+  key?: string;
+  /** esports / sports / weather; null (or absent) = a legacy target that copies the bot's scope. */
+  category?: 'esports' | 'sports' | 'weather' | null;
   /** Alias or short address; absent from bots older than 2026-10-22. */
   name?: string;
   entries: number;
@@ -242,6 +256,8 @@ export interface TradeRow {
   /** Taker fee in dollars, already inside usd/shares (so inside every P&L figure). */
   fee: number;
   source_wallet: string;
+  /** The market's category ('' unknown / before 2026-11-16), which picks the source's portfolio. */
+  category: string;
   detail: string;
 }
 
@@ -497,6 +513,8 @@ export async function getSettledDays(): Promise<SettledDay[]> {
  */
 export interface TargetDailyRow {
   wallet: string;
+  /** The lots' market category ('' unknown): with the wallet, which portfolio the day belongs to. */
+  category: string;
   day: string;
   realized: number;
   entries: number;
@@ -525,7 +543,7 @@ export async function getBotTargetDaily(bot: number): Promise<TargetDailyRow[]> 
          AND SUM(CASE WHEN t.side = 'BUY' THEN t.shares ELSE 0 END) > 0
     ),
     lots AS (
-      SELECT t.source_wallet,
+      SELECT t.source_wallet, t.category,
              t.event_slug, t.title, t.outcome,
              SUM(t.usd) AS cost,
              SUM(t.shares) AS shares,
@@ -537,9 +555,10 @@ export async function getBotTargetDaily(bot: number): Promise<TargetDailyRow[]> 
          AND t.side = 'BUY'
          AND t.source_wallet LIKE '0x%'
          AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
-       GROUP BY t.source_wallet, t.event_slug, t.title, t.outcome
+       GROUP BY t.source_wallet, t.category, t.event_slug, t.title, t.outcome
     )
     SELECT lower(l.source_wallet) AS wallet,
+           l.category,
            to_char(c.closed_at AT TIME ZONE 'Asia/Tokyo', 'YYYY-MM-DD') AS day,
            SUM(l.shares * c.exit_price - l.cost) AS realized,
            SUM(l.entries)::int AS entries,
@@ -549,10 +568,11 @@ export async function getBotTargetDaily(bot: number): Promise<TargetDailyRow[]> 
       FROM lots l
       JOIN closes c
         ON c.event_slug = l.event_slug AND c.title = l.title AND c.outcome = l.outcome
-     GROUP BY 1, 2
-     ORDER BY 2, 1`;
+     GROUP BY 1, 2, 3
+     ORDER BY 3, 1, 2`;
   return (rows as unknown as TargetDailyRow[]).map((r) => ({
     wallet: String(r.wallet),
+    category: String(r.category ?? ''),
     day: r.day,
     realized: Number(r.realized) || 0,
     entries: Number(r.entries) || 0,
@@ -668,6 +688,8 @@ export interface DecisionRow {
   bot: number;
   paper: boolean;
   source_wallet: string;
+  /** The market's category; '' when the copier skipped before reading the market, or from before 2026-11-16. */
+  category: string;
   /** The target's fill. */
   at: string;
   decided_at: string;
@@ -694,6 +716,8 @@ export interface IncomingDecision {
   key: string; bot: number; paper: boolean; sourceWallet: string; at: number; decidedAt: number;
   side: string; outcome: string; title: string; eventSlug: string; sourcePrice: number; sourceUsd: number;
   action: string; kind: string; reason: string; price: number | null; usd: number | null;
+  /** From 2026-11-16; absent from an older bot. */
+  category?: string;
 }
 
 /**
@@ -713,7 +737,7 @@ export async function storeDecisions(input: unknown): Promise<number> {
   const num = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
   await sql()`
     INSERT INTO decisions (key, bot, paper, source_wallet, at, decided_at, side, outcome, title, event_slug,
-      source_price, source_usd, action, kind, reason, price, usd)
+      source_price, source_usd, action, kind, reason, price, usd, category)
     SELECT DISTINCT ON (t.key) * FROM unnest(
       ${col((d) => d.key)}::text[], ${col((d) => Math.trunc(d.bot))}::int[], ${col((d) => Boolean(d.paper))}::bool[],
       ${col((d) => String(d.sourceWallet ?? '').toLowerCase())}::text[], ${col((d) => iso(d.at))}::timestamptz[],
@@ -722,11 +746,13 @@ export async function storeDecisions(input: unknown): Promise<number> {
       ${col((d) => String(d.eventSlug ?? ''))}::text[], ${col((d) => Number(d.sourcePrice) || 0)}::float8[],
       ${col((d) => Number(d.sourceUsd) || 0)}::float8[], ${col((d) => String(d.action ?? ''))}::text[],
       ${col((d) => String(d.kind ?? 'skip'))}::text[], ${col((d) => String(d.reason ?? ''))}::text[],
-      ${col((d) => num(d.price))}::float8[], ${col((d) => num(d.usd))}::float8[]
+      ${col((d) => num(d.price))}::float8[], ${col((d) => num(d.usd))}::float8[],
+      ${col((d) => String(d.category ?? ''))}::text[]
     ) AS t(key, bot, paper, source_wallet, at, decided_at, side, outcome, title, event_slug,
-           source_price, source_usd, action, kind, reason, price, usd)
+           source_price, source_usd, action, kind, reason, price, usd, category)
     ORDER BY t.key, t.decided_at DESC
     ON CONFLICT (key) DO UPDATE SET
+      category = EXCLUDED.category,
       decided_at = EXCLUDED.decided_at, action = EXCLUDED.action, kind = EXCLUDED.kind,
       reason = EXCLUDED.reason, price = EXCLUDED.price, usd = EXCLUDED.usd,
       outcome = EXCLUDED.outcome, title = EXCLUDED.title, event_slug = EXCLUDED.event_slug`;
@@ -741,28 +767,40 @@ export interface TargetDecisions {
 }
 
 /**
- * One bot's latest `limit` decisions on each of `wallets`, with the counts
- * over everything kept, keyed by the wallet as given. For the target cards.
+ * One bot's latest `limit` decisions for each of its portfolios (`keys`, see
+ * lib/portfolio-key.ts), with the counts over everything kept, keyed by the
+ * portfolio key as given. For the target cards. A wallet that is two
+ * portfolios has its decisions split by market category (portfolioResolver).
  */
-export async function getTargetDecisions(bot: number, wallets: string[], limit: number): Promise<Map<string, TargetDecisions>> {
-  const out = new Map(wallets.map((w): [string, TargetDecisions] => [w, { recent: [], counts: {} }]));
-  if (wallets.length === 0) return out;
+export async function getTargetDecisions(bot: number, keys: string[], limit: number): Promise<Map<string, TargetDecisions>> {
+  const out = new Map(keys.map((k): [string, TargetDecisions] => [k.toLowerCase(), { recent: [], counts: {} }]));
+  if (keys.length === 0) return out;
   await ensureSchema();
   const db = sql();
-  const lower = wallets.map((w) => w.toLowerCase());
-  const of = (wallet: string) => out.get(wallets[lower.indexOf(wallet)]!);
+  const lower = [...new Set(keys.map(walletOfKey))];
+  const resolve = portfolioResolver(keys);
+  const of = (wallet: string, category: string) => {
+    const k = resolve(wallet, category);
+    return k ? out.get(k) : undefined;
+  };
+  // Per wallet AND category: a two-portfolio wallet gets `limit` rows for each.
   const [rows, counts] = await Promise.all([
     db`SELECT * FROM (
-         SELECT d.*, row_number() OVER (PARTITION BY source_wallet ORDER BY at DESC, decided_at DESC) AS rn
+         SELECT d.*, row_number() OVER (PARTITION BY source_wallet, category ORDER BY at DESC, decided_at DESC) AS rn
            FROM decisions d WHERE bot = ${bot} AND source_wallet = ANY(${lower})
        ) x WHERE rn <= ${limit} ORDER BY at DESC`,
-    db`SELECT source_wallet, kind, COUNT(*)::int AS n FROM decisions
-        WHERE bot = ${bot} AND source_wallet = ANY(${lower}) GROUP BY source_wallet, kind`,
+    db`SELECT source_wallet, category, kind, COUNT(*)::int AS n FROM decisions
+        WHERE bot = ${bot} AND source_wallet = ANY(${lower}) GROUP BY source_wallet, category, kind`,
   ]);
-  for (const r of rows as unknown as DecisionRow[]) of(r.source_wallet)?.recent.push(r);
-  for (const c of counts as unknown as Array<{ source_wallet: string; kind: string; n: number }>) {
-    const t = of(c.source_wallet);
-    if (t) t.counts[c.kind] = Number(c.n);
+  for (const r of rows as unknown as DecisionRow[]) of(r.source_wallet, r.category ?? '')?.recent.push(r);
+  for (const c of counts as unknown as Array<{ source_wallet: string; category: string; kind: string; n: number }>) {
+    const t = of(c.source_wallet, c.category ?? '');
+    if (t) t.counts[c.kind] = (t.counts[c.kind] ?? 0) + Number(c.n);
+  }
+  // A one-portfolio wallet collects every category's partition: newest `limit` overall.
+  for (const t of out.values()) {
+    t.recent.sort((a, b) => Date.parse(String(b.at)) - Date.parse(String(a.at)) || Date.parse(String(b.decided_at)) - Date.parse(String(a.decided_at)));
+    t.recent.splice(limit);
   }
   return out;
 }
@@ -793,7 +831,7 @@ export async function getActivityPage(
   const db = sql();
   const offset = Math.max(0, page - 1) * perPage;
   const fills = (await db`
-    SELECT title, outcome, event_slug, side, shares, usd, fee, at, source_wallet, detail
+    SELECT title, outcome, event_slug, side, shares, usd, fee, at, source_wallet, category, detail
       FROM trades
      WHERE bot = ${bot} AND status = 'filled'`) as unknown as ActivityFill[];
   const all = buildActivityRows(fills);

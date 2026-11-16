@@ -6,6 +6,7 @@
  *
  *   npm run selftest
  */
+import Database from 'better-sqlite3';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,22 @@ import { mapLimit } from '../concurrency.js';
 import { apiHealthLine, CommandListener, type ModuleState } from '../commands.js';
 import { shouldCopyNotify } from '../copy-notify.js';
 import { blocksGap, copyAsk, deferFate, nextCommitted, parseBotList, slipRejects } from '../copy/gap-replay.js';
-import { autoBotConfig, type Config, gatesFor, isLiveSlot, parseTargetScope, slotRange } from '../config.js';
+import {
+  autoBotConfig,
+  type Config,
+  gatesFor,
+  isLiveSlot,
+  isTargetPaused,
+  livePortfolios,
+  parseTargetKey,
+  parseTargets,
+  parseTargetScope,
+  portfolioFor,
+  slotCategory,
+  slotRange,
+  targetKey,
+  targetSettings,
+} from '../config.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, isRateLimited, retryAfterMs, takerFee } from '../polymarket.js';
@@ -46,8 +62,8 @@ import {
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, runPrefix,
-  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, reviewProgress, rowAt, STEP_SECONDS,
+  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, runPrefix,
+  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, reviewProgress, reviewTitle, rowAt, STEP_SECONDS,
   type WalletGrade as ReviewGrade,
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
@@ -1488,8 +1504,8 @@ console.log('\nportfolio bots and the feed race');
   // The dashboard shows each target's gates as the copier applies them, every
   // followed target even before its first copy, and a dropped target's results.
   const rowsShown = portfolioTargets(cfg, pbot, [
-    { wallet: WALLET_A, entries: 3, staked: 3, closed: 2, wins: 1, realized: 0.4, open: 1 },
-    { wallet: WALLET_C, entries: 5, staked: 5, closed: 5, wins: 2, realized: -1, open: 0 },
+    { wallet: WALLET_A, category: 'esports', entries: 3, staked: 3, closed: 2, wins: 1, realized: 0.4, open: 1 },
+    { wallet: WALLET_C, category: 'esports', entries: 5, staked: 5, closed: 5, wins: 2, realized: -1, open: 0 },
   ]);
   const shownA = rowsShown.find((r) => r.wallet === WALLET_A);
   const shownB = rowsShown.find((r) => r.wallet === WALLET_B);
@@ -4197,7 +4213,7 @@ console.log('\nlive approval');
     check('a button with the wrong nonce decides nothing', line.includes('does not belong') && ctl(1).status === 'awaiting', line);
     line = await runner.decideLive(add.id, nonce, true, 'admin @boss');
     check('Confirm adds the target to the running live bot', ctl(1).status === 'applied' && live.wallets.includes(WALLET_C) && runner.find(100)!.wallets.has(WALLET_C), line);
-    check('with exactly the confirmed gates', JSON.stringify(live.targets.get(WALLET_C)) === '{"minCopyUsd":100,"maxSlippageCents":2}');
+    check("with exactly the confirmed gates, as its bot's one category's portfolio", JSON.stringify(live.targets.get(`${WALLET_C}:esports`)) === '{"minCopyUsd":100,"maxSlippageCents":2,"scope":["esports"]}', JSON.stringify([...live.targets]));
     check('it is persisted for the next start, naming both people', s.listLiveTargets()[0]?.status === 'active' && s.listLiveTargets()[0]!.actor === 'dashboard:rio, confirmed by admin @boss');
     check(
       "Confirm syncs the paper twin's min/slip (size stays on paper)",
@@ -4217,13 +4233,13 @@ console.log('\nlive approval');
 
     const regate = send(5, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 500, slip: 1 } });
     await runner.decideLive(regate.id, s.getApproval(regate.id)!.nonce, false, 'admin @boss');
-    check('Reject leaves the target as it was', ctl(5).status === 'rejected' && live.targets.get(WALLET_C)?.minCopyUsd === 100, ctl(5).result);
+    check('Reject leaves the target as it was', ctl(5).status === 'rejected' && targetSettings(live, WALLET_C)?.minCopyUsd === 100, ctl(5).result);
     check('and leaves the paper twin alone', twin.minCopyUsd === 100 && twin.maxSlippageCents === 2);
 
     const late = send(6, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 500, slip: 1 } });
     expireApprovals(s, Date.now() + APPROVAL_TTL_MS + 1);
     line = await runner.decideLive(late.id, s.getApproval(late.id)!.nonce, true, 'admin @boss');
-    check('an unconfirmed request expires and cannot be confirmed after', ctl(6).status === 'expired' && live.targets.get(WALLET_C)?.minCopyUsd === 100, line);
+    check('an unconfirmed request expires and cannot be confirmed after', ctl(6).status === 'expired' && targetSettings(live, WALLET_C)?.minCopyUsd === 100, line);
 
     // One open confirmation per target (6918's scope change was sent twice on 2026-11-04).
     const first = send(30, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 300, slip: 2, scope: 'esports' } });
@@ -4240,7 +4256,7 @@ console.log('\nlive approval');
     await runner.decideLive(syncChange.id, s.getApproval(syncChange.id)!.nonce, true, 'admin @boss');
     check(
       'a confirmed gate change updates the paper twin too',
-      ctl(34).status === 'applied' && twin.minCopyUsd === 250 && twin.maxSlippageCents === 3 && live.targets.get(WALLET_C)?.minCopyUsd === 250,
+      ctl(34).status === 'applied' && twin.minCopyUsd === 250 && twin.maxSlippageCents === 3 && targetSettings(live, WALLET_C)?.minCopyUsd === 250,
       ctl(34).result,
     );
 
@@ -4250,16 +4266,16 @@ console.log('\nlive approval');
     check('its last target cannot - that is a stop', send(9, 'live_remove', { bot: 100, wallet: WALLET_C }).result.includes('last target'));
 
     // One target paused: at once, gates kept; back only through a confirmation.
-    const gatesBefore = JSON.stringify(live.targets.get(WALLET_C));
-    check('pausing a target applies at once', send(20, 'live_pause', { bot: 100, wallet: WALLET_C }).status === 'applied' && live.pausedTargets.has(WALLET_C));
-    check('it stays a target, with its gates', live.wallets.includes(WALLET_C) && JSON.stringify(live.targets.get(WALLET_C)) === gatesBefore);
+    const gatesBefore = JSON.stringify(targetSettings(live, WALLET_C));
+    check('pausing a target applies at once', send(20, 'live_pause', { bot: 100, wallet: WALLET_C }).status === 'applied' && isTargetPaused(live, WALLET_C));
+    check('it stays a target, with its gates', live.wallets.includes(WALLET_C) && JSON.stringify(targetSettings(live, WALLET_C)) === gatesBefore);
     check('and is stored for the next start', s.listPausedTargets().some((r) => r.bot === 100 && r.wallet === WALLET_C));
     check('pausing it twice is refused', send(21, 'live_pause', { bot: 100, wallet: WALLET_C }).result.includes('already paused'));
     check('a wallet that is no target cannot be paused', send(22, 'live_pause', { bot: 100, wallet: WALLET_A }).status === 'rejected');
     const unpause = send(23, 'live_resume', { bot: 100, wallet: WALLET_C });
-    check('resuming a target waits for a confirmation', unpause.status === 'awaiting' && live.pausedTargets.has(WALLET_C), unpause.result);
+    check('resuming a target waits for a confirmation', unpause.status === 'awaiting' && isTargetPaused(live, WALLET_C), unpause.result);
     await runner.decideLive(unpause.id, s.getApproval(unpause.id)!.nonce, true, 'admin @boss');
-    check('and buys again once confirmed', ctl(23).status === 'applied' && !live.pausedTargets.has(WALLET_C) && s.listPausedTargets().length === 0, ctl(23).result);
+    check('and buys again once confirmed', ctl(23).status === 'applied' && !isTargetPaused(live, WALLET_C) && s.listPausedTargets().length === 0, ctl(23).result);
     check('resuming a target that is not paused is refused', send(24, 'live_resume', { bot: 100, wallet: WALLET_C }).result.includes('not paused'));
     {
       const pcfg: Config = { ...cfg, copyBots: [testBot({ id: 100, wallets: [WALLET_C], paper: false }), testBot({ id: 7, wallets: [WALLET_C] })] };
@@ -4285,10 +4301,10 @@ console.log('\nlive approval');
     check('a restart keeps the approved targets and drops the removed', JSON.stringify(fresh.wallets) === JSON.stringify([WALLET_C]), `${fresh.wallets.join(',')} · ${notes.join(' | ')}`);
     check(
       'with their gates and label',
-      fresh.targets.get(WALLET_C)?.minCopyUsd === 250 &&
-        fresh.targets.get(WALLET_C)?.maxSlippageCents === 3 &&
+      targetSettings(fresh, WALLET_C)?.minCopyUsd === 250 &&
+        targetSettings(fresh, WALLET_C)?.maxSlippageCents === 3 &&
         freshCfg.walletAliases.get(WALLET_C) === '13th-cs2-twin-cccc',
-      JSON.stringify(fresh.targets.get(WALLET_C)),
+      JSON.stringify(targetSettings(fresh, WALLET_C)),
     );
 
     // DB-only live portfolio: .env WALLETS empty, every target from live_targets (slot 101).
@@ -4298,8 +4314,8 @@ console.log('\nlive approval');
     applyLiveOverlay(emptyCfg, s.listLiveTargets());
     check(
       'an empty .env WALLETS still receives approved live targets',
-      empty.wallets.includes(WALLET_C) && empty.targets.get(WALLET_C)?.minCopyUsd === 250,
-      `${empty.wallets.join(',')} · min ${empty.targets.get(WALLET_C)?.minCopyUsd}`,
+      empty.wallets.includes(WALLET_C) && targetSettings(empty, WALLET_C)?.minCopyUsd === 250,
+      `${empty.wallets.join(',')} · min ${targetSettings(empty, WALLET_C)?.minCopyUsd}`,
     );
 
     const snap = registrySnapshot(s, { bots: () => runCfg.copyBots, isEnabled: () => true });
@@ -4340,8 +4356,8 @@ console.log('\nlive portfolio mark + fav');
     check('a third wallet is 003 even if 001 were retired', c.mark === 3);
     check('marks are unique per bot', s.ensureLivePortfolio(101, WALLET_A).mark === 1);
 
-    check('fav upgrades in place', s.setLiveFav(100, WALLET_A, 11) && s.getLivePortfolio(100, WALLET_A)?.fav === 11);
-    check('fav on an unknown wallet is refused', !s.setLiveFav(100, '0xdead000000000000000000000000000000000001', 1));
+    check('fav upgrades in place', s.setLiveFav(100, WALLET_A, '', 11) && s.getLivePortfolio(100, WALLET_A)?.fav === 11);
+    check('fav on an unknown wallet is refused', !s.setLiveFav(100, '0xdead000000000000000000000000000000000001', '', 1));
 
     const live = testBot({ id: 100, label: 'live', wallets: [WALLET_A, WALLET_B], paper: false, targets: new Map() });
     const host = {
@@ -4377,6 +4393,276 @@ console.log('\nlive portfolio mark + fav');
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ── one wallet, two categories: discovery, paper bots and live portfolios ──
+// (user, 2026-11-16: a wallet strong at esports AND sports is reviewed in both
+// runs, gets an E- and an S- bot, and is two independent live portfolios.)
+
+console.log('\nper-category portfolios');
+{
+  // Discovery skips only what is covered in its own run's category.
+  const known = [
+    { wallet: WALLET_A, category: 'esports' },
+    { wallet: WALLET_B, category: 'sports' },
+    { wallet: WALLET_C, category: 'any' },
+  ];
+  check('the sports run still grades a wallet that only has an E- bot', !knownIn('sports', known).has(WALLET_A) && knownIn('esports', known).has(WALLET_A));
+  check('a wallet watched with no bot stays out of both runs', knownIn('sports', known).has(WALLET_C) && knownIn('esports', known).has(WALLET_C));
+  const hist = historyWallets(
+    [
+      `| 10th-nfl-kchtemp-9243 | \`${WALLET_A}\` | COPY74 · retired 2026-11-04 |`,
+      `| 6 | 7th-dota-rvibe-c9f4 | paper | \`${WALLET_B}\` | ... |`,
+      `Wallet \`${WALLET_C}\` was also removed from TARGET_WALLETS.`,
+    ].join('\n'),
+    slotCategory,
+  );
+  check(
+    'a retired wallet blocks only the category its slot says',
+    knownIn('sports', hist).has(WALLET_A) && !knownIn('esports', hist).has(WALLET_A) && knownIn('esports', hist).has(WALLET_B) && !knownIn('sports', hist).has(WALLET_B),
+    JSON.stringify(hist),
+  );
+  check('a line naming no slot blocks both, as before', knownIn('esports', hist).has(WALLET_C) && knownIn('sports', hist).has(WALLET_C));
+  check('automatic slots read their own category', slotCategory(4002) === 'sports' && slotCategory(1000) === 'esports' && slotCategory(6000) === 'weather' && slotCategory(76) === 'sports');
+
+  // Keys and lookup.
+  check('a portfolio key round-trips', targetKey(WALLET_A.toUpperCase(), 'sports') === `${WALLET_A}:sports` && parseTargetKey(`${WALLET_A}:sports`).category === 'sports' && targetKey(WALLET_A) === WALLET_A);
+  const two = testBot({
+    wallets: [WALLET_A, WALLET_B],
+    targets: new Map([
+      [`${WALLET_A}:esports`, { minCopyUsd: 0, maxSlippageCents: 1, scope: ['esports'] as const }],
+      [`${WALLET_A}:sports`, { minCopyUsd: 500, maxSlippageCents: 3, scope: ['sports'] as const }],
+    ]),
+  });
+  check('a fill goes to the portfolio of its market category', portfolioFor(two, WALLET_A, 'sports') === `${WALLET_A}:sports` && portfolioFor(two, WALLET_A, 'esports') === `${WALLET_A}:esports`);
+  check('a category neither portfolio covers has none', portfolioFor(two, WALLET_A, 'weather') === undefined && portfolioFor(two, WALLET_A, null) === undefined);
+  check('each portfolio has its own gates', gatesFor(two, `${WALLET_A}:sports`).minCopyUsd === 500 && gatesFor(two, `${WALLET_A}:esports`).maxSlippageCents === 1);
+  check('a wallet without lines is one portfolio on the bot defaults', portfolioFor(two, WALLET_B, 'sports') === WALLET_B && gatesFor(two, WALLET_B).minCopyUsd === two.minCopyUsd);
+  check('a live bot lists one portfolio per wallet and category', livePortfolios(two, 'both').filter((p) => p.wallet === WALLET_A).map((p) => p.category).join() === 'esports,sports');
+  const one = testBot({ wallets: [WALLET_A], targets: new Map([[`${WALLET_A}:esports`, { minCopyUsd: 7, scope: ['esports'] as const }]]) });
+  check('one portfolio keeps the old order: its scope gate skips the other category later', portfolioFor(one, WALLET_A, 'sports') === `${WALLET_A}:esports`);
+  check('a bare wallet finds its one portfolio', targetSettings(one, WALLET_A)?.minCopyUsd === 7 && gatesFor(one, WALLET_A).scope?.join() === 'esports');
+
+  // .env: a second portfolio is its own line; a live line is one category.
+  // Slot 110: the self-test runs with the real .env loaded, and slot 100 has lines of its own.
+  const envKeys = [`COPY110_TARGET_${WALLET_A}`, `COPY110_TARGET_${WALLET_A}_SPORTS`, `COPY110_TARGET_${WALLET_B}`];
+  try {
+    process.env[envKeys[0]!] = 'min:100,slip:2,scope:esports';
+    process.env[envKeys[1]!] = 'min:250,slip:3';
+    const lines = parseTargets(110, [WALLET_A]);
+    check(
+      'COPY<N>_TARGET_<wallet>_SPORTS is the wallet\'s sports portfolio, beside its esports one',
+      lines.get(`${WALLET_A}:sports`)?.minCopyUsd === 250 && lines.get(`${WALLET_A}:esports`)?.minCopyUsd === 100 && lines.get(`${WALLET_A}:sports`)?.scope?.join() === 'sports',
+      JSON.stringify([...lines]),
+    );
+    process.env[envKeys[2]!] = 'min:1,slip:1,scope:esports+sports';
+    let refused = '';
+    try {
+      parseTargets(110, [WALLET_A, WALLET_B]);
+    } catch (err) {
+      refused = String(err);
+    }
+    check('a live line of two categories is refused - two portfolios are two lines', refused.includes('one category'), refused);
+  } finally {
+    for (const k of envKeys) delete process.env[k];
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-xcat-'));
+  const s = new Store(join(dir, 'x.db'));
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes('/book?')) return new Response(JSON.stringify({ asks: [{ price: '0.5', size: '10000' }], bids: [{ price: '0.5', size: '10000' }] }));
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  try {
+    // The copier: one wallet, an esports and a sports portfolio, each its own gates.
+    s.putEvent({ slug: 'e', title: 'cs2', isEsports: true, isSport: false, isWeather: false, disciplines: ['cs2'] });
+    s.putEvent({ slug: 'nba', title: 'nba', isEsports: false, isSport: true, isWeather: false, disciplines: [] });
+    s.putEvent({ slug: 'wx', title: 'wx', isEsports: false, isSport: false, isWeather: true, disciplines: [] });
+    const metaOf = async (tokenId: string) => {
+      const kind = tokenId.slice(0, 2);
+      return {
+        conditionId: `0x${tokenId}`, outcome: 'X', title: 't', gameStartMs: 0,
+        eventSlug: kind === 'sp' ? 'nba' : kind === 'wx' ? 'wx' : 'e',
+        isEsports: kind === 'es', isSport: kind === 'sp', isWeather: kind === 'wx',
+      };
+    };
+    const sig = (tokenId: string, usd: number): CopySignal => ({
+      wallet: WALLET_A, side: 'BUY', tokenId, shares: usd / 0.5, usd, price: 0.5, isMaker: false,
+      txHash: `0x${Math.random().toString(16).slice(2)}`, blockNumber: 1n, logIndex: 0, seenAt: Date.now(),
+    });
+    const bot = testBot({
+      id: 60, wallets: [WALLET_A], dailySpendLimitUsd: 1000,
+      targets: new Map([
+        [`${WALLET_A}:esports`, { minCopyUsd: 0, maxSlippageCents: 1, dailySpendLimitUsd: 1, scope: ['esports'] as const }],
+        [`${WALLET_A}:sports`, { minCopyUsd: 500, maxSlippageCents: 3, scope: ['sports'] as const }],
+      ]),
+    });
+    const c = new Copier({ ...cfg, marketScope: 'all' }, bot, s, new PaperLedger(s, bot.id, 1000, true), metaOf, async () => ({ ok: true, detail: 'ok' }));
+    const spSmall = await c.handle(sig('sp1', 200), 0);
+    check("a sports fill is held to the sports portfolio's MIN_COPY_USD", spSmall.action === 'skipped' && spSmall.reason.includes('MIN_COPY_USD (500)'), spSmall.reason);
+    const es = await c.handle(sig('es1', 200), 0);
+    check("an esports fill of the same wallet goes on its esports gates", es.action === 'filled', es.reason);
+    const sp = await c.handle(sig('sp2', 600), 0);
+    check('a big enough sports fill is copied too', sp.action === 'filled', sp.reason);
+    const es2 = await c.handle(sig('es2', 200), 0);
+    const sp3 = await c.handle(sig('sp3', 600), 0);
+    check("one portfolio's daily limit stops only that portfolio", es2.action === 'skipped' && es2.reason.includes("this target's daily limit") && sp3.action === 'filled', `${es2.reason} | ${sp3.reason}`);
+    const wx = await c.handle(sig('wx1', 600), 0);
+    check('a category neither portfolio covers is skipped, saying which it covers', wx.action === 'skipped' && wx.reason.includes('esports + sports only'), wx.reason);
+    bot.pausedTargets.add(`${WALLET_A}:sports`);
+    const spPaused = await c.handle(sig('sp4', 600), 0);
+    check('pausing the sports portfolio stops sports buys only', spPaused.action === 'skipped' && spPaused.reason.includes('paused'), spPaused.reason);
+    bot.pausedTargets.clear();
+    const rows = s.targetBreakdown(60, true);
+    check(
+      'results split by portfolio',
+      rows.find((r) => r.category === 'esports')?.entries === 1 && rows.find((r) => r.category === 'sports')?.entries === 2,
+      JSON.stringify(rows),
+    );
+    const shown = portfolioTargets(cfg, bot, rows);
+    check(
+      'the dashboard gets one row per portfolio, each with its own results',
+      shown.length === 2 && shown.find((t) => t.key === `${WALLET_A}:sports`)?.entries === 2 && shown.find((t) => t.category === 'esports')?.entries === 1,
+      JSON.stringify(shown.map((t) => [t.key, t.entries])),
+    );
+    check('and each trade reaches it with its category', s.recentCopies(10).some((t) => t.category === 'sports') && s.recentCopies(10).some((t) => t.category === 'esports'));
+
+    // Paper: an E- bot does not stop an S- bot on the same wallet; a second S- one does.
+    const host = { bots: () => [] as import('../config.js').CopyBotConfig[], setEnabled: () => undefined };
+    const addP = (id: number, category: string) =>
+      applyControl(s, host, {
+        id, at: 0, actor: 'review', kind: 'add_paper', status: 'pending', result: '', doneAt: null,
+        payload: { category, wallet: WALLET_B, label: `m01-x-${category}-bbbb`, minCopyUsd: 0, maxSlippageCents: 1 },
+      });
+    check('a wallet with an E- bot can get an S- bot', addP(1, 'esports').status === 'applied' && addP(2, 'sports').status === 'applied');
+    check('but not a second bot in the same category', addP(3, 'sports').status === 'rejected');
+  } finally {
+    globalThis.fetch = realFetch;
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Live: two portfolios of one wallet, each approved, paused and removed on its own.
+  const dir2 = mkdtempSync(join(tmpdir(), 'polybot-xlive-'));
+  const s2 = new Store(join(dir2, 'l.db'));
+  try {
+    const live = testBot({ id: 100, label: 'live', wallets: [WALLET_A], paper: false, targets: new Map([[`${WALLET_A}:esports`, { minCopyUsd: 0, maxSlippageCents: 1, scope: ['esports'] as const }]]) });
+    const eTwin = testBot({ id: 1001, label: 'm01-cs2-c', wallets: [WALLET_C], scope: ['esports'] });
+    const sTwin = testBot({ id: 4001, label: 'm01-nba-c', wallets: [WALLET_C], scope: ['sports'] });
+    const runCfg: Config = {
+      ...cfg,
+      marketScope: 'both',
+      copyBots: [live, eTwin, sTwin],
+      copyWallets: [WALLET_A, WALLET_C],
+      walletAliases: new Map(cfg.walletAliases),
+      telegramAdminIds: new Set([1]),
+    };
+    const modules: ModuleState = { alerts: false, copy: false, copyNotify: false, copyNotifyLive: false, copyNotifyPaper: false };
+    const runner = new CopyRunnerClass(runCfg, s2, new TelegramNotifier('x', 'x', true), modules);
+    const ctl = (ref: number) => s2.recentControls(50).find((c) => c.payload.ref === `dash-${ref}`)!;
+    const send = (ref: number, kind: string, payload: Record<string, unknown>) => {
+      acceptDashboardCommands(s2, [{ ref, kind, payload, username: 'rio' }]);
+      runner.syncRegistry();
+      return ctl(ref);
+    };
+    const confirm = async (ref: number) => runner.decideLive(ctl(ref).id, s2.getApproval(ctl(ref).id)!.nonce, true, 'admin @boss');
+
+    const before = registrySnapshot(s2, { bots: () => runCfg.copyBots, isEnabled: () => true, marketScope: 'both' });
+    check(
+      "a wallet's E- and S- twins are two candidates",
+      before.candidates.filter((x) => x.wallet === WALLET_C).map((x) => x.category).sort().join() === 'esports,sports',
+      JSON.stringify(before.candidates.map((x) => [x.wallet.slice(0, 6), x.category])),
+    );
+    check('a request naming no category on a two-category bot is refused', send(1, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 1, slip: 1 } }).result.includes('name the category'));
+    check('a live portfolio of two categories is refused', send(2, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 1, slip: 1, scope: 'esports+sports' } }).result.includes('one category'));
+    const addE = send(3, 'live_set', { bot: 100, wallet: WALLET_C, category: 'esports', gates: { min: 100, slip: 2 } });
+    const addS = send(4, 'live_set', { bot: 100, wallet: WALLET_C, category: 'sports', gates: { min: 250, slip: 3 } });
+    check("the wallet's esports and sports requests wait side by side", addE.status === 'awaiting' && addS.status === 'awaiting', `${addE.result} | ${addS.result}`);
+    check('the DM names the portfolio and its own twin', s2.getApproval(addS.id) !== null);
+    await confirm(3);
+    await confirm(4);
+    check(
+      'both portfolios run, each with its own gates',
+      live.targets.get(`${WALLET_C}:esports`)?.minCopyUsd === 100 && live.targets.get(`${WALLET_C}:sports`)?.minCopyUsd === 250 && live.wallets.filter((w) => w === WALLET_C).length === 1,
+      JSON.stringify([...live.targets]),
+    );
+    check("each confirm syncs its own category's twin", eTwin.minCopyUsd === 100 && eTwin.maxSlippageCents === 2 && sTwin.minCopyUsd === 250 && sTwin.maxSlippageCents === 3);
+    check('each portfolio gets its own mark', s2.getLivePortfolio(100, WALLET_C, 'esports')!.mark !== s2.getLivePortfolio(100, WALLET_C, 'sports')!.mark);
+    const snap = registrySnapshot(s2, { bots: () => runCfg.copyBots, isEnabled: () => true, marketScope: 'both' });
+    const cs = snap.live[0]!.targets.filter((t) => t.wallet === WALLET_C);
+    check(
+      'the dashboard lists both, each judged on its own twin',
+      cs.length === 2 && cs.find((t) => t.category === 'esports')?.twin?.bot === 1001 && cs.find((t) => t.category === 'sports')?.twin?.bot === 4001,
+      JSON.stringify(cs.map((t) => [t.key, t.twin?.bot])),
+    );
+    check('and the wallet is no candidate in either category any more', !snap.candidates.some((x) => x.wallet === WALLET_C));
+    check('a pause naming no category is refused for a two-portfolio wallet', send(5, 'live_pause', { bot: 100, wallet: WALLET_C }).result.includes('name the category'));
+    check(
+      'pausing the sports portfolio leaves the esports one buying',
+      send(6, 'live_pause', { bot: 100, wallet: WALLET_C, category: 'sports' }).status === 'applied' &&
+        isTargetPaused(live, `${WALLET_C}:sports`) &&
+        !isTargetPaused(live, `${WALLET_C}:esports`),
+    );
+    check('removing the esports portfolio applies at once', send(7, 'live_remove', { bot: 100, wallet: WALLET_C, category: 'esports' }).status === 'applied');
+    check('and the wallet stays on the bot for its sports portfolio', live.wallets.includes(WALLET_C) && !live.targets.has(`${WALLET_C}:esports`) && live.targets.has(`${WALLET_C}:sports`));
+
+    // Boot: the stored rows give the same portfolios, pause included.
+    const fresh = testBot({ id: 100, label: 'live', wallets: [WALLET_A], paper: false });
+    const freshCfg: Config = { ...cfg, copyBots: [fresh], copyWallets: [WALLET_A], walletAliases: new Map() };
+    applyLiveOverlay(freshCfg, s2.listLiveTargets());
+    applyPausedTargets(freshCfg, s2.listPausedTargets());
+    check(
+      'a restart restores each portfolio and its pause',
+      fresh.targets.has(`${WALLET_C}:sports`) && !fresh.targets.has(`${WALLET_C}:esports`) && isTargetPaused(fresh, `${WALLET_C}:sports`),
+      JSON.stringify([...fresh.targets.keys()]),
+    );
+  } finally {
+    s2.close();
+    rmSync(dir2, { recursive: true, force: true });
+  }
+
+  // The upgrade: targets, pauses and marks stored before portfolios take their target's category.
+  const dir3 = mkdtempSync(join(tmpdir(), 'polybot-xmig-'));
+  try {
+    const path = join(dir3, 'm.db');
+    // A full database, then its three live tables put back as they were.
+    const made = new Store(path);
+    for (let i = 0; i < 2; i++) {
+      made.recordCopy({ bot: 100, tokenId: `t${i}`, conditionId: '0xc', outcome: 'X', title: 't', eventSlug: 'e', sourceWallet: WALLET_A, side: 'BUY', sourcePrice: 0.5, fillPrice: 0.5, usd: 1, shares: 2, paper: false, status: 'filled' });
+    }
+    made.close();
+    const old = new Database(path);
+    old.exec(`
+      DROP INDEX IF EXISTS live_portfolio_bot_mark;
+      DROP TABLE live_targets; DROP TABLE live_paused; DROP TABLE live_portfolio;
+      CREATE TABLE live_targets (bot INTEGER NOT NULL, wallet TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', gates TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL, actor TEXT NOT NULL, control_id INTEGER, updated_at INTEGER NOT NULL, PRIMARY KEY (bot, wallet));
+      CREATE TABLE live_paused (bot INTEGER NOT NULL, wallet TEXT NOT NULL, actor TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY (bot, wallet));
+      CREATE TABLE live_portfolio (bot INTEGER NOT NULL, wallet TEXT NOT NULL, mark INTEGER NOT NULL, fav INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY (bot, wallet));
+    `);
+    old.prepare('INSERT INTO live_targets VALUES (100, ?, ?, ?, ?, ?, NULL, 1)').run(WALLET_A, 'a', '{"minCopyUsd":1,"scope":["sports"]}', 'active', 'x');
+    old.prepare('INSERT INTO live_targets VALUES (100, ?, ?, ?, ?, ?, NULL, 1)').run(WALLET_B, 'b', '{"minCopyUsd":1}', 'active', 'x');
+    old.prepare('INSERT INTO live_paused VALUES (100, ?, ?, ?, 1)').run(WALLET_A, 'x', 'r');
+    old.prepare('INSERT INTO live_portfolio VALUES (100, ?, 4, 7, 1)').run(WALLET_A);
+    old.close();
+    const m = new Store(path);
+    try {
+      const t = m.listLiveTargets();
+      check(
+        'a stored target becomes the portfolio of its one-category scope; one without keeps none',
+        t.find((r) => r.wallet === WALLET_A)?.category === 'sports' && t.find((r) => r.wallet === WALLET_B)?.category === '',
+        JSON.stringify(t),
+      );
+      check('its pause and its mark follow it', m.listPausedTargets()[0]?.category === 'sports' && m.getLivePortfolio(100, WALLET_A, 'sports')?.fav === 7);
+      check('and the dashboard is sent the history again, now with categories', m.getMeta('dashboard_resync_before') === '3');
+    } finally {
+      m.close();
+    }
+  } finally {
+    rmSync(dir3, { recursive: true, force: true });
   }
 }
 
@@ -4447,6 +4733,9 @@ console.log('\nreview history');
   check('a weekday one was a manual run', reviewKind('2026-10-28') === 'manual');
   check('a timed name is always manual', reviewKind('2026-11-02_1435') === 'manual');
   check("a report's own word wins", reviewKind('2026-10-28', { kind: 'scheduled' }) === 'scheduled');
+  // Only the schedule is weekly: a hand run titled "Weekly review" read as a second scheduled one.
+  check('a manual run is not titled weekly', !/weekly/i.test(reviewTitle('manual')) && reviewTitle('manual') === 'Manual review');
+  check('the scheduled run says it is the weekly one', reviewTitle('scheduled') === 'Scheduled weekly review');
   check('reports before the sports run were esports', reviewCategory('2026-11-02') === 'esports' && reviewCategory('2026-11-02_1435') === 'esports');
   check('a _sports name is a sports run', reviewCategory('2026-11-09_sports') === 'sports' && reviewCategory('2026-11-09_1400_sports') === 'sports');
   check("and the report's own word wins", reviewCategory('2026-11-09', { category: 'sports' }) === 'sports');

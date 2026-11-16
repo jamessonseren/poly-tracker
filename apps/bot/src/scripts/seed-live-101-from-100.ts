@@ -22,23 +22,26 @@ if (from.length === 0) {
   process.exit(1);
 }
 
-const favByWallet = new Map(store.listLivePortfolios(FROM).map((p) => [p.wallet, p.fav]));
+// Per portfolio (wallet + category) since 2026-11-16.
+const favByWallet = new Map(store.listLivePortfolios(FROM).map((p) => [`${p.wallet}:${p.category}`, p.fav]));
 const before101 = new Map(
   store
     .listLiveTargets()
     .filter((r) => r.bot === TO)
-    .map((r) => [r.wallet, r]),
+    .map((r) => [`${r.wallet}:${r.category ?? ''}`, r]),
 );
 
 const added: string[] = [];
 const updated: string[] = [];
 
 for (const t of from) {
-  const prior = before101.get(t.wallet);
+  const cat = t.category ?? '';
+  const prior = before101.get(`${t.wallet}:${cat}`);
   store.upsertLiveTarget(
     {
       bot: TO,
       wallet: t.wallet,
+      category: cat,
       label: t.label,
       gates: { ...t.gates },
       status: 'active',
@@ -47,10 +50,10 @@ for (const t of from) {
     },
     now,
   );
-  store.ensureLivePortfolio(TO, t.wallet, now);
-  const fav = favByWallet.get(t.wallet);
-  if (fav !== undefined && fav > 0) store.setLiveFav(TO, t.wallet, fav, now);
-  store.setTargetPaused(TO, t.wallet, true, actor, reason, now);
+  store.ensureLivePortfolio(TO, t.wallet, cat, now);
+  const fav = favByWallet.get(`${t.wallet}:${cat}`);
+  if (fav !== undefined && fav > 0) store.setLiveFav(TO, t.wallet, cat, fav, now);
+  store.setTargetPaused(TO, t.wallet, cat, true, actor, reason, now);
   store.addRegistryEvent(
     {
       bot: TO,
@@ -65,8 +68,8 @@ for (const t of from) {
 }
 
 const on101 = store.listLiveTargets().filter((r) => r.bot === TO && r.status === 'active');
-const paused101 = new Set(store.listPausedTargets().filter((r) => r.bot === TO).map((r) => r.wallet));
-const missingPause = on101.filter((t) => !paused101.has(t.wallet)).map((t) => t.label || t.wallet);
+const paused101 = new Set(store.listPausedTargets().filter((r) => r.bot === TO).map((r) => `${r.wallet}:${r.category}`));
+const missingPause = on101.filter((t) => !paused101.has(`${t.wallet}:${t.category ?? ''}`)).map((t) => t.label || t.wallet);
 
 console.log(
   JSON.stringify(
@@ -79,7 +82,7 @@ console.log(
       activeOn101: on101.map((t) => ({
         label: t.label,
         gates: t.gates,
-        paused: paused101.has(t.wallet),
+        paused: paused101.has(`${t.wallet}:${t.category ?? ''}`),
       })),
       missingPause,
     },

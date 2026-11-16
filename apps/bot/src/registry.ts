@@ -39,13 +39,20 @@ import {
   copyCategories,
   formatTargetScope,
   isLiveSlot,
+  isTargetPaused,
+  livePortfolios,
+  MARKET_CATEGORIES,
   type MarketCategory,
   type MarketScope,
+  parseTargetKey,
   parseTargetScope,
+  slotCategory,
   TARGET_FIELDS,
+  targetKey,
   type TargetSettings,
+  walletPortfolios,
 } from './config.js';
-import { liveTargetScope, type PaperRecord, twinOf } from './copy/promotion.js';
+import { liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
 import { labelFor, type ReviewCategory, type ReviewProgress, runPrefix } from './review.js';
 import type { AutoBotRow, ControlItem, LiveTargetRow, RegistryEvent, Store } from './store.js';
@@ -70,8 +77,12 @@ export interface LiveBotView {
   bot: number;
   label: string;
   enabled: boolean;
+  /** One per PORTFOLIO (a wallet in one category): a wallet can be listed twice. */
   targets: Array<{
     wallet: string;
+    /** config.ts targetKey: `<wallet>:<category>`, or the wallet for a portfolio with no category. */
+    key: string;
+    category: MarketCategory | null;
     label: string;
     /** The target's own gates (fields absent fall back to the bot's). */
     gates: TargetSettings;
@@ -94,13 +105,19 @@ export interface LiveBotView {
    * reuse). Active targets also carry mark/fav inline; this is for retired
    * portfolio rows on the bot page.
    */
-  portfolios: Array<{ wallet: string; mark: number; fav: number }>;
+  portfolios: Array<{ wallet: string; key: string; category: MarketCategory | null; mark: number; fav: number }>;
 }
 
 export interface CandidateView {
   bot: number;
   label: string;
   wallet: string;
+  /**
+   * The paper twin's category - what a live portfolio from it would copy. One
+   * wallet can be two candidates (its E- and S- twins); each is listed until a
+   * live bot follows the wallet in that category.
+   */
+  category: MarketCategory;
   minCopyUsd: number;
   maxSlippageCents: number;
   twin: PaperRecord;
@@ -321,26 +338,36 @@ export function latestReview(dir = REVIEWS_DIR): ReviewSummary | null {
 export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' | 'isEnabled' | 'marketScope'>, now = Date.now()): RegistrySnapshot {
   const bots = host?.bots() ?? [];
   const enabled = (b: CopyBotConfig): boolean => host?.isEnabled?.(b.id) ?? b.enabled;
-  const approved = new Map(store.listLiveTargets().map((r) => [`${r.bot}:${r.wallet}`, r]));
+  const approved = new Map(store.listLiveTargets().map((r) => [`${r.bot}:${r.wallet}:${r.category ?? ''}`, r]));
   const liveBots = bots.filter((b) => !b.paper);
-  const followed = new Set(liveBots.flatMap((b) => b.wallets));
+  const marketScope = host?.marketScope ?? 'both';
+  // A wallet followed live in a category; `wallet:*` for a portfolio of no
+  // category, which copies every category its bot does.
+  const followed = new Set(
+    liveBots.flatMap((b) => livePortfolios(b, marketScope).flatMap((p) => (p.category ? [`${p.wallet}:${p.category}`] : p.scope.map((c) => `${p.wallet}:${c}`)))),
+  );
   const live: LiveBotView[] = liveBots.map((b) => {
-    const targets = b.wallets.map((wallet) => {
-      const row = approved.get(`${b.id}:${wallet}`);
+    const targets = livePortfolios(b, marketScope).map((p) => {
+      const dbCategory = parseTargetKey(p.key).category ?? '';
+      const row = approved.get(`${b.id}:${p.wallet}:${dbCategory}`);
       const mine = row?.status === 'active' ? row : undefined;
-      const { twin, gaps } = twinOf(bots, store, wallet, now, liveTargetScope(b, wallet, host?.marketScope ?? 'both'));
-      // First sight of a live wallet gets the next mark for this bot; a wallet
-      // that was removed and comes back keeps its old mark (row never deleted).
-      const port = store.ensureLivePortfolio(b.id, wallet, now);
+      // Read on what this portfolio copies, so an esports portfolio is judged
+      // on its E- twin's esports trades and a sports one on its S- twin's.
+      const { twin, gaps } = twinOf(bots, store, p.wallet, now, p.scope);
+      // First sight of a portfolio gets the next mark for this bot; one that
+      // was removed and comes back keeps its old mark (row never deleted).
+      const port = store.ensureLivePortfolio(b.id, p.wallet, dbCategory, now);
       return {
-        wallet,
+        wallet: p.wallet,
+        key: p.key,
+        category: p.category,
         label: mine?.label || twin?.label || '',
-        gates: { ...(b.targets.get(wallet) ?? {}) },
+        gates: { ...(b.targets.get(p.key) ?? {}) },
         source: mine ? ('approved' as const) : ('env' as const),
         actor: mine?.actor ?? '',
         since: mine?.updatedAt ?? null,
         twin: twin ?? null,
-        paused: b.pausedTargets.has(wallet),
+        paused: isTargetPaused(b, p.key),
         gaps,
         mark: port.mark,
         fav: port.fav,
@@ -358,17 +385,21 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         scope: copyCategories(b, host?.marketScope ?? 'both'),
       },
       targets,
-      portfolios: store.listLivePortfolios(b.id).map((p) => ({ wallet: p.wallet, mark: p.mark, fav: p.fav })),
+      portfolios: store.listLivePortfolios(b.id).map((p) => {
+        const category = (MARKET_CATEGORIES as readonly string[]).includes(p.category) ? (p.category as MarketCategory) : null;
+        return { wallet: p.wallet, key: targetKey(p.wallet, category), category, mark: p.mark, fav: p.fav };
+      }),
     };
   });
   const candidates: CandidateView[] = [];
   for (const b of bots) {
     if (!b.paper || isLiveSlot(b.id) || b.mode !== 'mirror' || b.wallets.length !== 1 || !enabled(b)) continue;
     const wallet = b.wallets[0]!;
-    if (followed.has(wallet) || candidates.some((c) => c.wallet === wallet)) continue;
-    const { twin, gaps } = twinOf(bots, store, wallet, now);
+    const category = twinCategory(b);
+    if (followed.has(`${wallet}:${category}`) || candidates.some((c) => c.wallet === wallet && c.category === category)) continue;
+    const { twin, gaps } = twinOf(bots, store, wallet, now, [category]);
     if (!twin) continue;
-    candidates.push({ bot: b.id, label: b.label, wallet, minCopyUsd: b.minCopyUsd, maxSlippageCents: b.maxSlippageCents, twin, gaps });
+    candidates.push({ bot: b.id, label: b.label, wallet, category, minCopyUsd: b.minCopyUsd, maxSlippageCents: b.maxSlippageCents, twin, gaps });
   }
   // Clearing the bar first, then the most settled trades.
   candidates.sort((a, b) => a.gaps.length - b.gaps.length || b.twin.closed - a.twin.closed);
@@ -511,8 +542,8 @@ export interface RegistryHost {
   runReview?(actor: string, category: ReviewCategory): ControlOutcome;
   /** The bot's runtime switch, as /status reports it. */
   isEnabled?(id: number): boolean;
-  /** Put a confirmed live target change into the running bot (null = remove the wallet). */
-  setLiveTarget?(bot: number, wallet: string, change: { gates: TargetSettings; label: string } | null): void;
+  /** Put a confirmed live portfolio change into the running bot (null = remove that portfolio). */
+  setLiveTarget?(bot: number, wallet: string, category: MarketCategory | null, change: { gates: TargetSettings; label: string } | null): void;
   /**
    * DM the admins a request's confirmation buttons. False (or absent) when
    * nobody can be asked: the request is then rejected rather than left
@@ -645,17 +676,21 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
   if (item.kind === 'live_remove') {
     const bot = liveBot(host, p.bot);
     if (typeof bot === 'string') return reject(bot);
-    const wallet = str(p.wallet).toLowerCase();
-    if (!bot.wallets.includes(wallet)) return reject(`${wallet} is not a target of bot ${bot.id}`);
-    if (bot.wallets.length === 1) return reject(`${wallet} is bot ${bot.id}'s last target - stop the bot instead`);
+    const port = namedPortfolio(bot, p);
+    if (typeof port === 'string') return reject(port);
+    const { wallet, key, category } = port;
+    if (livePortfolios(bot, host.marketScope ?? 'both').length === 1) return reject(`${portName(port)} is bot ${bot.id}'s last target - stop the bot instead`);
     if (!host.setLiveTarget) return reject('this process cannot change live targets');
-    store.upsertLiveTarget({ bot: bot.id, wallet, label: '', gates: {}, status: 'removed', actor: item.actor, controlId: item.id }, now);
-    host.setLiveTarget(bot.id, wallet, null);
+    store.upsertLiveTarget({ bot: bot.id, wallet, category: category ?? '', label: '', gates: {}, status: 'removed', actor: item.actor, controlId: item.id }, now);
+    host.setLiveTarget(bot.id, wallet, category, null);
     // Re-adding it later starts unpaused, through its own confirmation.
-    store.setTargetPaused(bot.id, wallet, false);
-    bot.pausedTargets.delete(wallet);
-    store.addRegistryEvent({ bot: bot.id, wallet, action: 'live target removed', detail: `open positions held · ${reason}`, actor: item.actor }, now);
-    return { status: 'applied', result: `bot ${bot.id}: ${wallet} removed - no new buys from it; its open positions are held` };
+    store.setTargetPaused(bot.id, wallet, category ?? '', false);
+    bot.pausedTargets.delete(key);
+    store.addRegistryEvent(
+      { bot: bot.id, wallet, action: 'live target removed', detail: `${category ? `${category} portfolio · ` : ''}open positions held · ${reason}`, actor: item.actor },
+      now,
+    );
+    return { status: 'applied', result: `bot ${bot.id}: ${portName(port)} removed - no new buys from it; its open positions are held` };
   }
 
   // One target of a live bot stops buying; the others go on. Applies at once,
@@ -664,34 +699,40 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
   if (item.kind === 'live_pause') {
     const bot = liveBot(host, p.bot);
     if (typeof bot === 'string') return reject(bot);
-    const wallet = str(p.wallet).toLowerCase();
-    if (!bot.wallets.includes(wallet)) return reject(`${wallet} is not a target of bot ${bot.id}`);
-    if (bot.pausedTargets.has(wallet)) return reject(`${wallet} is already paused on bot ${bot.id}`);
-    store.setTargetPaused(bot.id, wallet, true, item.actor, reason, now);
-    bot.pausedTargets.add(wallet);
-    store.addRegistryEvent({ bot: bot.id, wallet, action: 'live target paused', detail: `open positions held · ${reason}`, actor: item.actor }, now);
-    return { status: 'applied', result: `bot ${bot.id}: ${wallet} paused - no new buys from it; its gates and open positions are kept` };
+    const port = namedPortfolio(bot, p);
+    if (typeof port === 'string') return reject(port);
+    const { wallet, key, category } = port;
+    if (isTargetPaused(bot, key)) return reject(`${portName(port)} is already paused on bot ${bot.id}`);
+    store.setTargetPaused(bot.id, wallet, category ?? '', true, item.actor, reason, now);
+    bot.pausedTargets.add(key);
+    store.addRegistryEvent(
+      { bot: bot.id, wallet, action: 'live target paused', detail: `${category ? `${category} portfolio · ` : ''}open positions held · ${reason}`, actor: item.actor },
+      now,
+    );
+    return { status: 'applied', result: `bot ${bot.id}: ${portName(port)} paused - no new buys from it; its gates and open positions are kept` };
   }
 
   // Fav is preference metadata only: apply at once, no Telegram confirmation.
   if (item.kind === 'live_fav') {
     const bot = liveBot(host, p.bot);
     if (typeof bot === 'string') return reject(bot);
-    const wallet = str(p.wallet).toLowerCase();
-    if (!bot.wallets.includes(wallet)) return reject(`${wallet} is not a target of bot ${bot.id}`);
+    const port = namedPortfolio(bot, p);
+    if (typeof port === 'string') return reject(port);
+    const { wallet } = port;
+    const cat = port.category ?? '';
     const fav = clampFav(num(p.fav));
     if (fav === null) return reject('fav must be an integer 0-13 (0…5 stars, then big★1–3)');
-    store.ensureLivePortfolio(bot.id, wallet, now);
-    const before = store.getLivePortfolio(bot.id, wallet)?.fav ?? 0;
-    if (before === fav) return reject(`${wallet} is already fav ${fav}`);
-    if (!store.setLiveFav(bot.id, wallet, fav, now)) return reject(`no portfolio row for ${wallet}`);
+    store.ensureLivePortfolio(bot.id, wallet, cat, now);
+    const before = store.getLivePortfolio(bot.id, wallet, cat)?.fav ?? 0;
+    if (before === fav) return reject(`${portName(port)} is already fav ${fav}`);
+    if (!store.setLiveFav(bot.id, wallet, cat, fav, now)) return reject(`no portfolio row for ${portName(port)}`);
     store.addRegistryEvent(
-      { bot: bot.id, wallet, action: 'live fav', detail: `${before} → ${fav}${reason ? ` · ${reason}` : ''}`, actor: item.actor },
+      { bot: bot.id, wallet, action: 'live fav', detail: `${cat ? `${cat} · ` : ''}${before} → ${fav}${reason ? ` · ${reason}` : ''}`, actor: item.actor },
       now,
     );
     return {
       status: 'applied',
-      result: `bot ${bot.id}: ${formatMark(store.getLivePortfolio(bot.id, wallet)!.mark)} fav ${before} → ${fav}`,
+      result: `bot ${bot.id}: ${formatMark(store.getLivePortfolio(bot.id, wallet, cat)!.mark)} fav ${before} → ${fav}`,
     };
   }
 
@@ -700,7 +741,7 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     if (typeof check === 'string') return reject(check);
     // One open confirmation per target: on 2026-11-04 the same scope change
     // for 6918 was sent twice, five minutes apart, and both DMs waited.
-    const twin = waitingFor(store, item, now);
+    const twin = waitingFor(store, item, check, now);
     if (twin) return reject(`request #${twin.id} for the same ${check.wallet ? 'target' : 'bot'} is still waiting for a Telegram confirmation`);
     if (!host.requestApproval) return reject('this process cannot ask for a Telegram confirmation');
     const nonce = randomBytes(8).toString('hex');
@@ -747,11 +788,13 @@ function addPaper(
   if (min === null || min < 0 || min > 1_000_000) return reject('minCopyUsd must be 0-1,000,000');
   if (cap === null || cap < 0 || cap > 100) return reject('maxSlippageCents must be 0-100');
   // One bot per wallet and category: a second would double-count its signals.
+  // Another category's bot is no obstacle - an E- and an S- bot on one wallet
+  // copy different markets (user, 2026-11-16).
   const auto = store.listAutoBots().find((b) => b.wallet === wallet && b.category === category && b.status === 'active');
   if (auto) return reject(`${wallet} is already copied by ${slotCode(auto.id)} ${auto.label}`);
   const manual = host
     .bots()
-    .find((b) => b.paper && !isLiveSlot(b.id) && !autoRange(b.id) && b.enabled && b.wallets.includes(wallet));
+    .find((b) => b.paper && !isLiveSlot(b.id) && !autoRange(b.id) && b.enabled && b.wallets.includes(wallet) && slotCategory(b.id) === category);
   if (manual) return reject(`${wallet} is already copied by bot ${manual.id} ${manual.label}`);
   const id = store.insertAutoBot({ category, wallet, label, minCopyUsd: min, maxSlippageCents: cap, status: 'active', reason }, block, now);
   if (id === null) return reject(`the ${category} block ${block.first}-${block.last} is full`);
@@ -803,16 +846,59 @@ interface LiveSetCheck {
   kind: 'live_set';
   bot: CopyBotConfig;
   wallet: string;
+  /** The portfolio set: this wallet in this category (one category per live portfolio). */
+  category: MarketCategory;
+  key: string;
   label: string;
   gates: TargetSettings;
-  /** The target's gates now; undefined = a new target. */
+  /** The portfolio's gates now; undefined = a new portfolio. */
   before?: TargetSettings;
 }
 interface LiveResumeCheck {
   kind: 'live_resume';
   bot: CopyBotConfig;
-  /** Set: resume this one paused target. Unset: the whole bot (after a stop). */
+  /** Set: resume this one paused portfolio. Unset: the whole bot (after a stop). */
   wallet?: string;
+  category?: MarketCategory | null;
+  key?: string;
+}
+
+/** A live portfolio a request names. */
+interface NamedPortfolio {
+  wallet: string;
+  /** null = a portfolio of no category (a target from before 2026-11-16). */
+  category: MarketCategory | null;
+  key: string;
+}
+
+const portName = (p: { wallet: string; category?: MarketCategory | null }): string => `${p.wallet}${p.category ? ` (${p.category})` : ''}`;
+
+/**
+ * The portfolio a live request names: `wallet` and `category`. Without a
+ * category - a request from before portfolios had one, or a wallet-wide tool -
+ * the wallet's only portfolio on the bot; refused when it has two, since a
+ * pause or removal must not guess which.
+ */
+function namedPortfolio(bot: CopyBotConfig, p: Record<string, unknown>): NamedPortfolio | string {
+  const wallet = str(p.wallet).toLowerCase();
+  if (!bot.wallets.includes(wallet)) return `${wallet} is not a target of bot ${bot.id}`;
+  const keys = walletPortfolios(bot, wallet);
+  const raw = p.category === undefined || p.category === null || p.category === '' ? null : str(p.category).toLowerCase();
+  if (raw !== null && !(MARKET_CATEGORIES as readonly string[]).includes(raw)) {
+    return `category must be one of ${MARKET_CATEGORIES.join(', ')}, got "${str(p.category)}"`;
+  }
+  const one = (key: string): NamedPortfolio => ({ wallet, category: parseTargetKey(key).category, key });
+  if (raw === null) {
+    if (keys.length > 1) {
+      return `${wallet} is ${keys.length} portfolios on bot ${bot.id} (${keys.map((k) => parseTargetKey(k).category ?? 'all').join(', ')}) - name the category`;
+    }
+    return one(keys[0]!);
+  }
+  const exact = targetKey(wallet, raw as MarketCategory);
+  if (keys.includes(exact)) return one(exact);
+  // A portfolio of no category covers every category of its bot.
+  if (keys.length === 1 && !keys[0]!.includes(':')) return one(keys[0]!);
+  return `${wallet} has no ${raw} portfolio on bot ${bot.id}`;
 }
 
 function liveBot(host: RegistryHost, raw: unknown): CopyBotConfig | string {
@@ -874,26 +960,46 @@ function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCh
   if (label && !LABEL_RE.test(label)) return `label "${str(p.label)}" must be 3-48 of a-z, 0-9 and -`;
   const gates = parseTargetGates(p.gates);
   if (typeof gates === 'string') return gates;
-  const before = bot.wallets.includes(wallet) ? { ...(bot.targets.get(wallet) ?? {}) } : undefined;
-  if (before && sameGates(before, gates)) return `bot ${bot.id} already copies ${wallet} with ${formatGates(gates)}`;
-  // A target's scope only narrows the bot's (the copier checks the bot's
-  // first), so a category outside it would be confirmed and never copied.
-  if (gates.scope && host.marketScope) {
-    const has = copyCategories(bot, host.marketScope);
-    const outside = gates.scope.filter((c) => !has.includes(c));
-    if (outside.length) return `bot ${bot.id} copies ${has.join('+')} only - ${outside.join('+')} is outside its scope (set COPY${bot.id}_SCOPE to add it)`;
+  // One category per live portfolio (user, 2026-11-16): a wallet copied in
+  // esports and sports is two portfolios with their own gates, each graded on
+  // its own category. Named by `category`; a request from before it existed
+  // names one through a single-category scope.
+  const named = p.category === undefined || p.category === null || p.category === '' ? null : str(p.category).toLowerCase();
+  if (named !== null && !(MARKET_CATEGORIES as readonly string[]).includes(named)) {
+    return `category must be one of ${MARKET_CATEGORIES.join(', ')}, got "${str(p.category)}"`;
   }
-  return { kind: 'live_set', bot, wallet, label, gates, before };
+  if (gates.scope && gates.scope.length > 1) {
+    return `scope ${formatTargetScope(gates.scope)} - a live portfolio is one category; send one request per category`;
+  }
+  // ... or, on a bot that copies one category, that one.
+  const only = host.marketScope ? copyCategories(bot, host.marketScope) : [];
+  const category = (named ?? gates.scope?.[0] ?? (only.length === 1 ? only[0] : undefined)) as MarketCategory | undefined;
+  if (!category) return 'name the category of this portfolio (esports, sports or weather)';
+  if (gates.scope && gates.scope[0] !== category) return `scope ${formatTargetScope(gates.scope)} contradicts category ${category}`;
+  gates.scope = [category];
+  // A portfolio only narrows the bot's scope (the copier checks the bot's
+  // first), so a category outside it would be confirmed and never copied.
+  if (host.marketScope) {
+    const has = copyCategories(bot, host.marketScope);
+    if (!has.includes(category)) return `bot ${bot.id} copies ${has.join('+')} only - ${category} is outside its scope (set COPY${bot.id}_SCOPE to add it)`;
+  }
+  const key = targetKey(wallet, category);
+  const keys = bot.wallets.includes(wallet) ? walletPortfolios(bot, wallet) : [];
+  // This category's portfolio, or the wallet's unkeyed one it replaces.
+  const current = keys.includes(key) ? key : keys.find((k) => !k.includes(':'));
+  const before = current !== undefined ? { ...(bot.targets.get(current) ?? {}) } : undefined;
+  if (before && current === key && sameGates(before, gates)) return `bot ${bot.id} already copies ${portName({ wallet, category })} with ${formatGates(gates)}`;
+  return { kind: 'live_set', bot, wallet, category, key, label, gates, before };
 }
 
 function checkLiveResume(host: RegistryHost, p: Record<string, unknown>): LiveResumeCheck | string {
   const bot = liveBot(host, p.bot);
   if (typeof bot === 'string') return bot;
   if (p.wallet !== undefined && p.wallet !== null && p.wallet !== '') {
-    const wallet = str(p.wallet).toLowerCase();
-    if (!bot.wallets.includes(wallet)) return `${wallet} is not a target of bot ${bot.id}`;
-    if (!bot.pausedTargets.has(wallet)) return `${wallet} is not paused on bot ${bot.id}`;
-    return { kind: 'live_resume', bot, wallet };
+    const port = namedPortfolio(bot, p);
+    if (typeof port === 'string') return port;
+    if (!isTargetPaused(bot, port.key)) return `${portName(port)} is not paused on bot ${bot.id}`;
+    return { kind: 'live_resume', bot, wallet: port.wallet, category: port.category, key: port.key };
   }
   if (host.isEnabled?.(bot.id)) return `bot ${bot.id} is already buying`;
   return { kind: 'live_resume', bot };
@@ -908,23 +1014,24 @@ function describeLive(store: Store, host: RegistryHost, item: ControlItem, check
   if (check.kind === 'live_resume' && !check.wallet) {
     return ['Resume live buying?', head, 'It starts copying its targets with real money again.', by];
   }
-  // Read on what Confirm would copy: a live_set's own scope, else the target's as it stands.
+  // Read on what Confirm would copy: a live_set's category, else the portfolio's as it stands.
   const marketScope = host.marketScope ?? 'both';
-  const scope =
-    check.kind === 'live_set' && check.gates.scope
-      ? [...check.gates.scope]
-      : liveTargetScope(check.bot, check.wallet!, marketScope);
+  const scope = check.kind === 'live_set' ? [check.category] : liveTargetScope(check.bot, check.key!, marketScope);
   const { twin, gaps } = twinOf(host.bots(), store, check.wallet!, now, scope);
   const roi = twin && twin.staked > 0 ? ` (ROI ${((twin.pnl / twin.staked) * 100).toFixed(1)}%)` : '';
+  const on = scope.length === 1 ? ` on ${scope[0]}` : '';
   const evidence = twin
-    ? `Paper twin: bot ${twin.bot} ${twin.label} · ${twin.closed} closed · ${usd(twin.pnl)}${roi} · last 7 days ${usd(twin.recentPnl)}`
-    : 'Paper twin: none - this wallet has no paper record';
+    ? `Paper twin: bot ${twin.bot} ${twin.label} · ${twin.closed} closed${on} · ${usd(twin.pnl)}${roi} · last 7 days ${usd(twin.recentPnl)}`
+    : `Paper twin: none - this wallet has no paper record${on}`;
+  // Says which portfolio, since one wallet can be two on the same bot.
+  const portfolio = check.kind === 'live_set' ? check.category : (check.category ?? null);
+  const what = portfolio ? ` · ${portfolio.toUpperCase()} portfolio` : '';
   if (check.kind === 'live_resume') {
     return [
       'Resume a paused live target?',
       head,
-      `Target: ${check.wallet}`,
-      `Gates: ${formatGates(check.bot.targets.get(check.wallet!) ?? {}) || "the bot's defaults"} (unchanged)`,
+      `Target: ${check.wallet}${what}`,
+      `Gates: ${formatGates(check.bot.targets.get(check.key!) ?? {}) || "the bot's defaults"} (unchanged)`,
       evidence,
       gaps.length === 0 ? 'Clears the paper bar.' : `BELOW THE PAPER BAR: ${gaps.join(', ')}`,
       by,
@@ -934,10 +1041,11 @@ function describeLive(store: Store, host: RegistryHost, item: ControlItem, check
   const twinGates = twin
     ? `Confirm also sets paper bot ${twin.bot} ${twin.label}'s min/slip to match (size stays $1).`
     : 'No paper twin to sync min/slip to.';
+  const another = !check.before && walletPortfolios(check.bot, check.wallet).some((k) => check.bot.wallets.includes(check.wallet) && k !== check.key);
   return [
-    check.before ? "Change a live target's gates?" : 'Add a live target?',
+    check.before ? "Change a live target's gates?" : another ? `Add this wallet's ${check.category} portfolio?` : 'Add a live target?',
     head,
-    `Target: ${check.label || '(no label)'} ${check.wallet}`,
+    `Target: ${check.label || '(no label)'} ${check.wallet}${what}`,
     `Gates: ${formatGates(check.gates)}${now_}`,
     evidence,
     twinGates,
@@ -1002,10 +1110,15 @@ export function decideApproval(
   }
   const actor = `${item.actor}, confirmed by ${who}`;
   if (check.kind === 'live_resume' && check.wallet) {
-    store.setTargetPaused(check.bot.id, check.wallet, false);
-    check.bot.pausedTargets.delete(check.wallet);
-    store.addRegistryEvent({ bot: check.bot.id, wallet: check.wallet, action: 'live target resumed', detail: reason, actor }, now);
-    const result = `bot ${check.bot.id}: ${check.wallet} buying again (confirmed by ${who})`;
+    // Its own pause, or a wallet-wide one from before portfolios had a category.
+    const pausedAs = check.bot.pausedTargets.has(check.key!) ? check.key! : check.wallet;
+    store.setTargetPaused(check.bot.id, check.wallet, parseTargetKey(pausedAs).category ?? '', false);
+    check.bot.pausedTargets.delete(pausedAs);
+    store.addRegistryEvent(
+      { bot: check.bot.id, wallet: check.wallet, action: 'live target resumed', detail: `${check.category ? `${check.category} portfolio · ` : ''}${reason}`, actor },
+      now,
+    );
+    const result = `bot ${check.bot.id}: ${portName(check as { wallet: string; category?: MarketCategory | null })} buying again (confirmed by ${who})`;
     store.finishControl(controlId, 'applied', result, now);
     return { status: 'applied', result, item, fresh: true };
   }
@@ -1018,26 +1131,35 @@ export function decideApproval(
   }
   // A gate change from Pipeline often omits the label; keep the one we already
   // stored so a restart still shows the paper twin's name.
-  const kept =
-    check.label ||
-    store.listLiveTargets().find((r) => r.bot === check.bot.id && r.wallet === check.wallet)?.label ||
-    '';
+  const stored = store.listLiveTargets().filter((r) => r.bot === check.bot.id && r.wallet === check.wallet);
+  const kept = check.label || stored.find((r) => (r.category ?? '') === check.category)?.label || '';
+  // The wallet's portfolio of no category, if this one replaces it (setTargetInConfig).
+  const replaced = check.before !== undefined && !check.bot.targets.has(check.key) && check.bot.targets.has(check.wallet);
   store.upsertLiveTarget(
-    { bot: check.bot.id, wallet: check.wallet, label: kept, gates: { ...check.gates }, status: 'active', actor, controlId },
+    { bot: check.bot.id, wallet: check.wallet, category: check.category, label: kept, gates: { ...check.gates }, status: 'active', actor, controlId },
     now,
   );
-  // New or returning target: assign a mark on first sight, keep the old one on return.
-  store.ensureLivePortfolio(check.bot.id, check.wallet, now);
-  host.setLiveTarget!(check.bot.id, check.wallet, { gates: check.gates, label: kept });
+  if (replaced && stored.some((r) => (r.category ?? '') === '' && r.status === 'active')) {
+    store.upsertLiveTarget({ bot: check.bot.id, wallet: check.wallet, category: '', label: '', gates: {}, status: 'removed', actor, controlId }, now);
+  }
+  // New or returning portfolio: assign a mark on first sight, keep the old one on return.
+  store.ensureLivePortfolio(check.bot.id, check.wallet, check.category, now);
+  host.setLiveTarget!(check.bot.id, check.wallet, check.category, { gates: check.gates, label: kept });
   const what = check.before ? 'gates changed' : 'live target added';
   const was = check.before ? ` (was ${formatGates(check.before) || 'defaults'})` : '';
   store.addRegistryEvent(
-    { bot: check.bot.id, wallet: check.wallet, action: what, detail: `${formatGates(check.gates)}${was}${reason ? ` · ${reason}` : ''}`, actor },
+    {
+      bot: check.bot.id,
+      wallet: check.wallet,
+      action: what,
+      detail: `${check.category} portfolio · ${formatGates(check.gates)}${was}${reason ? ` · ${reason}` : ''}`,
+      actor,
+    },
     now,
   );
-  const twinNote = syncPaperTwinGates(store, host, check.wallet, check.gates, actor, now);
+  const twinNote = syncPaperTwinGates(store, host, check.wallet, check.gates, actor, now, [check.category]);
   const result =
-    `bot ${check.bot.id}: ${kept || check.wallet} ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
+    `bot ${check.bot.id}: ${kept || check.wallet} (${check.category}) ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
     (twinNote ? ` · ${twinNote}` : '');
   store.finishControl(controlId, 'applied', result, now);
   return { status: 'applied', result, item, fresh: true };
@@ -1056,11 +1178,13 @@ export function syncPaperTwinGates(
   gates: TargetSettings,
   actor: string,
   now = Date.now(),
+  /** The live portfolio's category: its own twin (E- for esports, S- for sports) is the one synced. */
+  scope?: readonly MarketCategory[],
 ): string | null {
   const min = gates.minCopyUsd;
   const cap = gates.maxSlippageCents;
   if (min === undefined || cap === undefined) return null;
-  const { twin } = twinOf(host.bots(), store, wallet, now);
+  const { twin } = twinOf(host.bots(), store, wallet, now, scope);
   if (!twin) return null;
   const bot = host.bots().find((b) => b.id === twin.bot);
   if (!bot || !bot.paper) return null;
@@ -1087,11 +1211,26 @@ export function syncPaperTwinGates(
   return auto ? `paper ${slotCode(twin.bot)} ${before} → ${after}` : `paper ${twin.bot} ${before} → ${after} (update .env)`;
 }
 
-/** Another live request on the same bot and target still waiting for its Confirm, if any. */
-function waitingFor(store: Store, item: ControlItem, now: number): ControlItem | undefined {
-  const key = (c: ControlItem) => `${num(c.payload.bot)}:${str(c.payload.wallet).toLowerCase()}`;
+/**
+ * Another live request on the same bot and portfolio still waiting for its
+ * Confirm, if any. Per portfolio: a wallet's esports and sports requests are
+ * two targets and may wait side by side.
+ */
+function waitingFor(store: Store, item: ControlItem, check: LiveSetCheck | LiveResumeCheck, now: number): ControlItem | undefined {
+  const mine = `${check.bot.id}:${check.wallet ?? ''}:${check.wallet ? (check.category ?? '') : ''}`;
+  const key = (c: ControlItem): string => {
+    const wallet = str(c.payload.wallet).toLowerCase();
+    if (!wallet) return `${num(c.payload.bot)}::`;
+    // An older request without a category named the wallet's one portfolio.
+    let cat = str(c.payload.category).toLowerCase();
+    if (!cat && c.kind === 'live_set') {
+      const scope = (c.payload.gates as { scope?: unknown } | undefined)?.scope;
+      cat = typeof scope === 'string' && !scope.includes('+') ? scope.toLowerCase() : '';
+    }
+    return `${num(c.payload.bot)}:${wallet}:${cat || (check.wallet === wallet ? (check.category ?? '') : '')}`;
+  };
   return store.awaitingControls().find((c) => {
-    if (c.id === item.id || (c.kind !== 'live_set' && c.kind !== 'live_resume') || key(c) !== key(item)) return false;
+    if (c.id === item.id || (c.kind !== 'live_set' && c.kind !== 'live_resume') || key(c) !== mine) return false;
     const ap = store.getApproval(c.id);
     return !ap || now <= ap.expiresAt;
   });
@@ -1119,18 +1258,30 @@ export function setTargetInConfig(
   cfg: Config,
   bot: CopyBotConfig,
   wallet: string,
+  category: MarketCategory | null,
   change: { gates: TargetSettings; label: string } | null,
 ): void {
+  const key = targetKey(wallet, category);
   if (change === null) {
-    bot.wallets = bot.wallets.filter((w) => w !== wallet);
-    bot.targets.delete(wallet);
+    bot.targets.delete(key);
+    // The wallet stays while another of its portfolios does (removing its
+    // esports one leaves its sports one copying).
+    const left = [...bot.targets.keys()].some((k) => k === wallet || k.startsWith(`${wallet}:`));
+    if (!left) bot.wallets = bot.wallets.filter((w) => w !== wallet);
     return;
   }
   if (!bot.wallets.includes(wallet)) bot.wallets.push(wallet);
-  bot.targets.set(wallet, { ...change.gates });
+  // A stored portfolio replaces the wallet's line of no category, as an
+  // approved target always replaced its .env line.
+  if (category) bot.targets.delete(wallet);
+  bot.targets.set(key, { ...change.gates, ...(category ? { scope: [category] } : {}) });
   if (!cfg.copyWallets.includes(wallet)) cfg.copyWallets.push(wallet);
   if (change.label && !cfg.walletAliases.has(wallet)) cfg.walletAliases.set(wallet, change.label);
 }
+
+/** A stored row's category, if it is one ('' = a target from before portfolios had one). */
+const rowCategory = (c: string | undefined): MarketCategory | null =>
+  c && (MARKET_CATEGORIES as readonly string[]).includes(c) ? (c as MarketCategory) : null;
 
 /**
  * Lay the approved live targets over .env, at boot and before anything reads
@@ -1144,19 +1295,25 @@ export function applyLiveOverlay(cfg: Config, rows: LiveTargetRow[]): string[] {
       notes.push(`skipped ${r.wallet}: bot ${r.bot} is not a live bot in this config`);
       continue;
     }
+    const category = rowCategory(r.category);
+    const name = `${r.label || r.wallet}${category ? ` (${category})` : ''}`;
     if (r.status === 'removed') {
       if (!bot.wallets.includes(r.wallet)) continue;
-      setTargetInConfig(cfg, bot, r.wallet, null);
-      notes.push(`bot ${r.bot}: ${r.wallet} removed (${r.actor})`);
+      // A removed portfolio of no category took the whole wallet, as before;
+      // a removed category portfolio only itself.
+      if (category && !bot.targets.has(targetKey(r.wallet, category))) continue;
+      if (!category && [...bot.targets.keys()].some((k) => k.startsWith(`${r.wallet}:`))) continue;
+      setTargetInConfig(cfg, bot, r.wallet, category, null);
+      notes.push(`bot ${r.bot}: ${name} removed (${r.actor})`);
       continue;
     }
     const gates = parseTargetGates(gatesByName(r.gates as TargetSettings));
     if (typeof gates === 'string') {
-      notes.push(`skipped ${r.wallet} on bot ${r.bot}: ${gates}`);
+      notes.push(`skipped ${name} on bot ${r.bot}: ${gates}`);
       continue;
     }
-    setTargetInConfig(cfg, bot, r.wallet, { gates, label: r.label });
-    notes.push(`bot ${r.bot}: ${r.label || r.wallet} ${formatGates(gates)} (${r.actor})`);
+    setTargetInConfig(cfg, bot, r.wallet, category, { gates, label: r.label });
+    notes.push(`bot ${r.bot}: ${name} ${formatGates(gates)} (${r.actor})`);
   }
   return notes;
 }
@@ -1166,16 +1323,21 @@ export function applyLiveOverlay(cfg: Config, rows: LiveTargetRow[]): string[] {
  * an approved target is in WALLETS first. A row for a wallet the bot no longer
  * follows is skipped (and said); re-adding that wallet starts unpaused.
  */
-export function applyPausedTargets(cfg: Config, rows: Array<{ bot: number; wallet: string; actor: string }>): string[] {
+export function applyPausedTargets(cfg: Config, rows: Array<{ bot: number; wallet: string; category?: string; actor: string }>): string[] {
   const notes: string[] = [];
   for (const r of rows) {
     const bot = cfg.copyBots.find((b) => b.id === r.bot);
-    if (!bot || bot.paper || !bot.wallets.includes(r.wallet)) {
-      notes.push(`skipped ${r.wallet}: not a target of live bot ${r.bot}`);
+    const category = rowCategory(r.category);
+    const key = targetKey(r.wallet, category);
+    const name = `${r.wallet}${category ? ` (${category})` : ''}`;
+    // A category pause needs that portfolio; one of no category (from before
+    // portfolios had one) pauses the whole wallet, as it did.
+    if (!bot || bot.paper || !bot.wallets.includes(r.wallet) || (category && !walletPortfolios(bot, r.wallet).includes(key))) {
+      notes.push(`skipped ${name}: not a target of live bot ${r.bot}`);
       continue;
     }
-    bot.pausedTargets.add(r.wallet);
-    notes.push(`bot ${r.bot}: ${r.wallet} paused (${r.actor})`);
+    bot.pausedTargets.add(key);
+    notes.push(`bot ${r.bot}: ${name} paused (${r.actor})`);
   }
   return notes;
 }

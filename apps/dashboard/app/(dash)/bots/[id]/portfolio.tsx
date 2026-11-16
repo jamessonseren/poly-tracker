@@ -5,8 +5,10 @@ import { useState } from 'react';
 import { slotCode } from '@/lib/category';
 import type { TargetRow } from '@/lib/db';
 import { money, roiLabel, shortAddress, signed, tone, winRateLabel } from '@/lib/format';
+import { keyOf } from '@/lib/portfolio-key';
 import { comparePortfolio } from '@/lib/portfolio-meta';
 import { FavControl, FavStars, MarkBadge } from '../../portfolio-meta';
+import { PortfolioCat } from '../../slot-label';
 import type { PortfolioMetaMap, PortfolioTab, TodayByWallet, TwinsMap } from './portfolio-shared';
 
 /**
@@ -15,7 +17,8 @@ import type { PortfolioMetaMap, PortfolioTab, TodayByWallet, TwinsMap } from './
  */
 function TargetLink({ t, twins }: { t: TargetRow; twins: TwinsMap }) {
   const name = t.name ?? shortAddress(t.wallet);
-  const twin = twins[t.wallet.toLowerCase()];
+  // Per portfolio: a wallet's sports portfolio links to its S- bot, not its E- bot.
+  const twin = twins[keyOf(t)];
   if (twin) {
     return (
       <Link href={`/bots/${twin.bot}`} title={`${slotCode(twin.bot)} ${twin.label} · ${t.wallet}`}>
@@ -55,15 +58,13 @@ export function Portfolio({
   bot?: number;
   /** Mark/fav from the registry; absent on paper bots / old snapshots. */
   meta?: PortfolioMetaMap;
-  /** Today's closed P&L / win rate / ROI per wallet (active table). */
+  /** Today's closed P&L / win rate / ROI per portfolio key (active table). */
   today?: TodayByWallet;
 }) {
   const active = targets.filter((t) => t.gates != null);
   const retired = targets.filter((t) => t.gates == null);
   const sortMeta = (list: TargetRow[]) =>
-    [...list].sort((a, b) =>
-      comparePortfolio(meta?.[a.wallet.toLowerCase()] ?? {}, meta?.[b.wallet.toLowerCase()] ?? {}),
-    );
+    [...list].sort((a, b) => comparePortfolio(meta?.[keyOf(a)] ?? {}, meta?.[keyOf(b)] ?? {}));
   const rows = tab === 'retired' ? sortMeta(retired) : sortMeta(active);
   const showRetiredTab = retired.length > 0;
   const showMeta = Boolean(meta && Object.keys(meta).length > 0);
@@ -168,7 +169,7 @@ function ActiveTable({
               Slippage
             </th>
             <th className="r">Size</th>
-            <th title="The market categories copied from this target, inside the bot's scope">Scope</th>
+            <th title="The market category copied from this target: one wallet can be an esports and a sports portfolio, each its own row">Scope</th>
             <th className="r sep">Entries</th>
             <th className="r">Open</th>
             <th className="r">Win rate</th>
@@ -194,8 +195,9 @@ function ActiveTable({
             const realized = Number(t.realized);
             const closedStake = staked * (Number(t.closed) / Math.max(1, Number(t.entries)));
             const g = t.gates!;
-            const m = meta?.[t.wallet.toLowerCase()];
-            const d = today?.[t.wallet.toLowerCase()];
+            const key = keyOf(t);
+            const m = meta?.[key];
+            const d = today?.[key];
             const todayPnl = d?.realized ?? 0;
             const todayClosed = d?.closed ?? 0;
             const todayWins = d?.wins ?? 0;
@@ -203,13 +205,13 @@ function ActiveTable({
             const todayEntries = d?.entries ?? 0;
             const paused = m?.paused === true;
             return (
-              <tr key={t.wallet} className={paused ? 'portfolio-paused' : undefined}>
+              <tr key={key} className={paused ? 'portfolio-paused' : undefined}>
                 {showMeta ? (
                   <>
                     <td>{m && m.mark > 0 ? <MarkBadge mark={m.mark} /> : <span className="faint">—</span>}</td>
                     <td>
                       {bot != null && m ? (
-                        <FavControl bot={bot} wallet={t.wallet} fav={m.fav} edit={edit} />
+                        <FavControl bot={bot} wallet={t.wallet} category={t.category} fav={m.fav} edit={edit} />
                       ) : m ? (
                         <FavStars fav={m.fav} />
                       ) : (
@@ -221,7 +223,7 @@ function ActiveTable({
                 <td>
                   {paused ? <span className="pill paused">paused</span> : null}
                   {paused ? ' ' : null}
-                  <TargetLink t={t} twins={twins} />
+                  <TargetLink t={t} twins={twins} /> <PortfolioCat category={t.category} />
                   <span className="stamp">
                     {' · '}
                     {g.custom ? 'own gates' : 'bot defaults'}
@@ -290,9 +292,9 @@ function RetiredTable({
             const staked = Number(t.staked);
             const realized = Number(t.realized);
             const closedStake = staked * (Number(t.closed) / Math.max(1, Number(t.entries)));
-            const m = meta?.[t.wallet.toLowerCase()];
+            const m = meta?.[keyOf(t)];
             return (
-              <tr key={t.wallet} className="former">
+              <tr key={keyOf(t)} className="former">
                 {showMeta ? (
                   <>
                     <td>{m ? <MarkBadge mark={m.mark} /> : <span className="faint">—</span>}</td>
@@ -300,7 +302,7 @@ function RetiredTable({
                   </>
                 ) : null}
                 <td>
-                  <TargetLink t={t} twins={twins} />
+                  <TargetLink t={t} twins={twins} /> <PortfolioCat category={t.category} />
                   <span className="stamp"> · no longer followed</span>
                 </td>
                 <td className="n">{t.entries}</td>

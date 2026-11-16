@@ -1,5 +1,6 @@
 import { calendarDay } from './format';
 import type { DailyRow, TargetRow } from './db';
+import { keyOf } from './portfolio-key';
 import { categoryOfRun, getReview, listReviews, type ReviewCell, type ReviewRun, type ReviewSubject } from './reviews';
 
 /**
@@ -25,6 +26,9 @@ const RUNS_PER_CATEGORY = 3;
 
 export interface TargetExpectation {
   wallet: string;
+  /** The portfolio (lib/portfolio-key.ts): one wallet can be an esports and a sports row. */
+  key: string;
+  category: string | null;
   name: string;
   sizeUsd: number;
   current: { minUsd: number; cap: number };
@@ -48,7 +52,7 @@ export interface TargetExpectation {
 
 export interface Expectations {
   targets: TargetExpectation[];
-  /** Followed wallets with no matching report grade at their current gates. */
+  /** Followed portfolios (keys) with no matching report grade at their current gates. */
   ungraded: string[];
   total: { entries: number; stake: number; profit: number; range: [number, number] };
 }
@@ -135,8 +139,12 @@ export async function expectationsFor(bot: number, targets: TargetRow[]): Promis
   for (const t of followed) {
     const cur = { minUsd: t.gates!.minCopyUsd, cap: t.gates!.maxSlippageCents };
     const wallet = t.wallet.toLowerCase();
+    // A portfolio is graded by its own category's run: a wallet's esports grade
+    // says nothing about its sports portfolio. Weather is not reviewed; a legacy
+    // target (no category) reads every run, as before.
+    const runs = t.category ? loaded.filter((r) => categoryOfRun(r) === t.category) : loaded;
     let chosen: { hit: Hit; reviewId: string; generatedAt: string } | null = null;
-    for (const run of loaded) {
+    for (const run of runs) {
       const hit = bestHit(run, bot, wallet, cur);
       if (hit) {
         chosen = { hit, reviewId: run.id, generatedAt: run.generatedAt };
@@ -151,7 +159,7 @@ export async function expectationsFor(bot: number, targets: TargetRow[]): Promis
   const half = Math.sqrt(known.reduce((a, t) => a + ((t.range![1] - t.range![0]) / 2) ** 2, 0));
   return {
     targets: list,
-    ungraded: list.filter((t) => !t.known).map((t) => t.wallet),
+    ungraded: list.filter((t) => !t.known).map((t) => t.key),
     total: {
       entries: known.reduce((a, t) => a + (t.perMonth ?? 0), 0),
       stake: known.reduce((a, t) => a + (t.stake ?? 0), 0),
@@ -164,6 +172,8 @@ export async function expectationsFor(bot: number, targets: TargetRow[]): Promis
 function unknown(t: TargetRow, current: { minUsd: number; cap: number }): TargetExpectation {
   return {
     wallet: t.wallet,
+    key: keyOf(t),
+    category: t.category ?? null,
     name: t.name ?? t.wallet,
     sizeUsd: t.gates!.sizeUsd,
     current,
@@ -192,6 +202,8 @@ function scale(
   const stake = hit.cell.perMonth * size;
   return {
     wallet: t.wallet,
+    key: keyOf(t),
+    category: t.category ?? null,
     name: t.name ?? t.wallet,
     sizeUsd: size,
     current,

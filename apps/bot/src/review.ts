@@ -335,6 +335,52 @@ export function discoverable(r: Record<string, string>, now: number, rule = DISC
   );
 }
 
+// ── who discovery leaves out ───────────────────────────────────────────────
+
+/**
+ * A wallet the review already covers, and in which category. `any` covers
+ * both: a wallet watched without a bot, or a retired one whose category the
+ * record does not say.
+ */
+export interface KnownWallet {
+  wallet: string;
+  category: string;
+}
+
+/**
+ * The wallets a run's discovery skips: those already covered in ITS category.
+ * A wallet copied (or retired) in the other category is graded again here, on
+ * this category's trades - a wallet strong at both gets an E- and an S- bot,
+ * each copying its own markets (user, 2026-11-16). Until then any bot in either
+ * category hid a wallet from both runs.
+ */
+export function knownIn(category: ReviewCategory, known: readonly KnownWallet[]): Set<string> {
+  return new Set(known.filter((k) => k.category === category || k.category === 'any').map((k) => k.wallet.toLowerCase()));
+}
+
+/**
+ * The retired wallets in docs/SLOT-HISTORY.md or saved-bots.md, each in the
+ * category its slot says (`COPY74`, `S-4042`, a table row starting `| 74 |`).
+ * A line naming no slot covers both categories, as every line did before.
+ */
+export function historyWallets(text: string, categoryOfSlot: (slot: number) => string): KnownWallet[] {
+  const out: KnownWallet[] = [];
+  for (const line of text.split('\n')) {
+    const wallets = line.match(/0x[0-9a-fA-F]{40}/g);
+    if (!wallets) continue;
+    const slots = [
+      ...[...line.matchAll(/COPY(\d+)/g)].map((m) => Number(m[1])),
+      ...[...line.matchAll(/\b[ESW]-(\d+)\b/g)].map((m) => Number(m[1])),
+      ...[...line.matchAll(/^\|\s*(\d+)\s*\|/g)].map((m) => Number(m[1])),
+    ];
+    const cats = [...new Set(slots.map(categoryOfSlot))];
+    for (const w of wallets) {
+      for (const category of cats.length ? cats : ['any']) out.push({ wallet: w.toLowerCase(), category });
+    }
+  }
+  return out;
+}
+
 // ── naming a new paper bot ─────────────────────────────────────────────────
 
 /** The two categories a review run grades, one per run. */
@@ -378,6 +424,15 @@ export function runPrefix(kind: 'manual' | 'scheduled', labels: string[]): strin
   const re = new RegExp(`^${letter}(\\d+)-`);
   const used = labels.map((l) => Number(l.match(re)?.[1] ?? 0));
   return `${letter}${String(Math.max(0, ...used) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * What a run is called in Telegram and in its report. Only the scheduled run is
+ * weekly; until 2026-11-15 a dashboard "Run review" was also titled "Weekly
+ * review", which read as a second scheduled run.
+ */
+export function reviewTitle(kind: 'manual' | 'scheduled'): string {
+  return kind === 'scheduled' ? 'Scheduled weekly review' : 'Manual review';
 }
 
 /**

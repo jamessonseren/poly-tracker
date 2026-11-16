@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache, Suspense } from 'react';
-import { slotCode } from '@/lib/category';
+import { categoryOf, slotCode } from '@/lib/category';
 import { getBot, getBots, getBotChartDaily, getBotTargetDaily, getClosedRecords, getDaily, type TargetRow } from '@/lib/db';
 import { getRegistry } from '@/lib/registry';
 import {
@@ -30,6 +30,7 @@ import {
 } from '@/lib/format';
 import { buildPeriodStats, emptyPeriodStats, filterDailyByRange } from '@/lib/period';
 import { markedLabel } from '@/lib/portfolio-meta';
+import { keyOf, portfolioResolver, portfoliosPerWallet, PORTFOLIO_SHORT, asPortfolioCategory } from '@/lib/portfolio-key';
 import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay } from '@/lib/range';
 import { FeedBadge, ModeBadge } from '../../live-badge';
 import { PnlChartSection } from '../../pnl-chart-section';
@@ -76,8 +77,14 @@ export default async function BotPage({
   const bot = await loadBot(botId);
   if (!bot) notFound();
 
+  // Each portfolio (a wallet in one category) is a target: one wallet can be
+  // two of them on a live bot since 2026-11-16, its esports and its sports.
+  const keys = bot.targets.map(keyOf);
+  const resolve = portfolioResolver(keys);
+  const perWallet = portfoliosPerWallet(keys);
+  const activeCount = bot.targets.filter((t) => t.gates != null).length;
   // Per-target daily feeds the chart filter and the portfolio's Today columns.
-  const needTargetDaily = bot.wallets.length > 1 || bot.targets.some((t) => t.gates?.custom);
+  const needTargetDaily = bot.wallets.length > 1 || activeCount > 1 || bot.targets.some((t) => t.gates?.custom);
   const [daily, chartDaily, records, targetDaily] = await Promise.all([
     getDaily(null, bot.bot),
     getBotChartDaily(bot.bot),
@@ -103,34 +110,51 @@ export default async function BotPage({
   // no longer says what each target is copied under.
   const portfolio = bot.targets.length > 1 || bot.targets.some((t) => t.gates?.custom);
   // Several targets: every row says which one it came from, by alias.
-  const multiTarget = bot.wallets.length > 1;
+  const multiTarget = bot.wallets.length > 1 || activeCount > 1;
   const names = new Map(bot.targets.map((t) => [t.wallet.toLowerCase(), t.name ?? shortAddress(t.wallet)]));
   const nameOf = (w: string) => sourceLabel(w, names);
+  /** A portfolio's name: the alias, with ES / SP where the wallet is two portfolios here. */
+  const portfolioName = (key: string): string => {
+    const w = key.split(':')[0]!;
+    const c = asPortfolioCategory(key.split(':')[1]);
+    return (perWallet.get(w) ?? 0) > 1 && c ? `${nameOf(w)} · ${PORTFOLIO_SHORT[c]}` : nameOf(w);
+  };
   const twins = portfolio ? await twinBots(bot.bot, bot.targets) : {};
   const portfolioMeta = !bot.paper ? await livePortfolioMeta(bot.bot) : undefined;
+  /**
+   * A row's mark: its portfolio's, from the source wallet and the market's
+   * category. A row with no category (deferred buys, open positions) of a
+   * two-portfolio wallet gets none rather than the wrong one.
+   */
+  const markOf = (w: string, category?: string | null) => {
+    const k = resolve(w, category);
+    return k ? portfolioMeta?.[k]?.mark : undefined;
+  };
   // Mark as prefix on the alias (001 name) — no separate Mark column in these sections.
-  const labelOf = (w: string) => markedLabel(nameOf(w), portfolioMeta?.[w.toLowerCase()]?.mark);
+  const labelOf = (w: string) => markedLabel(nameOf(w), markOf(w));
   const markMap: Record<string, number> = {};
   if (portfolioMeta) {
-    for (const [w, m] of Object.entries(portfolioMeta)) markMap[w] = m.mark;
+    for (const [k, m] of Object.entries(portfolioMeta)) markMap[k] = m.mark;
   }
   const chartPortfolios =
     multiTarget && targetDaily.length > 0
-      ? buildChartPortfolios(bot.targets, targetDaily, labelOf, chartDays)
+      ? buildChartPortfolios(bot.targets, targetDaily, resolve, (k) => markedLabel(portfolioName(k), portfolioMeta?.[k]?.mark), chartDays)
       : undefined;
   const todayKey = calendarDay();
   const todayByWallet: TodayByWallet = {};
   for (const r of targetDaily) {
     if (r.day !== todayKey) continue;
-    todayByWallet[r.wallet] = {
-      realized: r.realized,
-      spent: r.spent,
-      wins: r.wins,
-      closed: r.closed,
-      entries: r.entries,
+    const k = resolve(r.wallet, r.category);
+    if (!k) continue;
+    const prev = todayByWallet[k] ?? { realized: 0, spent: 0, wins: 0, closed: 0, entries: 0 };
+    todayByWallet[k] = {
+      realized: prev.realized + r.realized,
+      spent: prev.spent + r.spent,
+      wins: prev.wins + r.wins,
+      closed: prev.closed + r.closed,
+      entries: prev.entries + r.entries,
     };
   }
-  const markOf = (w: string) => portfolioMeta?.[w.toLowerCase()]?.mark;
   const sourceCell = (w: string) => {
     const mark = markOf(w);
     return (
@@ -445,20 +469,29 @@ export default async function BotPage({
             )}
             <dt>Following</dt>
             <dd>
-              {bot.wallets.map((w) => labelOf(w)).join(', ') || '—'}
+              {bot.targets
+                .filter((t) => t.gates != null)
+                .map((t) => markedLabel(portfolioName(keyOf(t)), portfolioMeta?.[keyOf(t)]?.mark))
+                .join(', ') ||
+                bot.wallets.map((w) => labelOf(w)).join(', ') ||
+                '—'}
             </dd>
           </dl>
         </div>
       </section>
       </div>
 
-      <Suspense fallback={<TargetSkeleton count={bot.wallets.length} />}>
+      <Suspense fallback={<TargetSkeleton count={Math.max(bot.wallets.length, activeCount)} />}>
         <TargetInfo
           bot={bot.bot}
-          wallets={bot.wallets}
-          names={bot.wallets.map((w) => nameOf(w))}
-          marks={bot.wallets.map((w) => markOf(w))}
-          gates={bot.wallets.map((w) => gatesText(bot.targets.find((t) => t.wallet.toLowerCase() === w.toLowerCase())?.gates))}
+          portfolios={targetCards(bot.wallets, bot.targets).map((t) => ({
+            key: t.key,
+            wallet: t.wallet,
+            category: t.category,
+            name: nameOf(t.wallet),
+            mark: portfolioMeta?.[t.key]?.mark,
+            gates: gatesText(t.gates),
+          }))}
         />
       </Suspense>
 
@@ -468,6 +501,7 @@ export default async function BotPage({
           tab={historyTab}
           page={historyPage}
           names={names}
+          portfolioKeys={keys}
           marks={Object.keys(markMap).length ? markMap : undefined}
           showSource={multiTarget}
           href={historyHref}
@@ -478,36 +512,58 @@ export default async function BotPage({
 }
 
 /**
- * One chart series per active target that has buys or closed P&L. Retired
+ * One chart series per active portfolio that has buys or closed P&L. Retired
  * targets stay on Portfolio → Retired only. Days are gap-filled to the
- * bot-wide chart span so Total / Daily line up.
+ * bot-wide chart span so Total / Daily line up. A wallet that is an esports
+ * and a sports portfolio is two series, its days split by market category.
  */
 function buildChartPortfolios(
   targets: TargetRow[],
   rows: Awaited<ReturnType<typeof getBotTargetDaily>>,
-  nameOf: (w: string) => string,
+  resolve: (wallet: string, category?: string | null) => string | undefined,
+  nameOf: (key: string) => string,
   span: ChartDay[],
 ): { id: string; label: string; days: ChartDay[] }[] {
-  const order = targets.filter((t) => t.gates != null).map((t) => t.wallet.toLowerCase());
+  const order = targets.filter((t) => t.gates != null).map(keyOf);
   const active = new Set(order);
-  const byWallet = new Map<string, ChartDay[]>();
+  const byKey = new Map<string, Map<string, ChartDay>>();
   for (const r of rows) {
-    const w = r.wallet.toLowerCase();
-    if (!active.has(w)) continue;
-    const list = byWallet.get(w) ?? [];
-    list.push({ day: r.day, realized: r.realized, entries: r.entries, spent: r.spent });
-    byWallet.set(w, list);
+    const k = resolve(r.wallet, r.category);
+    if (!k || !active.has(k)) continue;
+    const days = byKey.get(k) ?? new Map<string, ChartDay>();
+    // A one-portfolio wallet collects every category's row of a day: add them up.
+    const d = days.get(r.day) ?? { day: r.day, realized: 0, entries: 0, spent: 0 };
+    days.set(r.day, { day: r.day, realized: d.realized + r.realized, entries: d.entries + r.entries, spent: d.spent + r.spent });
+    byKey.set(k, days);
   }
   const out: { id: string; label: string; days: ChartDay[] }[] = [];
-  for (const wallet of order) {
-    const raw = byWallet.get(wallet);
-    if (!raw?.length) continue;
-    const byDay = new Map(raw.map((d) => [d.day, d]));
+  for (const key of order) {
+    const byDay = byKey.get(key);
+    if (!byDay?.size) continue;
     out.push({
-      id: wallet,
-      label: nameOf(wallet),
+      id: key,
+      label: nameOf(key),
       days: span.map((d) => byDay.get(d.day) ?? { day: d.day, realized: 0, entries: 0, spent: 0 }),
     });
+  }
+  return out;
+}
+
+/**
+ * The target cards: one per active portfolio, so a wallet that is two
+ * portfolios shows each one's own decisions and gates; a wallet the bot
+ * follows with no target row yet (an older snapshot) keeps a card of its own.
+ */
+function targetCards(
+  wallets: string[],
+  targets: TargetRow[],
+): Array<{ key: string; wallet: string; category: string | null; gates: TargetRow['gates'] }> {
+  const active = targets.filter((t) => t.gates != null);
+  const out = active.map((t) => ({ key: keyOf(t), wallet: t.wallet, category: t.category ?? null, gates: t.gates }));
+  for (const w of wallets) {
+    if (!out.some((t) => t.wallet.toLowerCase() === w.toLowerCase())) {
+      out.push({ key: w.toLowerCase(), wallet: w, category: null, gates: undefined });
+    }
   }
   return out;
 }
@@ -546,32 +602,36 @@ function Tile({ k, v, vSmall, s, t }: { k: string; v: string; vSmall?: string; s
  */
 async function twinBots(self: number, targets: TargetRow[]): Promise<Record<string, TwinLink>> {
   const [registry, bots] = await Promise.all([getRegistry().catch(() => null), getBots().catch(() => [])]);
+  // Keyed by portfolio: a wallet's esports portfolio links to its E- bot, its sports one to its S- bot.
   const out: Record<string, TwinLink> = {};
   for (const t of registry?.live?.find((l) => l.bot === self)?.targets ?? []) {
-    if (t.twin) out[t.wallet.toLowerCase()] = { bot: t.twin.bot, label: t.twin.label };
+    if (t.twin) out[keyOf(t)] = { bot: t.twin.bot, label: t.twin.label };
   }
   // A single-wallet paper mirror first, an enabled one before a stopped one.
   const paper = bots
     .filter((b) => b.paper && b.bot !== self)
     .sort((a, b) => a.wallets.length - b.wallets.length || Number(b.enabled) - Number(a.enabled));
   for (const t of targets) {
+    const k = keyOf(t);
+    if (out[k]) continue;
     const w = t.wallet.toLowerCase();
-    if (out[w]) continue;
-    const b = paper.find((p) => p.wallets.some((x) => x.toLowerCase() === w));
-    if (b) out[w] = { bot: b.bot, label: b.label };
+    const follows = paper.filter((p) => p.wallets.some((x) => x.toLowerCase() === w));
+    // In the portfolio's own category when it has one (the slot's block says the paper bot's).
+    const b = (t.category ? follows.find((p) => categoryOf(p.bot) === t.category) : undefined) ?? follows[0];
+    if (b) out[k] = { bot: b.bot, label: b.label };
   }
   return out;
 }
 
-/** Mark + fav + pause from the registry snapshot (active targets and kept removed rows). */
+/** Mark + fav + pause from the registry snapshot (active targets and kept removed rows), keyed by portfolio. */
 async function livePortfolioMeta(bot: number): Promise<PortfolioMetaMap | undefined> {
   const registry = await getRegistry().catch(() => null);
   const live = registry?.live?.find((l) => l.bot === bot);
   if (!live) return undefined;
   const out: PortfolioMetaMap = {};
-  for (const p of live.portfolios ?? []) out[p.wallet.toLowerCase()] = { mark: p.mark, fav: p.fav };
+  for (const p of live.portfolios ?? []) out[keyOf(p)] = { mark: p.mark, fav: p.fav };
   for (const t of live.targets) {
-    const w = t.wallet.toLowerCase();
+    const w = keyOf(t);
     if (t.mark != null) {
       out[w] = { mark: t.mark, fav: t.fav ?? 0, paused: t.paused === true };
     } else if (out[w]) {

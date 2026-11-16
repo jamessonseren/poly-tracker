@@ -3,12 +3,14 @@ import { cookies } from 'next/headers';
 import { SESSION_COOKIE, mustChangePassword, readSessionToken } from '@/lib/auth';
 import { twinScope } from '@/lib/category';
 import { getCommands, pendingLive } from '@/lib/commands';
+import { keyOf } from '@/lib/portfolio-key';
 import { ago } from '@/lib/format';
 import { botCategories, CONTROL_PILL, describeCommand, getRegistry } from '@/lib/registry';
 import { CommandButton } from '../../command-button';
 import { LiveTargetForm, ProposeAnyway } from '../../live-target-form';
 import { MarkBadge } from '../../portfolio-meta';
 import { Bar, TargetPause, TwinRecord } from '../../registry-view';
+import { PortfolioCat } from '../../slot-label';
 
 /**
  * One bot's controls, on its own page - the same commands as /pipeline:
@@ -36,13 +38,16 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
   const liveBots = reg?.live ?? [];
   // Prefer a buying live bot over liveBots[0] (often a stopped slot 100).
   const liveInto = liveBots.find((b) => b.enabled) ?? liveBots[0];
+  // The portfolio this paper bot would become: its own category (an S- bot is
+  // its wallet's sports portfolio, even where the wallet's esports one is live).
+  const candidateCat = candidate ? (candidate.category ?? twinScope(candidate.bot)) : '';
   const into = candidate
     ? liveBots.map((b) => ({
         bot: b.bot,
         label: b.label,
         sizeUsd: b.defaults.sizeUsd,
         botScope: botCategories(b),
-        waiting: pendingLive(commands, b.bot, candidate.wallet),
+        waiting: pendingLive(commands, b.bot, candidate.wallet, candidateCat || null),
       }))
     : undefined;
   // The registry's switch is fresher than the snapshot row for a live bot.
@@ -113,14 +118,15 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
           <table>
             <tbody>
               {liveView.targets.map((t) => (
-                <tr key={t.wallet}>
+                <tr key={keyOf(t)}>
                   <td>
                     {t.mark != null ? (
                       <>
                         <MarkBadge mark={t.mark} />{' '}
                       </>
                     ) : null}
-                    {t.label || '—'} <span className="faint mono">{t.wallet.slice(0, 6)}</span>
+                    {t.label || '—'} <PortfolioCat category={t.category} />{' '}
+                    <span className="faint mono">{t.wallet.slice(0, 6)}</span>
                   </td>
                   <td>
                     <span className={`pill ${t.paused ? 'paused' : 'copying'}`}>{t.paused ? 'paused' : 'copying'}</span>
@@ -129,7 +135,14 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
                     <Bar gaps={t.gaps} />
                   </td>
                   <td>
-                    <TargetPause bot={bot.bot} wallet={t.wallet} label={t.label} paused={t.paused === true} weak={weak} />
+                    <TargetPause
+                      bot={bot.bot}
+                      wallet={t.wallet}
+                      category={t.category}
+                      label={t.label}
+                      paused={t.paused === true}
+                      weak={weak}
+                    />
                   </td>
                 </tr>
               ))}
@@ -152,9 +165,9 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               min={candidate.minCopyUsd}
               slip={candidate.maxSlippageCents}
               size={liveInto.defaults.sizeUsd}
-              scope={twinScope(candidate.bot)}
+              scope={candidateCat}
               botScope={botCategories(liveInto)}
-              waiting={pendingLive(commands, liveInto.bot, candidate.wallet)}
+              waiting={pendingLive(commands, liveInto.bot, candidate.wallet, candidateCat || null)}
               into={into}
               action="Propose below the bar"
               belowBar={candidate.gaps}
@@ -167,9 +180,9 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               min={candidate.minCopyUsd}
               slip={candidate.maxSlippageCents}
               size={liveInto.defaults.sizeUsd}
-              scope={twinScope(candidate.bot)}
+              scope={candidateCat}
               botScope={botCategories(liveInto)}
-              waiting={pendingLive(commands, liveInto.bot, candidate.wallet)}
+              waiting={pendingLive(commands, liveInto.bot, candidate.wallet, candidateCat || null)}
               into={into}
               action="Propose"
               belowBar={candidate.gaps}

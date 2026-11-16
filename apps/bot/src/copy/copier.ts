@@ -7,6 +7,11 @@ import {
   formatTargetScope,
   gatesFor,
   inCopyScope,
+  isTargetPaused,
+  marketCategoryOf,
+  parseTargetKey,
+  portfolioFor,
+  walletPortfolios,
 } from '../config.js';
 import { logger } from '../logger.js';
 import { takerFee, type MarketState } from '../polymarket.js';
@@ -538,7 +543,10 @@ export class Copier {
     // quoting and signing does not reject the exit outright.
     // Not under 1c: 0.001 is off a 0.01 market's tick and the client rejects the
     // whole order as an invalid price (1c is on every tick size).
-    const minPrice = Math.max(0.01, quote.avgPrice - gatesFor(this.bot, signal.wallet).maxSlippageCents / 100);
+    const minPrice = Math.max(
+      0.01,
+      quote.avgPrice - gatesFor(this.bot, this.portfolioOf(signal.wallet, market) ?? signal.wallet).maxSlippageCents / 100,
+    );
     const result = await this.sellOrder(signal.tokenId, sellShares, minPrice);
     if (!result.ok) {
       this.recordExit(signal, position, 0, 0, sellShares, false, 'failed', undefined, result.detail);
@@ -604,6 +612,20 @@ export class Copier {
     });
   }
 
+  /** The portfolio (config.ts targetKey) a fill of `wallet` in this market belongs to; undefined = none here covers its category. */
+  private portfolioOf(wallet: string, market: MarketMeta | null): string | undefined {
+    return portfolioFor(this.bot, wallet, market ? marketCategoryOf(market) : null);
+  }
+
+  private noPortfolio(wallet: string, market: MarketMeta | null): string {
+    const has = walletPortfolios(this.bot, wallet)
+      .map((k) => parseTargetKey(k).category)
+      .filter(Boolean)
+      .join(' + ');
+    const cat = market ? (marketCategoryOf(market) ?? 'another category') : 'an unknown category';
+    return `a ${cat} market - this target is copied here for ${has || 'other categories'} only`;
+  }
+
   /**
    * `sourceHeld` is what the copied wallet held when this fill landed, folded
    * in by the runner. It is passed in rather than computed here because the
@@ -638,14 +660,29 @@ export class Copier {
       return this.exit(signal, latencyMs, sourceHeld);
     }
 
+    // Which portfolio this fill belongs to. A wallet with one portfolio here
+    // (every target before 2026-11-16, every paper bot) needs no market for
+    // that, so the checks below run in the order they always did; a wallet
+    // that is an esports AND a sports portfolio needs the market's category
+    // first - each portfolio has its own gates.
+    let early: MarketMeta | null = null;
+    let key = walletPortfolios(this.bot, signal.wallet)[0]!;
+    if (walletPortfolios(this.bot, signal.wallet).length > 1) {
+      early = await this.resolveMarket(signal.tokenId);
+      if (!early) return { action: 'skipped', reason: 'could not resolve the market for this token', signal, latencyMs };
+      const found = this.portfolioOf(signal.wallet, early);
+      if (!found) return { action: 'skipped', reason: this.noPortfolio(signal.wallet, early), signal, latencyMs };
+      key = found;
+    }
+
     // A target paused on its own (live_pause): no new buys, nothing deferred.
     // Its sells were handled above, so a flip still closes what it holds.
-    if (this.bot.pausedTargets.has(signal.wallet.toLowerCase())) {
+    if (isTargetPaused(this.bot, key)) {
       return { action: 'skipped', reason: 'this target is paused - no new buys from it', signal, latencyMs };
     }
 
     // This target's own gates where the bot has per-target settings.
-    const gates = gatesFor(this.bot, signal.wallet);
+    const gates = gatesFor(this.bot, key);
     if (signal.price > gates.maxBuyPrice) {
       return {
         action: 'skipped',
@@ -685,7 +722,7 @@ export class Copier {
       };
     }
 
-    const market = await this.resolveMarket(signal.tokenId);
+    const market = early ?? (await this.resolveMarket(signal.tokenId));
     if (!market) {
       return { action: 'skipped', reason: 'could not resolve the market for this token', signal, latencyMs };
     }
@@ -1059,10 +1096,13 @@ export class Copier {
     deferred = false,
   ): Promise<CopyDecision> {
     // Again here: an entry deferred before the pause is flushed through this path.
-    if (this.bot.pausedTargets.has(signal.wallet.toLowerCase())) {
+    const key = this.portfolioOf(signal.wallet, market);
+    if (!key) return { action: 'skipped', reason: this.noPortfolio(signal.wallet, market), signal, latencyMs };
+    if (isTargetPaused(this.bot, key)) {
       return { action: 'skipped', reason: 'this target is paused - no new buys from it', signal, latencyMs };
     }
-    const gates = gatesFor(this.bot, signal.wallet);
+    const gates = gatesFor(this.bot, key);
+    const portfolioCategory = parseTargetKey(key).category ?? undefined;
     // One entry per outcome PER TARGET: a second target backing the same
     // outcome is its own copy on its own book. A consensus bot enters once,
     // whoever voted.
@@ -1102,7 +1142,7 @@ export class Copier {
     }
 
     if (gates.targetDailyLimitUsd > 0) {
-      const spentByTarget = this.store.spentToday(this.bot.id, this.bot.paper, signal.wallet);
+      const spentByTarget = this.store.spentToday(this.bot.id, this.bot.paper, signal.wallet, portfolioCategory);
       if (spentByTarget + budget > gates.targetDailyLimitUsd) {
         return {
           action: 'skipped',
@@ -1339,7 +1379,9 @@ export class Copier {
         paper: false,
         status: pending ? 'unconfirmed' : 'failed',
         orderId: result.orderId,
-        detail: pending ? result.detail : result.detail + limitNote(this.bot, signal.wallet, result.capPrice ?? maxPrice, signal.price),
+        detail: pending
+          ? result.detail
+          : result.detail + limitNote(this.bot, this.portfolioOf(signal.wallet, market) ?? signal.wallet, result.capPrice ?? maxPrice, signal.price),
       });
       if (result.pending) {
         return { action: 'pending', reason: result.detail, signal, usd: spend, orderId: result.orderId, latencyMs: Date.now() - signal.seenAt };
@@ -1405,9 +1447,9 @@ function cents(price: number): string {
  * said only "expired unmatched" (2026-10-24, Donstu at 89.98c: the limit was
  * the 90c MAX_BUY_PRICE, 0.02c of room, and the in-play price moved past it).
  */
-export function limitNote(bot: CopyBotConfig, wallet: string, limit: number, theirPrice: number): string {
+export function limitNote(bot: CopyBotConfig, target: string, limit: number, theirPrice: number): string {
   if (!(limit > 0)) return '';
-  const g = gatesFor(bot, wallet);
+  const g = gatesFor(bot, target);
   const capped = Math.abs(limit - g.maxBuyPrice) < 1e-6 && theirPrice + g.maxSlippageCents / 100 > g.maxBuyPrice + 1e-9;
   return (
     ` · limit ${cents(limit)} vs their ${cents(theirPrice)}` +
