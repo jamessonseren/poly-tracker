@@ -8,6 +8,7 @@ import {
   cleanLabel,
   conditionsToResolve,
   fromStart,
+  holdsAny,
   jstDayKey,
   jstDayStart,
   jstMonthStart,
@@ -138,6 +139,13 @@ const ss = summarize(b, null, Ls, now);
 assert.deepEqual(ss.daily.map(([d]) => d), ['2026-11-14', '2026-11-15']); // from the first trade after the start
 near(ss.pnl.all!, -2.05 + 5 * 0.8 - 2.06);
 assert.equal(fromStart(rows, null), rows);
+
+// The positions list is asked for only while something bought is still held.
+assert.equal(holdsAny(rows), true); // S and O
+const doneRows = rows.filter((r) => r.token_id === 'W' || r.token_id === 'L' || r.token_id === 'X');
+assert.equal(holdsAny(doneRows), false); // W sold + redeemed, L redeemed, X never bought
+assert.equal(holdsAny([buy('D', '0xC6', 5, 0.5, 2.5, '2026-11-15T01:00:00'), sell('D', '0xC6', 4.995, 0.6, 3, '2026-11-15T02:00:00')]), false); // dust
+assert.equal(holdsAny([]), false);
 
 // No trades: no record.
 const none = summarize(c, null, walletLedger([], new Map(), new Map(), now / 1000), now);

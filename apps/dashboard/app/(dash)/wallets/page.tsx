@@ -11,7 +11,7 @@ import {
   type WalletPnl,
   type WatchPeriod,
 } from '@/lib/wallet-watch';
-import { listWatched, walletPnls, type WatchedWallet } from '@/lib/wallet-watch-store';
+import { FRESH_MS, listWatched, walletPnls, type WatchedWallet } from '@/lib/wallet-watch-store';
 import { CopyAddress } from '../bots/[id]/copy-address';
 import { PnlChartSection } from '../pnl-chart-section';
 import { RangeFilter } from '../range-filter';
@@ -96,6 +96,8 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
             the wallet&apos;s start: fees included in every figure, a position&apos;s P&amp;L realised on the day it is sold
             or its market settles. 1D / 1W / 1M are today, this week
             (from Monday) and this month, from 00:00 JST; All time adds open positions at their current price.
+            Trades are kept in the dashboard&apos;s database and topped up from Polymarket at most every{' '}
+            {FRESH_MS / 60_000} minutes.
             {rows.length ? ` As of ${formatStamp(now)}.` : ''}
           </p>
         </div>
@@ -221,6 +223,12 @@ function WalletRow({ row, title, label, sinceMs }: { row: WalletPnl; title: stri
           {!row.known ? <span className="ww-warn"> no Polymarket record - is this the profile address?</span> : null}
           {row.error ? <span className="down"> {row.error}</span> : null}
           {row.truncated ? <span className="ww-warn"> very long history - only the newest 20,000 rows read</span> : null}
+          {row.stale && !row.error ? (
+            <span className="ww-warn">
+              {' '}
+              Polymarket did not answer ({row.stale}) - trades as of {row.syncedAt ? jstStamp.format(row.syncedAt) : '?'} JST
+            </span>
+          ) : null}
         </div>
         <div className="cell-sub">{sinceMs === null ? 'from the first trade' : `from ${jstStamp.format(sinceMs)} JST`}</div>
       </td>

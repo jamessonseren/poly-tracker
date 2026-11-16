@@ -27,6 +27,10 @@
  * Fees are inside every figure - in what each buy cost and each sell fetched -
  * so no figure adds or subtracts them again.
  *
+ * What is read from Polymarket is kept in the dashboard's database (since
+ * 2026-11-16, lib/wallet-watch-store.ts), so a page view asks Polymarket only
+ * for what is new, and at most every few minutes.
+ *
  * Checked 2026-11-15 against the bots' own ledgers: num1110 (slot 101)
  * 13-15 Nov +26.28 / -0.27 / -74.24 against +26.28 / -0.27 / -74.25, and
  * num1955 (slot 100) equal to the cent on every day 4-10 Nov.
@@ -93,6 +97,12 @@ export interface WalletPnl {
   error: string | null;
   /** Only the newest part of a very long history was read. */
   truncated?: boolean;
+  /**
+   * Set when Polymarket did not answer the top-up but the database held the
+   * wallet's trades: the figures are from `syncedAt` (epoch ms), not now.
+   */
+  stale?: string | null;
+  syncedAt?: number | null;
 }
 
 // ── JST calendar ──────────────────────────────────────────────────────────
@@ -183,6 +193,16 @@ export function conditionsToResolve(rows: ActivityRow[], held: Map<string, HeldP
     if (o.buyShares - o.soldShares > DUST && held.get(token)?.redeemable) out.add(o.condition);
   }
   return [...out];
+}
+
+/**
+ * Whether any outcome bought is still held by the activity's count. Without
+ * one, the positions list has nothing the ledger reads (no open price, no
+ * unredeemed payout), so it is not asked for at all.
+ */
+export function holdsAny(rows: ActivityRow[]): boolean {
+  for (const o of outcomes(rows).values()) if (o.buyShares > 0 && o.buyShares - o.soldShares > DUST) return true;
+  return false;
 }
 
 /** The rows from the wallet's start on (epoch seconds; null = all of them). */
