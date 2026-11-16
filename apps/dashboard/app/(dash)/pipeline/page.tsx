@@ -41,6 +41,8 @@ import {
   type ReviewRun,
 } from "@/lib/reviews";
 import { tabTitle } from "@/lib/title";
+import { proposalState } from "@/lib/proposal-state";
+import { getDecisions, type DecisionRow } from "@/lib/review-decisions";
 import { ReviewHistory } from "./review-history";
 import { ReviewProgress } from "./review-progress";
 
@@ -180,6 +182,11 @@ export default async function PipelinePage({
       before ? getReview(before).catch(() => null) : null,
     ]);
   }
+  // What was decided on the shown run's proposals, and on the latest run's for
+  // the Overview's count of proposals still open.
+  const decisions: Map<string, DecisionRow> = await getDecisions(
+    [reviewRun?.id, reg?.review?.id].filter((x): x is string => !!x),
+  ).catch(() => new Map());
   // Each paper bot's last 30 days of realised P&L, for its 7d / 30d sparklines.
   const recent =
     tab === "paper" ? recentDays(await getDaily(30).catch(() => [])) : null;
@@ -229,7 +236,22 @@ export default async function PipelinePage({
   };
   const candidates = reg.candidates ?? [];
   const proposals = reg.review?.proposals ?? [];
-  const yours = proposals.filter((p) => p.queued === null);
+  // Still to decide: live proposals (and PROMOTE) not answered on the Review
+  // tab nor already done elsewhere - the review applies paper ones itself
+  // (lib/proposal-state.ts).
+  const latestCategory = reg.review
+    ? (reg.review.category ?? categoryOfRun({ id: reg.review.id ?? reg.review.date }))
+    : "esports";
+  const yours = proposals.filter(
+    (p) =>
+      proposalState(p, {
+        review: reg.review?.id ?? "",
+        category: latestCategory,
+        decisions,
+        liveBots: reg.live ?? [],
+        controls: reg.controls,
+      }).kind === "open",
+  );
   // Only a bot that clears the bar is a candidate; the rest are listed apart,
   // their Propose folded under "Propose anyway" with the gaps in the confirm
   // and the Telegram DM (the bar warns, it does not block: 2026-11-06, user).
@@ -328,9 +350,11 @@ export default async function PipelinePage({
                     <span className="pill paper">Review</span> {yours.length}{" "}
                     proposal{yours.length === 1 ? "" : "s"} from the{" "}
                     {reg.review?.date} review{" "}
-                    {yours.length === 1 ? "is" : "are"} your decision:{" "}
+                    {yours.length === 1 ? "is" : "are"} still open:{" "}
                     {yours.map((p) => `${p.action} ${p.label}`).join(", ")} ·{" "}
-                    <Link href="/pipeline?tab=review">Review</Link>
+                    <Link href={`/pipeline?tab=review${reg.review?.id ? `&review=${reg.review.id}` : ""}`}>
+                      regate, pause or decline them
+                    </Link>
                   </li>
                 ) : null}
                 {ready.map((c) => (
@@ -695,8 +719,9 @@ export default async function PipelinePage({
                   Every run is kept, week by week (Monday to Sunday) · one
                   category per run (ES / SP) · scheduled Mondays 01:00 US
                   Eastern, esports then sports; Run review adds a manual run.
-                  Paper actions are applied automatically; the rest is your
-                  decision.
+                  Paper actions are applied automatically; live proposals are
+                  answered on their row - Regate still waits for a Telegram
+                  Confirm.
                 </p>
                 <ReviewHistory
                   list={reviewList}
@@ -706,13 +731,17 @@ export default async function PipelinePage({
                   commands={commands}
                   sort={sp.sort}
                   dir={sp.dir}
+                  liveBots={reg.live ?? []}
+                  controls={reg.controls}
+                  decisions={decisions}
+                  weak={weak}
                 />
               </>
             ) : (
               <>
                 <p className="faint card-note">
                   {reg.review
-                    ? `Last run ${reg.review.date} (docs/reviews/${reg.review.date}.md) · scheduled Mondays 01:00. Paper actions are applied automatically; the rest is your decision.`
+                    ? `Last run ${reg.review.date} (docs/reviews/${reg.review.date}.md) · scheduled Mondays 01:00. Paper actions are applied automatically; the rest waits until the run reaches this dashboard, where each row gets its buttons.`
                     : "No review has run yet · scheduled Mondays 01:00."}
                 </p>
                 {proposals.length === 0 ? (
@@ -763,9 +792,7 @@ export default async function PipelinePage({
                                   applied (#{p.queued})
                                 </span>
                               ) : (
-                                <span className="pill paper">
-                                  your decision
-                                </span>
+                                <span className="pill paper">open</span>
                               )}
                             </td>
                           </tr>

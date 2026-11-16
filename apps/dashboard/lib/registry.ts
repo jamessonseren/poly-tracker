@@ -147,7 +147,15 @@ export interface Registry {
   autoBots: AutoBot[];
   events: RegistryEvent[];
   controls: ControlItem[];
-  review: { date: string; generatedAt: string; counts: Record<string, number>; proposals: Proposal[] } | null;
+  review: {
+    /** The run's id (2026-11-16_sports); absent from bots older than 2026-11-04. */
+    id?: string;
+    date: string;
+    category?: 'esports' | 'sports';
+    generatedAt: string;
+    counts: Record<string, number>;
+    proposals: Proposal[];
+  } | null;
   reviewRunning?: {
     pid: number;
     startedAt: number;

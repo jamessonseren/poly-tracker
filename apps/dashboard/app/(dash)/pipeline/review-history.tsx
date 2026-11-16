@@ -1,7 +1,18 @@
 import Link from "next/link";
 import { CATEGORY_SHORT, categoryOf } from "@/lib/category";
-import type { CommandRow } from "@/lib/commands";
+import { pendingLive, type CommandRow } from "@/lib/commands";
 import { formatStamp, shortAddress, signed } from "@/lib/format";
+import {
+  liveTargetOf,
+  proposalState,
+  type StateContext,
+} from "@/lib/proposal-state";
+import type { ControlItem, LiveBot } from "@/lib/registry";
+import {
+  subjectKey,
+  type Decision,
+  type DecisionRow,
+} from "@/lib/review-decisions";
 import {
   categoryOfRun,
   type ReviewCell,
@@ -84,6 +95,10 @@ export function ReviewHistory({
   commands,
   sort,
   dir,
+  liveBots,
+  controls,
+  decisions,
+  weak,
 }: {
   list: ReviewListItem[];
   run: ReviewRun | null;
@@ -94,6 +109,13 @@ export function ReviewHistory({
   /** The candidates table's sort, from the URL. */
   sort?: string;
   dir?: string;
+  /** The registry as it stands, to act on a proposal and to see what was done since. */
+  liveBots: LiveBot[];
+  controls: ControlItem[];
+  /** What was decided on the run's proposals (lib/review-decisions.ts). */
+  decisions: Map<string, DecisionRow>;
+  /** Still on the default password: live requests are refused. */
+  weak: boolean;
 }) {
   const current: Current = {
     bySlot: new Map(),
@@ -148,7 +170,26 @@ export function ReviewHistory({
           </div>
         ))}
       </div>
-      {run ? <ReviewDetail run={run} previous={previous} current={current} sort={sort} dir={dir} /> : null}
+      {run ? (
+        <ReviewDetail
+          run={run}
+          previous={previous}
+          current={current}
+          sort={sort}
+          dir={dir}
+          act={{
+            ctx: {
+              review: run.id,
+              category: current.category,
+              decisions,
+              liveBots,
+              controls,
+            },
+            commands,
+            weak,
+          }}
+        />
+      ) : null}
     </>
   );
 }
@@ -159,12 +200,14 @@ function ReviewDetail({
   current,
   sort,
   dir,
+  act,
 }: {
   run: ReviewRun;
   previous: ReviewRun | null;
   current: Current;
   sort?: string;
   dir?: string;
+  act: Act;
 }) {
   const by = (k: string) => run.subjects.filter((s) => s.kind === k);
   const proposals = run.subjects.filter((s) => ACTIONABLE.has(s.action));
@@ -194,12 +237,12 @@ function ReviewDetail({
                 <th>Action</th>
                 <th>Bot / wallet</th>
                 <th>Why</th>
-                <th>Status</th>
+                <th>Decision</th>
               </tr>
             </thead>
             <tbody>
-              {proposals.map((p, i) => (
-                <tr key={i}>
+              {proposals.map((p) => (
+                <tr key={subjectKey(p)}>
                   <td>
                     <b>{p.action}</b>
                   </td>
@@ -209,12 +252,8 @@ function ReviewDetail({
                   <td>
                     <span className="review-why">{p.reasons.join("; ")}</span>
                   </td>
-                  <td>
-                    {p.queued !== null ? (
-                      <span className="pill on">applied (#{p.queued})</span>
-                    ) : (
-                      <span className="pill paper">your decision</span>
-                    )}
+                  <td className="review-decide">
+                    <Decide p={p} act={act} />
                   </td>
                 </tr>
               ))}
@@ -234,6 +273,234 @@ function ReviewDetail({
       />
     </>
   );
+}
+
+/** What the proposals table needs to act on a proposal and show what came of it. */
+interface Act {
+  ctx: StateContext;
+  commands: CommandRow[];
+  weak: boolean;
+}
+
+/** The decision as an action not yet done: "regate sent", "retire refused". */
+const VERB: Record<Decision, string> = {
+  regated: "regate",
+  paused: "pause",
+  removed: "remove",
+  retired: "retire",
+  added: "add",
+  declined: "decline",
+};
+
+/**
+ * A live proposal the run left to the user, answered in place: Regate, Pause,
+ * Remove or Decline, each the same command the Overview sends. Once answered
+ * the row says what was done - regated, paused, declined - and how far it got
+ * (sent, waiting for Telegram, refused). Until 2026-11-16 it only said "your
+ * decision", and acting meant finding the target on another page. Paper
+ * proposals get no buttons: the review applies them itself.
+ */
+function Decide({ p, act }: { p: ReviewSubject; act: Act }) {
+  const st = proposalState(p, act.ctx);
+  const review = act.ctx.review;
+  const subject = subjectKey(p);
+
+  if (st.kind === "review") {
+    const c = st.control;
+    if (c && (c.status === "rejected" || c.status === "failed" || c.status === "expired")) {
+      return (
+        <>
+          <span className="pill off">{VERB[st.done]} refused</span>
+          <span className="cell-sub review-why">{c.result}</span>
+        </>
+      );
+    }
+    if (c && c.status === "pending") {
+      return <span className="pill paper">{VERB[st.done]} queued (#{p.queued})</span>;
+    }
+    return (
+      <>
+        <span className="pill on" title={c?.result || undefined}>{st.done}</span>
+        <span className="cell-sub faint">by the review (#{p.queued})</span>
+      </>
+    );
+  }
+
+  if (st.kind === "paper") {
+    // Not queued: a run without --apply, or an .env bot (re-gated in .env).
+    return (
+      <span className="faint" title="Paper actions are applied by a review run with --apply; an .env bot is changed in .env">
+        not applied by this run
+      </span>
+    );
+  }
+
+  if (st.kind === "decided") {
+    const r = st.row;
+    const by = (
+      <span className="cell-sub faint">
+        by {r.username} · {formatStamp(Date.parse(r.at))}
+      </span>
+    );
+    if (r.decision === "declined") {
+      return (
+        <>
+          <span className="pill off">declined</span>
+          {by}
+          <CommandButton
+            label="Undo"
+            endpoint="/api/review-decisions"
+            body={{ review, subject, undo: true }}
+            queued="open again"
+          />
+        </>
+      );
+    }
+    if (r.status === "queued" || r.status === "delivered") {
+      return (
+        <>
+          <span className="pill paper">{VERB[r.decision]} sent (#{r.commandId})</span>
+          <span className="cell-sub faint">waiting for the bot</span>
+          {by}
+        </>
+      );
+    }
+    if (r.status === "awaiting") {
+      return (
+        <>
+          <span className="pill paper">{VERB[r.decision]} · confirm in Telegram</span>
+          <span className="cell-sub faint">request #{r.commandId} waits for an admin</span>
+          {by}
+        </>
+      );
+    }
+    return (
+      <>
+        <span className="pill on" title={r.result || undefined}>{r.decision}</span>
+        {by}
+      </>
+    );
+  }
+
+  if (st.kind === "now") {
+    return (
+      <>
+        <span className="pill on" title="Done outside this review, as it stands now">{st.done}</span>
+        <span className="cell-sub faint">{st.why}</span>
+      </>
+    );
+  }
+
+  const decision = { review, subject };
+  return (
+    <>
+      {st.refused ? (
+        <span className="cell-sub down">
+          {VERB[st.refused.decision]} #{st.refused.commandId} {st.refused.status}
+          {st.refused.result ? `: ${st.refused.result}` : ""}
+        </span>
+      ) : null}
+      <div className="review-decide-actions">
+        <ProposalActions p={p} act={act} decision={decision} />
+        <CommandButton
+          label="Decline"
+          endpoint="/api/review-decisions"
+          body={decision}
+          queued="declined"
+        />
+      </div>
+    </>
+  );
+}
+
+/** The buttons that carry out a proposal; Decline is added by Decide. */
+function ProposalActions({
+  p,
+  act,
+  decision,
+}: {
+  p: ReviewSubject;
+  act: Act;
+  decision: { review: string; subject: string };
+}) {
+  const sug = p.suggested;
+
+  if (p.kind === "live") {
+    const found = liveTargetOf(act.ctx.liveBots, p.slot, p.wallet, act.ctx.category);
+    if (!found?.target) {
+      return <span className="faint">live bot {p.slot} has not reported this target</span>;
+    }
+    const { bot, target: t } = found;
+    const cat = t.category ?? null;
+    // Only a target with a category names one; a legacy target is the wallet's only one.
+    const target = cat ? { bot: bot.bot, wallet: t.wallet, category: cat } : { bot: bot.bot, wallet: t.wallet };
+    const name = `${t.label || shortAddress(t.wallet)}${cat ? ` (${cat})` : ""} on ${bot.label}`;
+    let regate = null;
+    if (p.action === "REGATE" && sug) {
+      const waiting = pendingLive(act.commands, bot.bot, t.wallet, cat);
+      if (act.weak) {
+        regate = <span className="faint">change the default password to regate</span>;
+      } else if (waiting) {
+        regate = <span className="pill paper">request #{waiting.id} {waiting.status}</span>;
+      } else {
+        // The approved gates replace the target's whole COPY<N>_TARGET_ line
+        // (as live-target-form.tsx), so its other own fields ride along.
+        const g = t.gates;
+        const portfolio = cat ?? act.ctx.category;
+        const gates: Record<string, number | string> = { min: sug.minUsd, slip: sug.cap };
+        if (g.sizeUsd !== undefined) gates.size = g.sizeUsd;
+        if (g.maxBuyPrice !== undefined) gates.maxbuy = g.maxBuyPrice;
+        if (g.dailySpendLimitUsd !== undefined) gates.daily = g.dailySpendLimitUsd;
+        gates.scope = portfolio;
+        const fromMin = g.minCopyUsd ?? bot.defaults.minCopyUsd;
+        const fromSlip = g.maxSlippageCents ?? bot.defaults.maxSlippageCents;
+        const below = p.gaps.length ? `\n\nBELOW THE PAPER BAR: ${p.gaps.join(", ")}` : "";
+        regate = (
+          <CommandButton
+            label="Regate"
+            tone="ok"
+            body={{ kind: "live_set", bot: bot.bot, wallet: t.wallet, category: portfolio, label: t.label, gates, decision }}
+            confirm={
+              `Regate ${name}: min $${fromMin} / ${fromSlip}¢ → $${sug.minUsd} / ${sug.cap}¢, as this review suggests - real money.${below}\n\n` +
+              "An admin then confirms it in Telegram. Send the request?"
+            }
+            queued="confirm it in your Telegram DM"
+          />
+        );
+      }
+    }
+    return (
+      <>
+        {regate}
+        <CommandButton
+          label="Pause"
+          tone="warn"
+          body={{ kind: "live_pause", ...target, decision }}
+          confirm={`Pause ${name}? No new buys from it; its gates and open positions are kept. Resuming needs a Telegram confirmation.`}
+          queued="paused within seconds"
+        />
+        {p.action === "DROP" && bot.targets.length > 1 ? (
+          <CommandButton
+            label="Remove"
+            tone="danger"
+            body={{ kind: "live_remove", ...target, decision }}
+            confirm={`Stop copying ${name}? Its open positions are held to resolution.`}
+          />
+        ) : null}
+      </>
+    );
+  }
+
+  // A paper bot that clears the bar: going live is proposed from Overview's
+  // Promotion candidates, where the live bot and gates are picked.
+  if (p.action === "PROMOTE") {
+    return (
+      <Link className="btn btn-ok" href="/pipeline">
+        Propose for live →
+      </Link>
+    );
+  }
+  return null;
 }
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;

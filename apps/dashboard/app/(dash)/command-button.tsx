@@ -14,6 +14,7 @@ export function CommandButton({
   confirm,
   tone,
   queued = 'the bot applies it within seconds',
+  endpoint = '/api/commands',
 }: {
   label: string;
   body: Record<string, unknown>;
@@ -26,6 +27,8 @@ export function CommandButton({
   tone?: 'danger' | 'warn' | 'ok';
   /** Said once it is queued, after "queued #id - ". */
   queued?: string;
+  /** Where it is posted: a review Decline goes to /api/review-decisions and never reaches the bot. */
+  endpoint?: string;
 }) {
   const router = useRouter();
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: boolean }>({ busy: false, note: null, error: false });
@@ -34,14 +37,14 @@ export function CommandButton({
     if (confirm && !window.confirm(confirm)) return;
     setState({ busy: true, note: null, error: false });
     try {
-      const res = await fetch('/api/commands', {
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
       });
       const json = (await res.json().catch(() => ({}))) as { id?: number; error?: string };
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-      setState({ busy: false, note: `queued #${json.id} - ${queued}`, error: false });
+      setState({ busy: false, note: json.id === undefined ? queued : `queued #${json.id} - ${queued}`, error: false });
       router.refresh();
     } catch (e) {
       setState({ busy: false, note: e instanceof Error ? e.message : String(e), error: true });

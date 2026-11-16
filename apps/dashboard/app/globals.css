@@ -3423,6 +3423,24 @@ tr.line-top.line-profit > td {
     border-top: 4px double var(--up);
   }
 }
+/* Proposals: the user's answer in place of "your decision" (2026-11-16) -
+   Regate / Pause / Remove / Retire / Add and Decline on one wrapping row,
+   then what was done (regated, paused, declined ...) once answered. */
+.review-table .review-decide {
+  min-width: 200px;
+}
+.review-decide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.review-decide-actions .btn {
+  white-space: nowrap;
+}
+.review-table .review-decide > .cmd {
+  margin-top: 4px;
+}
 /* Paper bot: as wide as its button or note, no wider - the rest goes to Wallet. */
 .review-table .review-add {
   width: 1%;

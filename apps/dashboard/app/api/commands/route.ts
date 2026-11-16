@@ -21,6 +21,10 @@
  * scope is that one category; optional on the others for a legacy target that
  * has none.
  *
+ * A command sent from a review proposal (Pipeline → Review) also names it in
+ * `decision: { review, subject }`; it is recorded (lib/review-decisions.ts) so
+ * the proposal's row shows what was done with it.
+ *
  * The middleware already demands a session; this re-reads it for the name the
  * command is filed under, and refuses cross-site posts. A user still on the
  * password published in git cannot ask for live_set / live_resume.
@@ -31,6 +35,7 @@ import { SESSION_COOKIE, mustChangePassword, readSessionToken } from '@/lib/auth
 import { getCommands, pendingLive, queueCommand } from '@/lib/commands';
 import { asPortfolioCategory } from '@/lib/portfolio-key';
 import { patchLiveFav } from '@/lib/registry';
+import { decisionFor, recordDecision, REVIEW_ID as DECISION_REVIEW, SUBJECT_KEY } from '@/lib/review-decisions';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -68,6 +73,7 @@ type Body = {
   review?: unknown;
   category?: unknown;
   fav?: unknown;
+  decision?: unknown;
 };
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -91,6 +97,17 @@ export async function POST(req: Request): Promise<NextResponse> {
   const body = (await req.json().catch(() => null)) as Body | null;
   if (!body || typeof body.kind !== 'string') return bad('kind required');
   const reason = `from the dashboard by ${session.username}`;
+  // The review proposal this answers, if any - checked before anything is queued.
+  let answers: { review: string; subject: string } | null = null;
+  if (body.decision !== undefined && body.decision !== null) {
+    const d = body.decision as { review?: unknown; subject?: unknown };
+    if (typeof d.review !== 'string' || !DECISION_REVIEW.test(d.review) || typeof d.subject !== 'string' || !SUBJECT_KEY.test(d.subject)) {
+      return bad('decision must name a review run and one of its proposals');
+    }
+    // Paper proposals are applied by the review itself; only a live action answers one here.
+    if (!decisionFor(body.kind)) return bad('only Regate, Pause and Remove answer a review proposal');
+    answers = { review: d.review, subject: d.subject };
+  }
   const bot = Number(body.bot);
 
   let payload: Record<string, unknown>;
@@ -201,6 +218,8 @@ export async function POST(req: Request): Promise<NextResponse> {
   }
 
   const id = await queueCommand(session.username, body.kind, payload);
+  const decided = decisionFor(body.kind);
+  if (answers && decided) await recordDecision(answers.review, answers.subject, decided, session.username, id);
   // Fav is display-only: patch the cached registry so −/+ shows at once, while
   // the bot still applies the durable row on its next command poll (~15s).
   if (body.kind === 'live_fav') {
