@@ -191,8 +191,8 @@ function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: 
     '--copy-slip', '--max-slip=99', `--days=${DAYS}`, `--defer=${deferMs}`, `--max-price=${maxPrice}`,
     ...(maxDaysToEnd > 0 ? [`--max-days-to-end=${maxDaysToEnd}`] : []),
     `--scope=${scope.join('+')}`,
-    // Sports: each market's own fee, and no credit for an in-play longshot no
-    // one traded after (CLAUDE.md's stale-snipe trap).
+    // Sports: each market's own fee, and no credit for an in-play entry no one
+    // traded after, at any price (CLAUDE.md's stale-snipe trap, src/stale-snipe.ts).
     ...(scope.includes('sports') ? ['--fee=market', '--drop-stale-snipes'] : []),
   ];
 }
@@ -798,7 +798,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
     out.push(
       '',
       'Before adding a candidate, audit its entries (`analyze-targets <wallet> --copy-slip --dump-entries`, as CLAUDE.md asks): ' +
-        'an in-play entry under 20¢ that no one else traded after is a stale snipe a copier never gets.',
+        'an in-play entry that no one else traded after is a stale snipe a copier never gets (the sports grade drops them at any price since 2026-11-16).',
       '',
     );
   }

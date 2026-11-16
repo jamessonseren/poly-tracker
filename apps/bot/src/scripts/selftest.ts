@@ -39,6 +39,7 @@ import { findConsensus } from '../overlap.js';
 import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, isRateLimited, retryAfterMs, takerFee } from '../polymarket.js';
 import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from '../dataapi.js';
 import { exitProfit, theirSells, type TheirSell } from '../exit-sim.js';
+import { isStaleSnipe } from '../stale-snipe.js';
 import {
   HISTORY_KEEP_DAYS,
   TOPUP_OVERLAP_S,
@@ -5402,6 +5403,18 @@ console.log('\nScreening history cache');
   check('fills of one sell in the same second merge into one', sells.length === 2 && near(sells[0]!.shares, 50) && near(sells[0]!.price, 0.56));
   check('each sell knows what they held before it', near(sells[0]!.heldBefore, 100) && near(sells[1]!.heldBefore, 50));
   check('a sell after kickoff is in play', !sells[0]!.inPlay && sells[1]!.inPlay);
+}
+
+// ── stale snipes (stale-snipe.ts, analyze-targets --drop-stale-snipes) ──
+{
+  // Until 2026-11-16 only unmeasured in-play entries under 20c were dropped;
+  // 0xb595's 20-90c ones carried a passing sports grade its measured entries
+  // (-3.3%) did not support. Any price now.
+  check('an unmeasured in-play entry at 85c is a stale snipe', isStaleSnipe({ inPlay: true, deferAt: 0, copySlip: null }));
+  check('a measured in-play entry is not', !isStaleSnipe({ inPlay: true, deferAt: 0, copySlip: 1.5 }));
+  check('an unmeasured pre-match entry is not (it keeps the median slip)', !isStaleSnipe({ inPlay: false, deferAt: 0, copySlip: null }));
+  check('a deferred entry is not (priced near kickoff, not on the in-play tape)', !isStaleSnipe({ inPlay: true, deferAt: 1_000, copySlip: null }));
+  check('an entry never measured (no --copy-slip) is not', !isStaleSnipe({ inPlay: true, deferAt: 0 }));
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

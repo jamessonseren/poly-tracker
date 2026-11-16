@@ -52,6 +52,7 @@ import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
 import { loadClassifier, type MarketClass } from './market-class.js';
 import { reportProgress } from '../progress.js';
 import { EXIT_RULES, exitProfit, theirSells, type ExitRule, type TheirSell } from '../exit-sim.js';
+import { isStaleSnipe } from '../stale-snipe.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   freshHistory,
@@ -115,16 +116,16 @@ const MAX_DAYS_TO_END = Number(flag('max-days-to-end') ?? 0);
 /** Write every entry of every MIN_COPY_USD row (price, copy slip, kickoff, result) into the report. */
 const DUMP_ENTRIES = argv.includes('--dump-entries');
 /**
- * With --copy-slip: leave out of the cap sweep an in-play entry under
- * STALE_SNIPE_MAX that no one traded after (nothing to measure its copy price
- * on). Such an entry otherwise takes the wallet's median slip and counts as
- * filled, but it is a stale price a copier seconds late never gets - the trap
- * CLAUDE.md names for sports, where in-play longshots carried screen ROIs.
- * The weekly review passes it for sports grades only, so esports grades are
- * as before.
+ * With --copy-slip: leave out of the cap sweep an in-play entry that no one
+ * traded after (nothing to measure its copy price on), at any price
+ * (isStaleSnipe, src/stale-snipe.ts). Such an entry otherwise takes the
+ * wallet's median slip and counts as filled, but it is a stale price a copier
+ * seconds late never gets - the trap CLAUDE.md names for sports. Until
+ * 2026-11-16 only entries under 20c were dropped, which passed an in-play
+ * sniper whose measured entries lost 3.3%. The weekly review passes it for
+ * sports grades only, so esports grades are as before.
  */
 const DROP_STALE_SNIPES = argv.includes('--drop-stale-snipes');
-const STALE_SNIPE_MAX = 0.2;
 /**
  * Measure each entry's real copy price instead of assuming SLIP_CENTS: the
  * first buy-equivalent taker trade on that outcome at least --latency seconds
@@ -1385,7 +1386,7 @@ async function main(): Promise<void> {
       (SCOPE ? ` · scope ${SCOPE.join('+')}` : '') +
       (MAX_DAYS_TO_END > 0 ? ` · MAX_DAYS_TO_END=${MAX_DAYS_TO_END}` : '') +
       (COPY_SLIP ? ` · copy latency ${LATENCY_S}s` : '') +
-      (COPY_SLIP && DROP_STALE_SNIPES ? ` · unmeasured in-play entries under ${STALE_SNIPE_MAX * 100}¢ dropped` : '') +
+      (COPY_SLIP && DROP_STALE_SNIPES ? ' · unmeasured in-play entries dropped (stale snipes)' : '') +
       (PREGAME_ONLY ? ' · PREGAME_ONLY' : '') +
       (DEFER_MS > 0 ? ` · defer to ${DEFER_MS / 60_000}m before kickoff (max slip ${MAX_SLIP_CENTS}¢)` : '') +
       '\n',
@@ -1520,12 +1521,13 @@ async function main(): Promise<void> {
       process.stdout.write(`  measuring copy slippage for ${wallet.slice(0, 10)}…`);
       const sweeps = new Map<number, ReturnType<typeof capSweep>>();
       const sweptBy = new Map<number, Entry[]>();
+      /** Entries --drop-stale-snipes took out of each row's sweep. */
+      const staleDropped = new Map<number, number>();
       for (const minUsd of MIN_USD_GRID) {
         const entries = simulated.get(minUsd) as Entry[];
         await measureCopySlip(entries, markets);
-        const swept = DROP_STALE_SNIPES
-          ? entries.filter((e) => !(e.inPlay && !e.deferAt && e.signalPrice < STALE_SNIPE_MAX && e.copySlip === null))
-          : entries;
+        const swept = DROP_STALE_SNIPES ? entries.filter((e) => !isStaleSnipe(e)) : entries;
+        if (DROP_STALE_SNIPES) staleDropped.set(minUsd, entries.length - swept.length);
         sweptBy.set(minUsd, swept);
         sweeps.set(minUsd, capSweep(swept, markets, data.spanDays));
       }
@@ -1548,6 +1550,8 @@ async function main(): Promise<void> {
         latencyS: LATENCY_S,
         measured: all.length,
         coverage: immediate ? all.length / immediate : 0,
+        // --drop-stale-snipes: entries each MIN_COPY_USD row lost to it (isStaleSnipe).
+        staleDropped: Object.fromEntries(staleDropped),
         p25: q(0.25),
         p50: q(0.5),
         p75: q(0.75),
@@ -1703,7 +1707,8 @@ async function main(): Promise<void> {
       const cb = copySlip.best as { minUsd: number; row: CapRow } | null;
       console.log(
         `  measured copy slip (${LATENCY_S}s): median ${(copySlip.p50 as number).toFixed(1)}¢ · p75 ${(copySlip.p75 as number).toFixed(1)}¢ · ` +
-          `p90 ${(copySlip.p90 as number).toFixed(1)}¢ · measured ${copySlip.measured} (${pct(copySlip.coverage as number)} of immediate entries)`,
+          `p90 ${(copySlip.p90 as number).toFixed(1)}¢ · measured ${copySlip.measured} (${pct(copySlip.coverage as number)} of immediate entries)` +
+          (DROP_STALE_SNIPES ? ` · ${(copySlip.staleDropped as Record<number, number>)[0] ?? 0} unmeasured in-play dropped` : ''),
       );
       if (cb) {
         console.log(
