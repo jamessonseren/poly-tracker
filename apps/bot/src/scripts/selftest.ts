@@ -38,6 +38,7 @@ import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, re
 import { findConsensus } from '../overlap.js';
 import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, isRateLimited, retryAfterMs, takerFee } from '../polymarket.js';
 import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from '../dataapi.js';
+import { exitProfit, theirSells, type TheirSell } from '../exit-sim.js';
 import {
   HISTORY_KEEP_DAYS,
   TOPUP_OVERLAP_S,
@@ -5364,6 +5365,43 @@ console.log('\nScreening history cache');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// ── copied exits, simulated (exit-sim.ts, analyze-targets --exits) ──
+{
+  // Evidence for copying sells must size them as copier.ts exit() does, or the
+  // comparison with holding grades a bot that does not exist.
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const noSlip = () => 0;
+  const sell = (o: Partial<TheirSell>): TheirSell => ({
+    at: 2_000, price: 0.7, shares: 100, heldBefore: 100, taker: true, inPlay: false, conditionId: 'c', tokenId: 't', ...o,
+  });
+  const copy = { settle: 1, fee: 0.05, boughtAt: 1_000 };
+  // $1 at 50c, fee out of the shares: 1.95 shares, +$0.95 at settlement.
+  check('no sells = held to resolution', near(exitProfit(copy, 0.5, [], 'all', noSlip).profit, 0.95));
+  // Full exit at 70c on a loser: 1.95 x 0.7 less the fee 1.95 x 0.05 x 0.7 x 0.3.
+  const full = exitProfit({ ...copy, settle: 0 }, 0.5, [sell({})], 'all', noSlip);
+  check('a full exit sells every share at their price less the fee', near(full.profit, 1.95 * 0.7 - 1.95 * 0.05 * 0.21 - 1) && full.sold);
+  check('the exit slip comes off the price', near(exitProfit({ ...copy, settle: 0 }, 0.5, [sell({})], 'all', () => 2).profit, 1.95 * 0.68 - 1.95 * 0.05 * 0.68 * 0.32 - 1));
+  check('a sell under 10% of their holding is noise', near(exitProfit(copy, 0.5, [sell({ shares: 5 })], 'all', noSlip).profit, 0.95));
+  check('a sell before our buy is not copied', near(exitProfit(copy, 0.5, [sell({ at: 500 })], 'all', noSlip).profit, 0.95));
+  // At 20c: 4.8 shares; they sell half at 40c, we sell 2.4 and hold 2.4 to a win.
+  const half = sell({ shares: 50, price: 0.4 });
+  check('a partial exit sells the same share of ours', near(exitProfit(copy, 0.2, [half], 'all', noSlip).profit, 2.4 * 0.4 - 2.4 * 0.05 * 0.24 + 2.4 - 1));
+  check('...but not under the full-exit rule, where they still hold', near(exitProfit(copy, 0.2, [half], 'full', noSlip).profit, 3.8));
+  check('a remainder under 1 share goes with the sale', near(exitProfit({ ...copy, settle: 0 }, 0.5, [sell({ shares: 50 })], 'all', noSlip).profit, 1.95 * 0.7 - 1.95 * 0.05 * 0.21 - 1));
+  check('the pregame rule holds through an in-play sell', near(exitProfit(copy, 0.5, [sell({ inPlay: true })], 'pregame', noSlip).profit, 0.95));
+  check('...and copies one before kickoff', !near(exitProfit(copy, 0.5, [sell({})], 'pregame', noSlip).profit, 0.95));
+
+  const fill = (side: 'BUY' | 'SELL', shares: number, price: number, at: number) => ({ tokenId: 't', conditionId: 'c', side, price, shares, at, taker: true });
+  const sells = theirSells(
+    [fill('BUY', 100, 0.5, 1_000), fill('SELL', 30, 0.6, 5_100), fill('SELL', 20, 0.5, 5_900), fill('SELL', 50, 0.8, 9_000)],
+    new Set(['t']),
+    () => 8_000,
+  ).get('t') ?? [];
+  check('fills of one sell in the same second merge into one', sells.length === 2 && near(sells[0]!.shares, 50) && near(sells[0]!.price, 0.56));
+  check('each sell knows what they held before it', near(sells[0]!.heldBefore, 100) && near(sells[1]!.heldBefore, 50));
+  check('a sell after kickoff is in play', !sells[0]!.inPlay && sells[1]!.inPlay);
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

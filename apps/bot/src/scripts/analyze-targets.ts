@@ -41,6 +41,9 @@
  *   npx tsx src/scripts/analyze-targets.ts 0xaaa --copy-slip --max-slip=99 --defer=900000 --max-price=0.9 \
  *     --scope=sports --fee=market --latency=1 --max-days-to-end=3
  *                                                         (a live sports slot on polynode, as configured)
+ *   npx tsx src/scripts/analyze-targets.ts 0xaaa --copy-slip --max-slip=99 --defer=900000 --latency=3 --exits
+ *                                                         (also graded with their sells copied: every sell,
+ *                                                          full exits only, pre-kickoff only - evidence, not a bot setting)
  */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,6 +51,7 @@ import { writeFileAtomic } from '../fs-atomic.js';
 import { DEFAULT_TIMEZONE, configureTimezone, formatDay } from '../time.js';
 import { loadClassifier, type MarketClass } from './market-class.js';
 import { reportProgress } from '../progress.js';
+import { EXIT_RULES, exitProfit, theirSells, type ExitRule, type TheirSell } from '../exit-sim.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   freshHistory,
@@ -136,6 +140,22 @@ const STALE_SNIPE_MAX = 0.2;
  * race puts it 1.4s (median) ahead of the chain on the same fills.
  */
 const COPY_SLIP = argv.includes('--copy-slip');
+/**
+ * With --copy-slip: also grade each wallet with its SELLS copied, as
+ * EXIT_MODE=auto would (copier.ts exit()), beside the hold-to-resolution grade
+ * the bot runs. Each copied sell is priced at the first bid-equivalent taker
+ * trade at least --latency seconds after theirs - the entry method, on the
+ * other side of the book - and pays the taker fee. Three exit rules are graded:
+ * every sell (`all`), only a sell that takes them out (`full`), and only a sell
+ * before kickoff (`pregame`). Evidence for or against copying exits, nothing
+ * the bot reads: on 2026-10-17 mirroring every sell lost to holding for most
+ * wallets, and the discovery rule still asks for 30 positions held.
+ */
+const EXITS = argv.includes('--exits');
+if (EXITS && !COPY_SLIP) {
+  console.error('--exits needs --copy-slip: copied exits are priced the way measured entries are');
+  process.exit(1);
+}
 const LATENCY_S = Number(flag('latency') ?? 2);
 const SLIP_WINDOW_S = Number(flag('slip-window') ?? 60);
 /**
@@ -1040,22 +1060,28 @@ interface MarketTrade {
  * Calibrated against the bots' own paper fills, which are real book prices at
  * real latency - see docs for the comparison.
  */
-async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): Promise<void> {
-  const immediate = entries.filter((e) => !e.deferAt && e.copySlip === undefined);
-  const windows = new Map<Entry, MarketTrade[]>();
-  const need = new Map<string, Array<{ e: Entry; ts: number; key: string }>>();
-  for (const e of immediate) {
-    const ts = Math.floor(e.at / 1000);
-    const key = `cslip-${e.conditionId}-${ts}-${LATENCY_S}-${SLIP_WINDOW_S}`;
+/**
+ * The market's taker trades from each moment `ts` (unix s) to LATENCY_S +
+ * SLIP_WINDOW_S after it, keyed `${conditionId}|${ts}`. A moment whose market
+ * could not be read back that far is absent: unmeasured, not "no trades".
+ * Shared by entries (the ask after their buy) and --exits (the bid after their
+ * sell): a window is the market's trades, whoever asks for it.
+ */
+async function tradeWindows(wantedMoments: { conditionId: string; ts: number }[]): Promise<Map<string, MarketTrade[]>> {
+  const windows = new Map<string, MarketTrade[]>();
+  const need = new Map<string, Array<{ ts: number; key: string }>>();
+  for (const { conditionId, ts } of wantedMoments) {
+    if (windows.has(`${conditionId}|${ts}`)) continue;
+    const key = `cslip-${conditionId}-${ts}-${LATENCY_S}-${SLIP_WINDOW_S}`;
     const hit = cacheReadFinal<MarketTrade[]>(key, (ts + LATENCY_S + SLIP_WINDOW_S) * 1000);
-    if (hit) windows.set(e, hit);
-    else need.set(e.conditionId, [...(need.get(e.conditionId) ?? []), { e, ts, key }]);
+    if (hit) windows.set(`${conditionId}|${ts}`, hit);
+    else need.set(conditionId, [...(need.get(conditionId) ?? []), { ts, key }]);
   }
 
-  // One walk per market, back to its earliest uncached entry: v2 ignores
+  // One walk per market, back to its earliest uncached moment: v2 ignores
   // `start`/`end` on a market-anchored read, so a window can only be cut from
-  // the market's trades newest-first. Each entry's window is then cached under
-  // the key the v1 per-entry query used, so caches from before carry over.
+  // the market's trades newest-first. Each window is then cached under the key
+  // the v1 per-entry query used, so caches from before carry over.
   await pool([...need.entries()], 4, async ([conditionId, wanted]) => {
     const earliest = Math.min(...wanted.map((w) => w.ts));
     let trades: MarketTrade[];
@@ -1071,25 +1097,33 @@ async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): 
         },
       );
       const oldest = walk.rows[walk.rows.length - 1]?.timestamp ?? Number.POSITIVE_INFINITY;
-      // Ran out of pages before reaching the entry: unmeasured, not "no trades".
+      // Ran out of pages before reaching the moment: unmeasured, not "no trades".
       if (!walk.exhausted && oldest >= earliest) throw new Error('market history past the page cap');
       trades = walk.rows;
     } catch {
-      for (const w of wanted) w.e.copySlip = null;
       return;
     }
     for (const w of wanted) {
       const window = trades.filter((t) => t.timestamp >= w.ts && t.timestamp <= w.ts + LATENCY_S + SLIP_WINDOW_S);
-      // An entry in the last minute has trades still to come in its window.
+      // A moment in the last minute has trades still to come in its window.
       cacheWriteFinal(w.key, window, (w.ts + LATENCY_S + SLIP_WINDOW_S) * 1000);
-      windows.set(w.e, window);
+      windows.set(`${conditionId}|${w.ts}`, window);
     }
   });
+  return windows;
+}
+
+async function measureCopySlip(entries: Entry[], markets: Map<string, Market>): Promise<void> {
+  const immediate = entries.filter((e) => !e.deferAt && e.copySlip === undefined);
+  const windows = await tradeWindows(immediate.map((e) => ({ conditionId: e.conditionId, ts: Math.floor(e.at / 1000) })));
 
   for (const e of immediate) {
-    const trades = windows.get(e);
-    if (!trades) continue;
     const ts = Math.floor(e.at / 1000);
+    const trades = windows.get(`${e.conditionId}|${ts}`);
+    if (!trades) {
+      e.copySlip = null;
+      continue;
+    }
     const opposite = Object.keys(markets.get(e.conditionId)?.settle ?? {}).find((t) => t !== e.tokenId);
     const ask = trades
       .filter((t) => t.timestamp >= ts + LATENCY_S)
@@ -1152,7 +1186,8 @@ function dumpEntries(entries: Entry[], markets: Map<string, Market>): Record<str
   });
 }
 
-function capSweep(entries: Entry[], markets: Map<string, Market>, spanDays: number): { rows: CapRow[]; slips: number[] } {
+/** Each entry's copy slip in cents, as capSweep charges it, and the measured ones it is built from. */
+function slipModel(entries: Entry[]): { slipOf: (e: Entry) => number; slips: number[] } {
   const measuredOf = (taker: boolean) =>
     entries.filter((e) => !e.deferAt && e.taker === taker && typeof e.copySlip === 'number').map((e) => e.copySlip as number);
   const all = entries.filter((e) => !e.deferAt && typeof e.copySlip === 'number').map((e) => e.copySlip as number);
@@ -1174,16 +1209,40 @@ function capSweep(entries: Entry[], markets: Map<string, Market>, spanDays: numb
         : e.taker
           ? takerFallback
           : makerFallback;
+  return { slipOf, slips: all };
+}
+
+/** The entries a MAX_SLIPPAGE_CENTS cap lets through, as the copier gates them. */
+function filledAt(entries: Entry[], slipOf: (e: Entry) => number, cap: number): Entry[] {
+  return entries.filter((e) => {
+    const s = slipOf(e);
+    return s <= cap + SLIP_EPS && e.signalPrice + s / 100 <= MAX_BUY_PRICE;
+  });
+}
+
+/** What a copy pays a share: their price plus its slip, inside the book's range. */
+const copyCost = (e: Entry, slipOf: (e: Entry) => number): number =>
+  Math.min(0.995, Math.max(0.001, e.signalPrice + slipOf(e) / 100));
+
+/** Profit on $1 held to resolution at `cost` a share, the fee out of the shares. */
+const holdProfit = (g: Graded, cost: number): number => (g.settle / cost) * (1 - g.fee * (1 - cost)) - 1;
+
+/**
+ * `profitOf` prices one graded copy at its cost; the default holds it to
+ * resolution, which is the bot (EXIT_MODE=manual). --exits passes a copy of
+ * their sells instead (exitProfit).
+ */
+function capSweep(
+  entries: Entry[],
+  markets: Map<string, Market>,
+  spanDays: number,
+  profitOf: (g: Graded, cost: number) => number = holdProfit,
+): { rows: CapRow[]; slips: number[] } {
+  const { slipOf, slips: all } = slipModel(entries);
   const rows = CAP_GRID.map((cap) => {
-    const filled = entries.filter((e) => {
-      const s = slipOf(e);
-      return s <= cap + SLIP_EPS && e.signalPrice + s / 100 <= MAX_BUY_PRICE;
-    });
+    const filled = filledAt(entries, slipOf, cap);
     const gs = gradedSet(filled, markets);
-    const profits = gs.map((g) => {
-      const cost = Math.min(0.995, Math.max(0.001, g.entry.signalPrice + slipOf(g.entry) / 100));
-      return (g.settle / cost) * (1 - g.fee * (1 - cost)) - 1;
-    });
+    const profits = gs.map((g) => profitOf(g, copyCost(g.entry, slipOf)));
     const perMonth = (filled.length / spanDays) * 30.44;
     const roi = mean(profits);
     return {
@@ -1233,6 +1292,69 @@ function exitBehaviour(fills: Fill[]): { soldShare: number; medHoldHours: number
     if (lastSell) holds.push((lastSell.at - b.firstAt) / 3_600_000);
   }
   return { soldShare: bought.size ? closed / bought.size : 0, medHoldHours: median(holds) };
+}
+
+// ── copied exits (--exits) ─────────────────────────────────────────────────
+
+/**
+ * What a copier selling LATENCY_S after them got: the first taker SELL of this
+ * outcome (it hit a bid there) or taker BUY of the other one at q (the same
+ * match from the other side: a bid here at 1 − q), as measureCopySlip reads
+ * the ask. Positive = sold below their price.
+ */
+async function measureExitSlip(sells: TheirSell[], markets: Map<string, Market>): Promise<void> {
+  const todo = sells.filter((s) => s.exitSlip === undefined);
+  const windows = await tradeWindows(todo.map((s) => ({ conditionId: s.conditionId, ts: Math.floor(s.at / 1000) })));
+  for (const s of todo) {
+    const ts = Math.floor(s.at / 1000);
+    const trades = windows.get(`${s.conditionId}|${ts}`);
+    if (!trades) {
+      s.exitSlip = null;
+      continue;
+    }
+    const opposite = Object.keys(markets.get(s.conditionId)?.settle ?? {}).find((t) => t !== s.tokenId);
+    const bid = trades
+      .filter((t) => t.timestamp >= ts + LATENCY_S)
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .map((t) =>
+        t.asset === s.tokenId && t.side === 'SELL'
+          ? t.price
+          : opposite && t.asset === opposite && t.side === 'BUY'
+            ? 1 - t.price
+            : null,
+      )
+      .find((p): p is number => p !== null && p > 0 && p < 1);
+    s.exitSlip = bid === undefined ? null : (s.price - bid) * 100;
+  }
+}
+
+/**
+ * The exit slip charged on each sell: measured, else the median of its role.
+ * A resting (maker) sell is copied by hitting the bid under it, so never less
+ * than 1c - the entry side's rule for a maker fill.
+ */
+function exitSlipModel(sells: TheirSell[]): (s: TheirSell) => number {
+  const measured = (taker?: boolean) =>
+    sells.filter((s) => typeof s.exitSlip === 'number' && (taker === undefined || s.taker === taker)).map((s) => s.exitSlip as number);
+  const all = measured();
+  const fallback = all.length ? median(all) : 1;
+  const takerFallback = measured(true).length ? median(measured(true)) : fallback;
+  const makerFallback = Math.max(1, measured(false).length ? median(measured(false)) : fallback);
+  return (s) => (typeof s.exitSlip === 'number' ? s.exitSlip : s.taker ? takerFallback : makerFallback);
+}
+
+/** A graded copy as exitProfit reads it: bought at kickoff minus the defer when deferred. */
+const copyOf = (g: Graded) => ({ settle: g.settle, fee: g.fee, boughtAt: g.entry.deferAt || g.entry.at });
+
+interface ExitGrade {
+  /** The best (MIN_COPY_USD, cap) cell under this rule, as copySlip.best for holding. */
+  best: { minUsd: number; row: CapRow } | null;
+  /**
+   * At holding's best cell - the same entries, only the exits differ: the mean
+   * per-copy profit of copying exits minus holding, its bootstrap 95% range,
+   * and the share of copies that sold anything.
+   */
+  paired: { n: number; delta: number; ci: [number, number]; soldShare: number } | null;
 }
 
 // ── output ────────────────────────────────────────────────────────────────
@@ -1397,12 +1519,14 @@ async function main(): Promise<void> {
     if (COPY_SLIP) {
       process.stdout.write(`  measuring copy slippage for ${wallet.slice(0, 10)}…`);
       const sweeps = new Map<number, ReturnType<typeof capSweep>>();
+      const sweptBy = new Map<number, Entry[]>();
       for (const minUsd of MIN_USD_GRID) {
         const entries = simulated.get(minUsd) as Entry[];
         await measureCopySlip(entries, markets);
         const swept = DROP_STALE_SNIPES
           ? entries.filter((e) => !(e.inPlay && !e.deferAt && e.signalPrice < STALE_SNIPE_MAX && e.copySlip === null))
           : entries;
+        sweptBy.set(minUsd, swept);
         sweeps.set(minUsd, capSweep(swept, markets, data.spanDays));
       }
       const all = (sweeps.get(0) as ReturnType<typeof capSweep>).slips;
@@ -1432,6 +1556,63 @@ async function main(): Promise<void> {
         best,
       };
       process.stdout.write(` median ${q(0.5).toFixed(1)}¢ · p75 ${q(0.75).toFixed(1)}¢ · p90 ${q(0.9).toFixed(1)}¢ (n=${all.length})\n`);
+
+      if (EXITS) {
+        // Their sells of every outcome a row copies, from the earliest buy any
+        // row makes there - an earlier sell is never copied, so not measured.
+        const firstBuy = new Map<string, number>();
+        for (const swept of sweptBy.values()) {
+          for (const e of swept) {
+            const at = e.deferAt || e.at;
+            firstBuy.set(e.tokenId, Math.min(firstBuy.get(e.tokenId) ?? Infinity, at));
+          }
+        }
+        const sellsOf = theirSells(data.fills, new Set(firstBuy.keys()), (c) => markets.get(c)?.gameStartMs ?? 0);
+        const relevant = [...sellsOf.values()].flat().filter((s) => s.at > (firstBuy.get(s.tokenId) ?? Infinity));
+        process.stdout.write(`  measuring ${relevant.length} copied exits for ${wallet.slice(0, 10)}…`);
+        await measureExitSlip(relevant, markets);
+        const exitSlipOf = exitSlipModel(relevant);
+        const xs = relevant.filter((s) => typeof s.exitSlip === 'number').map((s) => s.exitSlip as number);
+        const sorted = [...xs].sort((a, b) => a - b);
+        const xq = (p: number) => (sorted.length ? (sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] as number) : NaN);
+
+        const grades: Record<string, ExitGrade> = {};
+        for (const rule of EXIT_RULES) {
+          const profitOf = (g: Graded, cost: number) => exitProfit(copyOf(g), cost, sellsOf.get(g.entry.tokenId) ?? [], rule, exitSlipOf).profit;
+          let ruleBest: ExitGrade['best'] = null;
+          for (const [minUsd, swept] of sweptBy) {
+            for (const row of capSweep(swept, markets, data.spanDays, profitOf).rows) {
+              if (row.perMonth < MIN_ENTRIES_PER_MONTH || row.resolved < 20) continue;
+              if (!ruleBest || row.monthlyProfit > ruleBest.row.monthlyProfit) ruleBest = { minUsd, row };
+            }
+          }
+          let paired: ExitGrade['paired'] = null;
+          if (best) {
+            const swept = sweptBy.get(best.minUsd) as Entry[];
+            const { slipOf } = slipModel(swept);
+            const gs = gradedSet(filledAt(swept, slipOf, best.row.cap), markets);
+            const diffs: number[] = [];
+            let soldN = 0;
+            for (const g of gs) {
+              const cost = copyCost(g.entry, slipOf);
+              const x = exitProfit(copyOf(g), cost, sellsOf.get(g.entry.tokenId) ?? [], rule, exitSlipOf);
+              if (x.sold) soldN++;
+              diffs.push(x.profit - holdProfit(g, cost));
+            }
+            paired = { n: gs.length, delta: mean(diffs), ci: bootstrapCI(diffs), soldShare: gs.length ? soldN / gs.length : 0 };
+          }
+          grades[rule] = { best: ruleBest, paired };
+        }
+        copySlip.exits = {
+          sells: relevant.length,
+          measured: xs.length,
+          p50: xq(0.5),
+          p75: xq(0.75),
+          p90: xq(0.9),
+          rules: grades,
+        };
+        process.stdout.write(` exit slip median ${xq(0.5).toFixed(1)}¢ · p90 ${xq(0.9).toFixed(1)}¢ (n=${xs.length})\n`);
+      }
     }
 
     let drift: { median: number; mean: number; n: number } | null = null;
@@ -1535,6 +1716,26 @@ async function main(): Promise<void> {
         );
       } else {
         console.log('  BEST at measured slip: none profitable with enough trades');
+      }
+      const ex = copySlip.exits as
+        | { sells: number; measured: number; p50: number; p90: number; rules: Record<ExitRule, ExitGrade> }
+        | undefined;
+      if (ex) {
+        console.log(
+          `  copied exits (${LATENCY_S}s): ${ex.sells} of their sells after our buy · exit slip median ${ex.p50.toFixed(1)}¢ · ` +
+            `p90 ${ex.p90.toFixed(1)}¢ (measured ${ex.measured})`,
+        );
+        const cell = (b: ExitGrade['best']) =>
+          b ? `min ${b.minUsd}/${b.row.cap}¢ ${b.row.perMonth.toFixed(0)}/mo ${spct(b.row.roi)} ${money(b.row.monthlyProfit)}/mo` : 'none usable';
+        console.log(`    hold     ${cell(cb)}`);
+        for (const rule of EXIT_RULES) {
+          const g = ex.rules[rule];
+          const p = g.paired;
+          console.log(
+            `    ${rule.padEnd(8)} ${cell(g.best)}` +
+              (p ? ` · at hold's cell: ${spct(p.delta)} a copy (${spct(p.ci[0])}..${spct(p.ci[1])}), sold on ${pct(p.soldShare)} of ${p.n}` : ''),
+          );
+        }
       }
     }
 
