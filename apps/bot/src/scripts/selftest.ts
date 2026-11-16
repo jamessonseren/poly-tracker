@@ -40,6 +40,7 @@ import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetc
 import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from '../dataapi.js';
 import { exitProfit, theirSells, type TheirSell } from '../exit-sim.js';
 import { isStaleSnipe } from '../stale-snipe.js';
+import { expectedEndMs } from '../market-end.js';
 import {
   HISTORY_KEEP_DAYS,
   TOPUP_OVERLAP_S,
@@ -1624,6 +1625,17 @@ console.log('\nportfolio bots and the feed race');
     check('a market ending weeks after its kickoff is still skipped', outlong.action === 'skipped' && outlong.reason.includes('after the copy would be bought'), outlong.reason);
     const noStart = await at(0, Date.now() + 4 * DAY).handle(sig(WALLET_A, 'd7'), 0);
     check('with no kickoff it counts from now', noStart.action === 'skipped' && noStart.reason.includes('MAX_DAYS_TO_END (3)'), noStart.reason);
+
+    // A game market's end is its kickoff plus the match, not Gamma's 7-day
+    // placeholder (market-end.ts): tennis in play was skipped until 2026-11-16.
+    const game = (sportsMarketType: string, eventTitle: string) => {
+      const k = Date.now() - 3_600_000;
+      return new Copier({ ...cfg, marketScope: 'all' }, early, s, new PaperLedger(s, 47, 1000, true), async () => ({ ...meta, gameStartMs: k, endMs: k + 7 * DAY, sportsMarketType, eventTitle }), async () => ({ ok: true, detail: 'ok' }));
+    };
+    const tennisLive = await game('moneyline', 'Helsinki: Luka Mikrut vs Michael Agwi').handle(sig(WALLET_A, 'd8'), 0);
+    check('a tennis match in play with a 7-day placeholder end is copied', tennisLive.action === 'filled', tennisLive.reason);
+    const testMatch = await game('moneyline', 'Test Match: South Africa vs Bangladesh').handle(sig(WALLET_A, 'd9'), 0);
+    check('a five-day Test match is still skipped', testMatch.action === 'skipped' && testMatch.reason.includes('MAX_DAYS_TO_END (3)'), testMatch.reason);
   } finally {
     globalThis.fetch = realFetch;
     s.close();
@@ -5415,6 +5427,24 @@ console.log('\nScreening history cache');
   check('an unmeasured pre-match entry is not (it keeps the median slip)', !isStaleSnipe({ inPlay: false, deferAt: 0, copySlip: null }));
   check('a deferred entry is not (priced near kickoff, not on the in-play tape)', !isStaleSnipe({ inPlay: true, deferAt: 1_000, copySlip: null }));
   check('an entry never measured (no --copy-slip) is not', !isStaleSnipe({ inPlay: true, deferAt: 0 }));
+}
+
+// ── market end for MAX_DAYS_TO_END (market-end.ts, copier + analyze-targets) ──
+{
+  // Gamma ends tennis / cricket / KBL match markets 7 days after kickoff; read
+  // as is, a 3-day limit skipped them as outrights (261 signals, 11-06..11-16).
+  const DAY = 86_400_000, K = Date.UTC(2026, 10, 16, 9);
+  const tennis = { endMs: K + 7 * DAY, gameStartMs: K, sportsMarketType: 'moneyline', eventTitle: 'Helsinki: Luka Mikrut vs Michael Agwi' };
+  check('a tennis match ends a day after kickoff, not at its 7-day placeholder', expectedEndMs(tennis) === K + DAY);
+  check('an esports match keeps its own sooner end', expectedEndMs({ ...tennis, endMs: K + 6 * 3_600_000 }) === K + 6 * 3_600_000);
+  check('an outright (no sportsMarketType) keeps its endDate', expectedEndMs({ endMs: K + 290 * DAY, gameStartMs: K, sportsMarketType: '' }) === K + 290 * DAY);
+  check('a market with no kickoff keeps its endDate', expectedEndMs({ endMs: K + 40 * DAY, gameStartMs: 0, sportsMarketType: 'moneyline' }) === K + 40 * DAY);
+  check('an outright with no endDate stays unknown (skipped)', expectedEndMs({ endMs: 0, gameStartMs: 0 }) === 0);
+  check('a game market with no endDate ends a day after kickoff', expectedEndMs({ endMs: 0, gameStartMs: K, sportsMarketType: 'moneyline' }) === K + DAY);
+  // A Test match really runs for days: still beyond a 3-day limit.
+  check('a Test match holds five days', expectedEndMs({ ...tennis, eventTitle: 'Test Match: South Africa vs Bangladesh' }) === K + 5 * DAY);
+  check('first-class cricket holds five days', expectedEndMs({ ...tennis, eventTitle: 'Sheffield Shield: Victoria vs Queensland' }) === K + 5 * DAY);
+  check('T20 cricket is a one-day match', expectedEndMs({ ...tennis, eventTitle: 'T20 Series Afghanistan vs Sri Lanka: AFG vs SL' }) === K + DAY);
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

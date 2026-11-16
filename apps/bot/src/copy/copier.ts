@@ -15,6 +15,7 @@ import {
 } from '../config.js';
 import { logger } from '../logger.js';
 import { takerFee, type MarketState } from '../polymarket.js';
+import { expectedEndMs } from '../market-end.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
 import {
@@ -245,6 +246,10 @@ export interface MarketMeta {
   gameStartMs: number;
   /** Unix ms the market is scheduled to end; 0 or absent = unknown, skipped when MAX_DAYS_TO_END is on. */
   endMs?: number;
+  /** Gamma sportsMarketType: a game market's end is measured from its kickoff (market-end.ts). */
+  sportsMarketType?: string;
+  /** The event's title - names a multi-day cricket format (market-end.ts). */
+  eventTitle?: string;
   /** Taker fee schedule, charged on paper fills. Absent = no fee. */
   takerFeeRate?: number;
   takerFeeExponent?: number;
@@ -744,7 +749,15 @@ export class Copier {
     // screener cached by 2026-10-28, the 108 with no Gamma endDate were all
     // tournament outrights ("win the CS2 EWC 2026") - the very bets this
     // filter exists to keep out.
-    if (this.bot.maxDaysToEnd > 0 && !market.endMs) {
+    // A game market ends soon after its kickoff, whatever placeholder endDate
+    // Gamma gives it (market-end.ts: tennis, cricket and KBL end "7 days" out).
+    const endMs = expectedEndMs({
+      endMs: market.endMs ?? 0,
+      gameStartMs: market.gameStartMs,
+      sportsMarketType: market.sportsMarketType,
+      eventTitle: market.eventTitle,
+    });
+    if (this.bot.maxDaysToEnd > 0 && !endMs) {
       return {
         action: 'skipped',
         reason: `market has no end date, so its MAX_DAYS_TO_END (${this.bot.maxDaysToEnd}) cannot be checked`,
@@ -759,11 +772,11 @@ export class Copier {
     // that the defer would have bought hours before they ended. An outright
     // has no kickoff, or ends far past it, and is still skipped.
     const buyAt = this.deferredBuyAt(market) ?? Date.now();
-    if (this.bot.maxDaysToEnd > 0 && market.endMs && market.endMs - buyAt > this.bot.maxDaysToEnd * 86_400_000) {
+    if (this.bot.maxDaysToEnd > 0 && endMs && endMs - buyAt > this.bot.maxDaysToEnd * 86_400_000) {
       return {
         action: 'skipped',
         reason:
-          `market ends ${((market.endMs - buyAt) / 86_400_000).toFixed(1)} days after the copy would be bought, ` +
+          `market ends ${((endMs - buyAt) / 86_400_000).toFixed(1)} days after the copy would be bought, ` +
           `beyond its MAX_DAYS_TO_END (${this.bot.maxDaysToEnd})`,
         signal,
         latencyMs,

@@ -53,6 +53,7 @@ import { loadClassifier, type MarketClass } from './market-class.js';
 import { reportProgress } from '../progress.js';
 import { EXIT_RULES, exitProfit, theirSells, type ExitRule, type TheirSell } from '../exit-sim.js';
 import { isStaleSnipe } from '../stale-snipe.js';
+import { expectedEndMs } from '../market-end.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   freshHistory,
@@ -349,6 +350,8 @@ interface Market {
   /** Unix ms the market closed - used to order the equity curve. */
   endMs: number;
   sportsMarketType: string;
+  /** The event's title (multi-day cricket, market-end.ts). Absent on rows cached before 2026-11-16. */
+  eventTitle?: string;
   volume: number;
   /** Taker fee rate from Gamma's feeSchedule, 0 when fees are off. Absent on rows cached before it was read. */
   feeRate?: number;
@@ -555,7 +558,7 @@ function toMarket(row: Record<string, unknown>): Market | null {
     // Malformed arrays simply leave the market ungraded.
   }
 
-  const events = (row.events ?? []) as { slug?: string }[];
+  const events = (row.events ?? []) as { slug?: string; title?: string }[];
   return {
     conditionId,
     question: String(row.question ?? ''),
@@ -566,6 +569,7 @@ function toMarket(row: Record<string, unknown>): Market | null {
     gameStartMs: row.gameStartTime ? Date.parse(String(row.gameStartTime).replace(' ', 'T').replace('+00', 'Z')) : 0,
     endMs: row.endDate ? Date.parse(String(row.endDate)) : 0,
     sportsMarketType: String(row.sportsMarketType ?? ''),
+    eventTitle: String(events[0]?.title ?? ''),
     volume: Number(row.volumeNum ?? row.volume ?? 0),
     // As polymarket.ts reads it for the paper ledger.
     feeRate: row.feesEnabled === true ? Number((row.feeSchedule as { rate?: unknown } | undefined)?.rate ?? 0) || 0 : 0,
@@ -650,8 +654,11 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     const deferAt = DEFER_MS > 0 && startMs > 0 && fill.at < startMs - DEFER_MS ? startMs - DEFER_MS : 0;
     // A skip, not an entry: a later fill on the outcome is asked again.
     // An unknown end is skipped too, as in the copier: those are outrights.
-    // Counted from that buy, as the copier counts it since 2026-11-05.
-    if (MAX_DAYS_TO_END > 0 && (!market?.endMs || market.endMs - (deferAt || fill.at) > MAX_DAYS_TO_END * 86_400_000)) continue;
+    // Counted from that buy, as the copier counts it since 2026-11-05, to the
+    // same end (market-end.ts: a game market ends soon after kickoff, not at
+    // the 7-day placeholder Gamma gives tennis and cricket).
+    const endMs = market ? expectedEndMs(market) : 0;
+    if (MAX_DAYS_TO_END > 0 && (!endMs || endMs - (deferAt || fill.at) > MAX_DAYS_TO_END * 86_400_000)) continue;
 
     if (entered.has(fill.tokenId)) continue;
     entered.add(fill.tokenId);

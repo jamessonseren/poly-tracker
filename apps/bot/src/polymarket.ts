@@ -239,6 +239,8 @@ export async function fetchMarketByTokenId(
   gameStartMs: number;
   /** Unix ms the market is scheduled to end (Gamma `endDate`), 0 when absent. */
   endMs: number;
+  /** Gamma sportsMarketType - set on game markets, empty on outrights (see market-end.ts). */
+  sportsMarketType: string;
   /** Taker fee rate from the market's fee schedule, 0 when fees are off. See `takerFee`. */
   takerFeeRate: number;
   takerFeeExponent: number;
@@ -273,6 +275,7 @@ export async function fetchMarketByTokenId(
     eventSlug: market.events?.[0]?.slug ?? '',
     gameStartMs: parseGameStart((market as { gameStartTime?: string }).gameStartTime),
     endMs: Date.parse((market as { endDate?: string }).endDate ?? '') || 0,
+    sportsMarketType: String((market as { sportsMarketType?: string }).sportsMarketType ?? ''),
     takerFeeRate: market.feesEnabled ? Number(market.feeSchedule?.rate ?? 0) || 0 : 0,
     takerFeeExponent: Number(market.feeSchedule?.exponent ?? 1) || 1,
   };

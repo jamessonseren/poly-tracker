@@ -2369,6 +2369,8 @@ export class CopyRunner {
           isWeather: info.isWeather,
           gameStartMs: market.gameStartMs,
           endMs: market.endMs,
+          sportsMarketType: market.sportsMarketType,
+          eventTitle: info.title,
           takerFeeRate: market.takerFeeRate,
           takerFeeExponent: market.takerFeeExponent,
         };
