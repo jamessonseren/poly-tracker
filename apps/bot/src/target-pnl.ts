@@ -65,6 +65,23 @@ export interface TargetPnlSource {
 
 export const polymarketSource: TargetPnlSource = { positions: walkPositions, events: fetchEventsByIds };
 
+/**
+ * When a position's result is booked: its last event (the sell, for one sold
+ * out), but no later than the end of its market's end day.
+ *
+ * Redeeming moves `last_event_at` to the redemption, which can be months
+ * after the match: 8c0b redeemed 205 settled positions at 2026-07-17 13:00
+ * UTC in one batch (paying $0.02 - nearly all losers, from markets that ended
+ * April to July), and dated by the redemption they put -$1.32M on that one
+ * day. `end_date` is Gamma's; a placeholder later than the real end (tennis,
+ * 7 days on) leaves the last event in charge, which is never before it.
+ */
+export function bookedAt(p: Pick<V2Position, 'last_event_at' | 'end_date'>): number {
+  const last = Number(p.last_event_at) * 1000;
+  const end = /^\d{4}-\d{2}-\d{2}$/.test(p.end_date ?? '') && p.end_date !== '1970-01-01' ? Date.parse(`${p.end_date}T23:59:59Z`) : NaN;
+  return Number.isFinite(end) && end < last ? end : last;
+}
+
 /** A position's result: `total_pnl`, which on a loser still held is the stake, not just the fee. */
 export function positionPnl(p: V2Position): number {
   const total = Number(p.total_pnl);
@@ -144,13 +161,16 @@ export class TargetPnlSync {
         status: p.status === 'CLOSED' ? 'CLOSED' : 'REDEEMABLE',
         pnl: positionPnl(p),
         fees: Number(p.entry_fees_usdc) || 0,
-        at: Number(p.last_event_at) * 1000,
+        at: bookedAt(p),
       })),
       {
         // A loop, not Math.max(...): a first read can be 100,000 rows.
         closedAfter: closed.reduce((a, p) => Math.max(a, Number(p.last_event_at) || 0), state?.closedAfter ?? 0),
         syncedAt: now,
       },
+      // A whole read restates the wallet: every day it held before is
+      // recomputed, so one left with no position goes to zero on the dashboard.
+      !state,
     );
     log.debug(`${w}: ${closed.length} closed + ${held.length} held read, ${changed} day(s) changed${state ? '' : ' (first read)'}`);
     return changed;

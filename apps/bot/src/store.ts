@@ -622,6 +622,25 @@ export class Store {
     this.migrateCopyFee();
     this.migrateModuleFlags();
     this.migrateLivePortfolioCategory();
+    this.migrateTargetPnlDating();
+  }
+
+  /**
+   * Re-date every copied wallet's settled positions (2026-11-17): they were
+   * booked on their last event, which for a redeemed one is the redemption -
+   * 8c0b's batch redemption of 205 old losers put -$1.32M on 2026-07-17. The
+   * positions and sync state are dropped so each wallet is read whole again
+   * (target-pnl.ts `bookedAt`); the daily totals stay, and that whole read
+   * recomputes each of them, so the dashboard receives every moved day.
+   */
+  private migrateTargetPnlDating(): void {
+    if (this.getMeta('target_pnl_dating') === '2') return;
+    this.db.transaction(() => {
+      const n = this.db.prepare('DELETE FROM target_positions').run().changes;
+      this.db.prepare('DELETE FROM target_sync').run();
+      if (n > 0) log.warn(`target P&L: ${n} positions dropped to be re-read and re-dated by market end`);
+      this.setMeta('target_pnl_dating', '2');
+    })();
   }
 
   /**
@@ -2518,10 +2537,18 @@ export class Store {
     wallet: string,
     rows: ReadonlyArray<{ tokenId: string; eventSlug: string; category: string; status: string; pnl: number; fees: number; at: number }>,
     state: { closedAfter: number; syncedAt: number },
+    /** A whole read: also recompute every day the wallet held before, so a day left empty goes to zero. */
+    restate = false,
   ): number {
     const w = wallet.toLowerCase();
     const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
     return this.db.transaction(() => {
+      const touched = new Set<string>();
+      if (restate) {
+        for (const d of this.db.prepare('SELECT category, day FROM target_pnl_days WHERE wallet = ?').all(w) as Array<{ category: string; day: string }>) {
+          touched.add(`${d.category}|${d.day}`);
+        }
+      }
       const prev = this.db.prepare('SELECT category, status, pnl, fees, at, day FROM target_positions WHERE wallet = ? AND token_id = ?');
       const put = this.db.prepare(
         `INSERT INTO target_positions (wallet, token_id, event_slug, category, status, pnl, fees, at, day)
@@ -2530,7 +2557,6 @@ export class Store {
            event_slug = excluded.event_slug, category = excluded.category, status = excluded.status,
            pnl = excluded.pnl, fees = excluded.fees, at = excluded.at, day = excluded.day`,
       );
-      const touched = new Set<string>();
       for (const r of rows) {
         const old = prev.get(w, r.tokenId) as { category: string; status: string; pnl: number; fees: number; at: number; day: string } | undefined;
         const at = old && old.status === 'REDEEMABLE' ? old.at : r.at;

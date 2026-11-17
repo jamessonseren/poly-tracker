@@ -5549,7 +5549,42 @@ console.log('\ntarget P&L history');
   Object.assign(reporter, { dashboardTargetWallets: new Set<string>() });
   const again = reporter.targetPnlPart();
   check('a dashboard that lacks a delivered wallet gets it whole again', again.days.length === s.targetPnlDaysAfter(0, 1000).length && again.synced.length === 1);
+
+  // Dated by market end, not by redemption: 8c0b redeemed 205 old losers at
+  // 2026-07-17 13:00 UTC in one batch, which put -$1.32M on that one day.
+  const { bookedAt } = await import('../target-pnl.js');
+  const redeemed = Date.UTC(2026, 6, 17, 13) / 1000;
+  check('a position redeemed months later is booked on its market end day', new Date(bookedAt({ last_event_at: redeemed, end_date: '2026-05-20' })).toISOString().slice(0, 10) === '2026-05-20');
+  check('one sold before its market ended keeps its sell time', bookedAt({ last_event_at: Date.UTC(2026, 4, 19, 8) / 1000, end_date: '2026-05-20' }) === Date.UTC(2026, 4, 19, 8));
+  check('a placeholder end after the last event leaves the last event', bookedAt({ last_event_at: redeemed, end_date: '2026-07-24' }) === redeemed * 1000);
+  check('no end date (1970-01-01, absent) leaves the last event', bookedAt({ last_event_at: redeemed, end_date: '1970-01-01' }) === redeemed * 1000 && bookedAt({ last_event_at: redeemed }) === redeemed * 1000);
+  // A whole read re-dates a wallet: the day the positions left goes to zero
+  // (and is re-sent), the days they moved to get them.
+  {
+    const W2 = '0xbbbb00000000000000000000000000000000000b';
+    const row = (token: string, at: number) => ({ tokenId: token, eventSlug: 'cs2-a-b', category: 'esports', status: 'CLOSED', pnl: -100, fees: 0, at });
+    s.saveTargetPositions(W2, [row('x1', redeemed * 1000), row('x2', redeemed * 1000)], { closedAfter: redeemed, syncedAt: 1 });
+    const rev = Math.max(...s.targetPnlDaysAfter(0, 1000).map((d) => d.rev));
+    // As the migration leaves it: positions gone, daily totals kept.
+    (s as unknown as { db: Database.Database }).db.prepare('DELETE FROM target_positions WHERE wallet = ?').run(W2);
+    s.saveTargetPositions(W2, [row('x1', Date.UTC(2026, 4, 20, 23, 59, 59)), row('x2', Date.UTC(2026, 5, 11, 23, 59, 59))], { closedAfter: redeemed, syncedAt: 2 }, true);
+    const moved = s.targetPnlDaysAfter(rev, 100).filter((d) => d.wallet === W2);
+    check('the redemption day goes to zero', moved.some((d) => d.day === '2026-07-17' && d.pnl === 0 && d.positions === 0));
+    check('and each loss lands on its own market day', moved.some((d) => d.day === '2026-05-20' && d.pnl === -100) && moved.some((d) => d.day === '2026-06-11' && d.pnl === -100));
+  }
+
   s.close();
+  // The one-time re-dating: a store from before it drops the positions and
+  // sync state (every wallet is read whole again) and keeps the daily totals.
+  {
+    const raw = new Database(join(dir, 't.db'));
+    raw.prepare("UPDATE meta SET v = '1' WHERE k = 'target_pnl_dating'").run();
+    raw.close();
+    const reopened = new Store(join(dir, 't.db'));
+    check('the re-dating drops stored positions and sync state', reopened.targetSyncList().length === 0 && reopened.targetSlugCategories(W, ['cs2-a-b']).size === 0);
+    check('and keeps the daily totals, for the whole reads to restate', reopened.targetPnlDaysAfter(0, 1000).length > 0);
+    reopened.close();
+  }
   rmSync(dir, { recursive: true, force: true });
 
   // The walk: newest first, ending on the page that reaches past the stop;

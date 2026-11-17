@@ -228,6 +228,7 @@ export async function walkPositions(
           entry_fees_usdc: r.entry_fees_usdc,
           event_id: r.event_id,
           event_slug: r.event_slug,
+          end_date: r.end_date,
           last_event_at: r.last_event_at,
         }) as V2Position,
     },
