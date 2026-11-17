@@ -4580,6 +4580,28 @@ console.log('\nper-category portfolios');
     check('a live slot is refused (its cap is live_set)', setMax(14, 101, 0.49).status === 'rejected');
     check('null returns it to the shared price', setMax(15, eBot.id, null).status === 'applied' && s.listAutoBots().find((b) => b.id === eBot.id)?.maxBuyPrice === null);
     check('the dashboard may send it', (DASHBOARD_KINDS as readonly string[]).includes('set_max_price'));
+
+    // Telegram messages (notice.ts): the bot, before → after, who asked. Until
+    // 2026-11-17 the channel got the raw log line of each registry change.
+    const { renderNotice, actorName, botRef } = await import('../notice.js');
+    const paused = applyControl(s, host, { id: 20, at: 0, actor: 'dashboard:rio', kind: 'set_status', status: 'pending', result: '', doneAt: null, payload: { bot: eBot.id, status: 'paused', reason: 'from the dashboard by rio' } });
+    const msg = paused.notice ? renderNotice(paused.notice) : '';
+    check('a registry change carries its own Telegram message', paused.status === 'applied' && !!paused.notice, paused.result);
+    check('it names the bot by its code and label', msg.includes(`E-${eBot.id} · ${eBot.label}`), msg);
+    check('and the change as before → after', msg.includes('<b>Status:</b> Active → <b>Paused</b>'), msg);
+    check('and who asked, with the request', msg.includes('<i>Dashboard (rio) · request #20</i>'), msg);
+    check("the dashboard's own reason is not repeated", !msg.includes('from the dashboard by'), msg);
+    check('the plain result line is unchanged for the dashboard', paused.result === `E-${eBot.id} ${eBot.label}: active → paused`, paused.result);
+    const priced = setMax(21, eBot.id, 0.49);
+    const priceMsg = priced.notice ? renderNotice(priced.notice) : '';
+    // This host runs no bots, so the shared price has no number here; the bot's host does.
+    check('a max price change shows the shared price it leaves', /shared\)? → <b>49¢<\/b>/.test(priceMsg), priceMsg);
+    check('an unchanged field reads "(unchanged)"', renderNotice({ icon: '🔧', title: 't', changes: [{ label: 'Slip', from: '2¢', to: '2¢' }] }).includes('2¢ <i>(unchanged)</i>'));
+    check('every value is escaped', renderNotice({ icon: '!', title: '<b>', fields: [{ label: 'a&b', value: '<x>' }] }).includes('<b>&lt;b&gt;</b>') && renderNotice({ icon: '!', title: 't', fields: [{ label: 'a&b', value: '<x>' }] }).includes('a&amp;b:</b> &lt;x&gt;'));
+    check('actors read as names', actorName('dashboard:rio') === 'Dashboard (rio)' && actorName('loss-breaker') === 'Loss breaker' && actorName('telegram:@x') === 'Telegram (@x)');
+    check('a review actor keeps its date', actorName('review 2026-11-12 (cursor)') === 'Review 2026-11-12 (cursor)');
+    check('a confirmation names both', actorName('dashboard:rio, confirmed by admin @boss') === 'Dashboard (rio), confirmed by admin @boss');
+    check('bots read as E-/S-/W-, Live and Paper', botRef({ id: 1026, label: 'x' }) === 'E-1026 · x' && botRef({ id: 101, label: 'm' }) === 'Live 101 · m' && botRef({ id: 7, label: 'p', paper: true }) === 'Paper 7 · p');
   } finally {
     globalThis.fetch = realFetch;
     s.close();

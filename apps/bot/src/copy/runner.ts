@@ -44,12 +44,18 @@ import { type BreakerState, breakerTrips, lossWindow, noteResume, watchChanges }
 import {
   applyControl,
   approvalCallback,
+  type ControlOutcome,
   decideApproval,
   expireApprovals,
+  KIND_TITLES,
+  livePortfolioRef,
   type RegistryHost,
+  requestNotice,
   setTargetInConfig,
   takeAbandonedReviewLock,
 } from '../registry.js';
+import { actorName, botRef, categoryName, type Notice, portfolioRef, renderNotice } from '../notice.js';
+import type { ControlItem } from '../store.js';
 import { spawnOrphan } from '../orphan.js';
 import { formatDateTime } from '../time.js';
 import { TradeLog } from './tradelog.js';
@@ -445,19 +451,29 @@ export class CopyRunner {
         // enough — posting "waiting for confirm" to the alert channel next to
         // the later ✅ made duplicate-callback ⛔ look like a failed add.
         if (item.kind !== 'live_fav' && outcome.status !== 'awaiting') {
-          void this.notifier.send(escapeHtml(line));
+          void this.notifier.send(renderNotice(this.outcomeNotice(item, outcome)));
         }
       }
       for (const item of expireApprovals(this.store)) {
         const line = `⌛ live request #${item.id} (${item.kind}) expired - no admin confirmed it`;
         log.warn(line);
-        void this.notifier.send(escapeHtml(line));
-        void this.closeApprovalDms(item.id, line);
+        const notice = requestNotice(this.store, this.registryHost(), item, '⌛', 'Live request expired', ['No admin confirmed it within 30 minutes. Nothing changed.']);
+        void this.notifier.send(renderNotice(notice));
+        void this.closeApprovalDms(item.id, renderNotice(notice));
       }
       this.loadAutoBots();
     } catch (err) {
       log.warn('registry sync failed - nothing changed this round', err);
     }
+  }
+
+  /** The Telegram message for a registry outcome: its own notice, else a plain one naming the request. */
+  private outcomeNotice(item: ControlItem, outcome: ControlOutcome): Notice {
+    if (outcome.notice) return outcome.notice;
+    if (outcome.status === 'rejected') {
+      return requestNotice(this.store, this.registryHost(), item, '⛔', 'Request refused', [`Why: ${outcome.result}`, 'Nothing changed.']);
+    }
+    return requestNotice(this.store, this.registryHost(), item, '✅', KIND_TITLES[item.kind] ?? item.kind, [outcome.result]);
   }
 
   private registryHost(): RegistryHost {
@@ -473,7 +489,7 @@ export class CopyRunner {
         return b ? this.isEnabled(b) : false;
       },
       setLiveTarget: (id, wallet, category, change) => this.setLiveTarget(id, wallet, category, change),
-      requestApproval: (item, nonce, lines) => this.requestApproval(item.id, nonce, lines),
+      requestApproval: (item, nonce, notice) => this.requestApproval(item.id, nonce, notice),
       marketScope: this.cfg.marketScope,
     };
   }
@@ -486,10 +502,10 @@ export class CopyRunner {
    * gets through (an admin who never started a chat with the bot cannot be
    * messaged), the request is rejected instead of waiting out its 30 minutes.
    */
-  private requestApproval(controlId: number, nonce: string, lines: string[]): boolean {
+  private requestApproval(controlId: number, nonce: string, notice: Notice): boolean {
     const admins = [...this.cfg.telegramAdminIds];
     if (admins.length === 0) return false;
-    const text = [`🔐 <b>${escapeHtml(lines[0] ?? 'Live change')}</b>`, ...lines.slice(1).map((l) => escapeHtml(l))].join('\n');
+    const text = renderNotice(notice);
     const buttons = [
       { text: '✅ Confirm', data: approvalCallback(controlId, nonce, true) },
       { text: '✖ Reject', data: approvalCallback(controlId, nonce, false) },
@@ -505,7 +521,8 @@ export class CopyRunner {
       const result = 'the confirmation DM reached no admin - each admin must open a chat with the bot (/start) once';
       this.store.finishControl(controlId, 'rejected', result);
       log.warn(`live request #${controlId}: ${result}`);
-      void this.notifier.send(escapeHtml(`⛔ live request #${controlId}: ${result}`));
+      const item = this.store.getControl(controlId);
+      if (item) void this.notifier.send(renderNotice(requestNotice(this.store, this.registryHost(), item, '⛔', 'Live request refused', [`Why: ${result}`, 'Nothing changed.'])));
     })();
     return true;
   }
@@ -533,19 +550,21 @@ export class CopyRunner {
       const line = `${icon} live request #${controlId}: ${out.result}`;
       if (out.status === 'applied') log.warn(line);
       else log.info(line);
+      const notice = out.notice ?? (out.item ? this.outcomeNotice(out.item, out) : null);
+      const html = notice ? renderNotice(notice) : escapeHtml(line);
       // Strip buttons before the channel post so a twin tap has nothing left to press.
-      await this.closeApprovalDms(controlId, line);
-      void this.notifier.send(escapeHtml(line));
+      await this.closeApprovalDms(controlId, html);
+      void this.notifier.send(html);
       return line;
     } finally {
       liveDecisionsInFlight.delete(controlId);
     }
   }
 
-  /** Rewrite a request's DMs to its outcome, removing the buttons. */
-  private async closeApprovalDms(controlId: number, line: string): Promise<void> {
+  /** Rewrite a request's DMs to its outcome (Telegram HTML), removing the buttons. */
+  private async closeApprovalDms(controlId: number, html: string): Promise<void> {
     for (const m of this.store.getApproval(controlId)?.messages ?? []) {
-      await this.notifier.editDirect(m.chat, m.id, escapeHtml(line)).catch(() => false);
+      await this.notifier.editDirect(m.chat, m.id, html).catch(() => false);
     }
   }
 
@@ -605,13 +624,20 @@ export class CopyRunner {
     this.store.setMeta(key, JSON.stringify({ trippedAt: now }));
     log.error(`[${bot.cfg.label}] ${reason} - live buying stopped`);
     await this.notifier.send(
-      [
-        `🛑 <b>LOSS BREAKER</b> · ${escapeHtml(bot.cfg.label)}`,
-        '',
-        `Realised <b>${w.pnl < 0 ? '−' : ''}$${Math.abs(w.pnl).toFixed(2)}</b> on ${w.closed} closed trade(s) ${since}; the limit is −$${limit}.`,
-        'Live buying is stopped. Open positions are held to resolution; paper bots keep running.',
-        'Resume from the dashboard (bot page or Pipeline) - it asks for the usual Telegram confirmation, and the window then starts again.',
-      ].join('\n'),
+      renderNotice({
+        icon: '🛑',
+        title: 'Loss breaker tripped',
+        bot: botRef(bot.cfg),
+        changes: [{ label: 'Status', from: 'Buying', to: 'Stopped' }],
+        fields: [
+          { label: 'Realised', value: `${w.pnl < 0 ? '−' : ''}${Math.abs(w.pnl).toFixed(2)} on ${w.closed} closed trade(s) ${since}` },
+          { label: 'Limit', value: `−${limit}` },
+        ],
+        notes: [
+          'Open positions are held to resolution; paper bots keep running.',
+          'Resume from the dashboard (bot page or Pipeline) with a Telegram confirmation; the loss window then starts again.',
+        ],
+      }),
     );
   }
 
@@ -630,21 +656,25 @@ export class CopyRunner {
     this.store.setMeta(key, JSON.stringify(next));
     const name = (k: string) => {
       const { wallet, category } = parseTargetKey(k);
-      return escapeHtml(`${walletLabel(wallet, this.cfg)}${category ? ` (${category})` : ''}`);
+      return livePortfolioRef(this.store, bot.cfg.id, wallet, category, this.cfg.walletAliases.get(wallet) ?? '');
     };
     if (!prev) {
       // First check ever: one summary, so a target already below the bar is said once.
       const below = [...gaps].filter(([, g]) => g.length > 0);
       if (below.length === 0) return;
       await this.notifier.send(
-        [
-          `👀 <b>Target watch on</b> · ${escapeHtml(bot.cfg.label)}`,
-          '',
-          `${below.length} of ${gaps.size} live target(s) are below the paper bar now:`,
-          ...below.map(([w, g]) => `• ${name(w)}: ${escapeHtml(g.join(', '))}`),
-          '',
-          `From here on you are told when a target falls below the bar or clears it again${bot.cfg.targetWatch === 'alert' ? '' : `, and one that falls is ${bot.cfg.targetWatch === 'pause' ? 'paused' : 'removed'}`}.`,
-        ].join('\n'),
+        renderNotice({
+          icon: '👀',
+          title: 'Target watch on',
+          bot: botRef(bot.cfg),
+          fields: [
+            { label: 'Below the paper bar', value: `${below.length} of ${gaps.size} portfolio(s)` },
+            ...below.map(([w, g]) => ({ label: name(w), value: g.join(', ') })),
+          ],
+          notes: [
+            `From here on you are told when a portfolio falls below the bar or clears it again${bot.cfg.targetWatch === 'alert' ? '' : `, and one that falls is ${bot.cfg.targetWatch === 'pause' ? 'paused' : 'removed'}`}.`,
+          ],
+        }),
       );
       return;
     }
@@ -656,11 +686,21 @@ export class CopyRunner {
       const plain = `${walletLabel(port.wallet, this.cfg)}${port.category ? ` (${port.category})` : ''}`;
       if (c.became === 'back') {
         log.info(`[${bot.cfg.label}] live target ${plain} clears the paper bar again`);
-        await this.notifier.send(`✅ <b>Target back above the bar</b> · ${escapeHtml(bot.cfg.label)}\n${name(c.wallet)}: its paper twin clears the promotion bar again.`);
+        await this.notifier.send(
+          renderNotice({
+            icon: '✅',
+            title: 'Live portfolio back above the paper bar',
+            bot: botRef(bot.cfg),
+            portfolio: name(c.wallet),
+            changes: [{ label: 'Paper bar', from: 'Below', to: 'Clears' }],
+            notes: ['Its paper twin clears the promotion bar again.'],
+          }),
+        );
         continue;
       }
       log.warn(`[${bot.cfg.label}] live target ${plain} fell below the paper bar: ${g.join(', ')}`);
       let action = 'Still copied. Pause or remove it on the Pipeline page (Live card) if you agree.';
+      let status: { from: string; to: string } | null = null;
       if (bot.cfg.targetWatch === 'pause') {
         const reason = `target watch: paper twin below the bar (${g.join(', ')})`;
         const id = this.store.enqueueControl('target-watch', 'live_pause', { ...target, reason });
@@ -670,20 +710,25 @@ export class CopyRunner {
           done?.status === 'applied'
             ? 'Paused: no new buys from it; its gates and open positions are kept. Resume it from the dashboard (Telegram confirmation).'
             : `Not paused: ${done?.result ?? 'not applied yet'}.`;
+        if (done?.status === 'applied') status = { from: 'Active', to: 'Paused' };
       } else if (bot.cfg.targetWatch === 'remove') {
         const reason = `target watch: paper twin below the bar (${g.join(', ')})`;
         const id = this.store.enqueueControl('target-watch', 'live_remove', { ...target, reason });
         this.syncRegistry();
         const done = this.store.getControl(id);
         action = done?.status === 'applied' ? 'Removed from the bot: no new buys from it; its open positions are held.' : `Not removed: ${done?.result ?? 'not applied yet'}.`;
+        if (done?.status === 'applied') status = { from: 'Active', to: 'Removed' };
       }
       await this.notifier.send(
-        [
-          `⚠️ <b>Target below the paper bar</b> · ${escapeHtml(bot.cfg.label)}`,
-          '',
-          `${name(c.wallet)}: ${escapeHtml(g.join(', '))}`,
-          escapeHtml(action),
-        ].join('\n'),
+        renderNotice({
+          icon: '⚠️',
+          title: 'Live portfolio below the paper bar',
+          bot: botRef(bot.cfg),
+          portfolio: name(c.wallet),
+          changes: [{ label: 'Paper bar', from: 'Clears', to: 'Below' }, ...(status ? [{ label: 'Status', ...status }] : [])],
+          fields: [{ label: 'Missing', value: g.join(', ') }],
+          notes: [action],
+        }),
       );
     }
   }
@@ -760,11 +805,20 @@ export class CopyRunner {
     const line = `the ${lock.category ?? 'esports'} review started ${formatDateTime(lock.startedAt)} (${lock.actor}) stopped before it finished - its process is gone and no report was written`;
     log.warn(line);
     void this.notifier.send(
-      ['⚠️ <b>Review interrupted</b>', '', escapeHtml(line) + '.', '', 'Run it again from Pipeline → Review.'].join('\n'),
+      renderNotice({
+        icon: '⚠️',
+        title: 'Review interrupted',
+        changes: [{ label: 'Status', from: 'Running', to: 'Stopped (no report)' }],
+        fields: [
+          { label: 'Category', value: categoryName(lock.category ?? 'esports') },
+          { label: 'Started', value: `${formatDateTime(lock.startedAt)} by ${actorName(lock.actor)}` },
+        ],
+        notes: ['Its process is gone and no report was written. Run it again from Pipeline → Review.'],
+      }),
     );
   }
 
-  private startReview(actor: string, category: 'esports' | 'sports'): { status: 'applied' | 'rejected'; result: string } {
+  private startReview(actor: string, category: 'esports' | 'sports'): ControlOutcome {
     const root = process.cwd();
     const tsx = join(root, '..', '..', 'node_modules', 'tsx', 'dist', 'cli.mjs');
     const script = join(root, 'src', 'scripts', 'weekly-review.ts');
@@ -777,7 +831,20 @@ export class CopyRunner {
         cwd: root,
         stdout: log,
       });
-      return { status: 'applied', result: `${category} review started - results in about 1-2 hours, log: review-manual.log` };
+      return {
+        status: 'applied',
+        result: `${category} review started - results in about 1-2 hours, log: review-manual.log`,
+        notice: {
+          icon: '🔎',
+          title: 'Review started',
+          changes: [{ label: 'Status', from: 'Idle', to: 'Running' }],
+          fields: [
+            { label: 'Category', value: categoryName(category) },
+            { label: 'Expected', value: 'results in about 1-2 hours' },
+          ],
+          footer: actorName(actor),
+        },
+      };
     } finally {
       closeSync(log);
     }
@@ -979,10 +1046,10 @@ export class CopyRunner {
 
   /** Labels of the bots a feed serves, for the operator messages about it. */
   private feedBots(feed: ChainFeed): string {
-    return this.bots
-      .filter((b) => this.feedUrl(b.cfg) === feed.url)
-      .map((b) => b.cfg.label)
-      .join(', ');
+    const on = this.bots.filter((b) => this.feedUrl(b.cfg) === feed.url);
+    const live = on.filter((b) => !b.cfg.paper).map((b) => botRef(b.cfg));
+    const paper = on.length - live.length;
+    return [...live, ...(paper > 0 ? [`${paper} paper bot${paper === 1 ? '' : 's'}`] : [])].join(', ') || 'none';
   }
 
   /** Every configured bot, for status and per-bot commands. */
@@ -1090,14 +1157,16 @@ export class CopyRunner {
       if (!chain.ok) {
         log.error(`${chain.detail} (${redactRpc(feed.url)})`);
         await this.notifier.send(
-          [
-            '⛔ <b>COPY REFUSED TO START</b>',
-            '',
-            escapeHtml(chain.detail),
-            '',
-            `<i>${escapeHtml(redactRpc(feed.url))}</i>`,
-            ...(this.feeds.length > 1 ? [`Bots on this feed: ${escapeHtml(this.feedBots(feed))}`] : []),
-          ].join('\n'),
+          renderNotice({
+            icon: '⛔',
+            title: 'Copy feed refused to start',
+            fields: [
+              { label: 'Why', value: chain.detail },
+              { label: 'Feed', value: redactRpc(feed.url) },
+              ...(this.feeds.length > 1 ? [{ label: 'Bots on it', value: this.feedBots(feed) }] : []),
+            ],
+            notes: ['The bots on this feed copy nothing until it starts.'],
+          }),
         );
         continue;
       }
@@ -1118,14 +1187,15 @@ export class CopyRunner {
         const where = [geo.region, geo.country].filter(Boolean).join(', ') || 'this location';
         log.error(`TRADING BLOCKED: Polymarket refuses CLOB orders from ${where} — every live order will return 403`);
         await this.notifier.send(
-          [
-            '⛔ <b>LIVE TRADING BLOCKED</b>',
-            '',
-            `Polymarket does not accept orders from <b>${escapeHtml(where)}</b>, where this server is.`,
-            'Market data, alerts and paper bots are unaffected — only order placement is refused.',
-            '',
-            `<i>Every live order will fail with HTTP 403. Paper bots keep running normally.</i>`,
-          ].join('\n'),
+          renderNotice({
+            icon: '⛔',
+            title: 'Live trading blocked',
+            fields: [{ label: 'Server location', value: where }],
+            notes: [
+              'Polymarket does not accept orders from here: every live order will fail with HTTP 403.',
+              'Market data, alerts and paper bots are unaffected.',
+            ],
+          }),
         );
       } else if (geo?.status === 'frontend_only') {
         const where = [geo.region, geo.country].filter(Boolean).join(', ') || 'this location';
@@ -1955,7 +2025,12 @@ export class CopyRunner {
       if (this.polynodeWallets.size > 0 && !this.polynodeOffNotified) {
         this.polynodeOffNotified = true;
         await this.notifier.send(
-          '📡 <b>POLYNODE OFF</b> — POLYNODE_API_KEY is not set; live bots copy from the Alchemy chain feed (~3s later).',
+          renderNotice({
+            icon: '📡',
+            title: 'Polynode off',
+            fields: [{ label: 'Why', value: 'POLYNODE_API_KEY is not set' }],
+            notes: ['Live bots copy from the Alchemy chain feed instead, about 3 s later.'],
+          }),
         );
       }
       return;
@@ -1966,9 +2041,16 @@ export class CopyRunner {
     if (h.connected !== this.lastPolynodeHealthy) {
       this.lastPolynodeHealthy = h.connected;
       await this.notifier.send(
-        h.connected
-          ? '✅ <b>POLYNODE BACK</b> — pending-fill feed reconnected.'
-          : '📡 <b>POLYNODE DOWN</b> — live bots fall back to the Alchemy chain feed; fills arrive ~3s later until it reconnects.',
+        renderNotice(
+          h.connected
+            ? { icon: '✅', title: 'Polynode back', changes: [{ label: 'Status', from: 'Down', to: 'Connected' }], notes: ['Live bots take pending fills from it again.'] }
+            : {
+                icon: '📡',
+                title: 'Polynode down',
+                changes: [{ label: 'Status', from: 'Connected', to: 'Down' }],
+                notes: ['Live bots fall back to the Alchemy chain feed; fills arrive about 3 s later until it reconnects.'],
+              },
+        ),
       );
     }
     if (Date.now() - this.lastRaceReportAt >= 3_600_000) {
@@ -2008,23 +2090,34 @@ export class CopyRunner {
         const mins = h.lastBlockAt > 0 ? Math.round((Date.now() - h.lastBlockAt) / 60_000) : 0;
         log.error(`chain feed is blind - no RPC response for ${mins}m · ${redactRpc(feed.url)}`);
         await this.notifier.send(
-          [
-            `🔌 <b>COPY FEED DOWN</b>${escapeHtml(which)}`,
-            '',
-            `No response from the Polygon RPC for <b>${mins}m</b>.`,
-            `<i>${escapeHtml(redactRpc(feed.url))}</i>`,
-            '',
-            this.feeds.length > 1
-              ? 'The bots on this feed see trades only through it, so they are not copying anything right now.'
-              : 'The copy module sees trades only through this feed, so it is not copying anything right now.',
-            `Resubscribe attempts: ${h.resubscribes}`,
-          ].join('\n'),
+          renderNotice({
+            icon: '🔌',
+            title: 'Copy feed down',
+            changes: [{ label: 'Status', from: 'Responding', to: `No response for ${mins} min` }],
+            fields: [
+              { label: 'Feed', value: redactRpc(feed.url) },
+              ...(this.feeds.length > 1 ? [{ label: 'Bots on it', value: this.feedBots(feed) }] : []),
+              { label: 'Resubscribe attempts', value: String(h.resubscribes) },
+            ],
+            notes: [
+              this.feeds.length > 1
+                ? 'The bots on this feed see trades only through it, so they copy nothing until it is back.'
+                : 'The copy module sees trades only through this feed, so it copies nothing until it is back.',
+            ],
+          }),
         );
         continue;
       }
 
       log.info(`chain feed recovered · ${redactRpc(feed.url)}`);
-      await this.notifier.send(`✅ <b>COPY FEED BACK</b>${escapeHtml(which)} — the chain feed is responding again.`);
+      await this.notifier.send(
+        renderNotice({
+          icon: '✅',
+          title: 'Copy feed back',
+          changes: [{ label: 'Status', from: 'No response', to: 'Responding' }],
+          fields: this.feeds.length > 1 ? [{ label: 'Bots on it', value: this.feedBots(feed) }] : [],
+        }),
+      );
     }
   }
 

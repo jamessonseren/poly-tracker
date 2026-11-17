@@ -53,6 +53,7 @@ import {
   walletPortfolios,
 } from './config.js';
 import { liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
+import { botRef, categoryName, type Notice, noticeCents, noticeUsd, portfolioRef, requestFooter } from './notice.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
 import { labelFor, type ReviewCategory, type ReviewProgress, runPrefix } from './review.js';
 import type { AutoBotRow, ControlItem, LiveTargetRow, RegistryEvent, Store } from './store.js';
@@ -551,7 +552,7 @@ export interface RegistryHost {
    * nobody can be asked: the request is then rejected rather than left
    * waiting for no one.
    */
-  requestApproval?(item: ControlItem, nonce: string, lines: string[]): boolean;
+  requestApproval?(item: ControlItem, nonce: string, notice: Notice): boolean;
   /** Where add_candidate reads review reports; docs/reviews when unset (the self-test points it elsewhere). */
   reviewsDir?: string;
   /** MARKET_SCOPE, which a bot without its own SCOPE follows. */
@@ -560,8 +561,52 @@ export interface RegistryHost {
 
 export interface ControlOutcome {
   status: 'applied' | 'rejected' | 'awaiting';
+  /** One line, for the log, the control queue and the dashboard. */
   result: string;
+  /** The Telegram message (notice.ts): bot, portfolio, before → after. Absent = a generic one from `result`. */
+  notice?: Notice;
 }
+
+const statusName = (s: string): string => (s === 'active' ? 'Active' : s === 'paused' ? 'Paused' : s === 'retired' ? 'Retired' : s);
+
+/** The request's reason, unless it only repeats who sent it (the footer says that). */
+const reasonNote = (reason: string): string[] => (reason && !/^from the dashboard by /.test(reason) ? [`Reason: ${reason}`] : []);
+
+/** A live portfolio for a notice: its mark and stored label when it has them. */
+export function livePortfolioRef(store: Store, bot: number, wallet: string, category: MarketCategory | null, label = ''): string {
+  const mark = store.getLivePortfolio(bot, wallet, category ?? '')?.mark ?? null;
+  const stored = store.listLiveTargets().find((r) => r.bot === bot && r.wallet === wallet && (r.category ?? '') === (category ?? ''))?.label;
+  return portfolioRef({ wallet, category, label: label || stored || '', mark });
+}
+
+/** A paper bot's gates for a notice. */
+const paperGates = (min: number, cap: number): string => `min ${noticeUsd(min)} · slip ${cap}¢`;
+
+/** One live gate set, field by field, for a before → after notice. */
+function gateChanges(before: TargetSettings | undefined, after: TargetSettings, defaults: CopyBotConfig): NoticeChangeRow[] {
+  const show = (g: TargetSettings | undefined, key: keyof TargetSettings): string => {
+    const own = g?.[key];
+    const v = own ?? (key === 'minCopyUsd' ? defaults.minCopyUsd : key === 'maxSlippageCents' ? defaults.maxSlippageCents : key === 'sizeUsd' ? defaults.sizeUsd : key === 'maxBuyPrice' ? defaults.maxBuyPrice : undefined);
+    const tag = own === undefined ? ' (bot)' : '';
+    if (v === undefined) return 'none';
+    if (key === 'maxSlippageCents') return `${v}¢${tag}`;
+    if (key === 'maxBuyPrice') return `${noticeCents(v as number)}${tag}`;
+    return `${noticeUsd(v as number)}${tag}`;
+  };
+  const rows: Array<[string, keyof TargetSettings]> = [
+    ['Min copy', 'minCopyUsd'],
+    ['Slippage', 'maxSlippageCents'],
+    ['Size', 'sizeUsd'],
+    ['Max price', 'maxBuyPrice'],
+  ];
+  const out = rows.map(([label, key]) => ({ label, from: before ? show(before, key) : '', to: show(after, key) }));
+  if (before?.dailySpendLimitUsd !== undefined || after.dailySpendLimitUsd !== undefined) {
+    const d = (g?: TargetSettings) => (g?.dailySpendLimitUsd === undefined ? 'none' : noticeUsd(g.dailySpendLimitUsd));
+    out.push({ label: 'Daily limit', from: before ? d(before) : '', to: d(after) });
+  }
+  return out;
+}
+type NoticeChangeRow = { label: string; from: string; to: string };
 
 /** E-1000, S-4000, W-6000 for automatic bots; the bare number otherwise. */
 export function slotCode(id: number): string {
@@ -587,6 +632,7 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
       min: num(p.minCopyUsd),
       cap: num(p.maxSlippageCents),
       reason,
+      requestId: item.id,
     }, now);
   }
 
@@ -620,6 +666,8 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
       min: g.minUsd,
       cap: g.cap,
       reason: `${reviewMark(id)} ${graded} · ${reason}`.slice(0, 500),
+      requestId: item.id,
+      grade: `${subject.letter ?? "?"} · ${subject.proposal.reasons.join("; ")}`,
     }, now);
   }
 
@@ -637,14 +685,44 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
       // The runtime switch follows, so a restart in between cannot undo it.
       store.setModuleEnabled(`copy${id}`, status === 'active');
       store.addRegistryEvent({ bot: id, wallet: auto.wallet, action: status, detail: reason, actor: item.actor }, now);
-      return { status: 'applied', result: `${slotCode(id)} ${auto.label}: ${auto.status} → ${status}` };
+      return {
+        status: 'applied',
+        result: `${slotCode(id)} ${auto.label}: ${auto.status} → ${status}`,
+        notice: {
+          icon: ({ active: '▶️', paused: '⏸', retired: '🗄' })[status],
+          title: ({ active: 'Paper bot resumed', paused: 'Paper bot paused', retired: 'Paper bot retired' })[status],
+          bot: botRef({ id, label: auto.label, paper: true }),
+          changes: [{ label: 'Status', from: statusName(auto.status), to: statusName(status) }],
+          fields: [
+            { label: 'Wallet', value: auto.wallet },
+            { label: 'Category', value: categoryName(auto.category) },
+          ],
+          notes: [
+            status === 'retired' ? 'It stops for good; its number and history are kept.' : status === 'paused' ? 'No new paper buys; open positions settle as usual.' : '',
+            ...reasonNote(reason),
+          ],
+          footer: requestFooter(item.actor, item.id),
+        },
+      };
     }
     const manual = host.bots().find((b) => b.id === id);
     if (!manual) return reject(`no bot ${id}`);
     if (!manual.paper) return reject(`bot ${id} is live`);
+    const wasOn = host.isEnabled?.(id);
     host.setEnabled(id, status === 'active');
     store.addRegistryEvent({ bot: id, wallet: manual.wallets.join(','), action: status, detail: reason, actor: item.actor }, now);
-    return { status: 'applied', result: `bot ${id} ${manual.label}: ${status === 'active' ? 'on' : 'off'} (${status})` };
+    return {
+      status: 'applied',
+      result: `bot ${id} ${manual.label}: ${status === 'active' ? 'on' : 'off'} (${status})`,
+      notice: {
+        icon: ({ active: '▶️', paused: '⏸', retired: '🗄' })[status],
+        title: ({ active: 'Paper bot resumed', paused: 'Paper bot paused', retired: 'Paper bot retired' })[status],
+        bot: botRef(manual),
+        changes: [{ label: 'Status', from: wasOn === undefined ? '—' : wasOn ? 'Active' : 'Paused', to: status === 'active' ? 'Active' : 'Paused' }],
+        notes: reasonNote(reason),
+        footer: requestFooter(item.actor, item.id),
+      },
+    };
   }
 
   if (item.kind === 'regate') {
@@ -661,7 +739,22 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     store.updateAutoBot(id, { minCopyUsd: min, maxSlippageCents: cap }, now);
     const detail = `min ${auto.minCopyUsd} / ${auto.maxSlippageCents}¢ → ${min} / ${cap}¢ · ${reason}`;
     store.addRegistryEvent({ bot: id, wallet: auto.wallet, action: 'regated', detail, actor: item.actor }, now);
-    return { status: 'applied', result: `${slotCode(id)} ${auto.label}: ${detail}` };
+    return {
+      status: 'applied',
+      result: `${slotCode(id)} ${auto.label}: ${detail}`,
+      notice: {
+        icon: '🔧',
+        title: 'Paper bot re-gated',
+        bot: botRef({ id, label: auto.label, paper: true }),
+        changes: [
+          { label: 'Min copy', from: noticeUsd(auto.minCopyUsd), to: noticeUsd(min) },
+          { label: 'Slippage', from: `${auto.maxSlippageCents}¢`, to: `${cap}¢` },
+        ],
+        fields: [{ label: 'Wallet', value: auto.wallet }],
+        notes: reasonNote(reason),
+        footer: requestFooter(item.actor, item.id),
+      },
+    };
   }
 
   // An automatic paper bot's own max buy price, or null back to the shared one.
@@ -681,7 +774,21 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     const show = (v: number | null) => (v === null ? 'shared' : `${Math.round(v * 100)}¢`);
     const detail = `max price ${show(auto.maxBuyPrice)} → ${show(price)} · ${reason}`;
     store.addRegistryEvent({ bot: id, wallet: auto.wallet, action: 'max_price', detail, actor: item.actor }, now);
-    return { status: 'applied', result: `${slotCode(id)} ${auto.label}: ${detail}` };
+    const running = host.bots().find((b) => b.id === id)?.maxBuyPrice;
+    const was = auto.maxBuyPrice !== null ? noticeCents(auto.maxBuyPrice) : running !== undefined ? `${noticeCents(running)} (shared)` : 'shared';
+    return {
+      status: 'applied',
+      result: `${slotCode(id)} ${auto.label}: ${detail}`,
+      notice: {
+        icon: '🔧',
+        title: 'Paper bot max price changed',
+        bot: botRef({ id, label: auto.label, paper: true }),
+        changes: [{ label: 'Max price', from: was, to: price === null ? 'shared' : noticeCents(price) }],
+        fields: [{ label: 'Wallet', value: auto.wallet }],
+        notes: [price === null ? 'Back on the shared MAX_BUY_PRICE.' : `Buys above ${noticeCents(price)} are skipped.`, ...reasonNote(reason)],
+        footer: requestFooter(item.actor, item.id),
+      },
+    };
   }
 
   if (item.kind === 'live_stop') {
@@ -692,7 +799,18 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
       host.setEnabled(b.id, false);
       store.addRegistryEvent({ bot: b.id, wallet: b.wallets.join(','), action: 'live stopped', detail: reason, actor: item.actor }, now);
     }
-    return { status: 'applied', result: `live buying stopped: ${live.map((b) => `${b.id} ${b.label}`).join(', ')} - open positions are held` };
+    return {
+      status: 'applied',
+      result: `live buying stopped: ${live.map((b) => `${b.id} ${b.label}`).join(', ')} - open positions are held`,
+      notice: {
+        icon: '🛑',
+        title: live.length === 1 ? 'Live buying stopped' : `Live buying stopped on ${live.length} bots`,
+        bot: live.map((b) => botRef(b)).join('\n'),
+        changes: [{ label: 'Status', from: 'Buying', to: 'Stopped' }],
+        notes: ['Open positions are held to resolution; paper bots keep running.', 'Resume from the dashboard (Telegram confirmation).', ...reasonNote(reason)],
+        footer: requestFooter(item.actor, item.id),
+      },
+    };
   }
 
   if (item.kind === 'live_remove') {
@@ -703,6 +821,8 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     const { wallet, key, category } = port;
     if (livePortfolios(bot, host.marketScope ?? 'both').length === 1) return reject(`${portName(port)} is bot ${bot.id}'s last target - stop the bot instead`);
     if (!host.setLiveTarget) return reject('this process cannot change live targets');
+    const wasPaused = isTargetPaused(bot, key);
+    const removedRef = livePortfolioRef(store, bot.id, wallet, category);
     store.upsertLiveTarget({ bot: bot.id, wallet, category: category ?? '', label: '', gates: {}, status: 'removed', actor: item.actor, controlId: item.id }, now);
     host.setLiveTarget(bot.id, wallet, category, null);
     // Re-adding it later starts unpaused, through its own confirmation.
@@ -712,7 +832,20 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
       { bot: bot.id, wallet, action: 'live target removed', detail: `${category ? `${category} portfolio · ` : ''}open positions held · ${reason}`, actor: item.actor },
       now,
     );
-    return { status: 'applied', result: `bot ${bot.id}: ${portName(port)} removed - no new buys from it; its open positions are held` };
+    return {
+      status: 'applied',
+      result: `bot ${bot.id}: ${portName(port)} removed - no new buys from it; its open positions are held`,
+      notice: {
+        icon: '🗑',
+        title: 'Live portfolio removed',
+        bot: botRef(bot),
+        portfolio: removedRef,
+        changes: [{ label: 'Status', from: wasPaused ? 'Paused' : 'Active', to: 'Removed' }],
+        fields: [{ label: 'Wallet', value: wallet }],
+        notes: ['No new buys from it; its open positions are held.', ...reasonNote(reason)],
+        footer: requestFooter(item.actor, item.id),
+      },
+    };
   }
 
   // One target of a live bot stops buying; the others go on. Applies at once,
@@ -731,7 +864,20 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
       { bot: bot.id, wallet, action: 'live target paused', detail: `${category ? `${category} portfolio · ` : ''}open positions held · ${reason}`, actor: item.actor },
       now,
     );
-    return { status: 'applied', result: `bot ${bot.id}: ${portName(port)} paused - no new buys from it; its gates and open positions are kept` };
+    return {
+      status: 'applied',
+      result: `bot ${bot.id}: ${portName(port)} paused - no new buys from it; its gates and open positions are kept`,
+      notice: {
+        icon: '⏸',
+        title: 'Live portfolio paused',
+        bot: botRef(bot),
+        portfolio: livePortfolioRef(store, bot.id, wallet, category),
+        changes: [{ label: 'Status', from: 'Active', to: 'Paused' }],
+        fields: [{ label: 'Wallet', value: wallet }],
+        notes: ['No new buys from it; its gates and open positions are kept. Resuming needs a Telegram confirmation.', ...reasonNote(reason)],
+        footer: requestFooter(item.actor, item.id),
+      },
+    };
   }
 
   // Fav is preference metadata only: apply at once, no Telegram confirmation.
@@ -795,7 +941,7 @@ function addPaper(
   store: Store,
   host: RegistryHost,
   actor: string,
-  req: { category: string; wallet: string; label: string; min: number | null; cap: number | null; reason: string },
+  req: { category: string; wallet: string; label: string; min: number | null; cap: number | null; reason: string; requestId?: number; grade?: string },
   now: number,
 ): ControlOutcome {
   const reject = (result: string): ControlOutcome => ({ status: 'rejected', result });
@@ -822,7 +968,23 @@ function addPaper(
   if (id === null) return reject(`the ${category} block ${block.first}-${block.last} is full`);
   store.setModuleEnabled(`copy${id}`, true);
   store.addRegistryEvent({ bot: id, wallet, action: 'added', detail: `min ${min} / ${cap}¢ · ${reason}`, actor }, now);
-  return { status: 'applied', result: `added ${slotCode(id)} ${label} (paper, min ${min} / ${cap}¢)` };
+  return {
+    status: 'applied',
+    result: `added ${slotCode(id)} ${label} (paper, min ${min} / ${cap}¢)`,
+    notice: {
+      icon: '🆕',
+      title: 'New paper bot',
+      bot: botRef({ id, label, paper: true }),
+      changes: [{ label: 'Status', from: 'Not copied', to: 'Active (paper)' }],
+      fields: [
+        { label: 'Wallet', value: wallet },
+        { label: 'Category', value: categoryName(category) },
+        { label: 'Gates', value: paperGates(min, cap) },
+        ...(req.grade ? [{ label: 'Grade', value: req.grade }] : []),
+      ],
+      footer: requestFooter(actor, req.requestId),
+    },
+  };
 }
 
 /** Put in an added bot's reason, so later adds from the same run find its prefix. */
@@ -1029,51 +1191,70 @@ function checkLiveResume(host: RegistryHost, p: Record<string, unknown>): LiveRe
 
 const usd = (v: number): string => `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(2)}`;
 
-/** The DM: exactly what Confirm will do, and the paper evidence behind it. Plain text; the sender escapes it. */
-function describeLive(store: Store, host: RegistryHost, item: ControlItem, check: LiveSetCheck | LiveResumeCheck, now: number): string[] {
-  const head = `Bot ${check.bot.id} ${check.bot.label} (LIVE)`;
-  const by = `Asked by ${item.actor} · request #${item.id} · expires in ${APPROVAL_TTL_MS / 60_000} min`;
+/** The DM: exactly what Confirm will do, and the paper evidence behind it (notice.ts). */
+function describeLive(store: Store, host: RegistryHost, item: ControlItem, check: LiveSetCheck | LiveResumeCheck, now: number): Notice {
+  const footer = `${requestFooter(item.actor, item.id)} · expires in ${APPROVAL_TTL_MS / 60_000} min`;
   if (check.kind === 'live_resume' && !check.wallet) {
-    return ['Resume live buying?', head, 'It starts copying its targets with real money again.', by];
+    return {
+      icon: '🔐',
+      title: 'Confirm: resume live buying?',
+      bot: botRef(check.bot),
+      changes: [{ label: 'Status', from: 'Stopped', to: 'Buying' }],
+      notes: ['It starts copying its targets with real money again.'],
+      footer,
+    };
   }
   // Read on what Confirm would copy: a live_set's category, else the portfolio's as it stands.
   const marketScope = host.marketScope ?? 'both';
   const scope = check.kind === 'live_set' ? [check.category] : liveTargetScope(check.bot, check.key!, marketScope);
   const { twin, gaps } = twinOf(host.bots(), store, check.wallet!, now, scope);
-  const roi = twin && twin.staked > 0 ? ` (ROI ${((twin.pnl / twin.staked) * 100).toFixed(1)}%)` : '';
-  const on = scope.length === 1 ? ` on ${scope[0]}` : '';
-  const evidence = twin
-    ? `Paper twin: bot ${twin.bot} ${twin.label} · ${twin.closed} closed${on} · ${usd(twin.pnl)}${roi} · last 7 days ${usd(twin.recentPnl)}`
-    : `Paper twin: none - this wallet has no paper record${on}`;
-  // Says which portfolio, since one wallet can be two on the same bot.
-  const portfolio = check.kind === 'live_set' ? check.category : (check.category ?? null);
-  const what = portfolio ? ` · ${portfolio.toUpperCase()} portfolio` : '';
+  const roi = twin && twin.staked > 0 ? ` · ROI ${((twin.pnl / twin.staked) * 100).toFixed(1)}%` : '';
+  const twinLine = twin
+    ? `${botRef({ id: twin.bot, label: twin.label, paper: true })} · ${twin.closed} closed · ${usd(twin.pnl)}${roi} · 7d ${usd(twin.recentPnl)}`
+    : 'none - no paper record in this category';
+  const bar = gaps.length === 0 ? 'Clears' : 'Below';
+  // Said in full, as CLAUDE.md asks of a proposal below the bar.
+  const below = gaps.length === 0 ? [] : [`⚠️ BELOW THE PAPER BAR: ${gaps.join(', ')}`];
+  // Which portfolio, since one wallet can be two on the same bot.
+  const category = check.kind === 'live_set' ? check.category : (check.category ?? null);
+  const portfolio = livePortfolioRef(store, check.bot.id, check.wallet!, category, check.kind === 'live_set' ? check.label : '');
   if (check.kind === 'live_resume') {
-    return [
-      'Resume a paused live target?',
-      head,
-      `Target: ${check.wallet}${what}`,
-      `Gates: ${formatGates(check.bot.targets.get(check.key!) ?? {}) || "the bot's defaults"} (unchanged)`,
-      evidence,
-      gaps.length === 0 ? 'Clears the paper bar.' : `BELOW THE PAPER BAR: ${gaps.join(', ')}`,
-      by,
-    ];
+    return {
+      icon: '🔐',
+      title: 'Confirm: resume a paused live portfolio?',
+      bot: botRef(check.bot),
+      portfolio,
+      changes: [{ label: 'Status', from: 'Paused', to: 'Active' }],
+      fields: [
+        { label: 'Wallet', value: check.wallet! },
+        { label: 'Gates', value: `${formatGates(check.bot.targets.get(check.key!) ?? {}) || "the bot's defaults"} (unchanged)` },
+        { label: 'Paper twin', value: twinLine },
+        { label: 'Paper bar', value: bar },
+      ],
+      notes: [...below, 'It buys again with real money.'],
+      footer,
+    };
   }
-  const now_ = check.before ? ` (now: ${formatGates(check.before) || "the bot's defaults"})` : '';
-  const twinGates = twin
-    ? `Confirm also sets paper bot ${twin.bot} ${twin.label}'s min/slip to match (size stays $1).`
-    : 'No paper twin to sync min/slip to.';
   const another = !check.before && walletPortfolios(check.bot, check.wallet).some((k) => check.bot.wallets.includes(check.wallet) && k !== check.key);
-  return [
-    check.before ? "Change a live target's gates?" : another ? `Add this wallet's ${check.category} portfolio?` : 'Add a live target?',
-    head,
-    `Target: ${check.label || '(no label)'} ${check.wallet}${what}`,
-    `Gates: ${formatGates(check.gates)}${now_}`,
-    evidence,
-    twinGates,
-    gaps.length === 0 ? 'Clears the paper bar.' : `BELOW THE PAPER BAR: ${gaps.join(', ')}`,
-    by,
-  ];
+  const rows = gateChanges(check.before, check.gates, check.bot);
+  const sync = twin
+    ? `Confirm also sets ${botRef({ id: twin.bot, label: twin.label, paper: true })} to the same min / slippage (its size stays $1).`
+    : 'No paper twin to sync min / slippage to.';
+  return {
+    icon: '🔐',
+    title: check.before ? 'Confirm: change live gates?' : another ? `Confirm: add this wallet's ${check.category} portfolio?` : 'Confirm: add a live portfolio?',
+    bot: botRef(check.bot),
+    portfolio,
+    changes: check.before ? rows : [{ label: 'Status', from: 'Not copied', to: 'Active (real money)' }],
+    fields: [
+      ...(check.before ? [] : rows.map((r) => ({ label: r.label, value: r.to }))),
+      { label: 'Wallet', value: check.wallet },
+      { label: 'Paper twin', value: twinLine },
+      { label: 'Paper bar', value: bar },
+    ],
+    notes: [...below, sync],
+    footer,
+  };
 }
 
 /**
@@ -1109,7 +1290,7 @@ export function decideApproval(
   if (now > ap.expiresAt) {
     store.decideApproval(controlId, 'expired', now);
     store.finishControl(controlId, 'expired', 'no admin confirmed in time', now);
-    return fail('the request expired');
+    return { ...fail('the request expired'), notice: requestNotice(store, host, item, '⌛', 'Live request expired', ['No admin confirmed it in time. Nothing changed.']) };
   }
   // Twin press while the first is still applying: approvals row is taken, queue still awaiting.
   if (!store.decideApproval(controlId, who, now)) return fail('Already handled — another Confirm just finished', false);
@@ -1119,7 +1300,7 @@ export function decideApproval(
     const result = `declined in Telegram by ${who}`;
     store.finishControl(controlId, 'rejected', result, now);
     store.addRegistryEvent({ bot, wallet: str(item.payload.wallet), action: 'live declined', detail: item.kind, actor: who }, now);
-    return { status: 'rejected', result, item, fresh: true };
+    return { status: 'rejected', result, item, fresh: true, notice: requestNotice(store, host, item, '✖', 'Live request declined', ['Nothing changed.'], `declined by ${who}`) };
   }
 
   const reason = str(item.payload.reason).slice(0, 500);
@@ -1128,7 +1309,8 @@ export function decideApproval(
     const why = typeof check === 'string' ? check : 'this process cannot change live targets';
     const result = `confirmed by ${who}, but no longer valid: ${why}`;
     store.finishControl(controlId, 'rejected', result, now);
-    return { status: 'rejected', result, item, fresh: true };
+    const notice = requestNotice(store, host, item, '⛔', 'Live request not applied', [`Confirmed, but no longer valid: ${why}.`, 'Nothing changed.'], `confirmed by ${who}`);
+    return { status: 'rejected', result, item, fresh: true, notice };
   }
   const actor = `${item.actor}, confirmed by ${who}`;
   if (check.kind === 'live_resume' && check.wallet) {
@@ -1142,14 +1324,32 @@ export function decideApproval(
     );
     const result = `bot ${check.bot.id}: ${portName(check as { wallet: string; category?: MarketCategory | null })} buying again (confirmed by ${who})`;
     store.finishControl(controlId, 'applied', result, now);
-    return { status: 'applied', result, item, fresh: true };
+    const notice: Notice = {
+      icon: '▶️',
+      title: 'Live portfolio resumed',
+      bot: botRef(check.bot),
+      portfolio: livePortfolioRef(store, check.bot.id, check.wallet, check.category ?? null),
+      changes: [{ label: 'Status', from: 'Paused', to: 'Active' }],
+      fields: [{ label: 'Wallet', value: check.wallet }],
+      notes: ['It buys again with real money.'],
+      footer: requestFooter(actor, controlId),
+    };
+    return { status: 'applied', result, item, fresh: true, notice };
   }
   if (check.kind === 'live_resume') {
     host.setEnabled(check.bot.id, true);
     store.addRegistryEvent({ bot: check.bot.id, action: 'live resumed', detail: reason, actor }, now);
     const result = `bot ${check.bot.id} ${check.bot.label} buying again (confirmed by ${who})`;
     store.finishControl(controlId, 'applied', result, now);
-    return { status: 'applied', result, item, fresh: true };
+    const notice: Notice = {
+      icon: '▶️',
+      title: 'Live buying resumed',
+      bot: botRef(check.bot),
+      changes: [{ label: 'Status', from: 'Stopped', to: 'Buying' }],
+      notes: ['It copies its targets with real money again.'],
+      footer: requestFooter(actor, controlId),
+    };
+    return { status: 'applied', result, item, fresh: true, notice };
   }
   // A gate change from Pipeline often omits the label; keep the one we already
   // stored so a restart still shows the paper twin's name.
@@ -1184,8 +1384,65 @@ export function decideApproval(
     `bot ${check.bot.id}: ${kept || check.wallet} (${check.category}) ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
     (twinNote ? ` · ${twinNote}` : '');
   store.finishControl(controlId, 'applied', result, now);
-  return { status: 'applied', result, item, fresh: true };
+  const rows = gateChanges(check.before, check.gates, check.bot);
+  const notice: Notice = {
+    icon: check.before ? '🔧' : '🆕',
+    title: check.before ? 'Live portfolio re-gated' : 'Live portfolio added',
+    bot: botRef(check.bot),
+    portfolio: livePortfolioRef(store, check.bot.id, check.wallet, check.category, kept),
+    changes: check.before ? rows : [{ label: 'Status', from: 'Not copied', to: 'Active (real money)' }],
+    fields: [
+      ...(check.before ? [] : rows.map((r) => ({ label: r.label, value: r.to }))),
+      { label: 'Wallet', value: check.wallet },
+      ...(twinNote ? [{ label: 'Paper twin', value: twinNote }] : []),
+    ],
+    footer: requestFooter(actor, controlId),
+  };
+  return { status: 'applied', result, item, fresh: true, notice };
 }
+
+/** A live request's notice from its payload alone: which bot and portfolio, and what became of it. */
+export function requestNotice(
+  store: Store,
+  host: Pick<RegistryHost, 'bots'> | null,
+  item: ControlItem,
+  icon: string,
+  title: string,
+  notes: string[],
+  /** Appended to the requester in the footer, e.g. "declined by admin @x". */
+  outcome?: string,
+): Notice {
+  const p = item.payload;
+  const id = num(p.bot);
+  const bot = id === null ? undefined : host?.bots().find((b) => b.id === id);
+  const wallet = str(p.wallet).toLowerCase();
+  const category = (MARKET_CATEGORIES as readonly string[]).includes(str(p.category)) ? (str(p.category) as MarketCategory) : null;
+  return {
+    icon,
+    title,
+    bot: bot ? botRef(bot) : id !== null ? `Bot ${id}` : undefined,
+    portfolio: wallet && id !== null && isLiveSlot(id) ? livePortfolioRef(store, id, wallet, category, str(p.label)) : undefined,
+    fields: [{ label: 'Request', value: KIND_TITLES[item.kind] ?? item.kind }],
+    notes,
+    footer: requestFooter(outcome ? `${item.actor}, ${outcome}` : item.actor, item.id),
+  };
+}
+
+/** What each request asks, for a notice. */
+export const KIND_TITLES: Record<string, string> = {
+  add_paper: 'Add a paper bot',
+  add_candidate: 'Add a review candidate as a paper bot',
+  set_status: "Change a paper bot's status",
+  set_max_price: "Change a paper bot's max price",
+  regate: 'Re-gate a paper bot',
+  live_stop: 'Stop live buying',
+  live_remove: 'Remove a live portfolio',
+  live_pause: 'Pause a live portfolio',
+  live_fav: 'Rate a live portfolio',
+  live_set: 'Add or change a live portfolio',
+  live_resume: 'Resume live buying',
+  run_review: 'Start a review',
+};
 
 /**
  * Paper is the live target's baseline: min / slip must match so the next grade

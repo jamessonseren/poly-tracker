@@ -4,6 +4,7 @@ import { type Config, inScope } from './config.js';
 import { MarketClassifier } from './markets.js';
 import { type PositionContext, type StartupState, renderAlert, renderProvisionalAlert, renderStartup, walletLabel } from './format.js';
 import { logger } from './logger.js';
+import { renderNotice } from './notice.js';
 import { findConsensus } from './overlap.js';
 import { type CopySignal, OnChainWatcher } from './copy/onchain.js';
 import { fetchMarketByTokenId, fetchTrades, fetchTradesPage, isRateLimited } from './polymarket.js';
@@ -384,8 +385,12 @@ export class Tracker {
     const minutes = Math.round(RESTART_QUIET_MS / 60_000);
     log.warn(`restarted ${streak} times within ${minutes}m - sending a short notice instead of the banner`);
     await this.notifier.send(
-      `🔄 <b>poly-bot restarted</b> — ${streak} starts in the last ${minutes}m.\n` +
-        `<i>If this keeps repeating, the process is crash-looping.</i>`,
+      renderNotice({
+        icon: '🔄',
+        title: 'Poly tracker restarted',
+        fields: [{ label: 'Starts', value: `${streak} in the last ${minutes} min` }],
+        notes: ['If this keeps repeating, the process is crash-looping.'],
+      }),
     );
   }
 

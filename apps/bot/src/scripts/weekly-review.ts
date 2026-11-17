@@ -57,6 +57,7 @@ import {
 } from '../config.js';
 import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionGaps, type PaperRecord } from '../copy/promotion.js';
 import { escapeHtml, walletLabel } from '../format.js';
+import { actorName, botRef, categoryName, renderNotice } from '../notice.js';
 import { readProgress } from '../progress.js';
 import * as R from '../review.js';
 import { applyLiveOverlay, clearReviewLock, reviewLock, setReviewLock, setReviewProgress } from '../registry.js';
@@ -681,17 +682,31 @@ async function main(): Promise<void> {
 
   if (TELEGRAM) {
     const tg = new TelegramNotifier(cfg.telegramBotToken, cfg.telegramChatId, cfg.dryRun);
-    const lines = [
-      `<b>${RUN_TITLE} ${DATE} · ${CATEGORY}</b>${RUN_KIND === 'manual' ? ` · started by ${escapeHtml(RUN_ACTOR)}` : ''}`,
-      `${evaluated.filter((e) => e.subject.kind === 'paper').length} paper bots · ${evaluated.filter((e) => e.subject.kind === 'live').length} live targets · ${candidates.length} candidates`,
-      actionable.length ? '' : 'No proposals.',
-      ...actionable.map(
-        (e) => `<b>${e.proposal.action}</b> ${escapeHtml(`${e.slot ?? e.newSlot ?? ''} ${e.newLabel ?? e.label}`)} - ${escapeHtml(e.proposal.reasons.join('; '))}`,
-      ),
-      '',
-      `Report: docs/reviews/${RUN_ID}.md · Pipeline → Review on the dashboard`,
-    ];
-    await tg.sendLong(lines.join('\n'));
+    const ACTION_ICON: Record<string, string> = { ADD: '🆕', REGATE: '🔧', PROMOTE: '⬆️', RETIRE: '🗄', DROP: '⚠️' };
+    const count = (k: string) => evaluated.filter((e) => e.subject.kind === k).length;
+    const name = (e: (typeof actionable)[number]) => {
+      const slot = e.slot ?? e.newSlot ?? null;
+      const label = e.newLabel ?? e.label;
+      return slot !== null && slot !== undefined ? botRef({ id: Number(slot), label }) : label;
+    };
+    const byAction = new Map<string, typeof actionable>();
+    for (const e of actionable) byAction.set(e.proposal.action, [...(byAction.get(e.proposal.action) ?? []), e]);
+    const sections = [...byAction].map(([action, rows]) =>
+      [
+        `${ACTION_ICON[action] ?? '•'} <b>${escapeHtml(action)}</b> (${rows.length})`,
+        ...rows.map((e) => `<b>${escapeHtml(name(e))}</b>\n    ${escapeHtml(e.proposal.reasons.join('; '))}`),
+      ].join('\n'),
+    );
+    const head = [
+      `🔎 <b>${escapeHtml(RUN_TITLE)} · ${categoryName(CATEGORY)}</b>`,
+      `<i>${DATE}${RUN_KIND === 'manual' ? ` · started by ${escapeHtml(actorName(RUN_ACTOR))}` : ''}</i>`,
+    ].join('\n');
+    const graded = [
+      `<b>Graded:</b> ${count('paper')} paper bots · ${count('live')} live targets · ${candidates.length} candidates`,
+      `<b>Proposals:</b> ${actionable.length ? [...byAction].map(([a, r]) => `${r.length} ${a.toLowerCase()}`).join(' · ') : 'none'}`,
+    ].join('\n');
+    const foot = `<i>Report: docs/reviews/${RUN_ID}.md · Pipeline → Review on the dashboard</i>`;
+    await tg.sendLong([head, graded, ...sections, foot].join('\n\n'));
   }
 }
 
@@ -851,7 +866,9 @@ function releaseOwnLock(): void {
   }
 }
 
-const why = (err: unknown): string => escapeHtml((err instanceof Error ? err.message : String(err)).slice(0, 400));
+const why = (err: unknown): string => (err instanceof Error ? err.message : String(err)).slice(0, 400);
+/** The run, as the failure alerts name it. */
+const runName = (): string => `${RUN_TITLE} · ${categoryName(CATEGORY)} · ${DATE}`;
 
 async function runWithRetry(): Promise<void> {
   try {
@@ -861,7 +878,14 @@ async function runWithRetry(): Promise<void> {
     console.error(err);
     releaseOwnLock();
     await alertFailure(
-      `⚠️ <b>${RUN_TITLE} ${DATE} · ${CATEGORY} failed</b>\n${why(err)}\n\nRetrying once in ${RETRY_AFTER_MS / 60_000} min; the steps that finished are reused.`,
+      renderNotice({
+        icon: '⚠️',
+        title: 'Review failed - retrying',
+        bot: runName(),
+        changes: [{ label: 'Status', from: 'Running', to: `Retry in ${RETRY_AFTER_MS / 60_000} min` }],
+        fields: [{ label: 'Error', value: why(err) }],
+        notes: ['The steps that finished are reused.'],
+      }),
     );
   }
   await new Promise((r) => setTimeout(r, RETRY_AFTER_MS));
@@ -869,11 +893,21 @@ async function runWithRetry(): Promise<void> {
   console.log('\nretrying the review');
   try {
     await main();
-    await alertFailure(`✅ <b>${RUN_TITLE} ${DATE} · ${CATEGORY}</b> finished on the retry.`);
+    await alertFailure(renderNotice({ icon: '✅', title: 'Review finished on the retry', bot: runName(), changes: [{ label: 'Status', from: 'Retrying', to: 'Done' }] }));
   } catch (err) {
     releaseOwnLock();
     await alertFailure(
-      `🛑 <b>${RUN_TITLE} ${DATE} · ${CATEGORY} failed again</b>\n${why(err)}\n\nNothing more was queued. Run it from Pipeline → Review (Run ${CATEGORY} review) once the cause is fixed; log: apps/bot/logs/review-error.log`,
+      renderNotice({
+        icon: '🛑',
+        title: 'Review failed again',
+        bot: runName(),
+        changes: [{ label: 'Status', from: 'Retrying', to: 'Failed' }],
+        fields: [
+          { label: 'Error', value: why(err) },
+          { label: 'Log', value: 'apps/bot/logs/review-error.log' },
+        ],
+        notes: [`Nothing more was queued. Run it from Pipeline → Review (Run ${CATEGORY} review) once the cause is fixed.`],
+      }),
     );
     throw err;
   }

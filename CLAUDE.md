@@ -51,6 +51,7 @@ Slots come in blocks, one category and one chain feed each (`SLOT_RANGES` in `ap
 - Never print an RPC URL unredacted. Alchemy URLs carry the key in the path, so use `redactRpc` in logs and Telegram.
 - Never switch TLS verification off (`NODE_TLS_REJECT_UNAUTHORIZED=0`): it covered every request, order placement included, until 2026-10-28. pm2 runs node with `--use-system-ca`, which trusts the Windows store (where antivirus SSL inspection puts its root) as well as Node's bundle.
 - Telegram commands come from admins' DMs (`TELEGRAM_ADMIN_IDS`). `TELEGRAM_ALLOW_CHANNEL_COMMANDS` is off by default (a channel post names no user); `/kill`, `/stoplive`, `/status` and `/help` are taken from the configured channel regardless, since they only stop or read.
+- Operator messages to Telegram (registry changes, live approvals and their outcome, guards, feeds, reviews) are built as a `Notice` and rendered by `renderNotice` (`src/notice.ts`): icon and title, the bot (`botRef`: E-1026 · label, Live 101 · label) and the live portfolio (`#011 · label · Esports`), each change as before → after, then notes and who asked (since 2026-11-17, at the user's request). A registry outcome keeps its one-line `result` for the log and the dashboard and carries its `notice` beside it. The startup banner itemises live bots and counts paper bots by category.
 
 ## Market categories
 

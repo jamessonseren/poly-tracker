@@ -1,7 +1,8 @@
-import type { Config, CopyBotConfig, MarketScope } from './config.js';
+import { type Config, type CopyBotConfig, livePortfolios, type MarketScope, slotCategory } from './config.js';
 import { disciplineLabel } from './markets.js';
 import type { ConsensusResult } from './overlap.js';
 import { formatDateTime } from './time.js';
+import { botRef, categoryName } from './notice.js';
 import type { PositionEvent, RemainingPosition, TrackedEntry } from './types.js';
 
 /**
@@ -443,106 +444,88 @@ export interface StartupState {
 /**
  * The boot banner: what is running, and on whose money.
  *
- * Split by module because they are independently switchable and answer
- * different questions - the alerts half is "what am I watching", the copy half
- * is "what is about to spend". Every bot is listed with its own mode, size and
- * bankroll rather than a summary, since the whole point of running several is
- * that they differ.
+ * Live bots are listed one by one - real money is worth a line each - and the
+ * paper bots are counted by category, active and paused. Until 2026-11-17 it
+ * listed every bot and every alert wallet: with 110+ automatic paper bots that
+ * ran to several screens, and the live bots were lost in it.
  */
 export function renderStartup(cfg: Config, state?: StartupState): string {
-  const lines: string[] = [];
-  const onOff = (on: boolean) => (on ? '✅ on' : '⏸ off');
-  lines.push('🤖 <b>Polymarket tracker online</b>');
+  const onOff = (on: boolean) => (on ? 'On' : 'Off');
+  const out: string[] = [];
+  out.push(`🟢 <b>Poly tracker online</b>
+<i>${escapeHtml(formatDateTime(Date.now()))} · times in ${escapeHtml(cfg.timezone)}</i>`);
 
-  lines.push('');
-  lines.push(`📡 <b>ALERTS</b> — ${state ? onOff(state.alerts) : 'on'}`);
-  lines.push(`<b>Wallets:</b> ${cfg.targetWallets.length}`);
-  for (const wallet of cfg.targetWallets) {
-    lines.push(`• ${escapeHtml(walletLabel(wallet, cfg))} — <code>${escapeHtml(shortAddress(wallet))}</code>`);
-  }
-  lines.push(
-    `${SCOPE_LABEL[cfg.marketScope]} · min ${usd(cfg.minTradeUsd)} · ` +
-      `max ${cfg.maxBuyPrice >= 1 ? 'off' : cents(cfg.maxBuyPrice)} · sells ${cfg.trackSells ? 'tracked' : 'ignored'}`,
+  // Alerts: what is watched, and how fast.
+  const alerts: string[] = [];
+  alerts.push(
+    `<b>Alerts:</b> ${state ? onOff(state.alerts) : 'On'} · ${cfg.targetWallets.length} wallet${cfg.targetWallets.length === 1 ? '' : 's'} · ${SCOPE_LABEL[cfg.marketScope]}`,
   );
-  lines.push(`Consensus: same market only, within ${Math.round(cfg.overlapWindowMs / 60_000)}m`);
-  // Both feeds, because both are running: the chain is what makes an alert
-  // fast, and the poller behind it is what makes a dropped subscription cost
-  // latency rather than silence.
-  lines.push(
+  alerts.push(
+    `<b>Alert filters:</b> min ${usd(cfg.minTradeUsd)} · max ${cfg.maxBuyPrice >= 1 ? 'off' : cents(cfg.maxBuyPrice)} · sells ${cfg.trackSells ? 'tracked' : 'ignored'} · consensus within ${Math.round(cfg.overlapWindowMs / 60_000)} min`,
+  );
+  // Both feeds, because both run: the chain makes an alert fast, the poller
+  // behind it makes a dropped subscription cost latency rather than silence.
+  alerts.push(
     state?.alertChain?.live
-      ? `Trade feed: chain ${state.alertChain.transport} (~3s) · REST backfill every ${Math.round(cfg.pollIntervalMs / 1000)}s`
-      : `Trade feed: REST only, polled every ${Math.round(cfg.pollIntervalMs / 1000)}s${cfg.chainAlerts ? ' — chain feed did not start' : ''}`,
+      ? `<b>Alert feed:</b> chain ${escapeHtml(state.alertChain.transport)} (~3 s) · REST backfill every ${Math.round(cfg.pollIntervalMs / 1000)} s`
+      : `<b>Alert feed:</b> REST only, every ${Math.round(cfg.pollIntervalMs / 1000)} s${cfg.chainAlerts ? ' · chain feed did not start' : ''}`,
   );
+  out.push(alerts.join('\n'));
 
   // The fallback has no account read, so a live bot reports "unreadable"
   // rather than borrowing the paper bankroll.
-  const bots: StartupState['bots'] =
-    state?.bots ?? cfg.copyBots.map((b) => ({ cfg: b, enabled: b.enabled, liveCash: null }));
-  lines.push('');
+  const bots: StartupState['bots'] = state?.bots ?? cfg.copyBots.map((b) => ({ cfg: b, enabled: b.enabled, liveCash: null }));
   if (bots.length === 0) {
-    lines.push('🤖 <b>COPY</b> — not configured');
-  } else {
-    const live = bots.filter((b) => !b.cfg.paper).length;
-    const notifyOff =
-      state?.copyNotify === false
-        ? ' · notify ⏸ off'
-        : state?.copyNotifyLive === false && state?.copyNotifyPaper === false
-          ? ' · notify ⏸ off'
-          : state?.copyNotifyLive === false
-            ? ' · live notify ⏸'
-            : state?.copyNotifyPaper === false
-              ? ' · paper notify ⏸'
-              : '';
-    lines.push(
-      `🤖 <b>COPY</b> — ${state ? onOff(state.copy) : 'off'} · ${bots.length} bot${bots.length === 1 ? '' : 's'}` +
-        // Real money is worth saying twice, in the one message that is always read.
-        `${live > 0 ? ` · <b>⚠️ ${live} LIVE</b>` : ' · all paper'}` +
-        notifyOff,
-    );
-    // Named because the alerts section above says "Poll: every 10s" and the two
-    // are unrelated: that is REST polling for alerts, this is how fills reach
-    // the copy module. Without this line the banner looks like it contradicts
-    // a wss:// endpoint.
-    const feedUrls = new Set(bots.map(({ cfg: b }) => b.rpcUrl ?? cfg.polygonRpcUrl));
-    const allWs = [...feedUrls].every((u) => u.startsWith('ws'));
-    lines.push(
-      `Chain feed${feedUrls.size > 1 ? `s: ${feedUrls.size} ·` : ':'} ` +
-        `${allWs ? 'websocket (~2s)' : 'http polling (2s) on at least one — wss:// is faster and cheaper'}`,
-    );
-    for (const { cfg: b, enabled, liveCash } of bots) {
-      const shape =
-        b.mode === 'consensus'
-          ? `consensus ${b.consensusCount}+ of ${b.wallets.length} within ${Math.round(b.consensusWindowMs / 60_000)}m`
-          : `mirror · ${b.wallets.length} wallet${b.wallets.length === 1 ? '' : 's'}`;
+    out.push('<b>Copy:</b> not configured');
+    out.push(`<i>${escapeHtml(SCOPE_LABEL[cfg.marketScope])}</i>`);
+    return out.join('\n\n');
+  }
+  const live = bots.filter((b) => !b.cfg.paper);
+  const paper = bots.filter((b) => b.cfg.paper);
+  const notify =
+    state?.copyNotify === false || (state?.copyNotifyLive === false && state?.copyNotifyPaper === false)
+      ? 'notify off'
+      : state?.copyNotifyLive === false
+        ? 'live notify off'
+        : state?.copyNotifyPaper === false
+          ? 'paper notify off'
+          : 'notify on';
+  const feedUrls = new Set(bots.map(({ cfg: b }) => b.rpcUrl ?? cfg.polygonRpcUrl));
+  const allWs = [...feedUrls].every((u) => u.startsWith('ws'));
+  out.push(
+    [
+      `<b>Copy:</b> ${state ? onOff(state.copy) : 'Off'} · ${notify} · ${live.length > 0 ? `<b>${live.length} live</b>` : 'no live'} · ${paper.length} paper`,
+      // How fills reach the copy module - unrelated to the alert poller above.
+      `<b>Chain feeds:</b> ${feedUrls.size} · ${allWs ? 'websocket (~2 s)' : 'http polling on at least one - wss:// is faster and cheaper'}`,
+    ].join('\n'),
+  );
+
+  if (live.length > 0) {
+    const lines = ['<b>Live bots</b>'];
+    for (const { cfg: b, enabled, liveCash } of live) {
+      // Dedicated live: its on-chain account. Shared: the notional bankroll and the shared account.
+      const sharing = !!b.funder && live.filter((x) => x.cfg.funder === b.funder).length > 1;
+      const cash = liveCash === null || liveCash === undefined ? 'unreadable' : usd(liveCash);
+      const money = sharing ? `bankroll ${usd(b.paperStartBalance)} · shared account ${cash}` : `account ${cash}`;
+      const ports = livePortfolios(b, cfg.marketScope).length;
       lines.push(
-        `• <b>${escapeHtml(botName(b))}</b> — ${onOff(enabled)} · ${b.paper ? 'paper' : '<b>⚠️ LIVE</b>'}`,
-      );
-      // Dedicated live: on-chain account. Shared live: notional bankroll + wallet.
-      const sharing =
-        !b.paper &&
-        !!b.funder &&
-        bots.filter((x) => !x.cfg.paper && x.cfg.funder === b.funder).length > 1;
-      const money = b.paper
-        ? `bankroll ${usd(b.paperStartBalance)}`
-        : sharing
-          ? liveCash === null || liveCash === undefined
-            ? `bankroll ${usd(b.paperStartBalance)} · shared account <b>unreadable</b>`
-            : `bankroll ${usd(b.paperStartBalance)} · shared account <b>${usd(liveCash)}</b>` +
-              (b.funder ? ` <code>${escapeHtml(shortAddress(b.funder))}</code>` : '')
-          : liveCash === null || liveCash === undefined
-            ? 'account <b>unreadable</b>'
-            : `account <b>${usd(liveCash)}</b>` +
-              (b.funder ? ` <code>${escapeHtml(shortAddress(b.funder))}</code>` : '');
-      lines.push(
-        // `$1+/entry` in share mode: the size is a floor, not a fixed cost.
-        `  <i>${escapeHtml(shape)} · ${usd(b.sizeUsd)}${b.sizeMode === 'share' ? '+' : ''}/entry · ` +
-          `${b.minCopyUsd > 0 ? `floor ${usd(b.minCopyUsd)}/${Math.round(b.minCopyWindowMs / 60_000)}m · ` : ''}` +
-          `exits ${b.exitMode} · ${money}</i>`,
+        `${enabled ? '▶️' : '⏸'} <b>${escapeHtml(botRef(b))}</b> — ${enabled ? 'Buying' : 'Stopped'}`,
+        `    ${ports} portfolio${ports === 1 ? '' : 's'} · ${usd(b.sizeUsd)}${b.sizeMode === 'share' ? '+' : ''} a copy · exits ${escapeHtml(b.exitMode)} · ${money}`,
       );
     }
+    out.push(lines.join('\n'));
   }
 
-  lines.push('');
-  lines.push(`<i>Times in ${escapeHtml(cfg.timezone)} · ${formatDateTime(Date.now())}</i>`);
-  return lines.join('\n');
+  if (paper.length > 0) {
+    const lines = ['<b>Paper bots</b>'];
+    for (const category of ['esports', 'sports', 'weather'] as const) {
+      const mine = paper.filter((b) => slotCategory(b.cfg.id) === category);
+      if (mine.length === 0) continue;
+      const on = mine.filter((b) => b.enabled).length;
+      const off = mine.length - on;
+      lines.push(`${categoryName(category)}: ${on} active${off > 0 ? ` · ${off} paused` : ''}`);
+    }
+    out.push(lines.join('\n'));
+  }
+  return out.join('\n\n');
 }
