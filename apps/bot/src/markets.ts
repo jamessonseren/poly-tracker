@@ -2,7 +2,7 @@ import type { Config } from './config.js';
 import { logger } from './logger.js';
 import { fetchEventBySlug, fetchMarketByConditionId } from './polymarket.js';
 import type { Store } from './store.js';
-import type { EventInfo, RawTrade } from './types.js';
+import type { EventInfo, GammaEvent, RawTrade } from './types.js';
 
 const log = logger('markets');
 
@@ -46,6 +46,33 @@ export function disciplineLabel(slug: string): string {
     .split('-')
     .map((part) => (part.length <= 3 ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1)))
     .join(' ');
+}
+
+/**
+ * An event's category from its Gamma tags - the one rule the copier and the
+ * target P&L sync (target-pnl.ts) both use, so a target's history is split by
+ * the same categories its trades are copied under.
+ */
+export function eventInfoFromGamma(
+  cfg: Pick<Config, 'esportsTagSlugs' | 'sportsTagSlugs' | 'weatherTagSlugs'>,
+  slug: string,
+  event: GammaEvent,
+  fallbackTitle = '',
+): EventInfo {
+  const tagSlugs = (event.tags ?? []).map((t) => (t.slug ?? '').toLowerCase()).filter(Boolean);
+  const isEsports = tagSlugs.some((t) => cfg.esportsTagSlugs.has(t));
+  // Esports events carry the `sports` and `games` tags too, so the
+  // esports verdict has to win outright - otherwise every CS2 match is
+  // also a traditional sport and the two scopes stop meaning anything.
+  const isSport = !isEsports && tagSlugs.some((t) => cfg.sportsTagSlugs.has(t));
+  return {
+    slug,
+    title: event.title || fallbackTitle,
+    isEsports,
+    isSport,
+    isWeather: !isEsports && !isSport && tagSlugs.some((t) => cfg.weatherTagSlugs.has(t)),
+    disciplines: tagSlugs.filter((t) => !UMBRELLA_TAGS.has(t)).slice(0, 3),
+  };
 }
 
 export class MarketClassifier {
@@ -94,20 +121,7 @@ export class MarketClassifier {
       if (!event) {
         info = { slug, title: trade.title, isEsports: false, isSport: false, isWeather: false, disciplines: [] };
       } else {
-        const tagSlugs = (event.tags ?? []).map((t) => (t.slug ?? '').toLowerCase()).filter(Boolean);
-        const isEsports = tagSlugs.some((t) => this.cfg.esportsTagSlugs.has(t));
-        // Esports events carry the `sports` and `games` tags too, so the
-        // esports verdict has to win outright - otherwise every CS2 match is
-        // also a traditional sport and the two scopes stop meaning anything.
-        const isSport = !isEsports && tagSlugs.some((t) => this.cfg.sportsTagSlugs.has(t));
-        info = {
-          slug,
-          title: event.title || trade.title,
-          isEsports,
-          isSport,
-          isWeather: !isEsports && !isSport && tagSlugs.some((t) => this.cfg.weatherTagSlugs.has(t)),
-          disciplines: tagSlugs.filter((t) => !UMBRELLA_TAGS.has(t)).slice(0, 3),
-        };
+        info = eventInfoFromGamma(this.cfg, slug, event, trade.title);
       }
     } catch (err) {
       if (strict) throw err;

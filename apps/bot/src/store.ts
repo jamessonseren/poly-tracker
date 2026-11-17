@@ -44,6 +44,21 @@ export interface DecisionRow {
   category?: string;
 }
 
+/** One wallet's settled result on one UTC day in one category (target-pnl.ts), as pushed to the dashboard. */
+export interface TargetPnlDay {
+  wallet: string;
+  /** esports | sports | weather | other. */
+  category: string;
+  day: string;
+  /** Sum of the positions' total P&L, net of their entry fees. */
+  pnl: number;
+  fees: number;
+  wins: number;
+  losses: number;
+  positions: number;
+  rev: number;
+}
+
 /** One automatic paper bot in the registry. `status`: active, paused or retired. */
 export interface AutoBotRow {
   id: number;
@@ -553,6 +568,47 @@ export class Store {
         messages   TEXT    NOT NULL DEFAULT '[]',
         decided_by TEXT,
         decided_at INTEGER
+      );
+
+      -- Every copied wallet's settled positions (target-pnl.ts), one row per
+      -- outcome token: its result and the UTC day it is booked on. Read once
+      -- from Polymarket and kept, so the dashboard's target chart can be split
+      -- by category without re-reading the wallet's history on every view.
+      CREATE TABLE IF NOT EXISTS target_positions (
+        wallet     TEXT    NOT NULL,
+        token_id   TEXT    NOT NULL,
+        event_slug TEXT    NOT NULL,
+        category   TEXT    NOT NULL,
+        status     TEXT    NOT NULL,
+        pnl        REAL    NOT NULL,
+        fees       REAL    NOT NULL,
+        at         INTEGER NOT NULL,
+        day        TEXT    NOT NULL,
+        PRIMARY KEY (wallet, token_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_target_positions_day ON target_positions (wallet, category, day);
+      CREATE INDEX IF NOT EXISTS idx_target_positions_event ON target_positions (wallet, event_slug);
+      -- Their daily totals, which the dashboard receives. rev orders the
+      -- changes: a push carries the rows after the last rev it delivered.
+      CREATE TABLE IF NOT EXISTS target_pnl_days (
+        wallet    TEXT    NOT NULL,
+        category  TEXT    NOT NULL,
+        day       TEXT    NOT NULL,
+        pnl       REAL    NOT NULL,
+        fees      REAL    NOT NULL,
+        wins      INTEGER NOT NULL,
+        losses    INTEGER NOT NULL,
+        positions INTEGER NOT NULL,
+        rev       INTEGER NOT NULL,
+        PRIMARY KEY (wallet, category, day)
+      );
+      CREATE INDEX IF NOT EXISTS idx_target_pnl_days_rev ON target_pnl_days (rev);
+      -- closed_after: the newest CLOSED last_event_at read (unix s), where the
+      -- next sync's walk stops. synced_at 0 = never completed a whole read.
+      CREATE TABLE IF NOT EXISTS target_sync (
+        wallet       TEXT PRIMARY KEY,
+        closed_after INTEGER NOT NULL,
+        synced_at    INTEGER NOT NULL
       );
     `);
 
@@ -2432,6 +2488,121 @@ export class Store {
         info.disciplines.join(','),
         Date.now(),
       );
+  }
+
+  // ── target P&L history (target-pnl.ts) ──────────────────────────────
+
+  /** Where a wallet's last sync left off; undefined before its first complete one. */
+  targetSyncState(wallet: string): { closedAfter: number; syncedAt: number } | undefined {
+    const row = this.db.prepare('SELECT closed_after, synced_at FROM target_sync WHERE wallet = ?').get(wallet.toLowerCase()) as
+      | { closed_after: number; synced_at: number }
+      | undefined;
+    return row ? { closedAfter: row.closed_after, syncedAt: row.synced_at } : undefined;
+  }
+
+  /** Every wallet synced at least once, with when. */
+  targetSyncList(): Array<{ wallet: string; syncedAt: number }> {
+    return (this.db.prepare('SELECT wallet, synced_at AS syncedAt FROM target_sync').all() as Array<{ wallet: string; syncedAt: number }>);
+  }
+
+  /**
+   * Store one sync's positions and refresh the daily totals they touch, in one
+   * transaction with the new sync state, so a crash leaves the old state and
+   * the next sync reads the same rows again. Returns how many days changed.
+   *
+   * A position read as REDEEMABLE (settled, still held) keeps its day when it
+   * later shows up CLOSED: redeeming a win days after the match moves its
+   * last_event_at, not the day it was won.
+   */
+  saveTargetPositions(
+    wallet: string,
+    rows: ReadonlyArray<{ tokenId: string; eventSlug: string; category: string; status: string; pnl: number; fees: number; at: number }>,
+    state: { closedAfter: number; syncedAt: number },
+  ): number {
+    const w = wallet.toLowerCase();
+    const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+    return this.db.transaction(() => {
+      const prev = this.db.prepare('SELECT category, status, pnl, fees, at, day FROM target_positions WHERE wallet = ? AND token_id = ?');
+      const put = this.db.prepare(
+        `INSERT INTO target_positions (wallet, token_id, event_slug, category, status, pnl, fees, at, day)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(wallet, token_id) DO UPDATE SET
+           event_slug = excluded.event_slug, category = excluded.category, status = excluded.status,
+           pnl = excluded.pnl, fees = excluded.fees, at = excluded.at, day = excluded.day`,
+      );
+      const touched = new Set<string>();
+      for (const r of rows) {
+        const old = prev.get(w, r.tokenId) as { category: string; status: string; pnl: number; fees: number; at: number; day: string } | undefined;
+        const at = old && old.status === 'REDEEMABLE' ? old.at : r.at;
+        const day = dayOf(at);
+        if (old && old.category === r.category && old.status === r.status && old.pnl === r.pnl && old.fees === r.fees && old.at === at) continue;
+        if (old) touched.add(`${old.category}|${old.day}`);
+        touched.add(`${r.category}|${day}`);
+        put.run(w, r.tokenId, r.eventSlug, r.category, r.status, r.pnl, r.fees, at, day);
+      }
+      const sum = this.db.prepare(
+        `SELECT COALESCE(SUM(pnl), 0) AS pnl, COALESCE(SUM(fees), 0) AS fees,
+                COALESCE(SUM(pnl > 0), 0) AS wins, COALESCE(SUM(pnl < 0), 0) AS losses, COUNT(*) AS positions
+           FROM target_positions WHERE wallet = ? AND category = ? AND day = ?`,
+      );
+      const cur = this.db.prepare('SELECT pnl, fees, wins, losses, positions FROM target_pnl_days WHERE wallet = ? AND category = ? AND day = ?');
+      const upsert = this.db.prepare(
+        `INSERT INTO target_pnl_days (wallet, category, day, pnl, fees, wins, losses, positions, rev)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(wallet, category, day) DO UPDATE SET
+           pnl = excluded.pnl, fees = excluded.fees, wins = excluded.wins, losses = excluded.losses,
+           positions = excluded.positions, rev = excluded.rev`,
+      );
+      let rev = (this.db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM target_pnl_days').get() as { r: number }).r;
+      let changed = 0;
+      for (const key of touched) {
+        const [category, day] = key.split('|') as [string, string];
+        const s = sum.get(w, category, day) as { pnl: number; fees: number; wins: number; losses: number; positions: number };
+        const c = cur.get(w, category, day) as typeof s | undefined;
+        if (c && c.pnl === s.pnl && c.fees === s.fees && c.wins === s.wins && c.losses === s.losses && c.positions === s.positions) continue;
+        // A day emptied (a position moved category) is kept at zero rather than
+        // deleted, so the dashboard receives the change like any other.
+        upsert.run(w, category, day, s.pnl, s.fees, s.wins, s.losses, s.positions, ++rev);
+        changed++;
+      }
+      this.db
+        .prepare(
+          `INSERT INTO target_sync (wallet, closed_after, synced_at) VALUES (?, ?, ?)
+           ON CONFLICT(wallet) DO UPDATE SET closed_after = excluded.closed_after, synced_at = excluded.synced_at`,
+        )
+        .run(w, state.closedAfter, state.syncedAt);
+      return changed;
+    })();
+  }
+
+  /** The category each of these slugs was stored under for this wallet (absent = never stored). */
+  targetSlugCategories(wallet: string, slugs: readonly string[]): Map<string, string> {
+    const read = this.db.prepare('SELECT category FROM target_positions WHERE wallet = ? AND event_slug = ? LIMIT 1');
+    const out = new Map<string, string>();
+    for (const slug of new Set(slugs)) {
+      const row = read.get(wallet.toLowerCase(), slug) as { category: string } | undefined;
+      if (row) out.set(slug, row.category);
+    }
+    return out;
+  }
+
+  /** Daily totals changed after `rev`, oldest change first. */
+  targetPnlDaysAfter(rev: number, limit: number): TargetPnlDay[] {
+    return this.db
+      .prepare('SELECT wallet, category, day, pnl, fees, wins, losses, positions, rev FROM target_pnl_days WHERE rev > ? ORDER BY rev LIMIT ?')
+      .all(rev, limit) as TargetPnlDay[];
+  }
+
+  /** Every daily total of these wallets (a resend to a dashboard that lacks them). */
+  targetPnlDaysOf(wallets: readonly string[]): TargetPnlDay[] {
+    const read = this.db.prepare('SELECT wallet, category, day, pnl, fees, wins, losses, positions, rev FROM target_pnl_days WHERE wallet = ?');
+    return wallets.flatMap((w) => read.all(w.toLowerCase()) as TargetPnlDay[]);
+  }
+
+  /** Each wallet with daily totals, and its newest rev. */
+  targetPnlWalletRevs(): Map<string, number> {
+    const rows = this.db.prepare('SELECT wallet, MAX(rev) AS rev FROM target_pnl_days GROUP BY wallet').all() as Array<{ wallet: string; rev: number }>;
+    return new Map(rows.map((r) => [r.wallet, r.rev]));
   }
 
   // ── maintenance ───────────────────────────────────────────────────────

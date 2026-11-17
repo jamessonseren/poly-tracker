@@ -125,6 +125,27 @@ export function ensureSchema(): Promise<void> {
     // their trades and decisions apart. '' = unknown, or from before the bot sent it.
     await db`ALTER TABLE trades ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
     await db`ALTER TABLE decisions ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
+    // Copied wallets' settled P&L by category and UTC day, from the bot's
+    // target-pnl.ts (lib/target-pnl.ts). The target cards' chart and calendar
+    // read it instead of Polymarket's whole-wallet series.
+    await db`
+      CREATE TABLE IF NOT EXISTS target_pnl_days (
+        wallet    TEXT NOT NULL,
+        category  TEXT NOT NULL,
+        day       DATE NOT NULL,
+        pnl       DOUBLE PRECISION NOT NULL,
+        fees      DOUBLE PRECISION NOT NULL,
+        wins      INTEGER NOT NULL,
+        losses    INTEGER NOT NULL,
+        positions INTEGER NOT NULL,
+        PRIMARY KEY (wallet, category, day)
+      )`;
+    // A wallet is here once its whole history has been delivered.
+    await db`
+      CREATE TABLE IF NOT EXISTS target_pnl_sync (
+        wallet    TEXT PRIMARY KEY,
+        synced_at TIMESTAMPTZ NOT NULL
+      )`;
   })();
   return schemaReady;
 }

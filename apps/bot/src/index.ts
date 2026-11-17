@@ -6,12 +6,15 @@ import { DashboardReporter } from './dashboard.js';
 import { applyLiveOverlay, applyPausedTargets } from './registry.js';
 import { logger } from './logger.js';
 import { Store } from './store.js';
+import { TargetPnlSync } from './target-pnl.js';
 import { TelegramNotifier } from './telegram.js';
 import { Tracker } from './tracker.js';
 
 const log = logger('main');
 /** How often queued registry changes (weekly review, dashboard) are applied. */
 const REGISTRY_SYNC_MS = 60_000;
+/** How often the target P&L sync looks for wallets due (each is due every TARGET_PNL_SYNC_MS). */
+const TARGET_PNL_TICK_MS = 5 * 60_000;
 
 /** Which tag lists the configured scope actually consults. */
 function scopeTags(cfg: Config): string {
@@ -208,7 +211,24 @@ async function main(): Promise<void> {
     cfg.dashboardCommandPollMs > 0 ? setInterval(() => void dashboard.pollCommands(), cfg.dashboardCommandPollMs) : null;
   commandTimer?.unref();
 
+  // Copied wallets' settled P&L by category, for the target cards (target-pnl.ts).
+  // Ticks every few minutes and syncs the wallets that are due; the first tick
+  // waits like the startup sweep, so a restart's first signals go first.
+  let targetPnlTimer: NodeJS.Timeout | null = null;
+  let targetPnlStart: NodeJS.Timeout | null = null;
+  if (dashboard.configured && cfg.targetPnlSyncMs > 0) {
+    const targetPnl = new TargetPnlSync(cfg, store, () => copyRunner.roster.flatMap((b) => b.cfg.wallets));
+    const tick = () => void targetPnl.tick().catch((err) => log.warn('target P&L sync failed', err));
+    targetPnlStart = setTimeout(tick, 120_000);
+    targetPnlStart.unref();
+    targetPnlTimer = setInterval(tick, TARGET_PNL_TICK_MS);
+    targetPnlTimer.unref();
+    log.info(`  target P&L: each copied wallet topped up every ${Math.round(cfg.targetPnlSyncMs / 60_000)} min`);
+  }
+
   shutdownHooks.push(() => {
+    if (targetPnlStart) clearTimeout(targetPnlStart);
+    if (targetPnlTimer) clearInterval(targetPnlTimer);
     clearInterval(dashboardTimer);
     clearInterval(registryTimer);
     if (commandTimer) clearInterval(commandTimer);

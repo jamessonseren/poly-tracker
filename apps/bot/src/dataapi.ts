@@ -75,12 +75,22 @@ export interface V2Position {
   /** `current_value - entry_cost_usdc`. */
   unrealized_pnl: number;
   realized_pnl: number;
+  /**
+   * `realized_pnl + unrealized_pnl`. On a settled position still held it is
+   * the result: a loser shows only its fee as realised and the stake as
+   * unrealised until it is redeemed, which most never are.
+   */
+  total_pnl?: number;
+  /** Taker fees paid buying it, already inside realized_pnl. */
+  entry_fees_usdc?: number;
   percent_pnl: number;
   percent_realized_pnl: number;
   redeemable: boolean;
   status?: string;
   title?: string;
   slug?: string;
+  /** Gamma's event id - looked up 100 at a time (`/events?id=..`), where a slug is one call each. */
+  event_id?: string;
   event_slug?: string;
   outcome?: string;
   outcome_index?: number;

@@ -205,6 +205,7 @@ const cfg: Config = {
   maxTradeAgeMs: 21_600_000,
   dashboardIntervalMs: 120_000,
   dashboardCommandPollMs: 0,
+  targetPnlSyncMs: 3_600_000,
   dbPath: '',
   logLevel: 'error',
   timezone: 'Asia/Tokyo',
@@ -5453,6 +5454,142 @@ console.log('\nScreening history cache');
   check('a Test match holds five days', expectedEndMs({ ...tennis, eventTitle: 'Test Match: South Africa vs Bangladesh' }) === K + 5 * DAY);
   check('first-class cricket holds five days', expectedEndMs({ ...tennis, eventTitle: 'Sheffield Shield: Victoria vs Queensland' }) === K + 5 * DAY);
   check('T20 cricket is a one-day match', expectedEndMs({ ...tennis, eventTitle: 'T20 Series Afghanistan vs Sri Lanka: AFG vs SL' }) === K + DAY);
+}
+
+// ── target P&L by category (target-pnl.ts, dashboard target cards) ──
+console.log('\ntarget P&L history');
+{
+  // The card's chart was Polymarket's whole-wallet series: lemickeyfries read
+  // +$7,956 all-time on an esports card whose esports P&L was -$470.
+  const { TargetPnlSync, positionPnl } = await import('../target-pnl.js');
+  const { eventInfoFromGamma } = await import('../markets.js');
+  const { TARGET_PNL_CURSOR_KEY } = await import('../dashboard.js');
+  type Pos = import('../dataapi.js').V2Position;
+  type Ev = import('../types.js').GammaEvent;
+
+  const lost = { realized_pnl: -26.64, unrealized_pnl: -1332, total_pnl: -1358.64 } as Pos;
+  check('a settled loser still held counts its stake, not just its fee', positionPnl(lost) === -1358.64);
+  check('without total_pnl, realised + unrealised', positionPnl({ realized_pnl: -1, unrealized_pnl: -9 } as Pos) === -10);
+  const tagged = (slugs: string[]): Ev => ({ id: '1', slug: 's', title: 't', tags: slugs.map((slug) => ({ slug }) as never) });
+  check('the sync classifies as the copier: esports wins over sports', eventInfoFromGamma(cfg, 's', tagged(['sports', 'esports'])).isEsports);
+  check('a sports tag alone is sports', eventInfoFromGamma(cfg, 's', tagged(['sports'])).isSport);
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-tpnl-'));
+  const s = new Store(join(dir, 't.db'));
+  const W = '0xaaaa00000000000000000000000000000000000a';
+  const DAY = 86_400;
+  const T0 = Date.UTC(2026, 10, 10, 12) / 1000; // 2026-11-10 12:00 UTC
+  const pos = (token: string, status: string, pnl: number, at: number, event: string, eventId: string, fees = 0): Pos =>
+    ({ token_id: token, status, total_pnl: pnl, entry_fees_usdc: fees, last_event_at: at, event_slug: event, event_id: eventId }) as Pos;
+  // The bot has already classified the CS2 match; the NBA game and the
+  // election are only on Gamma, and Gamma has lost the third event.
+  s.putEvent({ slug: 'cs2-a-b', title: 'CS2', isEsports: true, isSport: false, isWeather: false, disciplines: ['cs2'] });
+  let closed: Pos[] = [
+    pos('t1', 'CLOSED', 10, T0, 'cs2-a-b', 'e1', 0.5),
+    pos('t2', 'CLOSED', -4, T0 + 60, 'nba-x-y', 'e2'),
+    pos('t3', 'CLOSED', 7, T0 - DAY, 'senate-2026', 'e3'),
+    pos('t4', 'CLOSED', 3, T0 - DAY, 'gone-event', 'e4'),
+  ];
+  let held: Pos[] = [pos('t5', 'REDEEMABLE', -20, T0 + 120, 'cs2-a-b', 'e1')];
+  const calls: Array<{ status: string; stopBeforeSec?: number }> = [];
+  const asked: string[][] = [];
+  const source = {
+    positions: async (_w: string, status: 'CLOSED' | 'REDEEMABLE', opts: { stopBeforeSec?: number; maxPages: number }) => {
+      calls.push({ status, stopBeforeSec: opts.stopBeforeSec });
+      return status === 'CLOSED' ? closed : held;
+    },
+    events: async (ids: readonly string[]) => {
+      asked.push([...ids]);
+      return ids.flatMap((id): Ev[] =>
+        id === 'e2' ? [{ id, slug: 'nba-x-y', title: 'NBA', tags: [{ slug: 'sports' }] as never }]
+        : id === 'e3' ? [{ id, slug: 'senate-2026', title: 'Senate', tags: [{ slug: 'politics' }] as never }]
+        : [],
+      );
+    },
+  };
+  const sync = new TargetPnlSync(cfg, s, () => [W.toUpperCase()], source);
+  const now = (T0 + 3_600) * 1000;
+  check('a wallet never synced is due', (await sync.tick(now)) === 1);
+  check('its first sync reads both lists whole', calls.length === 2 && calls.every((c) => c.stopBeforeSec === undefined));
+  check('only events the cache lacks go to Gamma, in one call', asked.length === 1 && asked[0]!.sort().join() === 'e2,e3,e4');
+  check('an event Gamma returns is cached for the copier', s.getEvent('nba-x-y')?.isSport === true);
+  check('an event Gamma lacks is not cached as out of scope', s.getEvent('gone-event') === undefined);
+  const days = s.targetPnlDaysAfter(0, 100);
+  const day = (category: string, d: string) => days.find((r) => r.category === category && r.day === d);
+  check('esports day: the closed win and the held loser', day('esports', '2026-11-10')?.pnl === -10 && day('esports', '2026-11-10')?.wins === 1 && day('esports', '2026-11-10')?.losses === 1);
+  check('its fees are kept beside', day('esports', '2026-11-10')?.fees === 0.5);
+  check('sports and other are their own rows', day('sports', '2026-11-10')?.pnl === -4 && day('other', '2026-11-09')?.pnl === 10);
+  check('a wallet synced within the interval is not due', (await sync.tick(now + 60_000)) === 0);
+
+  // An hour on: the held CS2 loser is redeemed (now CLOSED, its last_event_at
+  // the redemption two days later), and one new position closed.
+  const revBefore = Math.max(...days.map((d) => d.rev));
+  closed = [pos('t6', 'CLOSED', 5, T0 + 2 * DAY, 'nba-x-y', 'e2'), pos('t5', 'CLOSED', -20, T0 + 2 * DAY, 'cs2-a-b', 'e1'), ...closed];
+  held = [];
+  calls.length = 0;
+  asked.length = 0;
+  await sync.syncWallet(W, now + 3_600_000);
+  // The newest CLOSED row of the first read was t2, at T0 + 60.
+  check('a top-up stops an hour behind the newest closed position seen', calls[0]?.stopBeforeSec === T0 + 60 - 3_600);
+  check('and re-reads held positions 45 days back', calls[1]?.stopBeforeSec === T0 + 3_600 + 3_600 - 45 * DAY);
+  check('every event is cached by now: no Gamma call', asked.length === 0);
+  const after = s.targetPnlDaysAfter(revBefore, 100);
+  check('a redeemed position keeps the day it settled on', after.every((d) => d.day !== '2026-11-12' || d.category !== 'esports'));
+  check('only the changed day is re-sent', after.length === 1 && after[0]!.category === 'sports' && after[0]!.day === '2026-11-12' && after[0]!.pnl === 5);
+
+  // The push: rows after the cursor, and a wallet counts as synced only once
+  // the dashboard holds all its rows.
+  const reporter = new DashboardReporter({ ...cfg, dashboardUrl: 'https://dash.test', dashboardSecret: 's' }, s, {} as CopyRunner);
+  const part = reporter.targetPnlPart();
+  check('the first push carries every day row', part.days.length === s.targetPnlDaysAfter(0, 1000).length && part.days.every((d) => !('rev' in d)));
+  check('the wallet is synced once those land', part.synced.length === 1 && part.synced[0]!.wallet === W);
+  s.setMeta(TARGET_PNL_CURSOR_KEY, String(Math.max(...s.targetPnlDaysAfter(0, 1000).map((d) => d.rev))));
+  check('nothing new: an empty push part', reporter.targetPnlPart().days.length === 0);
+  // A rebuilt dashboard says it holds no wallet: this one is re-sent whole.
+  Object.assign(reporter, { dashboardTargetWallets: new Set<string>() });
+  const again = reporter.targetPnlPart();
+  check('a dashboard that lacks a delivered wallet gets it whole again', again.days.length === s.targetPnlDaysAfter(0, 1000).length && again.synced.length === 1);
+  s.close();
+  rmSync(dir, { recursive: true, force: true });
+
+  // The walk: newest first, ending on the page that reaches past the stop;
+  // a history longer than maxPages is an error, never a partial history.
+  const { walkPositions, fetchEventsByIds } = await import('../polymarket.js');
+  const realFetch = globalThis.fetch;
+  const urls: string[] = [];
+  globalThis.fetch = (async (input: string | URL) => {
+    const url = String(input);
+    urls.push(url);
+    const page = Number(new URL(url).searchParams.get('cursor') ?? 0);
+    const data = [{ token_id: `p${page}a`, last_event_at: 1000 - page * 100 }, { token_id: `p${page}b`, last_event_at: 950 - page * 100 }];
+    return new Response(JSON.stringify({ data, pagination: { next_cursor: String(page + 1) } }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const top = await walkPositions(W, 'CLOSED', { stopBeforeSec: 900, maxPages: 10 });
+    check('a top-up walk stops on the page reaching past the stop', urls.length === 2 && top.length === 4);
+    check('it asks newest first, by last_event_at', new URL(urls[0]!).searchParams.get('sort_by') === 'TIMESTAMP' && new URL(urls[0]!).searchParams.get('sort_direction') === 'DESC');
+    check('rows are stripped to what the history needs', Object.keys(top[0]!).every((k) => k !== 'icon' && k !== 'title'));
+    let threw = false;
+    try {
+      await walkPositions(W, 'CLOSED', { maxPages: 3 });
+    } catch {
+      threw = true;
+    }
+    check('a history past maxPages throws rather than read as whole', threw);
+    let tooMany = false;
+    try {
+      await fetchEventsByIds(Array.from({ length: 101 }, (_, i) => String(i)));
+    } catch {
+      tooMany = true;
+    }
+    check('Gamma is never asked for more than 100 events a call', tooMany);
+    urls.length = 0;
+    await fetchEventsByIds(['1', '2']);
+    const q = new URL(urls[0]!).searchParams;
+    check('events are read without their markets (23 MB for 20 with them)', q.get('include_markets') === 'false' && q.getAll('id').join() === '1,2');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

@@ -576,6 +576,12 @@ export interface Config {
    * live" waits seconds, not a whole DASHBOARD_INTERVAL_MS. 0 = only with snapshots.
    */
   dashboardCommandPollMs: number;
+  /**
+   * How often each copied wallet's settled P&L is topped up for the
+   * dashboard's target cards (target-pnl.ts). 0 = off. Runs only with a
+   * dashboard configured.
+   */
+  targetPnlSyncMs: number;
 
   dbPath: string;
   logLevel: string;
@@ -1293,6 +1299,12 @@ export function loadConfig(): Config {
     dashboardSecret: raw('DASHBOARD_SECRET'),
     dashboardIntervalMs: num('DASHBOARD_INTERVAL_MS', 120_000, 15_000, 3_600_000),
     dashboardCommandPollMs: num('DASHBOARD_COMMAND_POLL_MS', 15_000, 0, 600_000),
+    // 0 = off; otherwise at least 10 minutes - a settled result does not move faster.
+    targetPnlSyncMs: (() => {
+      const v = num('TARGET_PNL_SYNC_MS', 3_600_000, 0, 7 * 86_400_000);
+      if (v > 0 && v < 600_000) throw new ConfigError(`TARGET_PNL_SYNC_MS must be 0 (off) or at least 600000, got ${v}`);
+      return v;
+    })(),
 
     dbPath: str('DB_PATH', './data/poly-bot.db'),
     logLevel,

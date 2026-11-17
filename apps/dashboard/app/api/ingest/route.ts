@@ -12,6 +12,7 @@ import { applyPendingLiveFavs, type Registry } from '@/lib/registry';
 import { reviewIds, storeReviews } from '@/lib/reviews';
 import { DECISION_KEEP_DAYS, ensureSchema, sql, storeDecisions } from '@/lib/db';
 import { notifyNewTrades } from '@/lib/push';
+import { storeTargetPnl, targetPnlWallets } from '@/lib/target-pnl';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -60,6 +61,8 @@ interface Incoming {
   reviews?: unknown;
   /** Every outside service's usage, from the bot's meters (lib/apis.ts); from 2026-11-03. Shown on /apis. */
   apis?: unknown;
+  /** Copied wallets' settled P&L by category and day (lib/target-pnl.ts); from 2026-11-17. */
+  targetPnl?: unknown;
 }
 
 /**
@@ -290,5 +293,16 @@ export async function POST(req: Request): Promise<NextResponse> {
     reviews = undefined;
   }
 
-  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, decisions, fresh: fresh.length, notified, commands, reviews });
+  // Target P&L history, the same way: keep what came, say which wallets are
+  // held so the bot re-sends any this store lost. Never fails the push.
+  let targetPnl: { wallets: string[] } | undefined;
+  try {
+    await storeTargetPnl(body.targetPnl);
+    targetPnl = { wallets: await targetPnlWallets() };
+  } catch (err) {
+    console.error('ingest: target P&L not stored', err);
+    targetPnl = undefined;
+  }
+
+  return NextResponse.json({ ok: true, bots: body.bots.length, trades: body.trades?.length ?? 0, decisions, fresh: fresh.length, notified, commands, reviews, targetPnl });
 }

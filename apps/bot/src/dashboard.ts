@@ -27,7 +27,7 @@ import {
 import { walletLabel } from './format.js';
 import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
-import type { DecisionRow, Store } from './store.js';
+import type { DecisionRow, Store, TargetPnlDay } from './store.js';
 import { formatDay, startOfDayMs } from './time.js';
 import type { CopyRunner } from './copy/runner.js';
 import { acceptDashboardCommands, readReview, registrySnapshot, reviewFiles, type RegistrySnapshot, type ReviewRun } from './registry.js';
@@ -50,6 +50,15 @@ export const RESYNC_CURSOR_KEY = 'dashboard_resync_before';
 export const DECISIONS_CURSOR_KEY = 'dashboard_decisions_after';
 /** Decisions per push: ~2,500 a day across the bots, so a backlog clears in a few pushes. */
 const DECISIONS_PER_PUSH = 1000;
+/**
+ * Meta key holding the rev of the last target P&L day row the dashboard
+ * accepted (target-pnl.ts). Each push carries the rows changed after it.
+ */
+export const TARGET_PNL_CURSOR_KEY = 'dashboard_target_pnl_after';
+/** Day rows per push (~110 bytes each): a first sync of every wallet fills in over a few pushes. */
+const TARGET_PNL_PER_PUSH = 3000;
+/** Wallets re-sent whole per push to a dashboard that says it lacks them (a rebuilt store). */
+const TARGET_PNL_RESEND_WALLETS = 5;
 /** Older rows carried per push while a resync runs. */
 const RESYNC_CHUNK = 400;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -255,6 +264,16 @@ export interface DashboardSnapshot {
    * week by week; the bot keeps no record of what was sent - the reply says.
    */
   reviews?: ReviewRun[];
+  /**
+   * Copied wallets' settled P&L by category and UTC day (target-pnl.ts): the
+   * day rows changed since the last accepted push, and the wallets whose
+   * history the dashboard now holds whole - only those are shown from it; the
+   * rest still read Polymarket's whole-wallet series. Absent with the sync off.
+   */
+  targetPnl?: {
+    days: Array<Omit<TargetPnlDay, 'rev'>>;
+    synced: Array<{ wallet: string; syncedAt: number }>;
+  };
   /** Every outside service's usage (apiusage.ts), for the APIs page. */
   apis: ApiUsageSnapshot;
 }
@@ -278,6 +297,10 @@ export class DashboardReporter {
   private pendingDecisions: number | null = null;
   /** Review ids the dashboard holds, from its last reply; null until it has said (an older dashboard never does). */
   private dashboardReviews: Set<string> | null = null;
+  /** Where the target P&L cursor moves once this push lands. */
+  private pendingTargetPnl: number | null = null;
+  /** Wallets the dashboard holds target P&L for, from its last reply; null until it has said. */
+  private dashboardTargetWallets: Set<string> | null = null;
   /**
    * The push in flight, and the one forced push queued behind it. Two at once
    * raced on the dashboard: the 2-min timer and the post-sweep push met every
@@ -425,6 +448,8 @@ export class DashboardReporter {
       }
     }
 
+    const targetPnl = this.cfg.targetPnlSyncMs > 0 ? this.targetPnlPart() : undefined;
+
     return {
       at: Date.now(),
       timezone: this.cfg.timezone,
@@ -434,8 +459,32 @@ export class DashboardReporter {
       decisions,
       registry: registrySnapshot(this.store, this.registryView()),
       ...(reviews.length ? { reviews } : {}),
+      ...(targetPnl ? { targetPnl } : {}),
       apis: apiMeter.snapshot(),
     };
+  }
+
+  /** This push's share of the target P&L history; sets `pendingTargetPnl`. Public for the selftest. */
+  targetPnlPart(): NonNullable<DashboardSnapshot['targetPnl']> {
+    const cursor = Number(this.store.getMeta(TARGET_PNL_CURSOR_KEY) ?? 0);
+    const fresh = this.store.targetPnlDaysAfter(cursor, TARGET_PNL_PER_PUSH);
+    this.pendingTargetPnl = fresh.length > 0 ? fresh[fresh.length - 1]!.rev : null;
+    const delivered = this.pendingTargetPnl ?? cursor;
+    const revs = this.store.targetPnlWalletRevs();
+    // A wallet whose rows were all delivered before, yet the dashboard says it
+    // lacks (its store was rebuilt): re-sent whole, a few wallets a push.
+    const lacking = this.dashboardTargetWallets
+      ? [...revs].filter(([w, rev]) => rev <= cursor && !this.dashboardTargetWallets!.has(w)).map(([w]) => w)
+      : [];
+    const resend = lacking.slice(0, TARGET_PNL_RESEND_WALLETS);
+    const rows = [...fresh, ...this.store.targetPnlDaysOf(resend)];
+    const waiting = new Set(lacking.slice(TARGET_PNL_RESEND_WALLETS));
+    // Synced = the dashboard holds the whole history once this push lands. A
+    // wallet with no settled position has no rows and is synced as it is.
+    const synced = this.store
+      .targetSyncList()
+      .filter((s) => s.syncedAt > 0 && (revs.get(s.wallet) ?? 0) <= delivered && !waiting.has(s.wallet));
+    return { days: rows.map(({ rev: _rev, ...d }) => d), synced };
   }
 
   /** What the registry snapshot reads from the running bot: its bots and their switches. */
@@ -545,9 +594,15 @@ export class DashboardReporter {
       // from the dashboard: it rides the bot's own outbound push, so the bot
       // still listens on no port. They go into the registry queue like any
       // other request and are validated there; a bad body is ignored.
-      const reply = (await res.json().catch(() => null)) as { commands?: unknown; reviews?: unknown } | null;
+      const reply = (await res.json().catch(() => null)) as { commands?: unknown; reviews?: unknown; targetPnl?: { wallets?: unknown } } | null;
       if (Array.isArray(reply?.reviews)) {
         this.dashboardReviews = new Set(reply.reviews.filter((r): r is string => typeof r === 'string'));
+      }
+      // The reply lists the wallets held only when the rows were stored (the
+      // ingest swallows a failed store), so only then does the cursor move.
+      if (Array.isArray(reply?.targetPnl?.wallets)) {
+        this.dashboardTargetWallets = new Set(reply.targetPnl.wallets.filter((w): w is string => typeof w === 'string').map((w) => w.toLowerCase()));
+        if (this.pendingTargetPnl !== null) this.store.setMeta(TARGET_PNL_CURSOR_KEY, String(this.pendingTargetPnl));
       }
       if (reply?.commands !== undefined) {
         const accepted = acceptDashboardCommands(this.store, reply.commands);

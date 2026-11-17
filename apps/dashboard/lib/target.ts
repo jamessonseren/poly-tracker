@@ -11,8 +11,12 @@ const GAMMA_API = 'https://gamma-api.polymarket.com';
 const TIMEOUT_MS = 8_000;
 /** Closed positions read for the win rate, newest first (one v2 page). */
 const WIN_RATE_SAMPLE = 500;
-/** A page view re-reads at most this often per wallet (per warm instance). */
-const CACHE_MS = 3 * 60_000;
+/**
+ * A page view re-reads at most this often per wallet (per warm instance).
+ * 10 min since 2026-11-17 (was 3): the history no longer comes from here
+ * (lib/target-pnl.ts), and what does - value, cash, period P&L - is a glance.
+ */
+const CACHE_MS = 10 * 60_000;
 
 export interface PeriodPnl {
   pnl: number;
@@ -21,6 +25,7 @@ export interface PeriodPnl {
   rank: number | null;
 }
 
+/** The wallet as a whole: who it is and what it holds. Category-free by nature. */
 export interface TargetStats {
   address: string;
   name: string | null;
@@ -33,17 +38,24 @@ export interface TargetStats {
   /** Positions + cash. A wallet holding only cash reads $0 on `/value` alone. */
   value: number | null;
   lastActiveMs: number | null;
-  periods: { day: PeriodPnl | null; week: PeriodPnl | null; month: PeriodPnl | null; all: PeriodPnl | null };
-  /** Last 30 days, from the daily P&L series. Realised is net of fees. */
-  last30: { realized: number; fees: number; volume: number; trades: number } | null;
   /** Payouts from the activity feed: liquidity rewards, and maker rebates apart. */
   rewards: { last30: number; today: number; rebates30: number } | null;
-  winRate: { wins: number; losses: number; sample: number } | null;
+  fetchedAt: number;
+}
+
+/** The leaderboard's P&L over each period, for one category or the whole wallet. */
+export type TargetPeriods = { day: PeriodPnl | null; week: PeriodPnl | null; month: PeriodPnl | null; all: PeriodPnl | null };
+
+/**
+ * The whole-wallet history read live from Polymarket: what a card shows
+ * until the bot has delivered the wallet's own (lib/target-pnl.ts).
+ */
+export interface TargetLiveHistory {
   /** UTC day (YYYY-MM-DD) → realised P&L that day, net of fees. */
   daily: Map<string, number>;
   /** UTC day → taker fees paid that day (already inside `daily`). */
   dailyFees: Map<string, number>;
-  fetchedAt: number;
+  winRate: { wins: number; losses: number; sample: number } | null;
 }
 
 async function getJson<T>(url: string): Promise<T | null> {
@@ -63,9 +75,14 @@ async function getJson<T>(url: string): Promise<T | null> {
 type V2<T> = { data?: T | null };
 const v2List = <T,>(body: V2<T[]> | null): T[] | null => (body ? (Array.isArray(body.data) ? body.data : []) : null);
 
-async function period(address: string, timePeriod: 'day' | 'week' | 'month' | 'all'): Promise<PeriodPnl | null> {
+/**
+ * One period's P&L and rank. With a category, on that category's leaderboard
+ * only (`esports`, `sports`, `weather` - checked 2026-11-17; an unknown one
+ * answers `data: null`).
+ */
+async function period(address: string, timePeriod: 'day' | 'week' | 'month' | 'all', category: string | null): Promise<PeriodPnl | null> {
   const body = await getJson<V2<{ pnl: number; volume: number; rank_pnl: number }>>(
-    `${DATA_API}/v2/leaderboard?time_period=${timePeriod}&sort_by=PNL&user=${address}`,
+    `${DATA_API}/v2/leaderboard?time_period=${timePeriod}&sort_by=PNL&user=${address}${category ? `&category=${encodeURIComponent(category)}` : ''}`,
   );
   const r = body?.data;
   if (!r) return null;
@@ -111,10 +128,10 @@ const n = (v: unknown): number => Number(v) || 0;
  * `fees_paid` (a negative running total) less the change in open positions.
  * Fees are reported beside it for the record, never subtracted again.
  */
-function summarize(points: PnlPoint[]): Pick<TargetStats, 'last30' | 'daily' | 'dailyFees'> {
+function summarize(points: PnlPoint[]): Pick<TargetLiveHistory, 'daily' | 'dailyFees'> {
   const daily = new Map<string, number>();
   const dailyFees = new Map<string, number>();
-  if (points.length === 0) return { last30: null, daily, dailyFees };
+  if (points.length === 0) return { daily, dailyFees };
 
   const last = points[points.length - 1]!;
   const firstDay = Date.UTC(
@@ -133,18 +150,7 @@ function summarize(points: PnlPoint[]): Pick<TargetStats, 'last30' | 'daily' | '
     // fees_paid accumulates as a negative number.
     dailyFees.set(key, -(n(close.fees_paid) - n(open?.fees_paid)));
   }
-
-  const base = at(points, last.timestamp * 1000 - 30 * 86_400_000) ?? points[0]!;
-  return {
-    daily,
-    dailyFees,
-    last30: {
-      realized: n(last.realized_pnl) - n(base.realized_pnl),
-      fees: -(n(last.fees_paid) - n(base.fees_paid)),
-      volume: n(last.volume) - n(base.volume),
-      trades: n(last.trade_count) - n(base.trade_count),
-    },
-  };
+  return { daily, dailyFees };
 }
 
 /**
@@ -209,7 +215,7 @@ async function cashBalance(address: string): Promise<number | null> {
  * positions sitting unredeemed. `REDEEMABLE_LOST` serves exactly those; the
  * ones older than the closed sample are left out so both cover the same span.
  */
-async function winRate(address: string): Promise<TargetStats['winRate']> {
+async function winRate(address: string): Promise<TargetLiveHistory['winRate']> {
   type Row = { realized_pnl: number; last_event_at: number };
   const [closed, heldLost] = await Promise.all([
     getJson<V2<Row[]>>(
@@ -232,18 +238,12 @@ async function winRate(address: string): Promise<TargetStats['winRate']> {
 }
 
 async function load(address: string): Promise<TargetStats> {
-  const [day, week, month, all, value, activity, profile, points, win, cash, rewards] = await Promise.all([
-    period(address, 'day'),
-    period(address, 'week'),
-    period(address, 'month'),
-    period(address, 'all'),
+  const [value, activity, profile, cash, rewards] = await Promise.all([
     getJson<V2<{ value: number }>>(`${DATA_API}/v2/value?user=${address}`),
     getJson<V2<Array<{ timestamp: number }>>>(`${DATA_API}/v2/activity?user=${address}&limit=1`).then(v2List),
     getJson<{ name?: string; pseudonym?: string; createdAt?: string; takerTierName?: string }>(
       `${GAMMA_API}/public-profile?address=${address}`,
     ),
-    pnlSeries(address),
-    winRate(address),
     cashBalance(address),
     rewardPayouts(address),
   ]);
@@ -257,27 +257,51 @@ async function load(address: string): Promise<TargetStats> {
     cash,
     value: positionsValue === null && cash === null ? null : (positionsValue ?? 0) + (cash ?? 0),
     lastActiveMs: activity?.[0]?.timestamp ? activity[0].timestamp * 1000 : null,
-    periods: { day, week, month, all },
     rewards,
-    winRate: win,
-    ...summarize(points),
     fetchedAt: Date.now(),
   };
 }
 
-const cache = new Map<string, Promise<TargetStats>>();
-const cachedAt = new Map<string, number>();
+/** A per-key promise cache: a page with two cards on one wallet reads it once. A failure is not kept. */
+function cached<T>(store: Map<string, { at: number; p: Promise<T> }>, key: string, loader: () => Promise<T>): Promise<T> {
+  const hit = store.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.p;
+  const p = loader();
+  store.set(key, { at: Date.now(), p });
+  p.catch(() => store.delete(key));
+  return p;
+}
+
+const statsCache = new Map<string, { at: number; p: Promise<TargetStats> }>();
+const periodsCache = new Map<string, { at: number; p: Promise<TargetPeriods> }>();
+const historyCache = new Map<string, { at: number; p: Promise<TargetLiveHistory> }>();
 
 export function getTargetStats(address: string): Promise<TargetStats> {
   const key = address.toLowerCase();
-  const hit = cache.get(key);
-  if (hit && Date.now() - (cachedAt.get(key) ?? 0) < CACHE_MS) return hit;
-  const p = load(key);
-  cache.set(key, p);
-  cachedAt.set(key, Date.now());
-  // A failed load is not worth keeping for three minutes.
-  p.catch(() => cache.delete(key));
-  return p;
+  return cached(statsCache, key, () => load(key));
+}
+
+/** 1D / 7D / 30D / all-time P&L: of one category for a portfolio that has one, else of the whole wallet. */
+export function getTargetPeriods(address: string, category: string | null): Promise<TargetPeriods> {
+  const a = address.toLowerCase();
+  return cached(periodsCache, `${a}:${category ?? ''}`, async () => {
+    const [day, week, month, all] = await Promise.all(
+      (['day', 'week', 'month', 'all'] as const).map((p) => period(a, p, category)),
+    );
+    return { day, week, month, all };
+  });
+}
+
+/**
+ * The whole-wallet daily series and win rate, read live - only for a wallet
+ * whose history the bot has not delivered yet (or with its sync off).
+ */
+export function getTargetLiveHistory(address: string): Promise<TargetLiveHistory> {
+  const a = address.toLowerCase();
+  return cached(historyCache, a, async () => {
+    const [points, win] = await Promise.all([pnlSeries(a), winRate(a)]);
+    return { ...summarize(points), winRate: win };
+  });
 }
 
 export const futureNewsUrl = (address: string): string => `https://future.news/address/${address}`;

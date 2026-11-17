@@ -2,7 +2,16 @@ import { count } from '@/lib/apis';
 import { DECISION_KEEP_DAYS, getTargetDecisions, type DecisionRow, type TargetDecisions } from '@/lib/db';
 import { decisionLabel, decisionWord } from '@/lib/decisions';
 import { ago, calendarDay, cents, compactUsd, eventUrl, formatStamp, money, shortAddress, tone } from '@/lib/format';
-import { futureNewsUrl, getTargetStats, type PeriodPnl, type TargetStats } from '@/lib/target';
+import {
+  futureNewsUrl,
+  getTargetLiveHistory,
+  getTargetPeriods,
+  getTargetStats,
+  type PeriodPnl,
+  type TargetPeriods,
+  type TargetStats,
+} from '@/lib/target';
+import { getTargetPnl } from '@/lib/target-pnl';
 import { CopyAddress } from './copy-address';
 import { TargetCalendar } from './target-calendar';
 import { TargetChart } from './target-chart';
@@ -39,7 +48,7 @@ export interface TargetCardSpec {
 export async function TargetInfo({ bot, portfolios }: { bot: number; portfolios: TargetCardSpec[] }) {
   if (portfolios.length === 0) return null;
   const wallets = [...new Set(portfolios.map((p) => p.wallet.toLowerCase()))];
-  const [stats, decisions] = await Promise.all([
+  const [stats, decisions, periods, stored] = await Promise.all([
     // getTargetStats caches per address, so a two-portfolio wallet is read once.
     Promise.all(wallets.map((w) => getTargetStats(w).catch(() => null))),
     getTargetDecisions(
@@ -47,20 +56,40 @@ export async function TargetInfo({ bot, portfolios }: { bot: number; portfolios:
       portfolios.map((p) => p.key),
       RECENT_TRADES,
     ).catch(() => new Map<string, TargetDecisions>()),
+    Promise.all(portfolios.map((p) => getTargetPeriods(p.wallet, p.category).catch(() => null))),
+    // From this database: the bot's per-category history (lib/target-pnl.ts).
+    Promise.all(portfolios.map((p) => getTargetPnl(p.wallet, p.category).catch(() => null))),
   ]);
+  // Only a wallet whose history has not arrived yet reads Polymarket's.
+  const live = await Promise.all(
+    portfolios.map((p, i) => (stored[i] ? null : getTargetLiveHistory(p.wallet).catch(() => null))),
+  );
   const statsOf = new Map(wallets.map((w, i) => [w, stats[i] ?? null]));
   const today = new Date().toISOString().slice(0, 10);
-  const cards = portfolios.map((p) => (
-    <TargetCard
-      key={p.key}
-      address={p.wallet}
-      category={p.category}
-      s={statsOf.get(p.wallet.toLowerCase()) ?? null}
-      trades={decisions.get(p.key.toLowerCase()) ?? { recent: [], counts: {} }}
-      gates={p.gates ?? null}
-      today={today}
-    />
-  ));
+  const cards = portfolios.map((p, i) => {
+    const own = stored[i];
+    const whole = live[i];
+    // Plain data for the client calendar and chart: a Map does not cross to the browser.
+    const days: Record<string, [number, number]> = {};
+    if (own) Object.assign(days, own.days);
+    else for (const [day, pnl] of whole?.daily ?? []) days[day] = [pnl, whole?.dailyFees.get(day) ?? 0];
+    const history: CardHistory = own
+      ? { source: 'stored', days, wins: own.wins, losses: own.losses, syncedAt: own.syncedAt }
+      : { source: 'live', days, winRate: whole?.winRate ?? null };
+    return (
+      <TargetCard
+        key={p.key}
+        address={p.wallet}
+        category={p.category}
+        s={statsOf.get(p.wallet.toLowerCase()) ?? null}
+        periods={periods[i] ?? null}
+        history={history}
+        trades={decisions.get(p.key.toLowerCase()) ?? { recent: [], counts: {} }}
+        gates={p.gates ?? null}
+        today={today}
+      />
+    );
+  });
   // One target: its card as before. Several: one slider instead of a stack.
   if (cards.length === 1) return <>{cards}</>;
   return (
@@ -86,18 +115,30 @@ export function TargetSkeleton({ count }: { count: number }) {
   );
 }
 
+/**
+ * The card's daily history: the portfolio's own, kept in this database, or -
+ * until the bot has delivered the wallet's - the whole wallet's, read live.
+ */
+type CardHistory =
+  | { source: 'stored'; days: Record<string, [number, number]>; wins: number; losses: number; syncedAt: number }
+  | { source: 'live'; days: Record<string, [number, number]>; winRate: { wins: number; losses: number; sample: number } | null };
+
 function TargetCard({
   address,
   category,
   s,
+  periods,
+  history,
   trades,
   gates,
   today,
 }: {
   address: string;
-  /** The portfolio's category: its trades below are this category's only. */
+  /** The portfolio's category: its P&L, history and trades below are this category's only. */
   category: string | null;
   s: TargetStats | null;
+  periods: TargetPeriods | null;
+  history: CardHistory;
   trades: TargetDecisions;
   gates: string | null;
   today: string;
@@ -105,10 +146,21 @@ function TargetCard({
   const url = futureNewsUrl(address);
   const name = s?.name ?? shortAddress(address);
   const ageDays = s?.createdAt ? Math.floor((Date.now() - Date.parse(s.createdAt)) / 86_400_000) : null;
-  const all = s?.periods.all ?? null;
-  // Plain data for the client calendar: a Map does not cross to the browser.
-  const days: Record<string, [number, number]> = {};
-  for (const [day, pnl] of s?.daily ?? []) days[day] = [pnl, s?.dailyFees.get(day) ?? 0];
+  const all = periods?.all ?? null;
+  const days = history.days;
+  const scope = category ?? 'all markets';
+  const win =
+    history.source === 'stored'
+      ? { wins: history.wins, losses: history.losses, sample: history.wins + history.losses, note: `all settled · ${scope}` }
+      : history.winRate
+        ? { ...history.winRate, note: `last ${history.winRate.sample} settled · whole wallet` }
+        : null;
+  const historyNote =
+    history.source === 'stored'
+      ? `${category ? `${category} history` : 'history'} synced ${ago(history.syncedAt)}`
+      : category
+        ? 'history: whole wallet until the bot syncs it'
+        : null;
 
   return (
     <section className="card target-card">
@@ -118,7 +170,10 @@ function TargetCard({
           <PortfolioCat category={category} />
         </h2>
         <span className="spacer" />
-        <span className="stamp">{s ? `Polymarket · read ${ago(s.fetchedAt)}` : 'Polymarket unreachable'}</span>
+        <span className="stamp">
+          {s ? `Polymarket · read ${ago(s.fetchedAt)}` : 'Polymarket unreachable'}
+          {historyNote ? ` · ${historyNote}` : ''}
+        </span>
       </div>
       <div className="target-body">
         <div className="target-main">
@@ -144,8 +199,10 @@ function TargetCard({
               </div>
               <div className="target-badges">
                 {s?.takerTier && <span className="tgt-badge">{s.takerTier} tier</span>}
-                {s?.periods.month?.rank && <span className="tgt-badge">30D rank #{s.periods.month.rank.toLocaleString()}</span>}
-                {all?.rank && <span className="tgt-badge">All-time rank #{all.rank.toLocaleString()}</span>}
+                {periods?.month?.rank && (
+                  <span className="tgt-badge">{`30D${category ? ` ${category}` : ''} rank #${periods.month.rank.toLocaleString()}`}</span>
+                )}
+                {all?.rank && <span className="tgt-badge">{`All-time${category ? ` ${category}` : ''} rank #${all.rank.toLocaleString()}`}</span>}
               </div>
             </div>
           </div>
@@ -171,8 +228,8 @@ function TargetCard({
             />
             <Stat
               k="Win rate"
-              v={s?.winRate && s.winRate.sample > 0 ? `${Math.round((100 * s.winRate.wins) / s.winRate.sample)}%` : '—'}
-              sub={s?.winRate ? `${s.winRate.wins}W / ${s.winRate.losses}L · last ${s.winRate.sample} settled` : undefined}
+              v={win && win.sample > 0 ? `${Math.round((100 * win.wins) / win.sample)}%` : '—'}
+              sub={win ? `${win.wins}W / ${win.losses}L · ${win.note}` : undefined}
             />
             <Stat
               k="Last active"
@@ -182,10 +239,10 @@ function TargetCard({
             />
             {(
               [
-                ['1D PnL', s?.periods.day],
-                ['7D PnL', s?.periods.week],
-                ['30D PnL', s?.periods.month],
-                ['All PnL', s?.periods.all],
+                ['1D PnL', periods?.day],
+                ['7D PnL', periods?.week],
+                ['30D PnL', periods?.month],
+                ['All PnL', periods?.all],
               ] as const
             ).map(([label, p]) => (
               <Stat

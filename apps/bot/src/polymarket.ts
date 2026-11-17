@@ -1,6 +1,6 @@
 import { logger } from './logger.js';
 import type { GammaEvent, GammaMarket, RawPosition, RawTrade } from './types.js';
-import { fromV2Activity, fromV2Position, fromV2Trade, v2Rows, v2Url, type V2Activity, type V2Position, type V2Trade } from './dataapi.js';
+import { fromV2Activity, fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Activity, type V2Position, type V2Trade } from './dataapi.js';
 
 const log = logger('polymarket');
 
@@ -195,6 +195,66 @@ export async function fetchPositions(wallet: string, conditionId?: string): Prom
   }
   // A partial list would read as "sold" for every position past it.
   throw new PolymarketApiError(`positions for ${wallet} run past ${POSITION_PAGES} pages`);
+}
+
+/**
+ * A wallet's positions of one lifecycle `status` (CLOSED, REDEEMABLE), newest
+ * `last_event_at` first, as raw v2 rows. With `stopBeforeSec` the walk ends on
+ * the first page reaching back before it, so a sync that already holds the
+ * older rows reads one page, not the whole history. Throws past `maxPages`
+ * rather than return a partial history as if it were whole.
+ */
+export async function walkPositions(
+  wallet: string,
+  status: 'CLOSED' | 'REDEEMABLE',
+  opts: { stopBeforeSec?: number; maxPages: number },
+): Promise<V2Position[]> {
+  const { rows, exhausted } = await v2Walk<V2Position, V2Position>(
+    (url) => getJson<unknown>(url),
+    'positions',
+    { user: wallet, status, sort_by: 'TIMESTAMP', sort_direction: 'DESC', limit: 500 },
+    {
+      maxPages: opts.maxPages,
+      stop: opts.stopBeforeSec === undefined ? undefined : (page) => Number(page[page.length - 1]?.last_event_at ?? 0) < opts.stopBeforeSec!,
+      // Only what a P&L history needs: a full row is ~1.5 KB (titles, icon,
+      // names), and a first read of a busy wallet runs to 100,000 of them.
+      map: (r) =>
+        ({
+          token_id: r.token_id,
+          status: r.status,
+          realized_pnl: r.realized_pnl,
+          unrealized_pnl: r.unrealized_pnl,
+          total_pnl: r.total_pnl,
+          entry_fees_usdc: r.entry_fees_usdc,
+          event_id: r.event_id,
+          event_slug: r.event_slug,
+          last_event_at: r.last_event_at,
+        }) as V2Position,
+    },
+  );
+  const stopped = opts.stopBeforeSec !== undefined && rows.length > 0 && Number(rows[rows.length - 1]!.last_event_at ?? 0) < opts.stopBeforeSec;
+  if (!exhausted && !stopped) throw new PolymarketApiError(`${status} positions for ${wallet} run past ${opts.maxPages} pages`);
+  return rows;
+}
+
+/** Gamma's `/events` takes at most 100 ids a call (422 above). */
+export const EVENTS_PER_CALL = 100;
+
+/**
+ * Events by Gamma id, with their tags, up to EVENTS_PER_CALL a call.
+ * `include_markets=false` is what makes it cheap: with the markets, 20 events
+ * came to 23 MB; without, 100 are ~0.5 MB. An id Gamma does not know is
+ * simply absent from the answer.
+ */
+export async function fetchEventsByIds(ids: readonly string[]): Promise<GammaEvent[]> {
+  if (ids.length === 0) return [];
+  if (ids.length > EVENTS_PER_CALL) throw new Error(`fetchEventsByIds: at most ${EVENTS_PER_CALL} ids, got ${ids.length}`);
+  const qs = new URLSearchParams();
+  for (const id of ids) qs.append('id', id);
+  qs.set('limit', String(ids.length));
+  qs.set('include_markets', 'false');
+  const rows = await getJson<GammaEvent[]>(`${GAMMA_API}/events?${qs.toString()}`);
+  return Array.isArray(rows) ? rows : [];
 }
 
 /** One REDEEM from a wallet's activity feed: a settled position paid out (or zeroed). */
