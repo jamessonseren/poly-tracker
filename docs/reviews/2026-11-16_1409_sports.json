@@ -1,0 +1,4466 @@
+{
+  "generatedAt": "2026-11-16T22:52:34.626Z",
+  "run": {
+    "id": "2026-11-16_1409_sports",
+    "kind": "manual",
+    "actor": "console:claude (user request)",
+    "startedAt": "2026-11-16T22:09:59.076Z",
+    "category": "sports"
+  },
+  "rule": {
+    "version": "review-v1",
+    "minJudged": 30,
+    "minRetire": 50,
+    "stoppedDays": 14,
+    "liveStoppedDays": 7,
+    "minRegateDays": 7,
+    "regateMargin": 0.8,
+    "minHistoryDays": 21,
+    "keepShare": 0.9
+  },
+  "promotionRule": {
+    "minDays": 7,
+    "minClosed": 30,
+    "recentDays": 7
+  },
+  "days": 30,
+  "latencies": [
+    3,
+    6
+  ],
+  "profiles": [
+    "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes"
+  ],
+  "subjects": [
+    {
+      "kind": "paper",
+      "wallet": "0xaa89e434132b0199049e53d30098b087aad36cb6",
+      "slot": 4000,
+      "label": "m04-nbacfb-lemickeyfrie-aa89",
+      "gates": {
+        "minUsd": 0,
+        "cap": 2
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 2,
+        "filled": 36,
+        "perMonth": 40.387620568839054,
+        "resolved": 36,
+        "roi": 0.24214384622326607,
+        "ci": [
+          -0.08609333310104589,
+          0.5684120600310952
+        ],
+        "monthlyProfit": 9.779613784344582,
+        "winRate": 0.6388888888888888
+      },
+      "r6": {
+        "cap": 2,
+        "filled": 36,
+        "perMonth": 40.387620568839054,
+        "resolved": 36,
+        "roi": 0.24030669160833376,
+        "ci": [
+          -0.09615259269609029,
+          0.5646582680832218
+        ],
+        "monthlyProfit": 9.705415480830403,
+        "winRate": 0.6388888888888888
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 36,
+          "perMonth": 40.387620568839054,
+          "resolved": 36,
+          "roi": 0.24214384622326607,
+          "ci": [
+            -0.08609333310104589,
+            0.5684120600310952
+          ],
+          "monthlyProfit": 9.779613784344582,
+          "winRate": 0.6388888888888888
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 7,
+        "staked": 7,
+        "pnl": -3.8103648863035433,
+        "recentClosed": 1,
+        "recentPnl": -1,
+        "days": 11.980364618055555
+      },
+      "gaps": [
+        "7 closed (< 30)",
+        "whole run $-3.81",
+        "last 7 days $-1.00"
+      ],
+      "daysSinceFill": 6.9,
+      "leagueMix": "nba 79% · cfb 15% · nfl 5%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +24.2% (95% -8.6%…+56.8%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xe8b0982b27d9664754dea25103d013bfb4fecc4b",
+      "slot": 4001,
+      "label": "m04-ucl-fraj0la-e8b0",
+      "gates": {
+        "minUsd": 100,
+        "cap": 5
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 5,
+        "filled": 58,
+        "perMonth": 64.69936695490146,
+        "resolved": 58,
+        "roi": 0.24369839841696847,
+        "ci": [
+          0.030613091184851365,
+          0.4385239187013662
+        ],
+        "monthlyProfit": 15.76713210550122,
+        "winRate": 0.7413793103448276
+      },
+      "r6": {
+        "cap": 5,
+        "filled": 58,
+        "perMonth": 64.69936695490146,
+        "resolved": 58,
+        "roi": 0.24369839841696847,
+        "ci": [
+          0.041043236249262136,
+          0.4404311557326381
+        ],
+        "monthlyProfit": 15.76713210550122,
+        "winRate": 0.7413793103448276
+      },
+      "suggested": {
+        "minUsd": 100,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 51,
+          "perMonth": 56.89082266724095,
+          "resolved": 51,
+          "roi": 0.2729538093640274,
+          "ci": [
+            0.055436082097533826,
+            0.49624338582101074
+          ],
+          "monthlyProfit": 15.528566764876775,
+          "winRate": 0.7450980392156863
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 15,
+        "staked": 15,
+        "pnl": 2.7206440440608004,
+        "recentClosed": 0,
+        "recentPnl": 0,
+        "days": 11.980364583333333
+      },
+      "gaps": [
+        "15 closed (< 30)",
+        "nothing closed in the last 7 days"
+      ],
+      "daysSinceFill": 8.5,
+      "leagueMix": "other 77% · ucl 16% · epl 5% · lal 2%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +24.4% (95% +3.1%…+43.9%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xa797d6bd8fe6e404bb4d8e4ab3d97c38336fdede",
+      "slot": 4002,
+      "label": "m04-mls-lonniehawkin-a797",
+      "gates": {
+        "minUsd": 250,
+        "cap": 25
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 25,
+        "filled": 144,
+        "perMonth": 146.1269851757518,
+        "resolved": 144,
+        "roi": 0.1833675827936849,
+        "ci": [
+          0.01415701169295213,
+          0.3671865816509574
+        ],
+        "monthlyProfit": 26.794952052606234,
+        "winRate": 0.7013888888888888
+      },
+      "r6": {
+        "cap": 25,
+        "filled": 135,
+        "perMonth": 136.9940486022673,
+        "resolved": 135,
+        "roi": 0.19671316258103208,
+        "ci": [
+          0.024591543550797956,
+          0.3864151424982649
+        ],
+        "monthlyProfit": 26.948532555331617,
+        "winRate": 0.6962962962962963
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 25,
+        "row": {
+          "cap": 25,
+          "filled": 144,
+          "perMonth": 146.1269851757518,
+          "resolved": 144,
+          "roi": 0.1833675827936849,
+          "ci": [
+            0.01415701169295213,
+            0.3671865816509574
+          ],
+          "monthlyProfit": 26.794952052606234,
+          "winRate": 0.7013888888888888
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 34,
+        "staked": 34,
+        "pnl": -5.002330329534532,
+        "recentClosed": 19,
+        "recentPnl": -4.754729915857745,
+        "days": 11.980364525462964
+      },
+      "gaps": [
+        "whole run $-5.00",
+        "last 7 days $-4.75"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 53% · mls 18% · ucl 10% · epl 9%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +18.3% (95% +1.4%…+36.7%)",
+          "paper below the grade's range on 34 closed - watch"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xe0ec87e9b079493d0dbb1080d79650c7bfdaa9c4",
+      "slot": 4003,
+      "label": "m04-multi-atl777-e0ec",
+      "gates": {
+        "minUsd": 0,
+        "cap": 25
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 25,
+        "filled": 251,
+        "perMonth": 254.7180363155661,
+        "resolved": 251,
+        "roi": 0.03399412875982907,
+        "ci": [
+          -0.08243234585545206,
+          0.15585069674136254
+        ],
+        "monthlyProfit": 8.658917723962173,
+        "winRate": 0.6294820717131474
+      },
+      "r6": {
+        "cap": 25,
+        "filled": 207,
+        "perMonth": 210.0662689933155,
+        "resolved": 207,
+        "roi": 0.047319984569306264,
+        "ci": [
+          -0.07967930263320164,
+          0.18515197664593958
+        ],
+        "monthlyProfit": 9.940332607295428,
+        "winRate": 0.6231884057971014
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 4,
+        "row": {
+          "cap": 4,
+          "filled": 142,
+          "perMonth": 144.10343090362704,
+          "resolved": 142,
+          "roi": 0.14662732852017057,
+          "ci": [
+            -0.029005039101113503,
+            0.31566436296712763
+          ],
+          "monthlyProfit": 21.129501103989824,
+          "winRate": 0.6408450704225352
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 31,
+        "staked": 31,
+        "pnl": -1.2776206807289314,
+        "recentClosed": 1,
+        "recentPnl": 1.2090909090909094,
+        "days": 11.980364479166667
+      },
+      "gaps": [
+        "whole run $-1.28"
+      ],
+      "daysSinceFill": 0.3,
+      "leagueMix": "other 81% · ucl 6% · uel 5% · lal 4%",
+      "proposal": {
+        "action": "REGATE",
+        "gates": {
+          "minUsd": 0,
+          "cap": 4
+        },
+        "reasons": [
+          "min 0 / 25¢ → 0 / 4¢: $8.66 → $21.13/mo (+14.7%, 95% -2.9%…+31.6%, grade B)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": 456
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xe080118a04bc67944459b3b410d656d4385a1304",
+      "slot": 4004,
+      "label": "m04-nbaucl-nutritiousin-e080",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "WATCH",
+      "r3": {
+        "cap": 1,
+        "filled": 27,
+        "perMonth": 27.98821589844863,
+        "resolved": 27,
+        "roi": 0.10037158328013619,
+        "ci": [
+          -0.0895315427108698,
+          0.27309692850601147
+        ],
+        "monthlyProfit": 2.8092215429135683,
+        "winRate": 0.8518518518518519
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 26,
+        "perMonth": 26.9516153096172,
+        "resolved": 26,
+        "roi": 0.10034429924866967,
+        "ci": [
+          -0.103185339976018,
+          0.2797744408052349
+        ],
+        "monthlyProfit": 2.704440951863255,
+        "winRate": 0.8461538461538461
+      },
+      "suggested": null,
+      "suggestedLetter": "REJECT",
+      "paper": {
+        "closed": 5,
+        "staked": 5,
+        "pnl": 0.08609194423147914,
+        "recentClosed": 1,
+        "recentPnl": -1,
+        "days": 11.980364421296295
+      },
+      "gaps": [
+        "5 closed (< 30)",
+        "last 7 days $-1.00"
+      ],
+      "daysSinceFill": 4.1,
+      "leagueMix": "other 44% · ucl 16% · nba 9% · atp 9%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade WATCH"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x3832289e6aca6b9444f6d9a4a2a8392f434535e1",
+      "slot": 4006,
+      "label": "m04-nflcfb-aurelius7-3832",
+      "gates": {
+        "minUsd": 250,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 3,
+        "filled": 88,
+        "perMonth": 89.38965318888351,
+        "resolved": 88,
+        "roi": 0.07472176170957269,
+        "ci": [
+          -0.09875379857431904,
+          0.2483965608363766
+        ],
+        "monthlyProfit": 6.679352364881098,
+        "winRate": 0.6022727272727273
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 89,
+        "perMonth": 90.40544470239354,
+        "resolved": 89,
+        "roi": 0.08280479081788263,
+        "ci": [
+          -0.10971939732775399,
+          0.2659112991713611
+        ],
+        "monthlyProfit": 7.486003937379352,
+        "winRate": 0.6067415730337079
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 6,
+        "row": {
+          "cap": 6,
+          "filled": 99,
+          "perMonth": 100.56335983749395,
+          "resolved": 99,
+          "roi": 0.09095552379534673,
+          "ci": [
+            -0.08414608813789155,
+            0.26405348242266097
+          ],
+          "monthlyProfit": 9.146793068639196,
+          "winRate": 0.6161616161616161
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 35,
+        "staked": 35,
+        "pnl": 0.825593289952053,
+        "recentClosed": 15,
+        "recentPnl": 1.4348552919008783,
+        "days": 11.980364351851852
+      },
+      "gaps": [],
+      "daysSinceFill": 0.6,
+      "leagueMix": "nfl 56% · cfb 38% · nhl 5% · other 1%",
+      "proposal": {
+        "action": "REGATE",
+        "gates": {
+          "minUsd": 0,
+          "cap": 6
+        },
+        "reasons": [
+          "min 250 / 3¢ → 0 / 6¢: $6.68 → $9.15/mo (+9.1%, 95% -8.4%…+26.4%, grade B)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": 457
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x524566fe72a4768c73a2c5df2ed85acb024c313f",
+      "slot": 4007,
+      "label": "m04-multi-idan1783-5245",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 44,
+        "perMonth": 45.30441812802027,
+        "resolved": 44,
+        "roi": 0.2993236204592335,
+        "ci": [
+          -0.0772852408849008,
+          0.6820002655056003
+        ],
+        "monthlyProfit": 13.560682456877956,
+        "winRate": 0.5681818181818182
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 43,
+        "perMonth": 44.27477226147435,
+        "resolved": 43,
+        "roi": 0.2400055685677788,
+        "ci": [
+          -0.13290969183640175,
+          0.6106061058641677
+        ],
+        "monthlyProfit": 10.626191889824073,
+        "winRate": 0.5581395348837209
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 40,
+          "perMonth": 41.1858346618366,
+          "resolved": 40,
+          "roi": 0.36671600259481224,
+          "ci": [
+            -0.0009069175450230116,
+            0.7745674672806404
+          ],
+          "monthlyProfit": 15.103504650719579,
+          "winRate": 0.6
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 4,
+        "staked": 4,
+        "pnl": -1.7909090909090906,
+        "recentClosed": 4,
+        "recentPnl": -1.7909090909090906,
+        "days": 11.98036429398148
+      },
+      "gaps": [
+        "4 closed (< 30)",
+        "whole run $-1.79",
+        "last 7 days $-1.79"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "atp 59% · other 23% · nba 6% · ucl 2%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +29.9% (95% -7.7%…+68.2%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xd6966eb1ae7b52320ba7ab1016680198c9e08a49",
+      "slot": 4008,
+      "label": "m04-nbacfbnfl-painfulvoid-d696",
+      "gates": {
+        "minUsd": 2000,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 34,
+        "perMonth": 34.498681546885024,
+        "resolved": 34,
+        "roi": 0.21340570556562224,
+        "ci": [
+          -0.07948368161889532,
+          0.5021493094571529
+        ],
+        "monthlyProfit": 7.3622154765967105,
+        "winRate": 0.7058823529411765
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 32,
+        "perMonth": 32.471426913550516,
+        "resolved": 32,
+        "roi": 0.18348636695993173,
+        "ci": [
+          -0.12384266226267023,
+          0.47289854960998046
+        ],
+        "monthlyProfit": 5.958064154372333,
+        "winRate": 0.6875
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 76,
+          "perMonth": 77.11469992833123,
+          "resolved": 76,
+          "roi": 0.13212637995173396,
+          "ci": [
+            -0.09323002301753104,
+            0.35871106309681283
+          ],
+          "monthlyProfit": 10.188886142594644,
+          "winRate": 0.6052631578947368
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 19,
+        "staked": 19,
+        "pnl": -3.7941386556031413,
+        "recentClosed": 13,
+        "recentPnl": -2.8936181327872736,
+        "days": 11.980364212962963
+      },
+      "gaps": [
+        "19 closed (< 30)",
+        "whole run $-3.79",
+        "last 7 days $-2.89"
+      ],
+      "daysSinceFill": 0.9,
+      "leagueMix": "nfl 30% · nba 30% · cfb 22% · ufc 4%",
+      "proposal": {
+        "action": "REGATE",
+        "gates": {
+          "minUsd": 500,
+          "cap": 1
+        },
+        "reasons": [
+          "min 2000 / 1¢ → 500 / 1¢: $7.36 → $10.19/mo (+13.2%, 95% -9.3%…+35.9%, grade B)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": 458
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x1f08255a13ac12875f77e70fd7a6ba6dea5ec518",
+      "slot": 4009,
+      "label": "m04-cfbnbanflnhl-jcasino-1f08",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 218,
+        "perMonth": 221.21312651677786,
+        "resolved": 218,
+        "roi": 0.15970148000395937,
+        "ci": [
+          0.02259974143645251,
+          0.29365142771060976
+        ],
+        "monthlyProfit": 35.328063701032534,
+        "winRate": 0.591743119266055
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 217,
+        "perMonth": 220.19838740431558,
+        "resolved": 217,
+        "roi": 0.15550067302192283,
+        "ci": [
+          0.022733116715921712,
+          0.2910048731251485
+        ],
+        "monthlyProfit": 34.24099743971317,
+        "winRate": 0.5898617511520737
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 218,
+          "perMonth": 221.21312651677786,
+          "resolved": 218,
+          "roi": 0.15970148000395937,
+          "ci": [
+            0.02259974143645251,
+            0.29365142771060976
+          ],
+          "monthlyProfit": 35.328063701032534,
+          "winRate": 0.591743119266055
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 70,
+        "staked": 70,
+        "pnl": 0.3464202483108396,
+        "recentClosed": 41,
+        "recentPnl": 2.6784952126495347,
+        "days": 11.980364178240741
+      },
+      "gaps": [],
+      "daysSinceFill": 0,
+      "leagueMix": "cfb 33% · nba 24% · nfl 20% · nhl 7%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +16.0% (95% +2.3%…+29.4%)",
+          "paper below the grade's range on 70 closed - watch"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xeecca68c6ba447d104fe8945aa143344dd858392",
+      "slot": 4012,
+      "label": "m04-cfbnfl-lightotunnel-eecc",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 1,
+        "filled": 222,
+        "perMonth": 230.67809129476495,
+        "resolved": 222,
+        "roi": 0.1768546864529036,
+        "ci": [
+          0.05591441811745673,
+          0.2954449620450372
+        ],
+        "monthlyProfit": 40.79650150748992,
+        "winRate": 0.6351351351351351
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 206,
+        "perMonth": 214.05264327352063,
+        "resolved": 206,
+        "roi": 0.21542929804129912,
+        "ci": [
+          0.08421046659750418,
+          0.3418139939526226
+        ],
+        "monthlyProfit": 46.113210684299155,
+        "winRate": 0.6504854368932039
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 222,
+          "perMonth": 230.67809129476495,
+          "resolved": 222,
+          "roi": 0.1768546864529036,
+          "ci": [
+            0.05591441811745673,
+            0.2954449620450372
+          ],
+          "monthlyProfit": 40.79650150748992,
+          "winRate": 0.6351351351351351
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 106,
+        "staked": 106,
+        "pnl": 5.167596861225254,
+        "recentClosed": 63,
+        "recentPnl": 1.5086089937640352,
+        "days": 11.191732002314815
+      },
+      "gaps": [],
+      "daysSinceFill": 0,
+      "leagueMix": "cfb 62% · nfl 26% · nba 11% · mlb 1%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +17.7% (95% +5.6%…+29.5%)",
+          "paper below the grade's range on 106 closed - watch"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x84fe9cc95aa59870df9e26d742380b23149dced4",
+      "slot": 4013,
+      "label": "m04-nba-wudi900-84fe",
+      "gates": {
+        "minUsd": 250,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 122.26869962971284,
+        "resolved": 106,
+        "roi": 0.2728398601274299,
+        "ci": [
+          0.0763761506433157,
+          0.46403240807156226
+        ],
+        "monthlyProfit": 33.35977490493359,
+        "winRate": 0.6226415094339622
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 122.26869962971284,
+        "resolved": 106,
+        "roi": 0.2728398605891537,
+        "ci": [
+          0.08045695088794888,
+          0.4565070705006146
+        ],
+        "monthlyProfit": 33.35977496138796,
+        "winRate": 0.6226415094339622
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 109,
+          "perMonth": 125.7291345248934,
+          "resolved": 109,
+          "roi": 0.25414976548645135,
+          "ci": [
+            0.07332396658729884,
+            0.43847214532066026
+          ],
+          "monthlyProfit": 31.95403005431615,
+          "winRate": 0.6146788990825688
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 37,
+        "staked": 37,
+        "pnl": 11.082918188639349,
+        "recentClosed": 31,
+        "recentPnl": 9.23948581569017,
+        "days": 11.191731979166667
+      },
+      "gaps": [],
+      "daysSinceFill": 0,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +27.3% (95% +7.6%…+46.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x49ad4caf52f8ebc332fe240daf1dce0e783ea068",
+      "slot": 4014,
+      "label": "m04-nbanhl-lbmd-49ad",
+      "gates": {
+        "minUsd": 250,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 1,
+        "filled": 29,
+        "perMonth": 42.11001338655213,
+        "resolved": 29,
+        "roi": 0.4374720636150747,
+        "ci": [
+          0.10498346382261815,
+          0.7519861548009559
+        ],
+        "monthlyProfit": 18.42195445507338,
+        "winRate": 0.7586206896551724
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 29,
+        "perMonth": 42.11001338655213,
+        "resolved": 29,
+        "roi": 0.4374720636150747,
+        "ci": [
+          0.09866961909612731,
+          0.748679161125419
+        ],
+        "monthlyProfit": 18.42195445507338,
+        "winRate": 0.7586206896551724
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 32,
+          "perMonth": 46.4662216679196,
+          "resolved": 32,
+          "roi": 0.399326581300841,
+          "ci": [
+            0.08801259178410882,
+            0.7208074136476965
+          ],
+          "monthlyProfit": 18.555197444617395,
+          "winRate": 0.75
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 2,
+        "staked": 2,
+        "pnl": 1.3244230769230767,
+        "recentClosed": 0,
+        "recentPnl": 0,
+        "days": 11.190343773148149
+      },
+      "gaps": [
+        "2 closed (< 30)",
+        "nothing closed in the last 7 days"
+      ],
+      "daysSinceFill": 9.9,
+      "leagueMix": "nba 47% · nhl 28% · nfl 14% · other 6%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +43.7% (95% +10.5%…+75.2%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x713d129636144ae32c089e9ef7a8f8d191ce3efc",
+      "slot": 4015,
+      "label": "m04-cfbnflnba-vigorishvaul-713d",
+      "gates": {
+        "minUsd": 2000,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 33,
+        "perMonth": 47.801689277628654,
+        "resolved": 33,
+        "roi": 0.2471378500474715,
+        "ci": [
+          -0.018299214578670297,
+          0.5038340509725656
+        ],
+        "monthlyProfit": 11.813606716710416,
+        "winRate": 0.696969696969697
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 33,
+        "perMonth": 47.801689277628654,
+        "resolved": 33,
+        "roi": 0.2471378500474715,
+        "ci": [
+          -0.0282899181830387,
+          0.5124922049274407
+        ],
+        "monthlyProfit": 11.813606716710416,
+        "winRate": 0.696969696969697
+      },
+      "suggested": {
+        "minUsd": 2000,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 33,
+          "perMonth": 47.801689277628654,
+          "resolved": 33,
+          "roi": 0.2471378500474715,
+          "ci": [
+            -0.018299214578670297,
+            0.5038340509725656
+          ],
+          "monthlyProfit": 11.813606716710416,
+          "winRate": 0.696969696969697
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 3,
+        "staked": 3,
+        "pnl": -0.5861458333333333,
+        "recentClosed": 0,
+        "recentPnl": 0,
+        "days": 11.190343738425925
+      },
+      "gaps": [
+        "3 closed (< 30)",
+        "whole run $-0.59",
+        "nothing closed in the last 7 days"
+      ],
+      "daysSinceFill": 9.8,
+      "leagueMix": "cfb 42% · nfl 24% · nba 22% · mlb 9%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +24.7% (95% -1.8%…+50.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xd798b9f7a3b1ae2c92657e71ac5a00088d2259c6",
+      "slot": 4016,
+      "label": "m04-nfl-meatballsubs-d798",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 100,
+        "perMonth": 104.58287622908298,
+        "resolved": 100,
+        "roi": 0.11444580399830005,
+        "ci": [
+          -0.03682613973652213,
+          0.27176366616862013
+        ],
+        "monthlyProfit": 11.969071354492105,
+        "winRate": 0.67
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 98,
+        "perMonth": 102.49121870450134,
+        "resolved": 98,
+        "roi": 0.10050502485923865,
+        "ci": [
+          -0.06551631668516537,
+          0.26397828684963787
+        ],
+        "monthlyProfit": 10.300882483749572,
+        "winRate": 0.6632653061224489
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 52,
+          "perMonth": 54.383095639123155,
+          "resolved": 52,
+          "roi": 0.2575289093150689,
+          "ci": [
+            0.023824591387869052,
+            0.4900420349439967
+          ],
+          "monthlyProfit": 14.005219305120466,
+          "winRate": 0.7115384615384616
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 75,
+        "staked": 75,
+        "pnl": 12.133095485758137,
+        "recentClosed": 51,
+        "recentPnl": 10.222829958317192,
+        "days": 11.188037581018518
+      },
+      "gaps": [],
+      "daysSinceFill": 0,
+      "leagueMix": "nfl 82% · cfb 12% · ucl 3% · mlb 1%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +11.4% (95% -3.7%…+27.2%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x81804300d6b3f3a59424ca86b3d461b9a1b7f4da",
+      "slot": 4017,
+      "label": "a03-nbanfl-wldntulike2k-8180",
+      "gates": {
+        "minUsd": 250,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 1,
+        "filled": 122,
+        "perMonth": 123.78992759184763,
+        "resolved": 122,
+        "roi": 0.26317130337982186,
+        "ci": [
+          0.09083073184125313,
+          0.43984585003526105
+        ],
+        "monthlyProfit": 32.577956589640316,
+        "winRate": 0.6721311475409836
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 121,
+        "perMonth": 123.40399098022554,
+        "resolved": 121,
+        "roi": 0.2670609732803913,
+        "ci": [
+          0.0854312840191462,
+          0.4445124798533237
+        ],
+        "monthlyProfit": 32.95638993786366,
+        "winRate": 0.6694214876033058
+      },
+      "suggested": {
+        "minUsd": 100,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 133,
+          "perMonth": 134.95131450586666,
+          "resolved": 133,
+          "roi": 0.26548863620322477,
+          "ci": [
+            0.09249643302493223,
+            0.43430937525283275
+          ],
+          "monthlyProfit": 35.82804044199501,
+          "winRate": 0.6541353383458647
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 19,
+        "staked": 19,
+        "pnl": -1.0363186376989852,
+        "recentClosed": 19,
+        "recentPnl": -1.0363186376989852,
+        "days": 7.620755023148148
+      },
+      "gaps": [
+        "19 closed (< 30)",
+        "whole run $-1.04",
+        "last 7 days $-1.04"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "nba 61% · nfl 29% · cfb 7% · ufc 3%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +26.3% (95% +9.1%…+44.0%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x231034fb72ee18a1c97858fcd80fd328be62e96a",
+      "slot": 4018,
+      "label": "a03-multi-rocko33-2310",
+      "gates": {
+        "minUsd": 0,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 3,
+        "filled": 610,
+        "perMonth": 619.2190967906664,
+        "resolved": 610,
+        "roi": 0.031133861542075356,
+        "ci": [
+          -0.06495442270184121,
+          0.13304431503034383
+        ],
+        "monthlyProfit": 19.278681623689565,
+        "winRate": 0.559016393442623
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 536,
+        "perMonth": 544.1007145570445,
+        "resolved": 536,
+        "roi": 0.043710947515197676,
+        "ci": [
+          -0.05919004784947446,
+          0.15448258515455773
+        ],
+        "monthlyProfit": 23.783157776984524,
+        "winRate": 0.5485074626865671
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 496,
+          "perMonth": 503.4961836199517,
+          "resolved": 496,
+          "roi": 0.08020553881074692,
+          "ci": [
+            -0.02938051536483812,
+            0.19226193123015894
+          ],
+          "monthlyProfit": 40.38318269639299,
+          "winRate": 0.5705645161290323
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 99,
+        "staked": 99,
+        "pnl": 0.5538499715596985,
+        "recentClosed": 99,
+        "recentPnl": 0.5538499715596985,
+        "days": 7.6207549652777775
+      },
+      "gaps": [],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 81% · mls 6% · ucl 5% · uel 4%",
+      "proposal": {
+        "action": "REGATE",
+        "gates": {
+          "minUsd": 0,
+          "cap": 1
+        },
+        "reasons": [
+          "min 0 / 3¢ → 0 / 1¢: $19.28 → $40.38/mo (+8.0%, 95% -2.9%…+19.2%, grade B)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": 459
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xe502355c88970f7faac56b5a3c84b295812f4924",
+      "slot": 4019,
+      "label": "a03-nbaeplucl-goatofgamble-e502",
+      "gates": {
+        "minUsd": 500,
+        "cap": 2
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "WATCH",
+      "r3": {
+        "cap": 2,
+        "filled": 27,
+        "perMonth": 28.235327731228683,
+        "resolved": 27,
+        "roi": 0.37791048250280845,
+        "ci": [
+          -0.1437063101026194,
+          0.8996536681036544
+        ],
+        "monthlyProfit": 10.67042632653356,
+        "winRate": 0.5555555555555556
+      },
+      "r6": {
+        "cap": 2,
+        "filled": 27,
+        "perMonth": 28.235327731228683,
+        "resolved": 27,
+        "roi": 0.379961259654264,
+        "ci": [
+          -0.11646095249678395,
+          0.9189649226234121
+        ],
+        "monthlyProfit": 10.728330691508623,
+        "winRate": 0.5555555555555556
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 31,
+          "perMonth": 32.41833924696627,
+          "resolved": 31,
+          "roi": 0.2676047822423333,
+          "ci": [
+            -0.22229353927781495,
+            0.7884110827311148
+          ],
+          "monthlyProfit": 8.675302614842495,
+          "winRate": 0.4838709677419355
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 4,
+        "staked": 4,
+        "pnl": -2.1907407407407407,
+        "recentClosed": 4,
+        "recentPnl": -2.1907407407407407,
+        "days": 7.620754907407408
+      },
+      "gaps": [
+        "4 closed (< 30)",
+        "whole run $-2.19",
+        "last 7 days $-2.19"
+      ],
+      "daysSinceFill": 4.9,
+      "leagueMix": "nba 56% · epl 22% · ucl 18% · lal 4%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade WATCH"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x612f885bd3d0236ea53ebfd501fae971c59c05d8",
+      "slot": 4020,
+      "label": "a03-ucl-marios15t-612f",
+      "gates": {
+        "minUsd": 250,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 117,
+        "perMonth": 120.97566505581,
+        "resolved": 117,
+        "roi": 0.03950492184666792,
+        "ci": [
+          -0.1463596799872826,
+          0.23509390142642633
+        ],
+        "monthlyProfit": 4.779134193378449,
+        "winRate": 0.5128205128205128
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 117,
+        "perMonth": 120.97566505581,
+        "resolved": 117,
+        "roi": 0.039129358695815415,
+        "ci": [
+          -0.140653567279348,
+          0.22570920324406263
+        ],
+        "monthlyProfit": 4.733700191433612,
+        "winRate": 0.5128205128205128
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 91,
+          "perMonth": 94.09218393229666,
+          "resolved": 91,
+          "roi": 0.0777647497633551,
+          "ci": [
+            -0.1406628252365931,
+            0.27508731434993566
+          ],
+          "monthlyProfit": 7.317055138182631,
+          "winRate": 0.5384615384615384
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 12,
+        "staked": 12,
+        "pnl": -6.019084021568495,
+        "recentClosed": 12,
+        "recentPnl": -6.019084021568495,
+        "days": 7.620754826388889
+      },
+      "gaps": [
+        "12 closed (< 30)",
+        "whole run $-6.02",
+        "last 7 days $-6.02"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 41% · nba 19% · ucl 14% · epl 11%",
+      "proposal": {
+        "action": "REGATE",
+        "gates": {
+          "minUsd": 500,
+          "cap": 1
+        },
+        "reasons": [
+          "min 250 / 1¢ → 500 / 1¢: $4.78 → $7.32/mo (+7.8%, 95% -14.1%…+27.5%, grade B)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": 460
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x042e9bd0e9e0c50a9a7a516ea80d5542e11e462e",
+      "slot": 4021,
+      "label": "a03-nba-latviandemon-042e",
+      "gates": {
+        "minUsd": 250,
+        "cap": 2
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 2,
+        "filled": 297,
+        "perMonth": 305.0651608869096,
+        "resolved": 297,
+        "roi": 0.10972039904237181,
+        "ci": [
+          0.005964697719491417,
+          0.21107635641671443
+        ],
+        "monthlyProfit": 33.47187118643708,
+        "winRate": 0.6296296296296297
+      },
+      "r6": {
+        "cap": 2,
+        "filled": 294,
+        "perMonth": 301.9836946153246,
+        "resolved": 294,
+        "roi": 0.11209425292150076,
+        "ci": [
+          0.0029705625967226057,
+          0.21348429878640265
+        ],
+        "monthlyProfit": 33.85063664237944,
+        "winRate": 0.6292517006802721
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 297,
+          "perMonth": 305.0651608869096,
+          "resolved": 297,
+          "roi": 0.10972039904237181,
+          "ci": [
+            0.005964697719491417,
+            0.21107635641671443
+          ],
+          "monthlyProfit": 33.47187118643708,
+          "winRate": 0.6296296296296297
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 48,
+        "staked": 48,
+        "pnl": -0.5686616764722083,
+        "recentClosed": 48,
+        "recentPnl": -0.5686616764722083,
+        "days": 7.620754768518519
+      },
+      "gaps": [
+        "whole run $-0.57",
+        "last 7 days $-0.57"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "nba 37% · atp 17% · other 15% · nfl 7%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +11.0% (95% +0.6%…+21.1%)",
+          "paper below the grade's range on 48 closed - watch"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xcd0e49bdd7e8abed92bda5bf3431cb0b144d46e7",
+      "slot": 4022,
+      "label": "a03-nba-sergiuschz-cd0e",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 69,
+        "perMonth": 70.65800655395884,
+        "resolved": 69,
+        "roi": 0.08289727531275991,
+        "ci": [
+          -0.009427611943613025,
+          0.16407575540390312
+        ],
+        "monthlyProfit": 5.85735622235432,
+        "winRate": 0.8985507246376812
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 69,
+        "perMonth": 70.65800655395884,
+        "resolved": 69,
+        "roi": 0.08289727448519545,
+        "ci": [
+          -0.008321890920465556,
+          0.16542918439245805
+        ],
+        "monthlyProfit": 5.857356163880265,
+        "winRate": 0.8985507246376812
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 65,
+          "perMonth": 66.5618902319902,
+          "resolved": 65,
+          "roi": 0.09018372383005682,
+          "ci": [
+            -0.0021284305390947347,
+            0.16949899693307308
+          ],
+          "monthlyProfit": 6.0027991262883615,
+          "winRate": 0.9076923076923077
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 23,
+        "staked": 23,
+        "pnl": 0.014015112916781147,
+        "recentClosed": 23,
+        "recentPnl": 0.014015112916781147,
+        "days": 7.620754675925926
+      },
+      "gaps": [
+        "23 closed (< 30)"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 36% · nba 33% · atp 11% · nhl 7%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +8.3% (95% -0.9%…+16.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xd8c0f05bfe0c2f62fba1e7095c7a9aa1e5be889b",
+      "slot": 4024,
+      "label": "a03-mls-newjibzj1-d8c0",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 61,
+        "perMonth": 79.9192218900676,
+        "resolved": 61,
+        "roi": 0.2962499155994761,
+        "ci": [
+          -0.0405866220220706,
+          0.6546156783189919
+        ],
+        "monthlyProfit": 23.676062739708332,
+        "winRate": 0.5409836065573771
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 57,
+        "perMonth": 74.67861717596482,
+        "resolved": 57,
+        "roi": 0.32444898704537045,
+        "ci": [
+          0.005954457104147593,
+          0.6841468703938769
+        ],
+        "monthlyProfit": 24.22940169669079,
+        "winRate": 0.5614035087719298
+      },
+      "suggested": {
+        "minUsd": 100,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 61,
+          "perMonth": 79.9192218900676,
+          "resolved": 61,
+          "roi": 0.2962499155994761,
+          "ci": [
+            -0.0405866220220706,
+            0.6546156783189919
+          ],
+          "monthlyProfit": 23.676062739708332,
+          "winRate": 0.5409836065573771
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 17,
+        "staked": 17,
+        "pnl": 1.2882612727774014,
+        "recentClosed": 17,
+        "recentPnl": 1.2882612727774014,
+        "days": 6.942930509259259
+      },
+      "gaps": [
+        "6.9 days on paper (< 7)",
+        "17 closed (< 30)"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 59% · mls 19% · ucl 9% · lal 6%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +29.6% (95% -4.1%…+65.5%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x1a8816a6397ccd62feabeb82f31bbd701557f938",
+      "slot": 4025,
+      "label": "a03-nba-txwd9090-1a88",
+      "gates": {
+        "minUsd": 100,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 3,
+        "filled": 128,
+        "perMonth": 147.40336563491496,
+        "resolved": 128,
+        "roi": 0.14453353791314244,
+        "ci": [
+          -0.025681316580371955,
+          0.3237388860621228
+        ],
+        "monthlyProfit": 21.30472993551878,
+        "winRate": 0.5625
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 128,
+        "perMonth": 147.40336563491496,
+        "resolved": 128,
+        "roi": 0.15585231550284986,
+        "ci": [
+          -0.01567691062833875,
+          0.32696601299524225
+        ],
+        "monthlyProfit": 22.973155847114704,
+        "winRate": 0.5625
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 119,
+          "perMonth": 137.03906648871003,
+          "resolved": 119,
+          "roi": 0.1532577812312365,
+          "ci": [
+            -0.0318669302155902,
+            0.33689244703629073
+          ],
+          "monthlyProfit": 21.002303272059596,
+          "winRate": 0.5630252100840336
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 25,
+        "staked": 25,
+        "pnl": 2.0468440649727744,
+        "recentClosed": 25,
+        "recentPnl": 2.0468440649727744,
+        "days": 6.942930474537037
+      },
+      "gaps": [
+        "6.9 days on paper (< 7)",
+        "25 closed (< 30)"
+      ],
+      "daysSinceFill": 0,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +14.5% (95% -2.6%…+32.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x61e89ebf0dce17d7ed7c9eb013f4fe1eed0cb283",
+      "slot": 4026,
+      "label": "a03-nba-txwd9991-61e8",
+      "gates": {
+        "minUsd": 500,
+        "cap": 2
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 2,
+        "filled": 59,
+        "perMonth": 68.0529759595854,
+        "resolved": 59,
+        "roi": 0.37191629746047694,
+        "ci": [
+          0.12047680692363816,
+          0.6184599676223546
+        ],
+        "monthlyProfit": 25.31001085005585,
+        "winRate": 0.6779661016949152
+      },
+      "r6": {
+        "cap": 2,
+        "filled": 59,
+        "perMonth": 68.0529759595854,
+        "resolved": 59,
+        "roi": 0.3726080996050635,
+        "ci": [
+          0.11414725863676412,
+          0.6181647830437456
+        ],
+        "monthlyProfit": 25.35709004477019,
+        "winRate": 0.6779661016949152
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 6,
+        "row": {
+          "cap": 6,
+          "filled": 120,
+          "perMonth": 138.4128324601737,
+          "resolved": 120,
+          "roi": 0.22154399342297024,
+          "ci": [
+            0.03686404076129672,
+            0.4032389265152075
+          ],
+          "monthlyProfit": 30.6645316442114,
+          "winRate": 0.6
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 6,
+        "staked": 6,
+        "pnl": 3.9875000000000007,
+        "recentClosed": 6,
+        "recentPnl": 3.9875000000000007,
+        "days": 6.9429304513888885
+      },
+      "gaps": [
+        "6.9 days on paper (< 7)",
+        "6 closed (< 30)"
+      ],
+      "daysSinceFill": 0,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +37.2% (95% +12.0%…+61.8%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x44c58184f89a5c2f699dc8943009cb3d75a08d45",
+      "slot": 4028,
+      "label": "a03-multi-jhonalexande-44c5",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 133,
+        "perMonth": 135.23980707846297,
+        "resolved": 133,
+        "roi": 0.264491848801046,
+        "ci": [
+          -0.09636334099934608,
+          0.7133006809199838
+        ],
+        "monthlyProfit": 35.769826605679455,
+        "winRate": 0.5263157894736842
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 129,
+        "perMonth": 131.17244445956183,
+        "resolved": 129,
+        "roi": 0.12574223287444838,
+        "ci": [
+          -0.17752716557656945,
+          0.5006794219812033
+        ],
+        "monthlyProfit": 16.49391605794487,
+        "winRate": 0.49612403100775193
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 164,
+          "perMonth": 166.7618673749468,
+          "resolved": 164,
+          "roi": 0.2382573596332561,
+          "ci": [
+            -0.045244847364265546,
+            0.564911478374245
+          ],
+          "monthlyProfit": 39.73224220826606,
+          "winRate": 0.5487804878048781
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 21,
+        "staked": 21,
+        "pnl": -1.493152609673829,
+        "recentClosed": 21,
+        "recentPnl": -1.493152609673829,
+        "days": 6.870698738425926
+      },
+      "gaps": [
+        "6.8 days on paper (< 7)",
+        "21 closed (< 30)",
+        "whole run $-1.49",
+        "last 7 days $-1.49"
+      ],
+      "daysSinceFill": 0,
+      "leagueMix": "other 75% · mls 6% · nfl 6% · lal 5%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +26.4% (95% -9.6%…+71.3%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xd6aeecd17221ceb11bb58aa4a67245deb2e67f16",
+      "slot": 4029,
+      "label": "a03-nbanfl-rudy2323-d6ae",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 40,
+        "perMonth": 101.72957216547462,
+        "resolved": 40,
+        "roi": 0.0934142856734335,
+        "ci": [
+          -0.19971877515845712,
+          0.4381040222855475
+        ],
+        "monthlyProfit": 9.502995315701815,
+        "winRate": 0.625
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 35,
+        "perMonth": 89.01337564479029,
+        "resolved": 35,
+        "roi": 0.14789787647461258,
+        "ci": [
+          -0.19069526251533175,
+          0.5171052423581095
+        ],
+        "monthlyProfit": 13.164889235701482,
+        "winRate": 0.6571428571428571
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 5,
+        "row": {
+          "cap": 5,
+          "filled": 41,
+          "perMonth": 104.27281146961148,
+          "resolved": 41,
+          "roi": 0.14551770044733767,
+          "ci": [
+            -0.14317293684374263,
+            0.47188075797200135
+          ],
+          "monthlyProfit": 15.173539744236638,
+          "winRate": 0.6585365853658537
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 8,
+        "staked": 8,
+        "pnl": -1.3181343747839915,
+        "recentClosed": 8,
+        "recentPnl": -1.3181343747839915,
+        "days": 6.870698715277777
+      },
+      "gaps": [
+        "6.8 days on paper (< 7)",
+        "8 closed (< 30)",
+        "whole run $-1.32",
+        "last 7 days $-1.32"
+      ],
+      "daysSinceFill": 2.7,
+      "leagueMix": "other 37% · atp 16% · nba 11% · cfb 8%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +9.3% (95% -20.0%…+43.8%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xa8ecc7462fdb0a56c41008b2e3a7ecfcafc14d49",
+      "slot": 4030,
+      "label": "a03-multi-rifflerr-a8ec",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 68,
+        "perMonth": 69.8307053912078,
+        "resolved": 68,
+        "roi": 0.1899131978788941,
+        "ci": [
+          -0.19873543283814535,
+          0.6845551932613734
+        ],
+        "monthlyProfit": 13.261772570983204,
+        "winRate": 0.5147058823529411
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 58,
+        "perMonth": 59.56148401014783,
+        "resolved": 58,
+        "roi": 0.3625647312678731,
+        "ci": [
+          -0.05930495902223242,
+          0.8586285253875225
+        ],
+        "monthlyProfit": 21.594893444054968,
+        "winRate": 0.5344827586206896
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 73,
+          "perMonth": 74.96531608173778,
+          "resolved": 73,
+          "roi": 0.20933969545492445,
+          "ci": [
+            -0.17396334352530285,
+            0.6660393420803493
+          ],
+          "monthlyProfit": 15.693216438233138,
+          "winRate": 0.5342465753424658
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 8,
+        "staked": 8,
+        "pnl": -5.119017094017094,
+        "recentClosed": 8,
+        "recentPnl": -5.119017094017094,
+        "days": 6.87069869212963
+      },
+      "gaps": [
+        "6.8 days on paper (< 7)",
+        "8 closed (< 30)",
+        "whole run $-5.12",
+        "last 7 days $-5.12"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 82% · ucl 9% · uel 7% · epl 1%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +19.0% (95% -19.9%…+68.5%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x72358c6b25404e3e6a6e882305d81d6d7c15a304",
+      "slot": 4031,
+      "label": "a03-ucllal-lancelot1-7235",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 38,
+        "perMonth": 39.42153960973411,
+        "resolved": 38,
+        "roi": 0.2458389369614583,
+        "ci": [
+          -0.06358225100200965,
+          0.669117685618975
+        ],
+        "monthlyProfit": 9.691349391041056,
+        "winRate": 0.8157894736842105
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 38,
+        "perMonth": 39.42153960973411,
+        "resolved": 38,
+        "roi": 0.24763575480254066,
+        "ci": [
+          -0.052535237502744546,
+          0.6853206752314054
+        ],
+        "monthlyProfit": 9.762182716734761,
+        "winRate": 0.8157894736842105
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 38,
+          "perMonth": 39.42153960973411,
+          "resolved": 38,
+          "roi": 0.2458389369614583,
+          "ci": [
+            -0.06358225100200965,
+            0.669117685618975
+          ],
+          "monthlyProfit": 9.691349391041056,
+          "winRate": 0.8157894736842105
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 0,
+        "staked": 0,
+        "pnl": 0,
+        "recentClosed": 0,
+        "recentPnl": 0,
+        "days": 6.8706986458333335
+      },
+      "gaps": [
+        "6.8 days on paper (< 7)",
+        "0 closed (< 30)",
+        "nothing closed in the last 7 days"
+      ],
+      "daysSinceFill": 8.3,
+      "leagueMix": "other 55% · ucl 21% · epl 13% · lal 11%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +24.6% (95% -6.4%…+66.9%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x9674de4a6cf9988c629cafac79c6803984e11302",
+      "slot": 4032,
+      "label": "a03-cfbnhl-9674",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 95,
+        "perMonth": 123.3567381550616,
+        "resolved": 95,
+        "roi": 0.17532985916187277,
+        "ci": [
+          -0.006251761936357903,
+          0.37143685405919485
+        ],
+        "monthlyProfit": 21.62811952739497,
+        "winRate": 0.6210526315789474
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 95,
+        "perMonth": 123.3567381550616,
+        "resolved": 95,
+        "roi": 0.17716584433735882,
+        "ci": [
+          -0.010624161777109486,
+          0.3557664040807518
+        ],
+        "monthlyProfit": 21.854600669943977,
+        "winRate": 0.6210526315789474
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 100,
+          "perMonth": 129.84919805795957,
+          "resolved": 100,
+          "roi": 0.16959987931276235,
+          "ci": [
+            -0.009952783780124968,
+            0.3521871728920643
+          ],
+          "monthlyProfit": 22.022408319488918,
+          "winRate": 0.62
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 23,
+        "staked": 23,
+        "pnl": -3.9366824937127443,
+        "recentClosed": 23,
+        "recentPnl": -3.9366824937127443,
+        "days": 6.870698611111111
+      },
+      "gaps": [
+        "6.8 days on paper (< 7)",
+        "23 closed (< 30)",
+        "whole run $-3.94",
+        "last 7 days $-3.94"
+      ],
+      "daysSinceFill": 2.3,
+      "leagueMix": "other 34% · cfb 25% · nhl 23% · nfl 8%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +17.5% (95% -0.6%…+37.1%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x462d515e957253d2fa79a1f808e6e99eb2eece9b",
+      "slot": 4033,
+      "label": "a03-nbanfl-hongweiqian-462d",
+      "gates": {
+        "minUsd": 1000,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 3,
+        "filled": 53,
+        "perMonth": 72.36749091247349,
+        "resolved": 53,
+        "roi": 0.153442827512083,
+        "ci": [
+          -0.09495606580946087,
+          0.3932888093103978
+        ],
+        "monthlyProfit": 11.104272425564902,
+        "winRate": 0.6415094339622641
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 52,
+        "perMonth": 71.00206655563436,
+        "resolved": 52,
+        "roi": 0.1747269499679633,
+        "ci": [
+          -0.08155308842827631,
+          0.4053296980476742
+        ],
+        "monthlyProfit": 12.405974530688326,
+        "winRate": 0.6538461538461539
+      },
+      "suggested": {
+        "minUsd": 100,
+        "cap": 5,
+        "row": {
+          "cap": 5,
+          "filled": 60,
+          "perMonth": 81.92546141034734,
+          "resolved": 60,
+          "roi": 0.16484880695154025,
+          "ci": [
+            -0.07863297482228222,
+            0.38536489009684716
+          ],
+          "monthlyProfit": 13.505314572450208,
+          "winRate": 0.6333333333333333
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 3,
+        "staked": 3,
+        "pnl": -0.8613043478260871,
+        "recentClosed": 3,
+        "recentPnl": -0.8613043478260871,
+        "days": 6.870698541666667
+      },
+      "gaps": [
+        "6.8 days on paper (< 7)",
+        "3 closed (< 30)",
+        "whole run $-0.86",
+        "last 7 days $-0.86"
+      ],
+      "daysSinceFill": 1.9,
+      "leagueMix": "nba 37% · nfl 15% · other 12% · ucl 9%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +15.3% (95% -9.5%…+39.3%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xc95ed399d2fbaec9461f2abd70e0d96df1921288",
+      "slot": 4034,
+      "label": "m07-nbanflucl-siddhartha1-c95e",
+      "gates": {
+        "minUsd": 0,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 3,
+        "filled": 123,
+        "perMonth": 124.93602436031959,
+        "resolved": 123,
+        "roi": 0.2289913217584016,
+        "ci": [
+          0.03544116560012968,
+          0.42365237302399944
+        ],
+        "monthlyProfit": 28.609265353509443,
+        "winRate": 0.6178861788617886
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 123,
+        "perMonth": 124.93602436031959,
+        "resolved": 123,
+        "roi": 0.22911574813449195,
+        "ci": [
+          0.050343516672915506,
+          0.41250055300359445
+        ],
+        "monthlyProfit": 28.624810690263736,
+        "winRate": 0.6178861788617886
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 114,
+          "perMonth": 115.79436404127182,
+          "resolved": 114,
+          "roi": 0.22650236625453168,
+          "ci": [
+            0.03444378006853598,
+            0.42453893056145436
+          ],
+          "monthlyProfit": 26.227697454286723,
+          "winRate": 0.6140350877192983
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 60,
+        "staked": 60,
+        "pnl": 3.412057370818224,
+        "recentClosed": 60,
+        "recentPnl": 3.412057370818224,
+        "days": 5.851032835648148
+      },
+      "gaps": [
+        "5.8 days on paper (< 7)"
+      ],
+      "daysSinceFill": 1.1,
+      "leagueMix": "nba 42% · nfl 32% · other 10% · ucl 7%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +22.9% (95% +3.5%…+42.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x7ba1926069acbb7d967430bf48074392f7533820",
+      "slot": 4035,
+      "label": "m07-nba-leondk-7ba1",
+      "gates": {
+        "minUsd": 0,
+        "cap": 2
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 2,
+        "filled": 55,
+        "perMonth": 55.92237210417418,
+        "resolved": 55,
+        "roi": 0.3078817553455208,
+        "ci": [
+          0.1095573733115833,
+          0.5054383955010534
+        ],
+        "monthlyProfit": 17.217478086518533,
+        "winRate": 0.8
+      },
+      "r6": {
+        "cap": 2,
+        "filled": 53,
+        "perMonth": 53.88883130038603,
+        "resolved": 53,
+        "roi": 0.29696724634322536,
+        "ci": [
+          0.08365288269124165,
+          0.506336989392883
+        ],
+        "monthlyProfit": 16.00321783993025,
+        "winRate": 0.7924528301886793
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 53,
+          "perMonth": 53.88883130038603,
+          "resolved": 53,
+          "roi": 0.30219554107303354,
+          "ci": [
+            0.08795900769403489,
+            0.5062087953814677
+          ],
+          "monthlyProfit": 16.284964532613582,
+          "winRate": 0.7924528301886793
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 21,
+        "staked": 21,
+        "pnl": 4.799920335185434,
+        "recentClosed": 21,
+        "recentPnl": 4.799920335185434,
+        "days": 5.851032766203704
+      },
+      "gaps": [
+        "5.8 days on paper (< 7)",
+        "21 closed (< 30)"
+      ],
+      "daysSinceFill": 0.5,
+      "leagueMix": "nba 89% · epl 6% · mlb 5%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +30.8% (95% +11.0%…+50.5%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x5537cf4f47b259a1d753069f6026f4de246af9c8",
+      "slot": 4036,
+      "label": "m07-uclepl-jdhhshsggfaa-5537",
+      "gates": {
+        "minUsd": 250,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 53,
+        "perMonth": 54.60844510998776,
+        "resolved": 53,
+        "roi": 0.1846205453864001,
+        "ci": [
+          -0.025043664642252862,
+          0.382007752804892
+        ],
+        "monthlyProfit": 10.081840918909235,
+        "winRate": 0.7358490566037735
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 51,
+        "perMonth": 52.54774906810143,
+        "resolved": 51,
+        "roi": 0.1994813536646222,
+        "ci": [
+          -0.009204869236134177,
+          0.4078348511486113
+        ],
+        "monthlyProfit": 10.482296116133762,
+        "winRate": 0.7450980392156863
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 53,
+          "perMonth": 54.60844510998776,
+          "resolved": 53,
+          "roi": 0.1846205453864001,
+          "ci": [
+            -0.025043664642252862,
+            0.382007752804892
+          ],
+          "monthlyProfit": 10.081840918909235,
+          "winRate": 0.7358490566037735
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 4,
+        "staked": 4,
+        "pnl": -0.7191964285714287,
+        "recentClosed": 4,
+        "recentPnl": -0.7191964285714287,
+        "days": 5.851032673611111
+      },
+      "gaps": [
+        "5.8 days on paper (< 7)",
+        "4 closed (< 30)",
+        "whole run $-0.72",
+        "last 7 days $-0.72"
+      ],
+      "daysSinceFill": 2.1,
+      "leagueMix": "other 48% · epl 18% · ucl 18% · lal 11%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +18.5% (95% -2.5%…+38.2%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x0fded0ed829a00c35dcd2d550983e92108ed8ab1",
+      "slot": 4037,
+      "label": "m07-multi-telepathone-0fde",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 168,
+        "perMonth": 170.83287239559832,
+        "resolved": 168,
+        "roi": 0.02896178770807124,
+        "ci": [
+          -0.04073908784363588,
+          0.09975434973514156
+        ],
+        "monthlyProfit": 4.947625383881342,
+        "winRate": 0.8630952380952381
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 165,
+        "perMonth": 167.78228538853406,
+        "resolved": 165,
+        "roi": 0.026496363348864772,
+        "ci": [
+          -0.041800129833892065,
+          0.0935823473705531
+        ],
+        "monthlyProfit": 4.445620397157524,
+        "winRate": 0.8606060606060606
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 127,
+          "perMonth": 129.1415166323868,
+          "resolved": 127,
+          "roi": 0.03940449174121548,
+          "ci": [
+            -0.028635117858395606,
+            0.10170632339187936
+          ],
+          "monthlyProfit": 5.088755825588927,
+          "winRate": 0.8818897637795275
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 19,
+        "staked": 19,
+        "pnl": 1.5175907198153404,
+        "recentClosed": 19,
+        "recentPnl": 1.5175907198153404,
+        "days": 5.851032615740741
+      },
+      "gaps": [
+        "5.8 days on paper (< 7)",
+        "19 closed (< 30)"
+      ],
+      "daysSinceFill": 0.2,
+      "leagueMix": "other 79% · ucl 6% · nba 6% · mls 5%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +2.9% (95% -4.1%…+10.0%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x71c0bb9de7732e48afdb152a36fbddcdd5a713b5",
+      "slot": 4038,
+      "label": "m07-multi-71c0",
+      "gates": {
+        "minUsd": 0,
+        "cap": 6
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 6,
+        "filled": 110,
+        "perMonth": 114.9770655454287,
+        "resolved": 110,
+        "roi": 0.08611148855623509,
+        "ci": [
+          -0.10067165110987737,
+          0.2698356984216705
+        ],
+        "monthlyProfit": 9.900846263944675,
+        "winRate": 0.5636363636363636
+      },
+      "r6": {
+        "cap": 6,
+        "filled": 110,
+        "perMonth": 114.9770655454287,
+        "resolved": 110,
+        "roi": 0.08607002439047455,
+        "ci": [
+          -0.10507062355081956,
+          0.2762446544043649
+        ],
+        "monthlyProfit": 9.896078835840239,
+        "winRate": 0.5636363636363636
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 8,
+        "row": {
+          "cap": 8,
+          "filled": 117,
+          "perMonth": 122.29378789831962,
+          "resolved": 117,
+          "roi": 0.11271130963946609,
+          "ci": [
+            -0.07214991326661709,
+            0.290047293942464
+          ],
+          "monthlyProfit": 13.783892994790694,
+          "winRate": 0.5811965811965812
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 16,
+        "staked": 16,
+        "pnl": 4.877756842312544,
+        "recentClosed": 16,
+        "recentPnl": 4.877756842312544,
+        "days": 5.664932523148148
+      },
+      "gaps": [
+        "5.6 days on paper (< 7)",
+        "16 closed (< 30)"
+      ],
+      "daysSinceFill": 0,
+      "leagueMix": "other 87% · atp 11% · mls 1% · uel 1%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +8.6% (95% -10.1%…+27.0%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xbedbfed921367b21a2fb20f9e214d1c109d1c818",
+      "slot": 4039,
+      "label": "10th-multi-anon-bedb",
+      "gates": {
+        "minUsd": 0,
+        "cap": 5
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "REJECT",
+      "r3": {
+        "cap": 5,
+        "filled": 325,
+        "perMonth": 329.84168236197047,
+        "resolved": 325,
+        "roi": -0.014483708350223307,
+        "ci": [
+          -0.17455588114391052,
+          0.16989821309346903
+        ],
+        "monthlyProfit": -4.777330729077775,
+        "winRate": 0.4307692307692308
+      },
+      "r6": {
+        "cap": 5,
+        "filled": 302,
+        "perMonth": 306.49904022558485,
+        "resolved": 302,
+        "roi": -0.04580572557826628,
+        "ci": [
+          -0.20513296253566857,
+          0.13294146857988196
+        ],
+        "monthlyProfit": -14.039410926575137,
+        "winRate": 0.4271523178807947
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 54,
+          "perMonth": 54.804464146296624,
+          "resolved": 54,
+          "roi": 0.21600742165875303,
+          "ci": [
+            -0.11659699095338537,
+            0.5434253191348526
+          ],
+          "monthlyProfit": 11.838170995631108,
+          "winRate": 0.6111111111111112
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 274,
+        "staked": 274,
+        "pnl": -11.012263526595994,
+        "recentClosed": 47,
+        "recentPnl": 4.193543635541686,
+        "days": 24.084012233796297
+      },
+      "gaps": [
+        "whole run $-11.01"
+      ],
+      "daysSinceFill": 0,
+      "leagueMix": "atp 60% · nba 17% · nfl 6% · cfb 6%",
+      "proposal": {
+        "action": "REGATE",
+        "gates": {
+          "minUsd": 500,
+          "cap": 1
+        },
+        "reasons": [
+          "min 0 / 5¢ → 500 / 1¢: $-4.78 → $11.84/mo (+21.6%, 95% -11.7%…+54.3%, grade B)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": 461
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x8f121cc492d8fef3e6ba3a51e33d6c4b5afaeeb9",
+      "slot": 4040,
+      "label": "13th-multi-anon-8f12",
+      "gates": {
+        "minUsd": 100,
+        "cap": 8
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 8,
+        "filled": 65,
+        "perMonth": 66.27091717031469,
+        "resolved": 65,
+        "roi": 0.19797731610885513,
+        "ci": [
+          -0.06235390033075841,
+          0.4736483303947867
+        ],
+        "monthlyProfit": 13.120138317451147,
+        "winRate": 0.5692307692307692
+      },
+      "r6": {
+        "cap": 8,
+        "filled": 64,
+        "perMonth": 65.2513645984637,
+        "resolved": 64,
+        "roi": 0.21941903065103036,
+        "ci": [
+          -0.057952242076538124,
+          0.5305239156800978
+        ],
+        "monthlyProfit": 14.317391168851863,
+        "winRate": 0.578125
+      },
+      "suggested": {
+        "minUsd": 100,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 59,
+          "perMonth": 60.153601739208725,
+          "resolved": 59,
+          "roi": 0.19851572788060523,
+          "ci": [
+            -0.1021768159048106,
+            0.49669189609343783
+          ],
+          "monthlyProfit": 11.94143603389906,
+          "winRate": 0.559322033898305
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 32,
+        "staked": 32,
+        "pnl": 3.2660797444632346,
+        "recentClosed": 13,
+        "recentPnl": 0.7892506002890409,
+        "days": 14.076407407407407
+      },
+      "gaps": [],
+      "daysSinceFill": 2.3,
+      "leagueMix": "nfl 23% · nba 23% · cfb 20% · atp 10%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +19.8% (95% -6.2%…+47.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x7d3b7ff761d046f5dc1d972e8a755dc1eccf55b8",
+      "slot": 4042,
+      "label": "10th-soccer-anon-7d3b",
+      "gates": {
+        "minUsd": 500,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 3,
+        "filled": 69,
+        "perMonth": 70.93110323392784,
+        "resolved": 69,
+        "roi": 0.18308009127098024,
+        "ci": [
+          0.04445037516803605,
+          0.31484233237024656
+        ],
+        "monthlyProfit": 12.98607285401883,
+        "winRate": 0.8405797101449275
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 68,
+        "perMonth": 69.90311623053759,
+        "resolved": 68,
+        "roi": 0.17278642648096593,
+        "ci": [
+          0.03367812366753539,
+          0.29689555356175507
+        ],
+        "monthlyProfit": 12.0783096533582,
+        "winRate": 0.8382352941176471
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 67,
+          "perMonth": 68.87512922714733,
+          "resolved": 67,
+          "roi": 0.18073219268570942,
+          "ci": [
+            0.030772002171550687,
+            0.30772384097079336
+          ],
+          "monthlyProfit": 12.447953126733927,
+          "winRate": 0.835820895522388
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 71,
+        "staked": 71,
+        "pnl": 9.227449831673296,
+        "recentClosed": 34,
+        "recentPnl": 3.677073743986478,
+        "days": 24.084012094907408
+      },
+      "gaps": [],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 57% · mls 12% · epl 9% · ucl 8%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +18.3% (95% +4.4%…+31.5%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xc576775ef9167ddc38ee6a4e537545ab73d0b9d2",
+      "slot": 4044,
+      "label": "13th-nba-anon-c576",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 43,
+        "perMonth": 43.89420561438119,
+        "resolved": 43,
+        "roi": 0.7543667037746654,
+        "ci": [
+          -0.0020346114073644048,
+          1.709117858671818
+        ],
+        "monthlyProfit": 33.11232720412815,
+        "winRate": 0.4418604651162791
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 43,
+        "perMonth": 43.89420561438119,
+        "resolved": 43,
+        "roi": 0.8084782668496037,
+        "ci": [
+          0.04165395843101372,
+          1.7525218620084473
+        ],
+        "monthlyProfit": 35.48751127985505,
+        "winRate": 0.46511627906976744
+      },
+      "suggested": {
+        "minUsd": 100,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 42,
+          "perMonth": 42.87341013497698,
+          "resolved": 42,
+          "roi": 0.7961373395788242,
+          "ci": [
+            0.015491170194617347,
+            1.795667667514027
+          ],
+          "monthlyProfit": 34.13312268353237,
+          "winRate": 0.4523809523809524
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 5,
+        "staked": 5,
+        "pnl": -0.8195652173913048,
+        "recentClosed": 0,
+        "recentPnl": 0,
+        "days": 14.076405254629629
+      },
+      "gaps": [
+        "5 closed (< 30)",
+        "whole run $-0.82",
+        "nothing closed in the last 7 days"
+      ],
+      "daysSinceFill": 5.2,
+      "leagueMix": "nba 72% · mlb 23% · wta 5%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +75.4% (95% -0.2%…+170.9%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xde5d9a7dce9faf8df086c066b698375c1d2d9192",
+      "slot": 4045,
+      "label": "13th-soccer-anon-de5d",
+      "gates": {
+        "minUsd": 100,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 109.02248334219973,
+        "resolved": 106,
+        "roi": 0.17605254447266883,
+        "ci": [
+          -0.021608632967498403,
+          0.366559154821434
+        ],
+        "monthlyProfit": 19.193685597123416,
+        "winRate": 0.5849056603773585
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 109.02248334219973,
+        "resolved": 106,
+        "roi": 0.17812856165935143,
+        "ci": [
+          -0.021353930020405594,
+          0.3669598210749619
+        ],
+        "monthlyProfit": 19.42001814627664,
+        "winRate": 0.5849056603773585
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 76,
+          "perMonth": 78.16706352836961,
+          "resolved": 76,
+          "roi": 0.25435837027772,
+          "ci": [
+            0.029841348447947287,
+            0.48667112612326113
+          ],
+          "monthlyProfit": 19.8824468884711,
+          "winRate": 0.6447368421052632
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 17,
+        "staked": 17,
+        "pnl": 7.651147460718699,
+        "recentClosed": 10,
+        "recentPnl": 3.2277107783534458,
+        "days": 14.076405196759259
+      },
+      "gaps": [
+        "17 closed (< 30)"
+      ],
+      "daysSinceFill": 0.2,
+      "leagueMix": "atp 42% · wta 25% · other 16% · epl 5%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +17.6% (95% -2.2%…+36.7%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xe6bf45da92f7d318f2d7ee28f6d5dd02038016b9",
+      "slot": 4046,
+      "label": "m08-ucl-sugarsuper-e6bf",
+      "gates": {
+        "minUsd": 250,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 48,
+        "perMonth": 49.4623493553121,
+        "resolved": 48,
+        "roi": 0.23497975681226704,
+        "ci": [
+          -0.028812807000031356,
+          0.505269867925341
+        ],
+        "monthlyProfit": 11.62265082287463,
+        "winRate": 0.7083333333333334
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 48,
+        "perMonth": 49.4623493553121,
+        "resolved": 48,
+        "roi": 0.2491285495932867,
+        "ci": [
+          -0.021661235730331133,
+          0.5187766757681461
+        ],
+        "monthlyProfit": 12.322483354365342,
+        "winRate": 0.7083333333333334
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 42,
+          "perMonth": 43.27955568589808,
+          "resolved": 42,
+          "roi": 0.2763642318059394,
+          "ci": [
+            0.0314948744783242,
+            0.5361108560684512
+          ],
+          "monthlyProfit": 11.9609211600356,
+          "winRate": 0.7619047619047619
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 8,
+        "staked": 8,
+        "pnl": 2.36492941992637,
+        "recentClosed": 8,
+        "recentPnl": 2.36492941992637,
+        "days": 3.646767800925926
+      },
+      "gaps": [
+        "3.6 days on paper (< 7)",
+        "8 closed (< 30)"
+      ],
+      "daysSinceFill": 0.2,
+      "leagueMix": "other 77% · ucl 14% · epl 4% · lal 3%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +23.5% (95% -2.9%…+50.5%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x86c878cde72660ec52f5e6f0f0438b76de8fc867",
+      "slot": 4047,
+      "label": "m08-multi-fortuneking-86c8",
+      "gates": {
+        "minUsd": 0,
+        "cap": 5
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "REJECT",
+      "r3": {
+        "cap": 5,
+        "filled": 91,
+        "perMonth": 94.0985080584964,
+        "resolved": 91,
+        "roi": -0.00605851936793512,
+        "ci": [
+          -0.23251183714321927,
+          0.253532777268415
+        ],
+        "monthlyProfit": -0.5700976335661995,
+        "winRate": 0.5164835164835165
+      },
+      "r6": {
+        "cap": 5,
+        "filled": 80,
+        "perMonth": 82.72396312834849,
+        "resolved": 80,
+        "roi": -0.09855869677106328,
+        "ci": [
+          -0.3499047079614471,
+          0.1940848881086607
+        ],
+        "monthlyProfit": -8.153165997667518,
+        "winRate": 0.475
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 4,
+        "row": {
+          "cap": 4,
+          "filled": 34,
+          "perMonth": 35.15768432954811,
+          "resolved": 34,
+          "roi": 0.11968743602330918,
+          "ci": [
+            -0.2884453475015697,
+            0.64808007867123
+          ],
+          "monthlyProfit": 4.20793309392049,
+          "winRate": 0.5882352941176471
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 6,
+        "staked": 6,
+        "pnl": 3.007049780079746,
+        "recentClosed": 6,
+        "recentPnl": 3.007049780079746,
+        "days": 3.6057991319444445
+      },
+      "gaps": [
+        "3.6 days on paper (< 7)",
+        "6 closed (< 30)"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 61% · atp 20% · wta 6% · epl 3%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade REJECT -0.6% (95% -23.3%…+25.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x023742f28d0c79c72cccba339be7a0c94e9e01fc",
+      "slot": 4048,
+      "label": "m08-nbaucl-randomguyfro-0237",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 1,
+        "filled": 207,
+        "perMonth": 411.66308334712784,
+        "resolved": 207,
+        "roi": 0.11156719883613267,
+        "ci": [
+          0.022487433483214483,
+          0.20467723770053756
+        ],
+        "monthlyProfit": 45.92809707328447,
+        "winRate": 0.7729468599033816
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 201,
+        "perMonth": 399.7308200617038,
+        "resolved": 201,
+        "roi": 0.09647791083552763,
+        "ci": [
+          0.001292651462859375,
+          0.18841089535067154
+        ],
+        "monthlyProfit": 38.5651944161254,
+        "winRate": 0.7611940298507462
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 3,
+        "row": {
+          "cap": 3,
+          "filled": 316,
+          "perMonth": 628.4325330323303,
+          "resolved": 316,
+          "roi": 0.10078979041584545,
+          "ci": [
+            0.022175124250492083,
+            0.17144628612609847
+          ],
+          "monthlyProfit": 63.33958329482744,
+          "winRate": 0.7658227848101266
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 64,
+        "staked": 64,
+        "pnl": 9.00349448908263,
+        "recentClosed": 64,
+        "recentPnl": 9.00349448908263,
+        "days": 3.603020613425926
+      },
+      "gaps": [
+        "3.6 days on paper (< 7)"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "atp 30% · other 26% · nba 16% · wta 13%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A +11.2% (95% +2.2%…+20.5%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0x0b5e2874b65238b1f1d331e7c91aab4ae3af9367",
+      "slot": 4049,
+      "label": "m08-nba-luckycat8888-0b5e",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 121,
+        "perMonth": 168.5083642128164,
+        "resolved": 121,
+        "roi": 0.11647351219335271,
+        "ci": [
+          -0.046089210017341224,
+          0.2744808333196362
+        ],
+        "monthlyProfit": 19.62676101382339,
+        "winRate": 0.6198347107438017
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 118,
+        "perMonth": 164.33047088522594,
+        "resolved": 118,
+        "roi": 0.10039722741698837,
+        "ci": [
+          -0.0661049670561293,
+          0.25497578198185467
+        ],
+        "monthlyProfit": 16.498323657004814,
+        "winRate": 0.6101694915254238
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 119,
+          "perMonth": 165.72310199442273,
+          "resolved": 119,
+          "roi": 0.1202335787010522,
+          "ci": [
+            -0.0435678313109736,
+            0.27352707375856655
+          ],
+          "monthlyProfit": 19.925481626228926,
+          "winRate": 0.6218487394957983
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 39,
+        "staked": 39,
+        "pnl": 5.394914188475593,
+        "recentClosed": 39,
+        "recentPnl": 5.394914188475593,
+        "days": 3.6030205902777777
+      },
+      "gaps": [
+        "3.6 days on paper (< 7)"
+      ],
+      "daysSinceFill": 0.8,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +11.6% (95% -4.6%…+27.4%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "paper",
+      "wallet": "0xf0680621c349997c8a65f610eaf83cb230a3849c",
+      "slot": 4050,
+      "label": "m10-itfatp-vtl777-f068",
+      "gates": {
+        "minUsd": 0,
+        "cap": 2
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 2,
+        "filled": 56,
+        "perMonth": 57.93676884344808,
+        "resolved": 56,
+        "roi": 0.07029769864594998,
+        "ci": [
+          -0.13986606551348896,
+          0.30695124913452754
+        ],
+        "monthlyProfit": 4.072821516676777,
+        "winRate": 0.6964285714285714
+      },
+      "r6": {
+        "cap": 2,
+        "filled": 56,
+        "perMonth": 57.93676884344808,
+        "resolved": 56,
+        "roi": 0.024691810370948024,
+        "ci": [
+          -0.19228353915956364,
+          0.26659877637450885
+        ],
+        "monthlyProfit": 1.4305637097878696,
+        "winRate": 0.6607142857142857
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 56,
+          "perMonth": 57.93676884344808,
+          "resolved": 56,
+          "roi": 0.07029769864594998,
+          "ci": [
+            -0.13986606551348896,
+            0.30695124913452754
+          ],
+          "monthlyProfit": 4.072821516676777,
+          "winRate": 0.6964285714285714
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 0,
+        "staked": 0,
+        "pnl": 0,
+        "recentClosed": 0,
+        "recentPnl": 0,
+        "days": 0.05802579861111111
+      },
+      "gaps": [
+        "0.0 days on paper (< 7)",
+        "0 closed (< 30)",
+        "nothing closed in the last 7 days"
+      ],
+      "daysSinceFill": 0.2,
+      "leagueMix": "other 65% · atp 19% · wta 13% · ufc 3%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B +7.0% (95% -14.0%…+30.7%)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x7d3b7ff761d046f5dc1d972e8a755dc1eccf55b8",
+      "category": "sports",
+      "slot": 100,
+      "label": "live-esports-portfolio · 10th-soccer-anon-7d3b (sports)",
+      "gates": {
+        "minUsd": 250,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 78,
+        "perMonth": 80.18298626444017,
+        "resolved": 78,
+        "roi": 0.11256546538215827,
+        "ci": [
+          -0.026350239444764993,
+          0.24312953976559298
+        ],
+        "monthlyProfit": 9.025835164587912,
+        "winRate": 0.7692307692307693
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 77,
+        "perMonth": 79.15499926104991,
+        "resolved": 77,
+        "roi": 0.10248186771443928,
+        "ci": [
+          -0.03576958334982889,
+          0.2410448961917709
+        ],
+        "monthlyProfit": 8.111952163207455,
+        "winRate": 0.7662337662337663
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 67,
+          "perMonth": 68.87512922714733,
+          "resolved": 67,
+          "roi": 0.18073219268570942,
+          "ci": [
+            0.030772002171550687,
+            0.30772384097079336
+          ],
+          "monthlyProfit": 12.447953126733927,
+          "winRate": 0.835820895522388
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 71,
+        "staked": 71,
+        "pnl": 9.227449831673296,
+        "recentClosed": 34,
+        "recentPnl": 3.677073743986478,
+        "days": 24.08401212962963
+      },
+      "gaps": [],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 57% · mls 12% · epl 9% · ucl 8%",
+      "proposal": {
+        "action": "REGATE",
+        "gates": {
+          "minUsd": 500,
+          "cap": 2
+        },
+        "reasons": [
+          "min 250 / 1¢ → 500 / 2¢: $9.03 → $12.45/mo (+18.1%, 95% +3.1%…+30.8%, grade A)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x84fe9cc95aa59870df9e26d742380b23149dced4",
+      "category": "sports",
+      "slot": 100,
+      "label": "live-esports-portfolio · m04-nba-wudi900-84fe (sports)",
+      "gates": {
+        "minUsd": 250,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 122.26869962971284,
+        "resolved": 106,
+        "roi": 0.2728398601274299,
+        "ci": [
+          0.0763761506433157,
+          0.46403240807156226
+        ],
+        "monthlyProfit": 33.35977490493359,
+        "winRate": 0.6226415094339622
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 122.26869962971284,
+        "resolved": 106,
+        "roi": 0.2728398605891537,
+        "ci": [
+          0.08045695088794888,
+          0.4565070705006146
+        ],
+        "monthlyProfit": 33.35977496138796,
+        "winRate": 0.6226415094339622
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 109,
+          "perMonth": 125.7291345248934,
+          "resolved": 109,
+          "roi": 0.25414976548645135,
+          "ci": [
+            0.07332396658729884,
+            0.43847214532066026
+          ],
+          "monthlyProfit": 31.95403005431615,
+          "winRate": 0.6146788990825688
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 37,
+        "staked": 37,
+        "pnl": 11.082918188639349,
+        "recentClosed": 31,
+        "recentPnl": 9.23948581569017,
+        "days": 11.191732280092593
+      },
+      "gaps": [],
+      "daysSinceFill": 0,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A at its live gates"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0xa797d6bd8fe6e404bb4d8e4ab3d97c38336fdede",
+      "category": "sports",
+      "slot": 100,
+      "label": "live-esports-portfolio · m04-mls-lonniehawkin-a797 (sports)",
+      "gates": {
+        "minUsd": 250,
+        "cap": 15
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 15,
+        "filled": 104,
+        "perMonth": 105.53615596026518,
+        "resolved": 104,
+        "roi": 0.19921228796198,
+        "ci": [
+          -0.006585451593692624,
+          0.440803225566515
+        ],
+        "monthlyProfit": 21.024099091556778,
+        "winRate": 0.6826923076923077
+      },
+      "r6": {
+        "cap": 15,
+        "filled": 92,
+        "perMonth": 93.3589071956192,
+        "resolved": 92,
+        "roi": 0.23966043074104135,
+        "ci": [
+          -0.0071258118100472456,
+          0.4998529744186454
+        ],
+        "monthlyProfit": 22.374435912015002,
+        "winRate": 0.6847826086956522
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 25,
+        "row": {
+          "cap": 25,
+          "filled": 144,
+          "perMonth": 146.1269851757518,
+          "resolved": 144,
+          "roi": 0.1833675827936849,
+          "ci": [
+            0.01415701169295213,
+            0.3671865816509574
+          ],
+          "monthlyProfit": 26.794952052606234,
+          "winRate": 0.7013888888888888
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 34,
+        "staked": 34,
+        "pnl": -5.002330329534532,
+        "recentClosed": 19,
+        "recentPnl": -4.754729915857745,
+        "days": 11.980364895833333
+      },
+      "gaps": [
+        "whole run $-5.00",
+        "last 7 days $-4.75"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 53% · mls 18% · ucl 10% · epl 9%",
+      "proposal": {
+        "action": "DROP",
+        "reasons": [
+          "paper twin -14.7% on 34 closed, below the grade's range -0.7%…+44.1%"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0xcd0e49bdd7e8abed92bda5bf3431cb0b144d46e7",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · a03-nba-sergiuschz-cd0e (sports)",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 69,
+        "perMonth": 70.65800655395884,
+        "resolved": 69,
+        "roi": 0.08289727531275991,
+        "ci": [
+          -0.009427611943613025,
+          0.16407575540390312
+        ],
+        "monthlyProfit": 5.85735622235432,
+        "winRate": 0.8985507246376812
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 69,
+        "perMonth": 70.65800655395884,
+        "resolved": 69,
+        "roi": 0.08289727448519545,
+        "ci": [
+          -0.008321890920465556,
+          0.16542918439245805
+        ],
+        "monthlyProfit": 5.857356163880265,
+        "winRate": 0.8985507246376812
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 65,
+          "perMonth": 66.5618902319902,
+          "resolved": 65,
+          "roi": 0.09018372383005682,
+          "ci": [
+            -0.0021284305390947347,
+            0.16949899693307308
+          ],
+          "monthlyProfit": 6.0027991262883615,
+          "winRate": 0.9076923076923077
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 23,
+        "staked": 23,
+        "pnl": 0.014015112916781147,
+        "recentClosed": 23,
+        "recentPnl": 0.014015112916781147,
+        "days": 7.6207548958333335
+      },
+      "gaps": [
+        "23 closed (< 30)"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 36% · nba 33% · atp 11% · nhl 7%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B at its live gates",
+          "below the paper bar: 23 closed (< 30)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x84fe9cc95aa59870df9e26d742380b23149dced4",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · m04-nba-wudi900-84fe (sports)",
+      "gates": {
+        "minUsd": 250,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 122.26869962971284,
+        "resolved": 106,
+        "roi": 0.2728398601274299,
+        "ci": [
+          0.0763761506433157,
+          0.46403240807156226
+        ],
+        "monthlyProfit": 33.35977490493359,
+        "winRate": 0.6226415094339622
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 106,
+        "perMonth": 122.26869962971284,
+        "resolved": 106,
+        "roi": 0.2728398605891537,
+        "ci": [
+          0.08045695088794888,
+          0.4565070705006146
+        ],
+        "monthlyProfit": 33.35977496138796,
+        "winRate": 0.6226415094339622
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 109,
+          "perMonth": 125.7291345248934,
+          "resolved": 109,
+          "roi": 0.25414976548645135,
+          "ci": [
+            0.07332396658729884,
+            0.43847214532066026
+          ],
+          "monthlyProfit": 31.95403005431615,
+          "winRate": 0.6146788990825688
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 37,
+        "staked": 37,
+        "pnl": 11.082918188639349,
+        "recentClosed": 31,
+        "recentPnl": 9.23948581569017,
+        "days": 11.191732280092593
+      },
+      "gaps": [],
+      "daysSinceFill": 0,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A at its live gates"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x0fded0ed829a00c35dcd2d550983e92108ed8ab1",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · m07-multi-telepathone-0fde (sports)",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 168,
+        "perMonth": 170.83287239559832,
+        "resolved": 168,
+        "roi": 0.02896178770807124,
+        "ci": [
+          -0.04073908784363588,
+          0.09975434973514156
+        ],
+        "monthlyProfit": 4.947625383881342,
+        "winRate": 0.8630952380952381
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 165,
+        "perMonth": 167.78228538853406,
+        "resolved": 165,
+        "roi": 0.026496363348864772,
+        "ci": [
+          -0.041800129833892065,
+          0.0935823473705531
+        ],
+        "monthlyProfit": 4.445620397157524,
+        "winRate": 0.8606060606060606
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 127,
+          "perMonth": 129.1415166323868,
+          "resolved": 127,
+          "roi": 0.03940449174121548,
+          "ci": [
+            -0.028635117858395606,
+            0.10170632339187936
+          ],
+          "monthlyProfit": 5.088755825588927,
+          "winRate": 0.8818897637795275
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 19,
+        "staked": 19,
+        "pnl": 1.5175907198153404,
+        "recentClosed": 19,
+        "recentPnl": 1.5175907198153404,
+        "days": 5.8510327199074075
+      },
+      "gaps": [
+        "5.8 days on paper (< 7)",
+        "19 closed (< 30)"
+      ],
+      "daysSinceFill": 0.2,
+      "leagueMix": "other 79% · ucl 6% · nba 6% · mls 5%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B at its live gates",
+          "below the paper bar: 5.8 days on paper (< 7), 19 closed (< 30)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x61e89ebf0dce17d7ed7c9eb013f4fe1eed0cb283",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · a03-nba-txwd9991-61e8 (sports)",
+      "gates": {
+        "minUsd": 500,
+        "cap": 2
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 2,
+        "filled": 59,
+        "perMonth": 68.0529759595854,
+        "resolved": 59,
+        "roi": 0.37191629746047694,
+        "ci": [
+          0.12047680692363816,
+          0.6184599676223546
+        ],
+        "monthlyProfit": 25.31001085005585,
+        "winRate": 0.6779661016949152
+      },
+      "r6": {
+        "cap": 2,
+        "filled": 59,
+        "perMonth": 68.0529759595854,
+        "resolved": 59,
+        "roi": 0.3726080996050635,
+        "ci": [
+          0.11414725863676412,
+          0.6181647830437456
+        ],
+        "monthlyProfit": 25.35709004477019,
+        "winRate": 0.6779661016949152
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 6,
+        "row": {
+          "cap": 6,
+          "filled": 120,
+          "perMonth": 138.4128324601737,
+          "resolved": 120,
+          "roi": 0.22154399342297024,
+          "ci": [
+            0.03686404076129672,
+            0.4032389265152075
+          ],
+          "monthlyProfit": 30.6645316442114,
+          "winRate": 0.6
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 6,
+        "staked": 6,
+        "pnl": 3.9875000000000007,
+        "recentClosed": 6,
+        "recentPnl": 3.9875000000000007,
+        "days": 6.942930648148148
+      },
+      "gaps": [
+        "6.9 days on paper (< 7)",
+        "6 closed (< 30)"
+      ],
+      "daysSinceFill": 0,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A at its live gates",
+          "below the paper bar: 6.9 days on paper (< 7), 6 closed (< 30)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0xeecca68c6ba447d104fe8945aa143344dd858392",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · m04-cfbnfl-lightotunnel-eecc (sports)",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 1,
+        "filled": 222,
+        "perMonth": 230.67809129476495,
+        "resolved": 222,
+        "roi": 0.1768546864529036,
+        "ci": [
+          0.05591441811745673,
+          0.2954449620450372
+        ],
+        "monthlyProfit": 40.79650150748992,
+        "winRate": 0.6351351351351351
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 206,
+        "perMonth": 214.05264327352063,
+        "resolved": 206,
+        "roi": 0.21542929804129912,
+        "ci": [
+          0.08421046659750418,
+          0.3418139939526226
+        ],
+        "monthlyProfit": 46.113210684299155,
+        "winRate": 0.6504854368932039
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 222,
+          "perMonth": 230.67809129476495,
+          "resolved": 222,
+          "roi": 0.1768546864529036,
+          "ci": [
+            0.05591441811745673,
+            0.2954449620450372
+          ],
+          "monthlyProfit": 40.79650150748992,
+          "winRate": 0.6351351351351351
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 106,
+        "staked": 106,
+        "pnl": 5.167596861225254,
+        "recentClosed": 63,
+        "recentPnl": 1.5086089937640352,
+        "days": 11.191732303240741
+      },
+      "gaps": [],
+      "daysSinceFill": 0,
+      "leagueMix": "cfb 62% · nfl 26% · nba 11% · mlb 1%",
+      "proposal": {
+        "action": "DROP",
+        "reasons": [
+          "paper twin +4.9% on 106 closed, below the grade's range +5.6%…+29.5%"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x7d3b7ff761d046f5dc1d972e8a755dc1eccf55b8",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · 10th-soccer-anon-7d3b (sports)",
+      "gates": {
+        "minUsd": 500,
+        "cap": 3
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 3,
+        "filled": 69,
+        "perMonth": 70.93110323392784,
+        "resolved": 69,
+        "roi": 0.18308009127098024,
+        "ci": [
+          0.04445037516803605,
+          0.31484233237024656
+        ],
+        "monthlyProfit": 12.98607285401883,
+        "winRate": 0.8405797101449275
+      },
+      "r6": {
+        "cap": 3,
+        "filled": 68,
+        "perMonth": 69.90311623053759,
+        "resolved": 68,
+        "roi": 0.17278642648096593,
+        "ci": [
+          0.03367812366753539,
+          0.29689555356175507
+        ],
+        "monthlyProfit": 12.0783096533582,
+        "winRate": 0.8382352941176471
+      },
+      "suggested": {
+        "minUsd": 500,
+        "cap": 2,
+        "row": {
+          "cap": 2,
+          "filled": 67,
+          "perMonth": 68.87512922714733,
+          "resolved": 67,
+          "roi": 0.18073219268570942,
+          "ci": [
+            0.030772002171550687,
+            0.30772384097079336
+          ],
+          "monthlyProfit": 12.447953126733927,
+          "winRate": 0.835820895522388
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 71,
+        "staked": 71,
+        "pnl": 9.227449831673296,
+        "recentClosed": 34,
+        "recentPnl": 3.677073743986478,
+        "days": 24.084012141203704
+      },
+      "gaps": [],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 57% · mls 12% · epl 9% · ucl 8%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A at its live gates"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0xa797d6bd8fe6e404bb4d8e4ab3d97c38336fdede",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · m04-mls-lonniehawkin-a797 (sports)",
+      "gates": {
+        "minUsd": 250,
+        "cap": 25
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 25,
+        "filled": 144,
+        "perMonth": 146.1269851757518,
+        "resolved": 144,
+        "roi": 0.1833675827936849,
+        "ci": [
+          0.01415701169295213,
+          0.3671865816509574
+        ],
+        "monthlyProfit": 26.794952052606234,
+        "winRate": 0.7013888888888888
+      },
+      "r6": {
+        "cap": 25,
+        "filled": 135,
+        "perMonth": 136.9940486022673,
+        "resolved": 135,
+        "roi": 0.19671316258103208,
+        "ci": [
+          0.024591543550797956,
+          0.3864151424982649
+        ],
+        "monthlyProfit": 26.948532555331617,
+        "winRate": 0.6962962962962963
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 25,
+        "row": {
+          "cap": 25,
+          "filled": 144,
+          "perMonth": 146.1269851757518,
+          "resolved": 144,
+          "roi": 0.1833675827936849,
+          "ci": [
+            0.01415701169295213,
+            0.3671865816509574
+          ],
+          "monthlyProfit": 26.794952052606234,
+          "winRate": 0.7013888888888888
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 34,
+        "staked": 34,
+        "pnl": -5.002330329534532,
+        "recentClosed": 19,
+        "recentPnl": -4.754729915857745,
+        "days": 11.980364895833333
+      },
+      "gaps": [
+        "whole run $-5.00",
+        "last 7 days $-4.75"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "other 53% · mls 18% · ucl 10% · epl 9%",
+      "proposal": {
+        "action": "DROP",
+        "reasons": [
+          "paper twin -14.7% on 34 closed, below the grade's range +1.4%…+36.7%"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x0b5e2874b65238b1f1d331e7c91aab4ae3af9367",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · m08-nba-luckycat8888-0b5e (sports)",
+      "gates": {
+        "minUsd": 0,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "B",
+      "r3": {
+        "cap": 1,
+        "filled": 121,
+        "perMonth": 168.5083642128164,
+        "resolved": 121,
+        "roi": 0.11647351219335271,
+        "ci": [
+          -0.046089210017341224,
+          0.2744808333196362
+        ],
+        "monthlyProfit": 19.62676101382339,
+        "winRate": 0.6198347107438017
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 118,
+        "perMonth": 164.33047088522594,
+        "resolved": 118,
+        "roi": 0.10039722741698837,
+        "ci": [
+          -0.0661049670561293,
+          0.25497578198185467
+        ],
+        "monthlyProfit": 16.498323657004814,
+        "winRate": 0.6101694915254238
+      },
+      "suggested": {
+        "minUsd": 250,
+        "cap": 1,
+        "row": {
+          "cap": 1,
+          "filled": 119,
+          "perMonth": 165.72310199442273,
+          "resolved": 119,
+          "roi": 0.1202335787010522,
+          "ci": [
+            -0.0435678313109736,
+            0.27352707375856655
+          ],
+          "monthlyProfit": 19.925481626228926,
+          "winRate": 0.6218487394957983
+        }
+      },
+      "suggestedLetter": "B",
+      "paper": {
+        "closed": 39,
+        "staked": 39,
+        "pnl": 5.394914188475593,
+        "recentClosed": 39,
+        "recentPnl": 5.394914188475593,
+        "days": 3.603020601851852
+      },
+      "gaps": [
+        "3.6 days on paper (< 7)"
+      ],
+      "daysSinceFill": 0.8,
+      "leagueMix": "nba 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade B at its live gates",
+          "below the paper bar: 3.6 days on paper (< 7)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    },
+    {
+      "kind": "live",
+      "wallet": "0x023742f28d0c79c72cccba339be7a0c94e9e01fc",
+      "category": "sports",
+      "slot": 101,
+      "label": "live-esports-portfolio-101 · m08-nbaucl-randomguyfro-0237 (sports)",
+      "gates": {
+        "minUsd": 100,
+        "cap": 1
+      },
+      "args": "--copy-slip --max-slip=99 --days=30 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --drop-stale-snipes",
+      "letter": "A",
+      "r3": {
+        "cap": 1,
+        "filled": 207,
+        "perMonth": 411.66308334712784,
+        "resolved": 207,
+        "roi": 0.11156719883613267,
+        "ci": [
+          0.022487433483214483,
+          0.20467723770053756
+        ],
+        "monthlyProfit": 45.92809707328447,
+        "winRate": 0.7729468599033816
+      },
+      "r6": {
+        "cap": 1,
+        "filled": 201,
+        "perMonth": 399.7308200617038,
+        "resolved": 201,
+        "roi": 0.09647791083552763,
+        "ci": [
+          0.001292651462859375,
+          0.18841089535067154
+        ],
+        "monthlyProfit": 38.5651944161254,
+        "winRate": 0.7611940298507462
+      },
+      "suggested": {
+        "minUsd": 0,
+        "cap": 3,
+        "row": {
+          "cap": 3,
+          "filled": 316,
+          "perMonth": 628.4325330323303,
+          "resolved": 316,
+          "roi": 0.10078979041584545,
+          "ci": [
+            0.022175124250492083,
+            0.17144628612609847
+          ],
+          "monthlyProfit": 63.33958329482744,
+          "winRate": 0.7658227848101266
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 64,
+        "staked": 64,
+        "pnl": 9.00349448908263,
+        "recentClosed": 64,
+        "recentPnl": 9.00349448908263,
+        "days": 3.603020625
+      },
+      "gaps": [
+        "3.6 days on paper (< 7)"
+      ],
+      "daysSinceFill": 0.1,
+      "leagueMix": "atp 30% · other 26% · nba 16% · wta 13%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "grade A at its live gates",
+          "below the paper bar: 3.6 days on paper (< 7)"
+        ]
+      },
+      "newSlot": null,
+      "newLabel": null,
+      "queued": null
+    }
+  ]
+}
