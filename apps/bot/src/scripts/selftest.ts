@@ -85,6 +85,7 @@ import {
   APPROVAL_TTL_MS,
   approvalCallback,
   clearReviewLock,
+  DASHBOARD_KINDS,
   expireApprovals,
   parseApprovalCallback,
   gatesByName,
@@ -4562,6 +4563,23 @@ console.log('\nper-category portfolios');
       });
     check('a wallet with an E- bot can get an S- bot', addP(1, 'esports').status === 'applied' && addP(2, 'sports').status === 'applied');
     check('but not a second bot in the same category', addP(3, 'sports').status === 'rejected');
+
+    // An automatic bot's own max buy price (set_max_price), for E-1026 to run
+    // the 49c cap of its live portfolio (d37d's 49c buys on markets settling
+    // 50/50 were copied at 50-51c and each lost the fee).
+    const eBot = s.listAutoBots().find((b) => b.category === 'esports')!;
+    const setMax = (n: number, bot: number, maxBuyPrice: unknown) =>
+      applyControl(s, host, { id: n, at: 0, actor: 'dashboard:t', kind: 'set_max_price', status: 'pending', result: '', doneAt: null, payload: { bot, maxBuyPrice } });
+    // The shared value as config.ts reads it (dotenv loads .env, so not the test cfg's).
+    const shared = Number(process.env.COPY_MAX_BUY_PRICE ?? process.env.MAX_BUY_PRICE ?? 0.95);
+    check('an automatic bot starts on the shared max price', eBot.maxBuyPrice === null && autoBotConfig(eBot).maxBuyPrice === shared, `${eBot.maxBuyPrice} / ${autoBotConfig(eBot).maxBuyPrice} vs ${shared}`);
+    check('set_max_price gives it its own', setMax(10, eBot.id, 0.49).status === 'applied' && s.listAutoBots().find((b) => b.id === eBot.id)?.maxBuyPrice === 0.49);
+    check('which its config runs', autoBotConfig(s.listAutoBots().find((b) => b.id === eBot.id)!).maxBuyPrice === 0.49);
+    check('the same price again is refused', setMax(11, eBot.id, 0.49).status === 'rejected');
+    check('a price outside 1-100c is refused', setMax(12, eBot.id, 1.5).status === 'rejected' && setMax(13, eBot.id, 0).status === 'rejected');
+    check('a live slot is refused (its cap is live_set)', setMax(14, 101, 0.49).status === 'rejected');
+    check('null returns it to the shared price', setMax(15, eBot.id, null).status === 'applied' && s.listAutoBots().find((b) => b.id === eBot.id)?.maxBuyPrice === null);
+    check('the dashboard may send it', (DASHBOARD_KINDS as readonly string[]).includes('set_max_price'));
   } finally {
     globalThis.fetch = realFetch;
     s.close();

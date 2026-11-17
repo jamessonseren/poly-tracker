@@ -67,6 +67,8 @@ export interface AutoBotRow {
   label: string;
   minCopyUsd: number;
   maxSlippageCents: number;
+  /** Its own max buy price; null = the shared COPY_MAX_BUY_PRICE / MAX_BUY_PRICE. */
+  maxBuyPrice: number | null;
   status: string;
   reason: string;
   createdAt: number;
@@ -623,6 +625,19 @@ export class Store {
     this.migrateModuleFlags();
     this.migrateLivePortfolioCategory();
     this.migrateTargetPnlDating();
+    this.migrateAutoBotMaxBuy();
+  }
+
+  /**
+   * An automatic bot's own max buy price (2026-11-17); NULL = the shared
+   * COPY_MAX_BUY_PRICE / MAX_BUY_PRICE. Asked for so E-1026 could run the 49c
+   * cap set on its live portfolio (d37d on 101), whose 49c buys on markets
+   * settling 50/50 were copied at 50-51c and each lost the fee.
+   */
+  private migrateAutoBotMaxBuy(): void {
+    const cols = this.db.prepare('PRAGMA table_info(auto_bots)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'max_buy_price')) return;
+    this.db.exec('ALTER TABLE auto_bots ADD COLUMN max_buy_price REAL');
   }
 
   /**
@@ -970,7 +985,7 @@ export class Store {
     return this.db
       .prepare(
         `SELECT id, category, wallet, label, min_copy_usd AS minCopyUsd, max_slippage_cents AS maxSlippageCents,
-                status, reason, created_at AS createdAt, updated_at AS updatedAt
+                max_buy_price AS maxBuyPrice, status, reason, created_at AS createdAt, updated_at AS updatedAt
            FROM auto_bots ORDER BY id`,
       )
       .all() as AutoBotRow[];
@@ -982,7 +997,7 @@ export class Store {
    * Null when the block is full.
    */
   insertAutoBot(
-    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt'>,
+    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt' | 'maxBuyPrice'>,
     block: { first: number; last: number },
     now = Date.now(),
   ): number | null {
@@ -1010,6 +1025,11 @@ export class Store {
           WHERE id = ?`,
       )
       .run(change.status ?? null, change.minCopyUsd ?? null, change.maxSlippageCents ?? null, change.reason ?? null, now, id);
+  }
+
+  /** Set an automatic bot's own max buy price, or clear it (null) back to the shared one. */
+  setAutoBotMaxBuy(id: number, maxBuyPrice: number | null, now = Date.now()): void {
+    this.db.prepare('UPDATE auto_bots SET max_buy_price = ?, updated_at = ? WHERE id = ?').run(maxBuyPrice, now, id);
   }
 
   addRegistryEvent(e: { bot?: number; wallet?: string; action: string; detail?: string; actor: string }, now = Date.now()): void {

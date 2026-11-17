@@ -8,6 +8,7 @@ import { ago } from '@/lib/format';
 import { botCategories, CONTROL_PILL, describeCommand, getRegistry } from '@/lib/registry';
 import { CommandButton } from '../../command-button';
 import { LiveTargetForm, ProposeAnyway } from '../../live-target-form';
+import { MaxPriceForm } from '../../max-price-form';
 import { MarkBadge } from '../../portfolio-meta';
 import { Bar, TargetPause, TwinRecord } from '../../registry-view';
 import { PortfolioCat } from '../../slot-label';
@@ -91,6 +92,7 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
             confirm={`Retire ${bot.label}? It stops for good and keeps its history; reinstating it is a manual decision.`}
           />
         ) : null}
+        {auto ? <MaxPriceForm bot={bot.bot} own={auto.maxBuyPrice ?? null} shared={null} /> : null}
       </>
     );
   }

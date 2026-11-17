@@ -823,6 +823,8 @@ export interface AutoBotSpec {
   label: string;
   minCopyUsd: number;
   maxSlippageCents: number;
+  /** Its own max buy price; null / absent = the shared baseline's. */
+  maxBuyPrice?: number | null;
   status: string;
 }
 
@@ -849,7 +851,8 @@ export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
     enabled: spec.status === 'active',
     wallets: [wallet],
     scope: [range.category],
-    maxBuyPrice: pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
+    // Its own when the registry has one (set_max_price), else the shared one.
+    maxBuyPrice: spec.maxBuyPrice ?? pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
     rpcUrl: range.rpcKey === 'POLYGON_RPC_URL' ? undefined : raw(range.rpcKey),
     targets: new Map(),
     maxUsdPerOutcome: 0,

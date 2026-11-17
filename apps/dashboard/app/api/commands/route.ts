@@ -4,6 +4,8 @@
  * validates it like every other registry request.
  *
  *   set_status   pause / resume / retire a PAPER bot (live bots are refused)
+ *   set_max_price  an AUTOMATIC paper bot's own max buy price (0.01-1), or
+ *                null back to the shared one; a live target's is live_set
  *   run_review   start the weekly review now, for esports or sports (one per run)
  *   add_candidate  a review candidate becomes a PAPER bot; only the run and the
  *                wallet are sent - the bot takes gates and name from the report
@@ -74,6 +76,7 @@ type Body = {
   category?: unknown;
   fav?: unknown;
   decision?: unknown;
+  maxBuyPrice?: unknown;
 };
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -118,6 +121,16 @@ export async function POST(req: Request): Promise<NextResponse> {
       if (typeof body.status !== 'string' || !STATUSES.includes(body.status)) return bad(`status must be one of ${STATUSES.join(', ')}`);
       payload = { bot, status: body.status, reason };
       break;
+    case 'set_max_price': {
+      // Automatic bots only (1000+): .env bots set COPY<N>_MAX_BUY_PRICE; the bot checks again.
+      if (!Number.isInteger(bot) || bot < 1000) return bad('bot must be an automatic bot (1000+)');
+      const price = body.maxBuyPrice;
+      if (price !== null && (typeof price !== 'number' || !Number.isFinite(price) || price < 0.01 || price > 1)) {
+        return bad('maxBuyPrice must be 0.01-1, or null for the shared one');
+      }
+      payload = { bot, maxBuyPrice: price === null ? null : Math.round(price * 100) / 100, reason };
+      break;
+    }
     case 'run_review': {
       const category = body.category ?? 'esports';
       if (typeof category !== 'string' || !REVIEW_CATEGORIES.includes(category)) {

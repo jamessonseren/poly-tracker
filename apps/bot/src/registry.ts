@@ -495,6 +495,8 @@ export function clearReviewLock(store: Store, pid = process.pid): void {
 /** What the dashboard may ask for. The live ones go through applyControl's live rules. */
 export const DASHBOARD_KINDS = [
   'set_status',
+  /** An automatic paper bot's own max buy price (or back to the shared one). */
+  'set_max_price',
   'run_review',
   'add_candidate',
   'live_stop',
@@ -659,6 +661,26 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     store.updateAutoBot(id, { minCopyUsd: min, maxSlippageCents: cap }, now);
     const detail = `min ${auto.minCopyUsd} / ${auto.maxSlippageCents}¢ → ${min} / ${cap}¢ · ${reason}`;
     store.addRegistryEvent({ bot: id, wallet: auto.wallet, action: 'regated', detail, actor: item.actor }, now);
+    return { status: 'applied', result: `${slotCode(id)} ${auto.label}: ${detail}` };
+  }
+
+  // An automatic paper bot's own max buy price, or null back to the shared one.
+  // Paper only: a live target's cap goes through live_set and Telegram.
+  if (item.kind === 'set_max_price') {
+    const id = num(p.bot);
+    if (id === null) return reject('bot must be a number');
+    if (isLiveSlot(id)) return reject(`bot ${id} is live - a live target's max price is set with live_set`);
+    const auto = store.listAutoBots().find((b) => b.id === id);
+    if (!auto) return reject(`bot ${id} is not an automatic bot - .env bots set COPY${id}_MAX_BUY_PRICE in .env`);
+    if (auto.status === 'retired') return reject(`${slotCode(id)} is retired`);
+    const raw = p.maxBuyPrice;
+    const price = raw === null ? null : num(raw);
+    if (raw !== null && (price === null || price < 0.01 || price > 1)) return reject('maxBuyPrice must be 0.01-1, or null for the shared one');
+    if (price === auto.maxBuyPrice) return reject(`${slotCode(id)} already runs ${price === null ? 'the shared max price' : `max price ${Math.round(price * 100)}¢`}`);
+    store.setAutoBotMaxBuy(id, price, now);
+    const show = (v: number | null) => (v === null ? 'shared' : `${Math.round(v * 100)}¢`);
+    const detail = `max price ${show(auto.maxBuyPrice)} → ${show(price)} · ${reason}`;
+    store.addRegistryEvent({ bot: id, wallet: auto.wallet, action: 'max_price', detail, actor: item.actor }, now);
     return { status: 'applied', result: `${slotCode(id)} ${auto.label}: ${detail}` };
   }
 

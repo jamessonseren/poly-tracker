@@ -19,6 +19,8 @@ export interface AutoBot {
   label: string;
   minCopyUsd: number;
   maxSlippageCents: number;
+  /** Its own max buy price; null / absent = the shared COPY_MAX_BUY_PRICE / MAX_BUY_PRICE. From 2026-11-17. */
+  maxBuyPrice?: number | null;
   status: string;
   reason: string;
   createdAt: number;
@@ -276,5 +278,6 @@ export function describeCommand(c: Pick<CommandRow, 'kind' | 'payload'>): string
     parts.push(Object.entries(p.gates as Record<string, unknown>).map(([k, v]) => `${k} ${String(v)}`).join(' '));
   }
   if (p.fav !== undefined) parts.push(`fav ${String(p.fav)}`);
+  if (c.kind === 'set_max_price') parts.push(typeof p.maxBuyPrice === 'number' ? `→ ${Math.round(p.maxBuyPrice * 100)}¢` : '→ shared');
   return parts.join(' ');
 }

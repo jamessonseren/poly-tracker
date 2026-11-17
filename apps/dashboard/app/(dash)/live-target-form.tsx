@@ -124,15 +124,20 @@ export function LiveTargetForm({
     return d.botScope.length === 1 && isCat(d.botScope[0]) ? d.botScope[0] : '';
   };
   const start = startFor(dest);
-  const [gate, setGate] = useState({ min: String(min), slip: String(slip), size: String(size), cat: start });
+  // Max price in cents; blank = the bot's MAX_BUY_PRICE. Its own field since
+  // 2026-11-17: d37d's 49c buys on markets that settle 50/50 were copied at
+  // 50-51c plus the fee, each a small loss; a 49c cap skips them.
+  const ownMaxBuy = own?.maxBuyPrice !== undefined ? String(Math.round(own.maxBuyPrice * 100)) : '';
+  const [gate, setGate] = useState({ min: String(min), slip: String(slip), size: String(size), maxbuy: ownMaxBuy, cat: start });
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: boolean }>({ busy: false, note: null, error: false });
   const m = Number(gate.min);
   const s = Number(gate.slip);
   const z = Number(gate.size);
+  const mb = gate.maxbuy.trim() === '' ? null : Number(gate.maxbuy);
   // The bot refuses a change to the gates a target already has; say so here
   // instead of letting the request travel to Telegram and back. A legacy target
   // (no category) can always be sent: naming one is a change.
-  const unchanged = own !== undefined && locked && m === min && s === slip && z === size;
+  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy;
 
   function pickDest(next: number) {
     const d = destinations.find((x) => x.bot === next);
@@ -148,6 +153,10 @@ export function LiveTargetForm({
       setState({ busy: false, note: 'min must be ≥ 0, slip 0-100 and size $0.10-100,000', error: true });
       return;
     }
+    if (mb !== null && (!Number.isFinite(mb) || mb < 1 || mb > 100)) {
+      setState({ busy: false, note: "max price must be 1-100¢, or blank for the bot's", error: true });
+      return;
+    }
     if (!isCat(gate.cat)) {
       setState({ busy: false, note: 'pick the category to copy it on', error: true });
       return;
@@ -157,12 +166,14 @@ export function LiveTargetForm({
     // own or it changes; otherwise the target keeps following the bot's size.
     const gates: Record<string, number | string> = { min: m, slip: s };
     if (own?.sizeUsd !== undefined || z !== dest.sizeUsd) gates.size = z;
-    if (own?.maxBuyPrice !== undefined) gates.maxbuy = own.maxBuyPrice;
+    // Blank leaves it out, so the target follows the bot's cap (and drops one it had).
+    if (mb !== null) gates.maxbuy = Math.round(mb) / 100;
     if (own?.dailySpendLimitUsd !== undefined) gates.daily = own.dailySpendLimitUsd;
     // The portfolio's one category, and its scope: the bot refuses a mismatch.
     gates.scope = gate.cat;
     const warning = belowBar.length > 0 ? `\n\nBELOW THE PAPER BAR: ${belowBar.join(', ')}` : '';
-    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / $${z} a copy, on ${gate.cat} markets only - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
+    const cap = mb !== null ? ` / max price ${Math.round(mb)}¢` : '';
+    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / $${z} a copy${cap}, on ${gate.cat} markets only - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
     if (!window.confirm(ask)) return;
     setState({ busy: true, note: null, error: false });
     try {
@@ -180,12 +191,18 @@ export function LiveTargetForm({
     }
   }
 
-  const field = (key: 'min' | 'slip' | 'size', name: string, unit: string, aria: string) => (
+  const field = (key: 'min' | 'slip' | 'size' | 'maxbuy', name: string, unit: string, aria: string, placeholder?: string) => (
     <label className="gate-field">
       <span className="gate-name">{name}</span>
       <span className="gate-box">
         {unit === '$' ? <span className="gate-unit">$</span> : null}
-        <input inputMode="decimal" value={gate[key]} onChange={(e) => setGate({ ...gate, [key]: e.target.value })} aria-label={aria} />
+        <input
+          inputMode="decimal"
+          value={gate[key]}
+          placeholder={placeholder}
+          onChange={(e) => setGate({ ...gate, [key]: e.target.value })}
+          aria-label={aria}
+        />
         {unit === '¢' ? <span className="gate-unit">¢</span> : null}
       </span>
     </label>
@@ -218,6 +235,7 @@ export function LiveTargetForm({
         {field('min', 'Min copy', '$', 'min copy USD')}
         {field('slip', 'Slippage', '¢', 'max slippage cents')}
         {field('size', 'Size', '$', 'USD per copy')}
+        {field('maxbuy', 'Max price', '¢', "max buy price in cents, blank for the bot's", 'bot')}
         <div
           className="gate-field"
           role="radiogroup"

@@ -805,6 +805,12 @@ export class CopyRunner {
         c.minCopyUsd = row.minCopyUsd;
         c.maxSlippageCents = row.maxSlippageCents;
       }
+      // Its own max price, or back to the shared one when cleared.
+      const maxBuy = autoBotConfig(row).maxBuyPrice;
+      if (c.maxBuyPrice !== maxBuy) {
+        log.info(`[${c.label}] max buy price ${Math.round(c.maxBuyPrice * 100)}¢ → ${Math.round(maxBuy * 100)}¢ (registry)`);
+        c.maxBuyPrice = maxBuy;
+      }
       c.enabled = row.status === 'active';
     }
     this.refreshFeeds();
