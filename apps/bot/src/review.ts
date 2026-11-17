@@ -397,6 +397,17 @@ export function reviewCategoryOfScope(scope: readonly string[]): ReviewCategory 
 }
 
 /**
+ * The live bots a review grades and proposes on: enabled ones only. A disabled
+ * live slot copies nothing, so it is not graded, proposed on or counted as
+ * covering a wallet. On 2026-11-16 the review still proposed a REGATE and two
+ * DROPs for slot 100 after it was switched off (COPY100_ENABLED=false): noise
+ * next to slot 101's real proposals.
+ */
+export function reviewedLiveBots<B extends { paper: boolean; enabled: boolean }>(bots: readonly B[]): B[] {
+  return bots.filter((b) => !b.paper && b.enabled);
+}
+
+/**
  * "cs2 78% · other 20% · lol 2%" → "cs2"; "lol 79% · dota2 18%" → "loldota".
  * With no league at 15%: "esports", or "multi" for sports (as the .env sports
  * bots were named - a soccer wallet spreads over many leagues).

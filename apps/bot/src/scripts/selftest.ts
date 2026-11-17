@@ -65,7 +65,7 @@ import {
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, runPrefix,
+  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
   pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, reviewProgress, reviewTitle, rowAt, STEP_SECONDS,
   type WalletGrade as ReviewGrade,
 } from '../review.js';
@@ -3863,6 +3863,14 @@ console.log('\nweekly review rules');
   check('a sports-only live target is graded by the sports run', reviewCategoryOfScope(['sports']) === 'sports');
   check('an esports live target stays on the esports run', reviewCategoryOfScope(['esports']) === 'esports');
   check('both / empty scope stay on the esports run', reviewCategoryOfScope(['esports', 'sports']) === 'esports' && reviewCategoryOfScope([]) === 'esports');
+  {
+    const reviewed = reviewedLiveBots([
+      { id: 100, paper: false, enabled: false },
+      { id: 101, paper: false, enabled: true },
+      { id: 4050, paper: true, enabled: true },
+    ]).map((b) => b.id);
+    check('the review skips a disabled live slot (and paper bots)', reviewed.length === 1 && reviewed[0] === 101);
+  }
   check('a first manual run is m01, a first scheduled one a01', runPrefix('manual', ['13th-cs2-x-ab12']) === 'm01' && runPrefix('scheduled', []) === 'a01');
   check(
     'manual and scheduled runs count apart, retired labels included',

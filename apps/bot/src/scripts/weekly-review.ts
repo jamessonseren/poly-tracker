@@ -382,6 +382,9 @@ async function main(): Promise<void> {
   /** Paper bots / live targets the other category's run grades - counted, not listed one by one. */
   let otherRun = 0;
   let otherLive = 0;
+  // Enabled live slots only (R.reviewedLiveBots): a switched-off slot copies nothing.
+  const liveBots = R.reviewedLiveBots(cfg.copyBots);
+  for (const b of cfg.copyBots.filter((b) => !b.paper && !b.enabled)) skipped.push(`${b.id} ${b.label}: live slot disabled`);
   for (const b of cfg.copyBots.filter((b) => b.paper && !isLiveSlot(b.id))) {
     const cat = slotRange(b.id).category;
     if (cat === 'weather') skipped.push(`${b.id} ${b.label}: weather is graded by its own model, not this review`);
@@ -434,7 +437,7 @@ async function main(): Promise<void> {
   // sports report.
   // Per PORTFOLIO (config.ts targetKey): a wallet live in esports and sports
   // is graded in each run on that category's trades, at that portfolio's gates.
-  for (const live of cfg.copyBots.filter((b) => !b.paper)) {
+  for (const live of liveBots) {
     for (const p of livePortfolios(live, cfg.marketScope)) {
       const g = gatesFor(live, p.key);
       const scope = targetScope(p.scope, scopeOf(live, cfg.marketScope));
@@ -506,9 +509,7 @@ async function main(): Promise<void> {
         .filter((b) => b.paper && !isLiveSlot(b.id))
         .flatMap((b) => b.wallets.map((wallet) => ({ wallet, category: slotCategory(b.id) === 'weather' ? 'weather' : runOf(b, cfg.marketScope) }))),
       // A live portfolio of no category covers every category its bot copies.
-      ...cfg.copyBots
-        .filter((b) => !b.paper)
-        .flatMap((b) => livePortfolios(b, cfg.marketScope).flatMap((p) => (p.category ? [p.category] : p.scope).map((category) => ({ wallet: p.wallet, category })))),
+      ...liveBots.flatMap((b) => livePortfolios(b, cfg.marketScope).flatMap((p) => (p.category ? [p.category] : p.scope).map((category) => ({ wallet: p.wallet, category })))),
       ...historyWallets(join(REPO, 'docs', 'SLOT-HISTORY.md')),
       ...historyWallets(join(ROOT, 'saved-bots.md')),
     ];
@@ -521,7 +522,7 @@ async function main(): Promise<void> {
     // Graded as the live bots run: that is where an A would eventually go.
     // A sports candidate is graded on its sports trades only, with each
     // market's fee, as its S- bot (scope sports) would copy it.
-    const live = cfg.copyBots.find((b) => !b.paper);
+    const live = liveBots[0];
     for (const c of candidates) {
       subjects.push({
         kind: 'candidate',
@@ -562,8 +563,8 @@ async function main(): Promise<void> {
       // A twin of a live portfolio in ITS category: a wallet live in esports
       // only does not make its S- bot a live target's twin.
       const twinCat = slotCategory(s.bot!.id);
-      const isLiveTarget = cfg.copyBots.some(
-        (b) => !b.paper && livePortfolios(b, cfg.marketScope).some((p) => p.wallet === s.wallet && p.scope.includes(twinCat as MarketCategory)),
+      const isLiveTarget = liveBots.some(
+        (b) => livePortfolios(b, cfg.marketScope).some((p) => p.wallet === s.wallet && p.scope.includes(twinCat as MarketCategory)),
       );
       const proposal = R.proposePaper({ ...e, gates: s.gates, paper, gaps, isLiveTarget });
       // The analyzer grades hold-to-resolution; a flip bot sells on a target's flip.
