@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ZeroSplit } from '../../zero-split';
 
 const RANGES = [
@@ -58,7 +58,13 @@ export function TargetChart({ days, today }: { days: Record<string, [number, num
   const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
   const area = `${line} L ${x(points.length - 1).toFixed(1)} ${y(0).toFixed(1)} L ${x(0).toFixed(1)} ${y(0).toFixed(1)} Z`;
   const shown = hover === null ? null : points[hover];
-  const id = `tgt-chart-${from}-${range}`;
+  // One id per chart instance. It was `tgt-chart-${from}-${range}`, which for
+  // 7D/30D/90D is the same on every card: the browser takes the first card's
+  // gradient, and when that card is a slide the slider hides (display:none) the
+  // gradient is not drawn, so the line and area vanished on slot 101's other
+  // portfolios (005 at 90D, 016 at 30D/90D, ...) once an earlier card had been
+  // set to that range. `range` stays in it so a switch redraws the gradient.
+  const id = `tgt-chart-${useId().replace(/:/g, '')}-${range}`;
 
   function onMove(e: React.PointerEvent<SVGSVGElement>) {
     const box = e.currentTarget.getBoundingClientRect();
