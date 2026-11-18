@@ -281,9 +281,74 @@ export const DISCOVERY_RULE = {
    * with measured slippage, fees and a 95% range, decides.
    */
   minPredictionSe: 1,
-  /** A wallet idle this long has stopped, whatever its month was. */
-  activeWithinDays: 4,
+  /**
+   * A wallet idle this long has stopped, whatever its month was. 7 since
+   * 2026-11-17 (it was 4, at the user's request): a week covers a wallet that
+   * plays only weekend leagues or skips a quiet midweek, and a run is weekly.
+   */
+  activeWithinDays: 7,
 } as const;
+
+/** The first discovery filter a leaderboard row fails, or null when it passes them all. */
+export type DiscoveryMiss = 'fewHeld' | 'lowScore' | 'idle';
+
+export function discoveryMiss(r: Record<string, string>, now: number, rule = DISCOVERY_RULE): DiscoveryMiss | null {
+  if (!(Number(r.held_to_resolution) >= rule.minHeld)) return 'fewHeld';
+  const score = r.prediction_score === '' || r.prediction_score === undefined ? Number.NaN : Number(r.prediction_score);
+  if (!(score >= rule.minPredictionSe * predictionSe(r))) return 'lowScore';
+  if (!(Date.parse(r.last_active ?? '') >= now - rule.activeWithinDays * 86_400_000)) return 'idle';
+  return null;
+}
+
+/**
+ * Where a run's leaderboard went, for the report's few-line summary
+ * (discovered → filtered → already covered → graded). Each row is counted
+ * once: a filtered row under the first rule it fails, in the rule's order.
+ */
+export interface DiscoveryFunnel {
+  /** Rows the leaderboard read (its top --top by 30-day P&L). */
+  leaderboard: number;
+  filtered: Record<DiscoveryMiss, number>;
+  /** Passed the filters, but already covered in this run's category (knownIn). */
+  known: number;
+  /** New and passing, but beyond --candidates. */
+  capped: number;
+  /** Graded this run. */
+  candidates: number;
+  rule: { minHeld: number; minPredictionSe: number; activeWithinDays: number };
+}
+
+/** Discovery's candidates, best prediction score first, and the funnel that led to them. */
+export function discoveryFunnel(
+  rows: Record<string, string>[],
+  now: number,
+  known: ReadonlySet<string>,
+  max = Infinity,
+  rule = DISCOVERY_RULE,
+): { funnel: DiscoveryFunnel; picked: Record<string, string>[] } {
+  const filtered: Record<DiscoveryMiss, number> = { fewHeld: 0, lowScore: 0, idle: 0 };
+  let nKnown = 0;
+  const pass: Record<string, string>[] = [];
+  for (const r of rows) {
+    const miss = discoveryMiss(r, now, rule);
+    if (miss) filtered[miss]++;
+    else if (known.has((r.address ?? '').toLowerCase())) nKnown++;
+    else pass.push(r);
+  }
+  pass.sort((a, b) => Number(b.prediction_score) - Number(a.prediction_score));
+  const picked = pass.slice(0, max);
+  return {
+    funnel: {
+      leaderboard: rows.length,
+      filtered,
+      known: nKnown,
+      capped: pass.length - picked.length,
+      candidates: picked.length,
+      rule: { minHeld: rule.minHeld, minPredictionSe: rule.minPredictionSe, activeWithinDays: rule.activeWithinDays },
+    },
+    picked,
+  };
+}
 
 /**
  * The prediction score and its standard error, from a wallet's positions held
@@ -327,12 +392,7 @@ export function predictionSe(r: Record<string, string>): number {
  * 30 entries a month decides whether that part is enough.
  */
 export function discoverable(r: Record<string, string>, now: number, rule = DISCOVERY_RULE): boolean {
-  const score = r.prediction_score === '' || r.prediction_score === undefined ? Number.NaN : Number(r.prediction_score);
-  return (
-    Number(r.held_to_resolution) >= rule.minHeld &&
-    score >= rule.minPredictionSe * predictionSe(r) &&
-    Date.parse(r.last_active ?? '') >= now - rule.activeWithinDays * 86_400_000
-  );
+  return discoveryMiss(r, now, rule) === null;
 }
 
 // ── who discovery leaves out ───────────────────────────────────────────────

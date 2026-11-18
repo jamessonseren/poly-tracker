@@ -3166,6 +3166,83 @@ ul.needs .pill {
   align-items: center;
   gap: 6px;
 }
+.review-weeks > details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 0;
+}
+.review-weeks-older {
+  padding: 8px 0 0;
+}
+/* A run in a few lines (RunSummary): label, number, what it is made of. */
+.review-run-head {
+  margin-bottom: 4px;
+}
+.review-summary {
+  display: grid;
+  grid-template-columns: max-content max-content 1fr;
+  gap: 0 16px;
+  margin: 0 17px 14px;
+  font-size: 13px;
+  border: 1px solid var(--rule-soft);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.review-summary > div {
+  display: contents;
+}
+.review-summary dt,
+.review-summary dd {
+  margin: 0;
+  padding: 6px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+.review-summary > div:first-child > * {
+  border-top: 0;
+}
+.review-summary dt {
+  color: var(--muted);
+  padding-left: 12px;
+}
+.review-summary dd.n {
+  text-align: right;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--ink);
+}
+.review-summary dd.faint {
+  padding-right: 12px;
+  font-size: 12px;
+}
+.review-summary-up dd.n {
+  color: var(--up);
+}
+.review-summary-warn dt,
+.review-summary-warn dd.n {
+  color: var(--warn);
+}
+@media (max-width: 640px) {
+  .review-summary {
+    grid-template-columns: 1fr max-content;
+  }
+  .review-summary dd.faint {
+    grid-column: 1 / -1;
+    border-top: 0;
+    padding: 0 12px 6px;
+  }
+  .review-summary dd.n {
+    padding-right: 12px;
+  }
+}
+.review-sub {
+  margin: 16px 17px 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.review-sub .faint {
+  font-weight: 400;
+}
 details.card-note > summary {
   cursor: pointer;
   padding: 4px 0;

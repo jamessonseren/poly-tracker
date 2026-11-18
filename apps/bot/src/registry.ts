@@ -55,7 +55,7 @@ import {
 import { liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
 import { botRef, categoryName, type Notice, noticeCents, noticeUsd, portfolioRef, requestFooter } from './notice.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
-import { labelFor, type ReviewCategory, type ReviewProgress, runPrefix } from './review.js';
+import { type DiscoveryFunnel, labelFor, type ReviewCategory, type ReviewProgress, runPrefix } from './review.js';
 import type { AutoBotRow, ControlItem, LiveTargetRow, RegistryEvent, Store } from './store.js';
 
 /** What the dashboard's /pipeline page shows, sent with every snapshot. */
@@ -190,6 +190,8 @@ export interface ReviewRun {
   generatedAt: string;
   startedAt: string | null;
   days: number | null;
+  /** Where the leaderboard went (discovered → filtered → covered → graded); null before 2026-11-17 or with --skip-discovery. */
+  discovery: DiscoveryFunnel | null;
   subjects: ReviewSubjectView[];
 }
 
@@ -239,7 +241,27 @@ interface RawReview {
   generatedAt?: string;
   days?: number;
   run?: { id?: string; kind?: ReviewKind; actor?: string; startedAt?: string; category?: ReviewCategory };
+  discovery?: unknown;
   subjects?: RawSubject[];
+}
+
+/** A report's discovery funnel, or null when it has none or it does not read as one. */
+export function discoveryView(raw: unknown): DiscoveryFunnel | null {
+  const f = raw as Partial<DiscoveryFunnel> | null | undefined;
+  const n = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+  if (!f || !n(f.leaderboard) || !n(f.known) || !n(f.candidates) || !f.filtered || !f.rule) return null;
+  const { fewHeld, lowScore, idle } = f.filtered;
+  if (!n(fewHeld) || !n(lowScore) || !n(idle)) return null;
+  const { minHeld, minPredictionSe, activeWithinDays } = f.rule;
+  if (!n(minHeld) || !n(minPredictionSe) || !n(activeWithinDays)) return null;
+  return {
+    leaderboard: f.leaderboard,
+    filtered: { fewHeld, lowScore, idle },
+    known: f.known,
+    capped: n(f.capped) ? f.capped : 0,
+    candidates: f.candidates,
+    rule: { minHeld, minPredictionSe, activeWithinDays },
+  };
 }
 
 /** Which run a report was: its own word, else (older reports) a Monday date means the schedule. */
@@ -290,6 +312,7 @@ export function readReview(id: string, dir = REVIEWS_DIR): ReviewRun | null {
       generatedAt: snap.generatedAt ?? '',
       startedAt: snap.run?.startedAt ?? null,
       days: snap.days ?? null,
+      discovery: discoveryView(snap.discovery),
       subjects: (snap.subjects ?? []).map((s) => ({
         kind: s.kind,
         wallet: s.wallet,

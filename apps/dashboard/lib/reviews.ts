@@ -62,6 +62,20 @@ export interface ReviewSubject {
   queued: number | null;
 }
 
+/**
+ * Where a run's leaderboard went, as the bot counts it (`discoveryFunnel` in
+ * apps/bot/src/review.ts): each row once, a filtered one under the first rule
+ * it fails. On runs from 2026-11-17; null on older ones and --skip-discovery.
+ */
+export interface DiscoveryFunnel {
+  leaderboard: number;
+  filtered: { fewHeld: number; lowScore: number; idle: number };
+  known: number;
+  capped: number;
+  candidates: number;
+  rule: { minHeld: number; minPredictionSe: number; activeWithinDays: number };
+}
+
 export interface ReviewRun {
   id: string;
   date: string;
@@ -72,11 +86,12 @@ export interface ReviewRun {
   generatedAt: string;
   startedAt: string | null;
   days: number | null;
+  discovery?: DiscoveryFunnel | null;
   subjects: ReviewSubject[];
 }
 
-/** A run in the history list: everything but its subjects. */
-export type ReviewListItem = Omit<ReviewRun, "subjects"> & {
+/** A run in the history list: everything but its subjects and funnel. */
+export type ReviewListItem = Omit<ReviewRun, "subjects" | "discovery"> & {
   counts: Record<string, number>;
   actions: Record<string, number>;
 };

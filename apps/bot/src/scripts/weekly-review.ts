@@ -9,7 +9,7 @@
  *
  *   1. discovery    esports-leaderboard.ts (top --top, 1000, by 30-day P&L),
  *                   every wallet passing R.discoverable (≥30 held to
- *                   resolution, prediction score ≥1 SE above 0, active in the last 4
+ *                   resolution, prediction score ≥1 SE above 0, active in the last 7
  *                   days) that has no bot and never had one. All of them are
  *                   graded, every week: a reject is graded again next week
  *                   (its 30-day window has moved), and there is no cap
@@ -271,17 +271,27 @@ function historyWallets(file: string): R.KnownWallet[] {
   return R.historyWallets(readFileSync(file, 'utf8'), slotCategory);
 }
 
+/** Where this run's leaderboard went (the report's summary); null with --skip-discovery. */
+let funnel: R.DiscoveryFunnel | null = null;
+
 async function discover(known: Set<string>): Promise<{ wallet: string; name: string; predScore: number }[]> {
   const csv = join(RAW, 'leaderboard.csv');
   if (!(REUSE && existsSync(csv))) {
     await run('esports-leaderboard.ts', [`--category=${CATEGORY.toUpperCase()}`, `--top=${TOP}`, `--out=${csv}`], 'leaderboard');
   }
-  const now = Date.now();
-  return R.parseCsv(readFileSync(csv, 'utf8'))
-    .filter((r) => R.discoverable(r, now) && !known.has((r.address ?? '').toLowerCase()))
-    .map((r) => ({ wallet: r.address!.toLowerCase(), name: r.name ?? '', predScore: Number(r.prediction_score) }))
-    .sort((a, b) => b.predScore - a.predScore)
-    .slice(0, MAX_CANDIDATES);
+  const found = R.discoveryFunnel(R.parseCsv(readFileSync(csv, 'utf8')), Date.now(), known, MAX_CANDIDATES);
+  funnel = found.funnel;
+  return found.picked.map((r) => ({ wallet: r.address!.toLowerCase(), name: r.name ?? '', predScore: Number(r.prediction_score) }));
+}
+
+/** "1000 discovered · 870 filtered (600 < 30 held, 200 score < 1 SE, 70 idle > 7 d) · 40 already covered · 90 graded". */
+function funnelLine(f: R.DiscoveryFunnel): string {
+  const nFiltered = f.filtered.fewHeld + f.filtered.lowScore + f.filtered.idle;
+  return (
+    `${f.leaderboard} discovered · ${nFiltered} filtered (${f.filtered.fewHeld} < ${f.rule.minHeld} held, ` +
+    `${f.filtered.lowScore} score < ${f.rule.minPredictionSe} SE, ${f.filtered.idle} idle > ${f.rule.activeWithinDays} d) · ` +
+    `${f.known} already covered${f.capped ? ` · ${f.capped} over --candidates` : ''} · ${f.candidates} graded`
+  );
 }
 
 // ── report helpers ─────────────────────────────────────────────────────────
@@ -519,7 +529,7 @@ async function main(): Promise<void> {
     for (const w of cfg.targetWallets) if (!withBot.has(w.toLowerCase())) covered.push({ wallet: w, category: 'any' });
     candidates = await discover(R.knownIn(CATEGORY, covered));
     planIndex++;
-    console.log(`  ${candidates.length} new candidate(s) pass the filters\n`);
+    console.log(`  ${funnel ? funnelLine(funnel) : `${candidates.length} new candidate(s) pass the filters`}\n`);
     // Graded as the live bots run: that is where an A would eventually go.
     // A sports candidate is graded on its sports trades only, with each
     // market's fee, as its S- bot (scope sports) would copy it.
@@ -648,6 +658,7 @@ async function main(): Promise<void> {
         days: DAYS,
         latencies: LATENCIES,
         profiles: [...profiles.keys()],
+        discovery: funnel,
         subjects: evaluated.map((e) => ({
           kind: e.subject.kind,
           wallet: e.subject.wallet,
@@ -702,6 +713,7 @@ async function main(): Promise<void> {
       `<i>${DATE}${RUN_KIND === 'manual' ? ` · started by ${escapeHtml(actorName(RUN_ACTOR))}` : ''}</i>`,
     ].join('\n');
     const graded = [
+      ...(funnel ? [`<b>Discovery:</b> ${escapeHtml(funnelLine(funnel))}`] : []),
       `<b>Graded:</b> ${count('paper')} paper bots · ${count('live')} live targets · ${candidates.length} candidates`,
       `<b>Proposals:</b> ${actionable.length ? [...byAction].map(([a, r]) => `${r.length} ${a.toLowerCase()}`).join(' · ') : 'none'}`,
     ].join('\n');
@@ -723,6 +735,7 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
         : 'Nothing here has been applied: each proposal needs your decision.'),
     '',
   );
+  if (funnel) out.push(`**Discovery:** ${funnelLine(funnel)}.`, '');
 
   out.push('## Proposals', '');
   if (!actionable.length) out.push('None in this run.', '');

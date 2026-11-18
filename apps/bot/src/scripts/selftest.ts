@@ -65,7 +65,7 @@ import {
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, discoverable, disciplineTag, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
+  type CapRow as ReviewCapRow, discoverable, discoveryFunnel, disciplineTag, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
   pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, reviewProgress, reviewTitle, rowAt, STEP_SECONDS,
   type WalletGrade as ReviewGrade,
 } from '../review.js';
@@ -3833,7 +3833,28 @@ console.log('\nweekly review rules');
     const now = Date.parse('2026-10-28T06:00:00Z');
     const row = { held_to_resolution: '40', prediction_score: '3.5', prediction_se: '2.0', last_active: '2026-10-27T10:00:00Z', esports_share: '0.2' };
     check('discovery has no esports-share floor (the grade is esports-only)', discoverable(row, now));
-    check('discovery skips a wallet idle for 4+ days', !discoverable({ ...row, last_active: '2026-10-23T10:00:00Z' }, now));
+    // 7 days since 2026-11-17 (was 4): a weekend-only wallet is still active at a Monday run.
+    check('discovery skips a wallet idle for 7+ days', !discoverable({ ...row, last_active: '2026-10-20T10:00:00Z' }, now));
+    check('a wallet idle 4.8 days is still discovered', discoverable({ ...row, last_active: '2026-10-23T10:00:00Z' }, now));
+    {
+      const rows = [
+        { ...row, address: '0xAA', prediction_score: '5.0' },
+        { ...row, address: '0xbb', prediction_score: '9.0' },
+        { ...row, address: '0xcc', prediction_score: '4.0' },
+        { ...row, address: '0xdd' }, // already covered
+        { ...row, address: '0xee', held_to_resolution: '10', last_active: '' }, // fails held first: counted once
+        { ...row, address: '0xff', prediction_se: '9.0' },
+        { ...row, address: '0x11', last_active: '2026-10-01T00:00:00Z' },
+      ];
+      const { funnel: f, picked } = discoveryFunnel(rows, now, new Set(['0xdd']), 2);
+      check(
+        'the funnel counts each row once, under the first filter it fails',
+        f.leaderboard === 7 && f.filtered.fewHeld === 1 && f.filtered.lowScore === 1 && f.filtered.idle === 1 && f.known === 1,
+        JSON.stringify(f),
+      );
+      check('the funnel keeps the best scores up to --candidates and counts the rest', f.candidates === 2 && f.capped === 1 && picked.map((r) => r.address).join(',') === '0xbb,0xAA');
+      check('the funnel says the rule it ran with', f.rule.activeWithinDays === 7 && f.rule.minHeld === 30);
+    }
     check('discovery needs 30 held to resolution', !discoverable({ ...row, held_to_resolution: '29' }, now));
     check('discovery skips a row with no activity date', !discoverable({ ...row, last_active: '' }, now));
     // The score must be 1 SE above 0, not a flat 3c (DISCOVERY_RULE.minPredictionSe).
@@ -4833,7 +4854,11 @@ console.log('\nreview history');
     writeFileSync(join(dir, '2026-11-02.json'), JSON.stringify({ generatedAt: 'a', days: 30, subjects: [subject('ADD', 7)] }));
     writeFileSync(
       join(dir, '2026-11-02_0030.json'),
-      JSON.stringify({ generatedAt: 'b', days: 30, run: { id: '2026-11-02_0030', kind: 'manual', actor: 'dashboard:rio', startedAt: 'x' }, subjects: [subject('WATCH', null)] }),
+      JSON.stringify({
+        generatedAt: 'b', days: 30, run: { id: '2026-11-02_0030', kind: 'manual', actor: 'dashboard:rio', startedAt: 'x' },
+        discovery: { leaderboard: 1000, filtered: { fewHeld: 600, lowScore: 200, idle: 70 }, known: 40, capped: 0, candidates: 90, rule: { minHeld: 30, minPredictionSe: 1, activeWithinDays: 7 } },
+        subjects: [subject('WATCH', null)],
+      }),
     );
     writeFileSync(join(dir, 'notes.json'), '{}');
     // The 00:30 manual run was written before the 01:00 scheduled one.
@@ -4844,6 +4869,8 @@ console.log('\nreview history');
     check('other files in the folder are ignored', files.length === 2);
     const run = readReview('2026-11-02_0030', dir);
     check('a run says what it was and who started it', run?.kind === 'manual' && run.actor === 'dashboard:rio');
+    check('a run carries its discovery funnel to the dashboard', run?.discovery?.leaderboard === 1000 && run.discovery.filtered.idle === 70 && run.discovery.candidates === 90);
+    check('a report from before the funnel has none', readReview('2026-11-02', dir)?.discovery === null);
     check('a subject keeps its grade, suggested gates and decision', run?.subjects[0]?.label === '13th-cs2-anon-aaaa' && run.subjects[0].suggested?.cap === 2 && run.subjects[0].r3?.ci[0] === 0.05 && run.subjects[0].action === 'WATCH');
     check('a name outside the pattern is not read', readReview('../secrets', dir) === null);
     const latest = latestReview(dir);

@@ -716,12 +716,8 @@ export default async function PipelinePage({
             {reviewList.length > 0 ? (
               <>
                 <p className="faint card-note">
-                  Every run is kept, week by week (Monday to Sunday) · one
-                  category per run (ES / SP) · scheduled Mondays 01:00 US
-                  Eastern, esports then sports; Run review adds a manual run.
-                  Paper actions are applied automatically; live proposals are
-                  answered on their row - Regate still waits for a Telegram
-                  Confirm.
+                  Pick a run · weekly runs Mondays 01:00 ET, esports then
+                  sports · paper changes apply themselves, live ones wait for you.
                 </p>
                 <ReviewHistory
                   list={reviewList}

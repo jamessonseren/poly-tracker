@@ -4,6 +4,7 @@ import { pendingLive, type CommandRow } from "@/lib/commands";
 import { formatStamp, shortAddress, signed } from "@/lib/format";
 import {
   liveTargetOf,
+  needsUser,
   proposalState,
   type StateContext,
 } from "@/lib/proposal-state";
@@ -63,6 +64,27 @@ const ACTION_PILL: Record<string, string> = {
   WATCH: "paper",
   REJECT: "off",
 };
+
+/** Weeks of runs shown unfolded in the picker; older ones fold away. */
+const RECENT_WEEKS = 2;
+
+/** One run in the picker: when, which, and how many proposals - the breakdown on hover. */
+function RunChip({ r, active }: { r: ReviewListItem; active: boolean }) {
+  const acts = Object.entries(r.actions).filter(([a]) => ACTIONABLE.has(a));
+  const n = acts.reduce((s, [, k]) => s + k, 0);
+  return (
+    <Link
+      className="mode-filter-btn"
+      data-active={active}
+      href={`/pipeline?tab=review&review=${r.id}`}
+      title={`${r.kind === "scheduled" ? "Scheduled" : "Manual"} ${categoryOfRun(r)} run${acts.length ? ` · ${acts.map(([a, k]) => `${k} ${a.toLowerCase()}`).join(" · ")}` : " · no proposals"}`}
+    >
+      <CategoryBadge run={r} /> {runTime(r)}
+      {r.kind === "scheduled" ? <span className="faint">weekly</span> : null}
+      {n > 0 ? <span className="tab-count">{n}</span> : null}
+    </Link>
+  );
+}
 
 /**
  * The bots as they are now. A report keeps the label each bot had when the run
@@ -139,36 +161,31 @@ export function ReviewHistory({
     const w = weekOf(r.date);
     weeks.set(w, [...(weeks.get(w) ?? []), r]);
   }
+  // The last two weeks on show; older ones folded, opened when the run on show is one of them.
+  const all = [...weeks];
+  const recent = all.slice(0, RECENT_WEEKS);
+  const older = all.slice(RECENT_WEEKS);
+  const olderRuns = older.reduce((n, [, runs]) => n + runs.length, 0);
+  const week = ([monday, runs]: [string, ReviewListItem[]]) => (
+    <div key={monday} className="review-week">
+      <span className="faint">{weekLabel(monday)}</span>
+      {[...runs].reverse().map((r) => (
+        <RunChip key={r.id} r={r} active={run?.id === r.id} />
+      ))}
+    </div>
+  );
   return (
     <>
       <div className="review-weeks">
-        {[...weeks].map(([monday, runs]) => (
-          <div key={monday} className="review-week">
-            <span className="faint">{weekLabel(monday)}</span>
-            {[...runs].reverse().map((r) => (
-              <Link
-                key={r.id}
-                className="mode-filter-btn"
-                data-active={run?.id === r.id}
-                href={`/pipeline?tab=review&review=${r.id}`}
-              >
-                <span
-                  className={`pill ${r.kind === "scheduled" ? "on" : "paper"}`}
-                >
-                  {r.kind === "scheduled" ? "Scheduled" : "Manual"}
-                </span>{" "}
-                <CategoryBadge run={r} /> {runTime(r)}
-                {Object.entries(r.actions)
-                  .filter(([a]) => ACTIONABLE.has(a))
-                  .map(([a, n]) => (
-                    <span key={a} className="tab-count">
-                      {n} {a}
-                    </span>
-                  ))}
-              </Link>
-            ))}
-          </div>
-        ))}
+        {recent.map(week)}
+        {older.length > 0 ? (
+          <details open={older.some(([, runs]) => runs.some((r) => r.id === run?.id))}>
+            <summary className="faint">
+              Older runs ({olderRuns} in {older.length} week{older.length === 1 ? "" : "s"})
+            </summary>
+            <div className="review-weeks review-weeks-older">{older.map(week)}</div>
+          </details>
+        ) : null}
       </div>
       {run ? (
         <ReviewDetail
@@ -211,56 +228,58 @@ function ReviewDetail({
 }) {
   const by = (k: string) => run.subjects.filter((s) => s.kind === k);
   const proposals = run.subjects.filter((s) => ACTIONABLE.has(s.action));
+  // Live proposals (and PROMOTE) are the user's; the run applies paper ones itself.
+  const yours = proposals.filter(needsUser);
+  const applied = proposals.filter((p) => !needsUser(p));
+  const open = yours.filter((p) => proposalState(p, act.ctx).kind === "open").length;
   const paper = by("paper");
   const live = by("live");
   const candidates = by("candidate");
   return (
     <>
-      <p className="card-note">
+      <p className="card-note review-run-head">
         <b>
           {run.kind === "scheduled" ? "Scheduled" : "Manual"}{" "}
           {categoryOfRun(run)} run
         </b>{" "}
         · {runTime(run)}
-        {run.actor ? ` · started by ${run.actor}` : ""} · {paper.length} paper
-        bots, {live.length} live targets and {candidates.length} candidates
-        graded{run.days ? ` over ${run.days} days` : ""} ·{" "}
-        <span className="faint mono">docs/reviews/{run.id}.md</span>
+        {run.actor ? ` · ${run.actor}` : ""}
+        {run.days ? ` · ${run.days} days of trades` : ""}
+        <span className="faint mono"> · docs/reviews/{run.id}.md</span>
       </p>
-      {proposals.length === 0 ? (
-        <div className="empty">No proposals in this run.</div>
-      ) : (
-        <div className="scroll">
-          <table className="review-table">
-            <thead>
-              <tr>
-                <th>Action</th>
-                <th>Bot / wallet</th>
-                <th>Why</th>
-                <th>Decision</th>
-              </tr>
-            </thead>
-            <tbody>
-              {proposals.map((p) => (
-                <tr key={subjectKey(p)}>
-                  <td>
-                    <b>{p.action}</b>
-                  </td>
-                  <td>
-                    <Who s={p} current={current} />
-                  </td>
-                  <td>
-                    <span className="review-why">{p.reasons.join("; ")}</span>
-                  </td>
-                  <td className="review-decide">
-                    <Decide p={p} act={act} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <RunSummary
+        run={run}
+        paper={paper}
+        live={live}
+        candidates={candidates}
+        open={open}
+      />
+
+      <h3 className="review-sub">
+        Needs you{" "}
+        <span className="faint">
+          {yours.length === 0
+            ? "· nothing in this run"
+            : `· ${open} open of ${yours.length} live proposal${yours.length === 1 ? "" : "s"}`}
+        </span>
+      </h3>
+      {yours.length > 0 ? <ProposalTable rows={yours} current={current} act={act} /> : null}
+
+      {applied.length > 0 ? (
+        <details className="card-note">
+          <summary>
+            Paper changes by the review ({applied.length}) ·{" "}
+            {Object.entries(countBy(applied, (r) => r.action))
+              .map(([a, n]) => `${n} ${a.toLowerCase()}`)
+              .join(" · ")}
+          </summary>
+          <ProposalTable rows={applied} current={current} act={act} />
+        </details>
+      ) : null}
+
+      <h3 className="review-sub">
+        Everything graded <span className="faint">· click to open</span>
+      </h3>
       <Graded title="Paper bots" rows={paper} current={current} />
       <Graded title="Live targets" rows={live} current={current} />
       <Candidates
@@ -272,6 +291,122 @@ function ReviewDetail({
         dir={dir}
       />
     </>
+  );
+}
+
+function ProposalTable({ rows, current, act }: { rows: ReviewSubject[]; current: Current; act: Act }) {
+  return (
+    <div className="scroll">
+      <table className="review-table">
+        <thead>
+          <tr>
+            <th>Action</th>
+            <th>Bot / wallet</th>
+            <th>Why</th>
+            <th>Decision</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={subjectKey(p)}>
+              <td>
+                <span className={`pill ${ACTION_PILL[p.action] ?? "paper"}`}>{p.action}</span>
+              </td>
+              <td>
+                <Who s={p} current={current} />
+              </td>
+              <td>
+                <span className="review-why">{p.reasons.join("; ")}</span>
+              </td>
+              <td className="review-decide">
+                <Decide p={p} act={act} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** "5 A · 20 B · 30 watch": counts in a fixed order, zeros left out. */
+function tally(rows: ReviewSubject[], key: (s: ReviewSubject) => string, order: string[]): string {
+  const c = countBy(rows, key);
+  const keys = [...order.filter((k) => c[k]), ...Object.keys(c).filter((k) => !order.includes(k))];
+  return keys.map((k) => `${c[k]} ${k.length > 1 ? k.toLowerCase() : k}`).join(" · ");
+}
+
+/**
+ * The run in a few lines, top to bottom as it ran: what discovery found and
+ * dropped, what was graded and what came of it. The tables below hold the
+ * detail; this is what to read first (user, 2026-11-17: the tab was too long
+ * to see what a run did).
+ */
+function RunSummary({
+  run,
+  paper,
+  live,
+  candidates,
+  open,
+}: {
+  run: ReviewRun;
+  paper: ReviewSubject[];
+  live: ReviewSubject[];
+  candidates: ReviewSubject[];
+  open: number;
+}) {
+  const f = run.discovery;
+  const cat = categoryOfRun(run);
+  const added = candidates.filter((s) => s.action === "ADD");
+  const filtered = f ? f.filtered.fewHeld + f.filtered.lowScore + f.filtered.idle : 0;
+  const rows: { k: string; v: number | string; s: string; tone?: string }[] = [];
+  if (f) {
+    rows.push(
+      { k: "Discovered wallets", v: f.leaderboard, s: `top of the ${cat} leaderboard by 30-day P&L` },
+      {
+        k: "Filtered out",
+        v: filtered,
+        s: `${f.filtered.fewHeld} under ${f.rule.minHeld} held to resolution · ${f.filtered.lowScore} prediction score under ${f.rule.minPredictionSe} SE · ${f.filtered.idle} idle over ${f.rule.activeWithinDays} days`,
+      },
+      { k: "Already covered", v: f.known, s: `a ${cat} bot (retired too) or live portfolio already follows them` },
+    );
+    if (f.capped) rows.push({ k: "Over the cap", v: f.capped, s: "passed, but beyond --candidates" });
+  } else if (candidates.length) {
+    rows.push({ k: "Discovery", v: "—", s: "not recorded for runs before 17 Nov" });
+  }
+  if (candidates.length || f) {
+    rows.push({
+      k: "New candidates graded",
+      v: candidates.length,
+      s: tally(candidates, (s) => s.letter ?? "—", ["A", "B", "C", "WATCH", "REJECT"]) || "none passed",
+    });
+    rows.push({
+      k: "Added to paper",
+      v: added.length,
+      s: added.length
+        ? added.slice(0, 4).map((s) => s.label).join(", ") + (added.length > 4 ? ` +${added.length - 4} more` : "")
+        : "no grade A with enough history",
+      tone: added.length ? "up" : undefined,
+    });
+  }
+  rows.push({ k: "Paper bots graded", v: paper.length, s: tally(paper, (s) => s.action, ["RETIRE", "REGATE", "PROMOTE", "KEEP"]) || "—" });
+  rows.push({ k: "Live targets graded", v: live.length, s: tally(live, (s) => s.action, ["DROP", "REGATE", "KEEP"]) || "—" });
+  rows.push({
+    k: "Needs you",
+    v: open,
+    s: open ? "live proposals waiting below" : "nothing open",
+    tone: open ? "warn" : undefined,
+  });
+  return (
+    <dl className="review-summary">
+      {rows.map((r) => (
+        <div key={r.k} className={r.tone ? `review-summary-${r.tone}` : undefined}>
+          <dt>{r.k}</dt>
+          <dd className="n">{r.v}</dd>
+          <dd className="faint">{r.s}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
