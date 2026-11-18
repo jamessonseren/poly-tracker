@@ -9,6 +9,7 @@ import {
   type Config,
   type CopyBotConfig,
   formatCopyScope,
+  gatesFor,
   livePortfolios,
   type MarketCategory,
   marketCategoryOf,
@@ -24,7 +25,8 @@ import { fetchMarketByTokenId, fetchMarketState, fetchResolution, fetchTrades, t
 import type { Store } from '../store.js';
 import type { TelegramNotifier } from '../telegram.js';
 import type { RawTrade } from '../types.js';
-import { checkTradingAllowed, OrderPlacer, prefetchBook, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
+import { checkTradingAllowed, fetchBookInfo, OrderPlacer, prefetchBook, UNCONFIRMED_MAX_AGE_MS, type OrderOutcome } from './clob.js';
+import { TakeProfit } from './exit999.js';
 import { Copier, feeOn, limitNote, type CopyDecision, type MarketMeta } from './copier.js';
 import { decisionKind } from './decisions.js';
 import { CollateralReader } from './collateral.js';
@@ -80,6 +82,14 @@ const SETTLE_SLACK_MS = 30_000;
  * Manual sells on Polymarket leave a phantom book row until this catches them.
  */
 const HOLDINGS_SYNC_INTERVAL_MS = 120_000;
+/**
+ * How often the 99.9c take-profit sells are read back and new ones posted
+ * (copy/exit999.ts). A minute: the tick narrows to 0.001 as a match is being
+ * decided, and an early sell stands nearer the front of the 99.9c queue.
+ */
+const TAKE_PROFIT_INTERVAL_MS = 60_000;
+/** After a live buy fills, its take-profit is tried this soon rather than on the next minute. */
+const TAKE_PROFIT_AFTER_BUY_MS = 3_000;
 /** How often an idle run records a mark-to-market line. */
 const MARK_INTERVAL_MS = 60 * 60_000;
 /** A deferred entry's fresh market state is shared this long across bots (one sweep). */
@@ -287,12 +297,22 @@ export class CopyRunner {
   private readonly pendingOrders = new Map<string, { bot: BotRuntime; signal: CopySignal }>();
   private queue: Promise<void> = Promise.resolve();
   private maintaining: Promise<void> | null = null;
+  /**
+   * The settlement sweep and the take-profit both book SELLs on live positions;
+   * run one at a time, so neither books a position the other just closed.
+   */
+  private bookLock: Promise<unknown> = Promise.resolve();
+  private readonly takeProfit: TakeProfit;
+  private takeProfitTimer: ReturnType<typeof setInterval> | null = null;
+  private takeProfitQueued = false;
   private lastMarkAt = 0;
   private lastSettleAt = 0;
   /** When the sweep timer next runs maintain(); set by its owner once a sweep is done. */
   private nextSweepAt = 0;
   private lastReconcileAt = 0;
   private lastHoldingsSyncAt = 0;
+  /** Live bots booked on attributed (shared-funder) cash, as decided at boot. */
+  private readonly sharedAccountBots = new Set<number>();
 
   constructor(
     private readonly cfg: Config,
@@ -324,18 +344,46 @@ export class CopyRunner {
     }
 
     // How many LIVE bots sit on each funder — decides dedicated vs shared P&L.
+    // A live slot switched off at boot does not count: slot 102 took retired
+    // slot 100's account on 2026-11-18 (100 kept, switched off, read-only), and
+    // counting 100 put 102 on a notional bankroll instead of the account's real
+    // cash. Switching such a slot back on gives both the real cash, which an
+    // order cannot overspend - restart to return them to shared attribution.
     const livePerFunder = new Map<string, number>();
     for (const bot of cfg.copyBots) {
       if (bot.paper || !bot.funder) continue;
+      if (!store.isModuleEnabled(`copy${bot.id}`, bot.enabled)) {
+        const others = cfg.copyBots.filter((b) => b.id !== bot.id && !b.paper && b.funder?.toLowerCase() === bot.funder!.toLowerCase());
+        if (others.length > 0) {
+          log.info(`bot ${bot.id} is off and shares its funder with ${others.map((b) => b.id).join(', ')} - not counted as sharing it`);
+        }
+        continue;
+      }
       const f = bot.funder.toLowerCase();
       livePerFunder.set(f, (livePerFunder.get(f) ?? 0) + 1);
     }
 
-    this.bots = cfg.copyBots.map((bot) =>
-      this.buildRuntime(bot, !bot.paper && !!bot.funder && (livePerFunder.get(bot.funder.toLowerCase()) ?? 0) > 1),
-    );
+    this.bots = cfg.copyBots.map((bot) => {
+      const shared = !bot.paper && !!bot.funder && (livePerFunder.get(bot.funder.toLowerCase()) ?? 0) > 1;
+      if (shared) this.sharedAccountBots.add(bot.id);
+      return this.buildRuntime(bot, shared);
+    });
 
     for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
+    this.takeProfit = new TakeProfit({
+      store,
+      placer: (id) => this.placers.get(id),
+      market: (tokenId) => this.resolveMarket(tokenId),
+      book: (tokenId) => fetchBookInfo(tokenId),
+      canTrade: (b) => {
+        const runtime = this.find(b.cfg.id);
+        return runtime !== undefined && this.isEnabled(runtime);
+      },
+      record: async (b, decision) => {
+        const runtime = this.find(b.cfg.id);
+        if (runtime) await this.recordDecision(runtime, decision);
+      },
+    });
     for (const placer of new Set(this.placers.values())) {
       placer.onDelayedSettled = (orderId, outcome) => this.settleDelayedSafe(orderId, outcome);
     }
@@ -1231,6 +1279,10 @@ export class CopyRunner {
 
     for (const feed of verified) feed.watcher.start();
     const live = this.bots.filter((b) => !b.cfg.paper).length;
+    if (live > 0 && !this.takeProfitTimer) {
+      this.takeProfitTimer = setInterval(() => void this.takeProfitTick(), TAKE_PROFIT_INTERVAL_MS);
+      this.takeProfitTimer.unref?.();
+    }
     const accounts = new Set(
       this.bots.filter((b) => !b.cfg.paper && b.cfg.funder).map((b) => b.cfg.funder!.toLowerCase()),
     );
@@ -1246,9 +1298,8 @@ export class CopyRunner {
           : ` · funder ${b.cfg.funder.slice(0, 10)}…`;
       const bankrollNote = b.cfg.paper
         ? ` · bankroll ${b.cfg.paperStartBalance}`
-        : this.bots.filter(
-              (x) => !x.cfg.paper && x.cfg.funder && b.cfg.funder && x.cfg.funder === b.cfg.funder,
-            ).length > 1
+        : // The ledger's own decision (livePerFunder), not a recount that includes switched-off slots.
+          this.sharedAccountBots.has(b.cfg.id)
           ? ` · shared bankroll ${b.cfg.paperStartBalance}`
           : '';
       log.info(
@@ -1273,6 +1324,8 @@ export class CopyRunner {
   stop(): void {
     for (const feed of this.feeds) feed.watcher.stop();
     this.polynode?.stop();
+    if (this.takeProfitTimer) clearInterval(this.takeProfitTimer);
+    this.takeProfitTimer = null;
     log.info('copy module stopped');
   }
 
@@ -1402,6 +1455,11 @@ export class CopyRunner {
       `[${bot.cfg.label}] ${decision.action.toUpperCase()} ${label} ${signal.side} · $${decision.usd?.toFixed(2) ?? '0'} · ` +
         `${decision.reason} · ${decisionTiming(signal, decision.latencyMs)}`,
     );
+
+    // A live buy of a sell999 portfolio: its 99.9c sell goes up now, not on the next minute.
+    if (!bot.cfg.paper && decision.action === 'filled' && signal.side === 'BUY' && gatesFor(bot.cfg, portfolioFor(bot.cfg, signal.wallet, market ? marketCategoryOf(market) : null) ?? signal.wallet).exitMode === 'sell999') {
+      setTimeout(() => void this.takeProfitTick(), TAKE_PROFIT_AFTER_BUY_MS).unref?.();
+    }
 
     // Reporting only, and deliberately off the critical section.
     //
@@ -1551,10 +1609,30 @@ export class CopyRunner {
     // backlog) let the next start a second settleResolved over the same
     // positions - both read a position before either booked it, so it could be
     // settled twice. A tick that finds one running joins it.
-    this.maintaining ??= this.maintainOnce(force).finally(() => {
+    this.maintaining ??= this.locked(() => this.maintainOnce(force)).finally(() => {
       this.maintaining = null;
     });
     return this.maintaining;
+  }
+
+  /** Run `fn` once the settlement sweep / take-profit before it is done. */
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.bookLock.then(fn, fn);
+    this.bookLock = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * One take-profit sweep (copy/exit999.ts): book what the resting 99.9c sells
+   * matched, post the ones now possible. At most one waits behind a running one.
+   */
+  takeProfitTick(): Promise<void> {
+    if (this.takeProfitQueued || !this.bots.some((b) => !b.cfg.paper)) return Promise.resolve();
+    this.takeProfitQueued = true;
+    return this.locked(async () => {
+      this.takeProfitQueued = false;
+      await this.takeProfit.sweep(this.bots);
+    }).catch((err) => log.warn('take-profit sweep failed', err));
   }
 
   private async maintainOnce(force: boolean): Promise<void> {
@@ -1663,7 +1741,11 @@ export class CopyRunner {
         }
       }
 
+      // Our own 99.9c sells are booked by the take-profit from their order, not
+      // read here as a sale on the site (that would book them twice).
+      const resting = new Set(bots.flatMap((b) => this.store.openExitOrders(b.cfg.id).map((o) => o.tokenId)));
       for (const [tokenId, rows] of byToken) {
+        if (resting.has(tokenId)) continue;
         const onChain = held.get(tokenId) ?? 0;
         const booked = rows.reduce((s, r) => s + r.pos.shares, 0);
         if (onChain >= booked - HOLDINGS_DUST) continue;
@@ -2264,9 +2346,21 @@ export class CopyRunner {
     // One valuation for the sweep; each settlement drops its own row from it.
     const marked = new Map((await bot.ledger.positions()).map((p) => [p.tokenId, p]));
 
-    for (const [index, pos] of open.entries()) {
+    for (const [index, listed] of open.entries()) {
       const resolution = resolutions[index];
       if (!resolution) continue;
+      // Its 99.9c sells first: what they matched is booked and the rest closed,
+      // so only the shares still held are redeemed.
+      let pos = listed;
+      if (!bot.cfg.paper && this.store.openExitOrders(bot.cfg.id).some((o) => o.tokenId === pos.tokenId)) {
+        await this.takeProfit.closeToken(bot, pos.tokenId);
+        const left = this.store.findOpenPosition(bot.cfg.id, pos.tokenId, false);
+        if (!left) {
+          marked.delete(pos.tokenId);
+          continue;
+        }
+        pos = left;
+      }
 
       const proceeds = pos.shares * resolution.price;
       const pnl = proceeds - pos.cost;
@@ -2532,7 +2626,11 @@ export class CopyRunner {
     // balance block describing money that never moved.
     if (d.action === 'failed') return this.renderFailure(bot, d, market);
 
-    const head = isExit
+    // Our own 99.9c sell (copy/exit999.ts): no target fill to compare it with.
+    const takeProfit = d.signal.txHash.startsWith('exit999:');
+    const head = takeProfit
+      ? '🎯 <b>TAKE PROFIT · 99.9¢</b>'
+      : isExit
       ? paper
         ? '📝 <b>PAPER EXIT</b>'
         : '💰 <b>EXITED</b>'
@@ -2551,7 +2649,9 @@ export class CopyRunner {
       // and that is the single most important fact in the message.
       ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
       `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet, market)}`,
-      `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
+      ...(takeProfit
+        ? []
+        : [`<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`]),
       '',
       `<b>We ${paper ? 'would' : ''} ${isExit ? 'sold at' : 'paid'}:</b> ${((d.fillPrice ?? 0) * 100).toFixed(1)}¢`,
       `<b>Size:</b> ${isExit ? `${(d.shares ?? 0).toFixed(1)} sh → $${(d.usd ?? 0).toFixed(2)}` : `$${(d.usd ?? 0).toFixed(2)} · ${(d.shares ?? 0).toFixed(1)} sh`}`,
@@ -2564,7 +2664,7 @@ export class CopyRunner {
     }
     // Measured from when we SAW their fill (not the block). A deferred entry
     // waited on purpose, so it says so instead of reading as a slow copy.
-    lines.push(
+    if (!takeProfit) lines.push(
       d.deferredMs !== undefined
         ? `<b>Deferred:</b> bought ${formatDuration(d.latencyMs)} after their fill` +
             (market?.gameStartMs ? `, ${formatDuration(market.gameStartMs - Date.now())} before kickoff` : '')
@@ -2600,6 +2700,9 @@ export class CopyRunner {
    */
   private renderFailure(bot: BotRuntime, d: CopyDecision, market?: MarketMeta | null): string {
     const isExit = d.signal.side === 'SELL';
+    // The portfolio's own size and order type (slot 102 mixes usd and share portfolios).
+    const port = portfolioFor(bot.cfg, d.signal.wallet, market ? marketCategoryOf(market) : null);
+    const tried = gatesFor(bot.cfg, port ?? d.signal.wallet);
     const lines = [
       `⚠️ <b>COPY ${isExit ? 'EXIT ' : ''}FAILED</b> <i>· ${escapeHtml(botName(bot.cfg))}${bot.cfg.paper ? ' · paper' : ''}</i>`,
       '',
@@ -2607,7 +2710,7 @@ export class CopyRunner {
       ...(market?.outcome ? [`<b>Outcome:</b> ${escapeHtml(market.outcome)}`] : []),
       `<b>Source:</b> ${this.sourceWithMark(bot, d.signal.wallet, market)}`,
       `<b>They ${isExit ? 'sold' : 'paid'}:</b> ${(d.signal.price * 100).toFixed(1)}¢ for ${d.signal.shares.toFixed(0)} sh ($${d.signal.usd.toFixed(0)})`,
-      `<b>We tried:</b> $${bot.cfg.sizeUsd.toFixed(2)} · COPY_SIZE_MODE=${bot.cfg.sizeMode}`,
+      `<b>We tried:</b> $${tried.sizeUsd.toFixed(2)} · mode ${tried.sizeMode}`,
       '',
       '<b>Reason:</b>',
       `<code>${escapeHtml(d.reason)}</code>`,

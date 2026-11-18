@@ -90,6 +90,10 @@ function GateChips({ g, d }: { g: Gates; d: LiveBot["defaults"] }) {
   ];
   if (g.sizeUsd !== undefined) chips.push(["size", `$${g.sizeUsd}`]);
   if (g.maxBuyPrice !== undefined) chips.push(["max", `${Math.round(g.maxBuyPrice * 100)}¢`]);
+  // Its own order type (slot 102 mixes usd and share portfolios).
+  if (g.sizeMode !== undefined) chips.push(["mode", g.sizeMode]);
+  // Its own sell mode: sell999 rests a 99.9c sell on each position.
+  if (g.exitMode !== undefined) chips.push(["sell", g.exitMode === "sell999" ? "99.9¢" : g.exitMode]);
   if (g.dailySpendLimitUsd !== undefined)
     chips.push(["daily", `$${g.dailySpendLimitUsd}`]);
   return (
@@ -225,6 +229,8 @@ export default async function PipelinePage({
       bot: b.bot,
       label: b.label,
       sizeUsd: b.defaults.sizeUsd,
+      sizeMode: b.defaults.sizeMode,
+      exitMode: b.defaults.exitMode,
       botScope: botCategories(b),
       waiting: pendingLive(commands, b.bot, wallet, category),
     }));
@@ -646,6 +652,8 @@ export default async function PipelinePage({
                                           t.gates.sizeUsd ??
                                           selectedLive.defaults.sizeUsd
                                         }
+                                        botMode={selectedLive.defaults.sizeMode}
+                                        botExit={selectedLive.defaults.exitMode}
                                         own={t.gates}
                                         category={t.category}
                                         scope={t.gates.scope?.join("+") ?? ""}

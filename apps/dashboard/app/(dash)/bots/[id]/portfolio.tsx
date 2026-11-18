@@ -10,6 +10,10 @@ import { comparePortfolio } from '@/lib/portfolio-meta';
 import { FavControl, FavStars, MarkBadge } from '../../portfolio-meta';
 import { PortfolioCat } from '../../slot-label';
 import type { PortfolioMetaMap, PortfolioTab, TodayByWallet, TwinsMap } from './portfolio-shared';
+import { exitName } from '../../live-target-form';
+
+/** A sell mode in a table cell; the full name is its tooltip (exitName). */
+const SELL_SHORT: Record<string, string> = { manual: 'hold', auto: 'mirror', flip: 'flip', sell999: '99.9¢' };
 
 /**
  * A target's name links to its paper bot's page, where its own record sits;
@@ -151,7 +155,7 @@ function ActiveTable({
         <thead>
           <tr className="group">
             {showMeta ? <th colSpan={3} /> : <th />}
-            <th colSpan={4}>Copy settings</th>
+            <th colSpan={6}>Copy settings</th>
             <th colSpan={9}>Results</th>
           </tr>
           <tr>
@@ -169,6 +173,12 @@ function ActiveTable({
               Slippage
             </th>
             <th className="r">Size</th>
+            <th className="r" title="Max buy price: a fill of theirs, or a book, above this is not copied">
+              Max limit
+            </th>
+            <th title="How its positions are left: hold to resolution, mirror the target's sells, flip, or a limit sell resting at 99.9¢ once the market allows it">
+              Sell mode
+            </th>
             <th title="The market category copied from this target: one wallet can be an esports and a sports portfolio, each its own row">Scope</th>
             <th className="r sep">Entries</th>
             <th className="r">Open</th>
@@ -232,6 +242,10 @@ function ActiveTable({
                 <td className="n sep">{g.minCopyUsd === 0 ? 'any' : money(g.minCopyUsd)}</td>
                 <td className="n">{g.maxSlippageCents}¢</td>
                 <td className="n">{money(g.sizeUsd)}</td>
+                <td className="n">{Math.round(g.maxBuyPrice * 100)}¢</td>
+                <td title={g.exitMode ? exitName(g.exitMode) : undefined}>
+                  {g.exitMode ? SELL_SHORT[g.exitMode] ?? g.exitMode : <span className="faint">—</span>}
+                </td>
                 <td>{g.scope ?? <span className="faint">bot's</span>}</td>
                 <td className="n sep">{t.entries}</td>
                 <td className="n">{t.open}</td>

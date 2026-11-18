@@ -75,6 +75,10 @@ export interface Gates {
   dailySpendLimitUsd?: number;
   /** The categories copied from this target, inside the bot's scope; absent = the bot's. */
   scope?: string[];
+  /** The portfolio's order type, `usd` or `share`; absent = the bot's (defaults.sizeMode). */
+  sizeMode?: string;
+  /** The portfolio's sell mode (manual / auto / flip / sell999); absent = the bot's (defaults.exitMode). */
+  exitMode?: string;
 }
 export interface LiveBot {
   bot: number;
@@ -85,6 +89,10 @@ export interface LiveBot {
     maxSlippageCents: number;
     sizeUsd: number;
     maxBuyPrice: number;
+    /** COPY<N>_SIZE_MODE, `usd` or `share`; absent from bots older than 2026-11-18 (= usd). */
+    sizeMode?: string;
+    /** COPY<N>_EXIT_MODE; absent from bots older than 2026-11-18 (= manual). */
+    exitMode?: string;
     /** The categories the bot copies (its SCOPE, else MARKET_SCOPE); absent from bots older than 2026-11-04. */
     scope?: string[];
   };

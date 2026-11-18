@@ -29,7 +29,16 @@ export type CopySizeMode = 'usd' | 'share';
  * synonym - `all` also lets in politics, crypto and every other Polymarket
  * category, where none of the target analysis applies.
  */
-export type ExitMode = 'manual' | 'auto' | 'flip';
+/**
+ * How a position is left. `manual` holds to resolution, `auto` mirrors the
+ * target's sells, `flip` sells the old side when a target flips (copier.ts),
+ * `sell999` rests a 99.9c limit sell on every live position (copy/exit999.ts):
+ * a won market sits at 99.9c for hours until it resolves and is redeemed, and
+ * the sell frees that cash early for 0.1c a share (user, 2026-11-18). Paper
+ * holds under `sell999`, as under `manual`.
+ */
+export type ExitMode = 'manual' | 'auto' | 'flip' | 'sell999';
+export const EXIT_MODES: readonly ExitMode[] = ['manual', 'auto', 'flip', 'sell999'];
 export type TargetWatch = 'alert' | 'pause' | 'remove';
 
 export type MarketScope = 'esports' | 'sports' | 'both' | 'all';
@@ -112,6 +121,18 @@ export interface TargetSettings {
    * 2026-11-02 that neither had measured.
    */
   scope?: readonly MarketCategory[];
+  /**
+   * This portfolio's order type (`mode:usd|share`); unset = the bot's
+   * COPY<N>_SIZE_MODE. Per portfolio so one live funder can copy one target
+   * with market orders for dollars and another with limit orders for shares
+   * (user, 2026-11-18, slot 102).
+   */
+  sizeMode?: CopySizeMode;
+  /**
+   * This portfolio's sell mode (`exit:manual|auto|flip|sell999`); unset = the
+   * bot's COPY<N>_EXIT_MODE (user, 2026-11-18).
+   */
+  exitMode?: ExitMode;
 }
 
 /**
@@ -211,6 +232,10 @@ export function gatesFor(
   targetDailyLimitUsd: number;
   /** The target's own scope; undefined = the bot's. */
   scope: readonly MarketCategory[] | undefined;
+  /** The portfolio's order type: its own `mode:`, else the bot's SIZE_MODE. */
+  sizeMode: CopySizeMode;
+  /** The portfolio's sell mode: its own `exit:`, else the bot's EXIT_MODE. */
+  exitMode: ExitMode;
 } {
   const t = targetSettings(bot, target) ?? {};
   return {
@@ -221,6 +246,8 @@ export function gatesFor(
     targetDailyLimitUsd: t.dailySpendLimitUsd ?? 0,
     // A portfolio of one category copies that category, whatever its line says.
     scope: categoryOfTarget(bot, target) ? [categoryOfTarget(bot, target)!] : t.scope,
+    sizeMode: t.sizeMode ?? bot.sizeMode,
+    exitMode: t.exitMode ?? bot.exitMode,
   };
 }
 
@@ -248,6 +275,40 @@ export function parseTargetScope(value: string): MarketCategory[] | string {
 }
 
 export const formatTargetScope = (scope: readonly MarketCategory[]): string => scope.join('+');
+
+export const SIZE_MODES: readonly CopySizeMode[] = ['usd', 'share'];
+
+/** A target's `mode:` gate - `usd` or `share`. Returns the mode, or null when it is neither. */
+export function parseTargetSizeMode(value: string): CopySizeMode | null {
+  const v = value.trim().toLowerCase();
+  return (SIZE_MODES as readonly string[]).includes(v) ? (v as CopySizeMode) : null;
+}
+
+/** How a sell mode reads in Telegram and logs. */
+export const exitLabel = (m: ExitMode): string => (m === 'sell999' ? 'sell at 99.9¢' : m);
+
+/** A target's `exit:` gate - manual, auto, flip or sell999. Null when it is none of them. */
+export function parseTargetExitMode(value: string): ExitMode | null {
+  const v = value.trim().toLowerCase();
+  return (EXIT_MODES as readonly string[]).includes(v) ? (v as ExitMode) : null;
+}
+
+/**
+ * The sell mode the fills of `wallet` follow in this bot, when every portfolio
+ * of the wallet agrees on it - then no market is needed to know. Undefined
+ * when its portfolios differ (the market's category decides; portfolioFor).
+ */
+export function walletExitMode(bot: CopyBotConfig, wallet: string): ExitMode | undefined {
+  const modes = new Set(walletPortfolios(bot, wallet).map((k) => gatesFor(bot, k).exitMode));
+  return modes.size === 1 ? [...modes][0] : undefined;
+}
+
+/** Does any portfolio of this bot use `mode`? */
+export function botUsesExitMode(bot: CopyBotConfig, mode: ExitMode): boolean {
+  if (bot.exitMode === mode) return true;
+  for (const t of bot.targets.values()) if (t.exitMode === mode) return true;
+  return false;
+}
 
 /** One independent copy bot. Configured as `COPY<N>_*` in the environment. */
 export interface CopyBotConfig {
@@ -934,8 +995,8 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  */
 const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
 
-/** The numeric gates. `scope` is the one gate that is not a number (parseTargetScope). */
-export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope'>; min: number; max: number }> = {
+/** The numeric gates. `scope`, `mode` and `exit` are the ones that are not numbers (parseTargetScope, parseTargetSizeMode, parseTargetExitMode). */
+export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope' | 'sizeMode' | 'exitMode'>; min: number; max: number }> = {
   min: { key: 'minCopyUsd', min: 0, max: 1_000_000 },
   slip: { key: 'maxSlippageCents', min: 0, max: 100 },
   size: { key: 'sizeUsd', min: 0.1, max: 100_000 },
@@ -944,7 +1005,7 @@ export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 
 };
 
 /**
- * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports`,
+ * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports,mode:share,exit:sell999`,
  * or `COPY<N>_TARGET_<wallet>_SPORTS=...` for a wallet's second portfolio.
  *
  * The address in the key must be one of the bot's wallets: an override for a
@@ -976,9 +1037,21 @@ export function parseTargets(id: number, wallets: string[]): Map<string, TargetS
         settings.scope = scope;
         continue;
       }
+      if ((name ?? '').toLowerCase() === 'mode') {
+        const mode = parseTargetSizeMode(raw ?? '');
+        if (!mode) throw new ConfigError(`${key}: mode must be ${SIZE_MODES.join(' or ')}, got "${raw ?? ''}"`);
+        settings.sizeMode = mode;
+        continue;
+      }
+      if ((name ?? '').toLowerCase() === 'exit') {
+        const exit = parseTargetExitMode(raw ?? '');
+        if (!exit) throw new ConfigError(`${key}: exit must be ${EXIT_MODES.join(', ')}, got "${raw ?? ''}"`);
+        settings.exitMode = exit;
+        continue;
+      }
       const field = TARGET_FIELDS[(name ?? '').toLowerCase()];
       const n = Number(raw);
-      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope`);
+      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit`);
       if (!Number.isFinite(n) || n < field.min || n > field.max) {
         throw new ConfigError(`${key}: ${name} must be between ${field.min} and ${field.max}, got "${raw}"`);
       }
@@ -1158,7 +1231,7 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     maxOpenPositions: pnum('MAX_OPEN_POSITIONS', 5, 1, 1000),
     dailySpendLimitUsd: pnum('DAILY_SPEND_LIMIT_USD', 25, 0, 1_000_000),
     maxSlippageCents: pnum('MAX_SLIPPAGE_CENTS', 5, 0, 100),
-    exitMode: pchoice('EXIT_MODE', 'manual' as ExitMode, ['manual', 'auto', 'flip']),
+    exitMode: pchoice('EXIT_MODE', 'manual' as ExitMode, [...EXIT_MODES]),
     takerOnly: pflag('TAKER_ONLY', false),
     deferUntilStartMs: pnum('DEFER_UNTIL_START_MS', 0, 0, 7 * 24 * 3_600_000),
     deferMaxPending: pnum('DEFER_MAX_PENDING', 8, 1, 100),
@@ -1276,7 +1349,7 @@ export function loadConfig(): Config {
     copyPaper: bool('COPY_PAPER', true),
     paperStartBalance: num('PAPER_START_BALANCE', 100, 1, 1_000_000),
     logDir: str('LOG_DIR', './logs'),
-    copyExitMode: choice('COPY_EXIT_MODE', 'manual' as ExitMode, ['manual', 'auto', 'flip']),
+    copyExitMode: choice('COPY_EXIT_MODE', 'manual' as ExitMode, [...EXIT_MODES]),
     copyPrivateKey: raw('COPY_PRIVATE_KEY'),
     copyFunder: raw('COPY_FUNDER')?.toLowerCase(),
     // 0=EOA, 1=legacy Magic/email proxy, 2=Gnosis Safe, 3=Deposit Wallet (POLY_1271).

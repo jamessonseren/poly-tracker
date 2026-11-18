@@ -33,7 +33,9 @@ import {
   slotRange,
   targetKey,
   targetSettings,
+  walletExitMode,
 } from '../config.js';
+import { planTakeProfit, TakeProfit, TAKE_PROFIT_PRICE, type TakeProfitPlacer } from '../copy/exit999.js';
 import { botName, NO_CONSENSUS, ordinal, renderAlert, renderProvisionalAlert, resolveTarget, shortAddress, slotEmoji } from '../format.js';
 import { findConsensus } from '../overlap.js';
 import { PolymarketApiError, fetchPositions, fetchRedeems, fetchResolution, fetchTradesPage, isRateLimited, retryAfterMs, takerFee } from '../polymarket.js';
@@ -41,6 +43,18 @@ import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from
 import { exitProfit, theirSells, type TheirSell } from '../exit-sim.js';
 import { isStaleSnipe } from '../stale-snipe.js';
 import { expectedEndMs } from '../market-end.js';
+import {
+  addDays as wxAddDays,
+  bucketHolds,
+  bucketProbability,
+  bucketProbabilityGiven,
+  isRoutineMetar,
+  localDate as wxLocalDate,
+  localToUtcMs,
+  metarTemperature,
+  parseBucket,
+  qualifyingValue,
+} from '../weather.js';
 import {
   HISTORY_KEEP_DAYS,
   TOPUP_OVERLAP_S,
@@ -1298,7 +1312,7 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
       sig({ side: 'SELL', tokenId: 'defer-early', shares: 100, usd: 50, price: 0.5 }),
       beforeExit,
     );
-    check('manual sell is still ignored', blocked(sell, 'COPY_EXIT_MODE'));
+    check('manual sell is still ignored', blocked(sell, 'sell mode manual'));
     check('but the deferred entry is cancelled', deferBot.deferredCount === 0);
 
     // Re-queue, then flush inside the window.
@@ -2022,7 +2036,7 @@ console.log('\nEXIT_MODE=flip');
     seen(fill(WALLET_C, 'SELL', tA));
     onChain.set(chainKey(WALLET_C, tA), 0);
     const sold = await c.handle(fill(WALLET_C, 'SELL', tA), 200);
-    check('flip: their sell alone is not mirrored', sold.action === 'skipped' && sold.reason.includes('EXIT_MODE=flip'), sold.reason);
+    check('flip: their sell alone is not mirrored', sold.action === 'skipped' && sold.reason.includes('sell mode flip'), sold.reason);
     seen(fill(WALLET_C, 'BUY', tB));
     const exits = await c.flipExits(fill(WALLET_C, 'BUY', tB));
     check('flip: buying the other side sells the old one', exits.length === 1 && exits[0]!.action === 'filled' && exits[0]!.signal.side === 'SELL' && exits[0]!.signal.tokenId === tA, exits.map((e) => e.reason).join(' | '));
@@ -4226,6 +4240,16 @@ console.log('\nlive approval');
   );
   check('an unknown category in scope: is refused', typeof parseTargetGates({ min: 100, slip: 2, scope: 'politics' }) === 'string');
   check('scope: survives the round trip through the registry', JSON.stringify(parseTargetGates(gatesByName(scoped as never))) === JSON.stringify(scoped));
+  // A portfolio's own order type (slot 102, 2026-11-18).
+  const moded = parseTargetGates({ min: 100, slip: 2, scope: 'esports', mode: 'share' });
+  check('a mode: gate is read as the portfolio\'s order type', typeof moded !== 'string' && moded.sizeMode === 'share' && gatesByName(moded).mode === 'share');
+  check('mode: survives the round trip through the registry', JSON.stringify(parseTargetGates(gatesByName(moded as never))) === JSON.stringify(moded));
+  check('a mode other than usd / share is refused', typeof parseTargetGates({ min: 100, slip: 2, mode: 'shares' }) === 'string');
+  // A portfolio's own sell mode (2026-11-18): sell999 rests a 99.9c sell.
+  const exited = parseTargetGates({ min: 100, slip: 2, scope: 'esports', exit: 'sell999' });
+  check('an exit: gate is read as the portfolio\'s sell mode', typeof exited !== 'string' && exited.exitMode === 'sell999' && gatesByName(exited).exit === 'sell999');
+  check('exit: survives the round trip through the registry', JSON.stringify(parseTargetGates(gatesByName(exited as never))) === JSON.stringify(exited));
+  check('an unknown sell mode is refused', typeof parseTargetGates({ min: 100, slip: 2, exit: 'sell99' }) === 'string');
   check('an empty scope: is refused, not read as every category', typeof parseTargetScope('esports') !== 'string' && typeof parseTargetScope('') === 'string');
 
   const dir = mkdtempSync(join(tmpdir(), 'polybot-live-'));
@@ -4509,6 +4533,47 @@ console.log('\nper-category portfolios');
       refused = String(err);
     }
     check('a live line of two categories is refused - two portfolios are two lines', refused.includes('one category'), refused);
+    // Each portfolio its own order type: one wallet, share on esports, usd on sports.
+    delete process.env[envKeys[2]!];
+    process.env[envKeys[0]!] = 'min:100,slip:2,scope:esports,mode:share';
+    process.env[envKeys[1]!] = 'min:250,slip:3,mode:usd';
+    const moded = parseTargets(110, [WALLET_A]);
+    check(
+      'mode: on a target line sets that portfolio\'s order type',
+      moded.get(`${WALLET_A}:esports`)?.sizeMode === 'share' && moded.get(`${WALLET_A}:sports`)?.sizeMode === 'usd',
+      JSON.stringify([...moded]),
+    );
+    const modedBot = testBot({ wallets: [WALLET_A, WALLET_B], sizeMode: 'usd', targets: moded });
+    check(
+      'gatesFor gives each portfolio its own mode, and a wallet without one the bot\'s',
+      gatesFor(modedBot, `${WALLET_A}:esports`).sizeMode === 'share' && gatesFor(modedBot, `${WALLET_A}:sports`).sizeMode === 'usd' && gatesFor(modedBot, WALLET_B).sizeMode === 'usd',
+    );
+    process.env[envKeys[0]!] = 'min:100,slip:2,mode:shares';
+    let badMode = '';
+    try {
+      parseTargets(110, [WALLET_A]);
+    } catch (err) {
+      badMode = String(err);
+    }
+    check('a mode other than usd / share is refused at startup', badMode.includes('mode must be usd or share'), badMode);
+    // Each portfolio its own sell mode: 99.9c on esports, the bot's on sports.
+    process.env[envKeys[0]!] = 'min:100,slip:2,scope:esports,exit:sell999';
+    process.env[envKeys[1]!] = 'min:250,slip:3';
+    const exits = parseTargets(110, [WALLET_A]);
+    const exitBot = testBot({ wallets: [WALLET_A, WALLET_B], exitMode: 'manual', targets: exits });
+    check(
+      'exit: on a target line sets that portfolio\'s sell mode, others keep the bot\'s',
+      gatesFor(exitBot, `${WALLET_A}:esports`).exitMode === 'sell999' && gatesFor(exitBot, `${WALLET_A}:sports`).exitMode === 'manual' && gatesFor(exitBot, WALLET_B).exitMode === 'manual',
+    );
+    check('a wallet whose portfolios differ needs the market to know its sell mode', walletExitMode(exitBot, WALLET_A) === undefined && walletExitMode(exitBot, WALLET_B) === 'manual');
+    process.env[envKeys[0]!] = 'min:100,slip:2,exit:hold';
+    let badExit = '';
+    try {
+      parseTargets(110, [WALLET_A]);
+    } catch (err) {
+      badExit = String(err);
+    }
+    check('an unknown exit: is refused at startup', badExit.includes('exit must be'), badExit);
   } finally {
     for (const k of envKeys) delete process.env[k];
   }
@@ -4519,6 +4584,8 @@ console.log('\nper-category portfolios');
   globalThis.fetch = (async (input: string | URL | Request) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url.includes('/book?')) return new Response(JSON.stringify({ asks: [{ price: '0.5', size: '10000' }], bids: [{ price: '0.5', size: '10000' }] }));
+    // Market limits for the order-type check only ("md" tokens); others stay unknown.
+    if (url.includes('/markets/0x') && url.includes('md')) return new Response(JSON.stringify({ minimum_order_size: 5, minimum_tick_size: 0.01 }));
     return new Response('{}', { status: 404 });
   }) as typeof fetch;
   try {
@@ -4574,6 +4641,40 @@ console.log('\nper-category portfolios');
       JSON.stringify(shown.map((t) => [t.key, t.entries])),
     );
     check('and each trade reaches it with its category', s.recentCopies(10).some((t) => t.category === 'sports') && s.recentCopies(10).some((t) => t.category === 'esports'));
+
+    // Each portfolio its own order type (slot 102, 2026-11-18): the same
+    // wallet's esports buys go as share-sized limit orders, its sports buys as
+    // dollar market orders, on one bot.
+    const mixed = testBot({
+      id: 61, wallets: [WALLET_A], dailySpendLimitUsd: 1000, sizeMode: 'usd',
+      targets: new Map([
+        [`${WALLET_A}:esports`, { minCopyUsd: 0, maxSlippageCents: 2, scope: ['esports'] as const, sizeMode: 'share' as const }],
+        [`${WALLET_A}:sports`, { minCopyUsd: 0, maxSlippageCents: 2, scope: ['sports'] as const }],
+      ]),
+    });
+    const cm = new Copier({ ...cfg, marketScope: 'all' }, mixed, s, new PaperLedger(s, mixed.id, 1000, true), metaOf, async () => ({ ok: true, detail: 'ok' }));
+    const shareBuy = await cm.handle(sig('esmd1', 200), 0);
+    const usdBuy = await cm.handle(sig('spmd1', 200), 0);
+    check('a share portfolio posts a limit order for shares', shareBuy.action === 'filled' && shareBuy.reason.includes('would bid'), shareBuy.reason);
+    check('while the same wallet\'s usd portfolio buys dollars at market', usdBuy.action === 'filled' && usdBuy.reason.includes('would buy'), usdBuy.reason);
+
+    // A target's sell follows its portfolio's sell mode: mirrored where it is
+    // auto, ignored where the same wallet's other portfolio holds.
+    const sells = testBot({
+      id: 62, wallets: [WALLET_A], dailySpendLimitUsd: 1000, exitMode: 'manual',
+      targets: new Map([
+        [`${WALLET_A}:esports`, { minCopyUsd: 0, maxSlippageCents: 2, scope: ['esports'] as const, exitMode: 'auto' as const }],
+        [`${WALLET_A}:sports`, { minCopyUsd: 0, maxSlippageCents: 2, scope: ['sports'] as const }],
+      ]),
+    });
+    const cs = new Copier({ ...cfg, marketScope: 'all' }, sells, s, new PaperLedger(s, sells.id, 1000, true), metaOf, async () => ({ ok: true, detail: 'ok' }));
+    await cs.handle(sig('esx1', 200), 0);
+    await cs.handle(sig('spx1', 200), 0);
+    const sellOf = (tokenId: string): CopySignal => ({ ...sig(tokenId, 200), side: 'SELL' });
+    const autoSell = await cs.handle(sellOf('esx1'), 400);
+    const heldSell = await cs.handle(sellOf('spx1'), 400);
+    check('an auto portfolio mirrors its target\'s sell', autoSell.action === 'filled' && autoSell.reason.includes('EXIT'), autoSell.reason);
+    check('the same wallet\'s manual portfolio ignores it', heldSell.action === 'skipped' && heldSell.reason.includes('sell mode manual'), heldSell.reason);
 
     // Paper: an E- bot does not stop an S- bot on the same wallet; a second S- one does.
     const host = { bots: () => [] as import('../config.js').CopyBotConfig[], setEnabled: () => undefined };
@@ -5523,6 +5624,54 @@ console.log('\nScreening history cache');
   check('T20 cricket is a one-day match', expectedEndMs({ ...tennis, eventTitle: 'T20 Series Afghanistan vs Sri Lanka: AFG vs SL' }) === K + DAY);
 }
 
+// ── weather ladders' settlement rule (weather.ts, weather-backtest) ──
+{
+  // The examples are the markets' own rules text (read 2026-11-17).
+  check('°F: 18.3°C counts as 65°F', qualifyingValue(18.3, 'F') === 65);
+  check('°F: 17.8°C counts as 64°F', qualifyingValue(17.8, 'F') === 64);
+  check('°F: 19°C counts as 66°F', qualifyingValue(19, 'F') === 66);
+  check('°F: −22.5°C is exactly −8.5°F and counts as −8°F (half rounds up)', qualifyingValue(-22.5, 'F') === -8);
+  check('°C: 13.9 → 14, 17.4 → 17, 16.5 → 17', qualifyingValue(13.9, 'C') === 14 && qualifyingValue(17.4, 'C') === 17 && qualifyingValue(16.5, 'C') === 17);
+  check('°C: −1.7 → −2, −8.5 → −8', qualifyingValue(-1.7, 'C') === -2 && qualifyingValue(-8.5, 'C') === -8);
+
+  const tg = metarTemperature('METAR KLGA 150051Z 29010G21KT 10SM FEW030 07/01 A2987 RMK AO2 SLP115 T01390133 $');
+  check('a T-group remark gives tenths (T01390133 = 13.9°C)', tg?.celsius === 13.9 && tg.tenths === true);
+  check('T10171022 is −1.7°C', metarTemperature('METAR KLGA 150051Z 07/01 A2987 RMK AO2 T10171022')?.celsius === -1.7);
+  check('no T-group: the body 18/12 is 18°C', metarTemperature('METAR EGLC 151220Z 24008KT 9999 FEW030 18/12 Q1012')?.celsius === 18);
+  check('no T-group: M11/M17 is −11°C', metarTemperature('METAR UUEE 151200Z 00000MPS CAVOK M11/M17 Q1030 NOSIG')?.celsius === -11);
+  check('visibility 1/2SM is not read as a temperature', metarTemperature('METAR KXYZ 151200Z 1/2SM FG RMK AO2') === null);
+  check('a SPECI does not count', !isRoutineMetar('SPECI KLGA 151212Z 10SM 08/01 RMK T00830006', 'SPECI') && !isRoutineMetar('SPECI KLGA 151212Z 08/01'));
+  check('a routine METAR counts', isRoutineMetar('METAR KLGA 151251Z 08/01', 'METAR') && isRoutineMetar('KLGA 151251Z 08/01'));
+
+  const below = parseBucket('39°F or below');
+  const pair = parseBucket('40-41°F');
+  const above = parseBucket('58°F or higher');
+  const single = parseBucket('2°C');
+  check('bucket titles parse', below?.hi === 39 && below.lo === -Infinity && pair?.lo === 40 && pair.hi === 41 && above?.lo === 58 && above.hi === Infinity && single?.lo === 2 && single.unit === 'C');
+  check('negative ranges parse', parseBucket('-3--2°F')?.lo === -3 && parseBucket('−3°C or below')?.hi === -3);
+  check('an unknown title shape is refused, not misread', parseBucket('Above 40°F') === null && parseBucket('41-40°F') === null);
+  check('a bucket holds its whole values', bucketHolds(pair!, 41) && !bucketHolds(pair!, 42) && bucketHolds(below!, -10));
+
+  const ladder = [below!, pair!, ...[42, 44, 46, 48, 50, 52, 54, 56].map((v) => parseBucket(`${v}-${v + 1}°F`)!), above!];
+  const sum = ladder.reduce((a, b) => a + bucketProbability(b, 10, 2), 0);
+  check('a contiguous ladder\'s probabilities sum to 1', Math.abs(sum - 1) < 1e-6, sum.toFixed(8));
+  // 50-51°F holds 49.5 ≤ F < 51.5, i.e. 9.722..10.833°C: centred on 10.28°C it is the likeliest bucket.
+  const p50 = bucketProbability(parseBucket('50-51°F')!, 10.28, 1);
+  check('the bucket around the forecast is the likeliest', ladder.every((b) => bucketProbability(b, 10.28, 1) <= p50 + 1e-12));
+  // A high of 11.1°C already reported (52°F) rules out every bucket under 52-53°F.
+  const given = ladder.map((b) => bucketProbabilityGiven(b, 10, 2, 11.1));
+  // ladder: ≤39, 40-41, 42-43 … 50-51 (index 6), 52-53 (7), 54-55, 56-57, ≥58.
+  check('a bucket under the high already seen gets nothing', given.slice(0, 7).every((p) => p === 0) && given[7]! > 0, given.map((p) => p.toFixed(3)).join(' '));
+  check('the ladder still sums to 1 given what is seen', Math.abs(given.reduce((a, p) => a + p, 0) - 1) < 1e-6);
+  const beyond = ladder.map((b) => bucketProbabilityGiven(b, 0, 0.5, 11.1));
+  check('a forecast left far behind the reports settles where the day stands', beyond[7] === 1 && beyond.reduce((a, p) => a + p, 0) === 1);
+
+  // "Converted to the station's local time (including any daylight-saving shift in effect)."
+  check('8:00 New York is 12:00Z before the DST end and 13:00Z on it', localToUtcMs('2026-10-31', 8, 'America/New_York') === Date.UTC(2026, 9, 31, 12) && localToUtcMs('2026-11-01', 8, 'America/New_York') === Date.UTC(2026, 10, 1, 13));
+  check('a report at 03:30Z on 11-16 counts toward 11-15 in New York', wxLocalDate(Date.UTC(2026, 10, 16, 3, 30), 'America/New_York') === '2026-11-15');
+  check('dates move across a month end', wxAddDays('2026-10-31', 1) === '2026-11-01' && wxAddDays('2026-11-01', -1) === '2026-10-31');
+}
+
 // ── target P&L by category (target-pnl.ts, dashboard target cards) ──
 console.log('\ntarget P&L history');
 {
@@ -5691,6 +5840,134 @@ console.log('\ntarget P&L history');
     check('events are read without their markets (23 MB for 20 with them)', q.get('include_markets') === 'false' && q.getAll('id').join() === '1,2');
   } finally {
     globalThis.fetch = realFetch;
+  }
+}
+
+// The 99.9c take-profit (exit999.ts, 2026-11-18): a won market waits at 99.9c
+// for its resolution, so a sell resting there frees the cash early.
+{
+  console.log('\nTake profit at 99.9c');
+  const book = (tickSize: number, bestBid = 0.98, minOrderSize = 5) => ({ tickSize, minOrderSize, bestBid, bestAsk: 0.999 });
+  check('no sell on a 0.01 tick (99.9c is no legal price there)', planTakeProfit(10, 0, book(0.01)).kind === 'wait');
+  check('a sell rests once the tick is 0.001', JSON.stringify(planTakeProfit(10, 0, book(0.001))) === JSON.stringify({ kind: 'rest', shares: 10 }));
+  check('shares are offered rounded down, never more than held', JSON.stringify(planTakeProfit(10.678, 0, book(0.001))) === JSON.stringify({ kind: 'rest', shares: 10.67 }));
+  const small = planTakeProfit(1.66, 0, book(0.001));
+  check('a lot under the market minimum is held', small.kind === 'wait' && small.why.includes('held'), JSON.stringify(small));
+  check('even with a 99.9c bid there', planTakeProfit(1.66, 0, book(0.001, 0.999)).kind === 'wait');
+  check('exactly the minimum (5 sh) rests', planTakeProfit(5, 0, book(0.001)).kind === 'rest');
+  check('no sell under a 96c bid, even on a 0.001 tick (a losing side under 4c)', planTakeProfit(10, 0, book(0.001, 0.02)).kind === 'wait');
+  check('a 96c bid is enough', planTakeProfit(10, 0, book(0.001, 0.96)).kind === 'rest');
+  check('a lot covered by its resting sell waits', planTakeProfit(10, 10, book(0.001)).kind === 'wait');
+  check('an unreadable book waits', planTakeProfit(10, 0, null).kind === 'wait');
+
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-tp-'));
+  const s = new Store(join(dir, 'tp.db'));
+  try {
+    s.putEvent({ slug: 'tpe', title: 'cs2', isEsports: true, isSport: false, isWeather: false, disciplines: ['cs2'] });
+    s.putEvent({ slug: 'tps', title: 'nba', isEsports: false, isSport: true, isWeather: false, disciplines: [] });
+    const buy = (tokenId: string, shares: number, slug = 'tpe', wallet = WALLET_A) =>
+      s.recordCopy({
+        bot: 102, tokenId, conditionId: `0xc${tokenId}`, outcome: 'Yes', title: tokenId, eventSlug: slug, sourceWallet: wallet,
+        side: 'BUY', sourcePrice: 0.6, fillPrice: 0.6, usd: shares * 0.6, shares, paper: false, status: 'filled',
+      });
+    buy('tp1', 10);
+    buy('tp2', 1.66);
+    buy('tp3', 8, 'tps');
+    const bot = testBot({
+      id: 102, paper: false, wallets: [WALLET_A], exitMode: 'manual',
+      targets: new Map([
+        [`${WALLET_A}:esports`, { minCopyUsd: 0, maxSlippageCents: 1, scope: ['esports'] as const, exitMode: 'sell999' as const }],
+        [`${WALLET_A}:sports`, { minCopyUsd: 0, maxSlippageCents: 1, scope: ['sports'] as const }],
+      ]),
+    });
+    let credited = 0;
+    const tpBot = { cfg: bot, ledger: { credit: (usd: number) => void (credited += usd) } };
+    const posted: Array<{ tokenId: string; shares: number; price: number }> = [];
+    const states = new Map<string, { matched: number; live: boolean; status: string }>();
+    const placer: TakeProfitPlacer = {
+      postRestingSell: async (tokenId, shares, price) => {
+        posted.push({ tokenId, shares, price });
+        const orderId = `o${posted.length}`;
+        states.set(orderId, { matched: 0, live: true, status: 'LIVE' });
+        return { ok: true, orderId, status: 'live', detail: 'ok' };
+      },
+      orderState: async (id) => states.get(id) ?? null,
+      cancel: async () => true,
+    };
+    let tick = 0.001;
+    let bid = 0.5;
+    const recorded: string[] = [];
+    const tp = new TakeProfit({
+      store: s,
+      placer: () => placer,
+      market: async (tokenId) => ({
+        conditionId: `0xc${tokenId}`, outcome: 'Yes', title: tokenId, gameStartMs: 0, eventSlug: tokenId === 'tp3' ? 'tps' : 'tpe',
+        isEsports: tokenId !== 'tp3', isSport: tokenId === 'tp3', isWeather: false, takerFeeRate: 0.05,
+      }),
+      book: async () => ({ tickSize: tick, minOrderSize: 5, bestBid: bid, bestAsk: 0.999 }),
+      canTrade: () => true,
+      record: async (_b, d) => void recorded.push(d.reason),
+    });
+
+    await tp.sweep([tpBot]);
+    check('nothing is posted while the price is under 96c', posted.length === 0, JSON.stringify(posted));
+    bid = 0.98;
+    tick = 0.01;
+    await tp.sweep([tpBot]);
+    check('nor while the tick is 0.01', posted.length === 0, JSON.stringify(posted));
+    tick = 0.001;
+    await tp.sweep([tpBot]);
+    check(
+      'past 96c on a 0.001 tick the sell999 lot gets one 99.9c sell for all its shares',
+      posted.length === 1 && posted[0]!.tokenId === 'tp1' && posted[0]!.shares === 10 && posted[0]!.price === TAKE_PROFIT_PRICE,
+      JSON.stringify(posted),
+    );
+    check('the same wallet\'s manual (sports) portfolio gets none', !posted.some((p) => p.tokenId === 'tp3'));
+    check('nor the lot under the market minimum', !posted.some((p) => p.tokenId === 'tp2'));
+    await tp.sweep([tpBot]);
+    check('a lot with its sell resting gets no second one', posted.length === 1);
+
+    states.set('o1', { matched: 4, live: true, status: 'LIVE' });
+    await tp.sweep([tpBot]);
+    const after4 = s.findOpenPosition(102, 'tp1', false);
+    check('a partial fill is booked as a SELL of what matched', Math.abs((after4?.shares ?? 0) - 6) < 1e-9, JSON.stringify(after4));
+    check('at 99.9c with no fee (a resting sell is the maker)', Math.abs(credited - 4 * 0.999) < 1e-9, String(credited));
+    check('and reported as a take profit', recorded.length === 1 && recorded[0]!.startsWith('TAKE PROFIT'), recorded.join(' | '));
+    await tp.sweep([tpBot]);
+    check('a fill is booked once, not on every sweep', recorded.length === 1 && posted.length === 1);
+
+    states.set('o1', { matched: 10, live: false, status: 'MATCHED' });
+    await tp.sweep([tpBot]);
+    check('the rest of the fill closes the position', s.findOpenPosition(102, 'tp1', false) === undefined);
+    check('and the order', s.openExitOrders(102).length === 0);
+    check('the lot\'s sells stay its target\'s', s.openLots(102).every((l) => l.sourceWallet === WALLET_A));
+
+    bid = 0.999;
+    const beforeSmall = posted.length;
+    await tp.sweep([tpBot]);
+    check('a lot under 5 shares is held, whatever the bid', posted.length === beforeSmall && s.findOpenPosition(102, 'tp2', false)?.shares === 1.66);
+
+    // Settlement: what a sell matched before the market resolved is booked,
+    // then it is closed, so only the shares left are redeemed.
+    bid = 0.98;
+    buy('tp4', 20);
+    await tp.sweep([tpBot]);
+    const o4 = posted.at(-1)!;
+    check('a new lot gets its own sell', o4.tokenId === 'tp4' && o4.shares === 20, JSON.stringify(posted));
+    states.set(`o${posted.length}`, { matched: 5, live: true, status: 'LIVE' });
+    await tp.closeToken(tpBot, 'tp4');
+    check('closeToken books the matched part before settlement', Math.abs((s.findOpenPosition(102, 'tp4', false)?.shares ?? 0) - 15) < 1e-9);
+    check('and closes its sells', s.openExitOrders(102).length === 0);
+
+    // A switched-off bot posts nothing new.
+    buy('tp5', 9);
+    const before = posted.length;
+    const off = new TakeProfit({ store: s, placer: () => placer, market: async () => null, book: async () => book(0.001), canTrade: () => false, record: async () => undefined });
+    await off.sweep([tpBot]);
+    check('a bot that is switched off posts no new sell', posted.length === before);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 }
 

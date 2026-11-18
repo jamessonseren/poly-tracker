@@ -1,4 +1,4 @@
-import { type Config, type CopyBotConfig, livePortfolios, type MarketScope, slotCategory } from './config.js';
+import { type Config, type CopyBotConfig, exitLabel, gatesFor, livePortfolios, type MarketScope, slotCategory } from './config.js';
 import { disciplineLabel } from './markets.js';
 import type { ConsensusResult } from './overlap.js';
 import { formatDateTime } from './time.js';
@@ -504,13 +504,19 @@ export function renderStartup(cfg: Config, state?: StartupState): string {
     const lines = ['<b>Live bots</b>'];
     for (const { cfg: b, enabled, liveCash } of live) {
       // Dedicated live: its on-chain account. Shared: the notional bankroll and the shared account.
-      const sharing = !!b.funder && live.filter((x) => x.cfg.funder === b.funder).length > 1;
+      const sharing = !!b.funder && enabled && live.filter((x) => x.enabled && x.cfg.funder === b.funder).length > 1;
       const cash = liveCash === null || liveCash === undefined ? 'unreadable' : usd(liveCash);
       const money = sharing ? `bankroll ${usd(b.paperStartBalance)} · shared account ${cash}` : `account ${cash}`;
-      const ports = livePortfolios(b, cfg.marketScope).length;
+      const portList = livePortfolios(b, cfg.marketScope);
+      const ports = portList.length;
+      // Order types in use: the bot's, or each portfolio's own `mode:` (slot 102 mixes them).
+      const modes = new Set(ports ? portList.map((p) => gatesFor(b, p.key).sizeMode) : [b.sizeMode]);
+      const modeNote = modes.size > 1 ? ' (usd + share portfolios)' : modes.has('share') ? '+ (share)' : '';
+      // Sell modes in use, the same way: each portfolio's own `exit:` over the bot's.
+      const exits = [...new Set(ports ? portList.map((p) => exitLabel(gatesFor(b, p.key).exitMode)) : [exitLabel(b.exitMode)])];
       lines.push(
         `${enabled ? '▶️' : '⏸'} <b>${escapeHtml(botRef(b))}</b> — ${enabled ? 'Buying' : 'Stopped'}`,
-        `    ${ports} portfolio${ports === 1 ? '' : 's'} · ${usd(b.sizeUsd)}${b.sizeMode === 'share' ? '+' : ''} a copy · exits ${escapeHtml(b.exitMode)} · ${money}`,
+        `    ${ports} portfolio${ports === 1 ? '' : 's'} · ${usd(b.sizeUsd)}${modeNote} a copy · exits ${escapeHtml(exits.join(' + '))} · ${money}`,
       );
     }
     out.push(lines.join('\n'));

@@ -238,6 +238,10 @@ export interface TargetRow {
     dailyLimitUsd: number;
     /** Its own scope: (esports, sports, esports+sports); null or absent = the bot's. */
     scope?: string | null;
+    /** usd or share: its own mode:, else the bot's; absent from bots older than 2026-11-18. */
+    sizeMode?: string;
+    /** manual / auto / flip / sell999: its own exit:, else the bot's; absent from bots older than 2026-11-18. */
+    exitMode?: string;
     /** Set by a COPY<N>_TARGET_ line rather than inherited from the bot. */
     custom: boolean;
   } | null;

@@ -19,11 +19,40 @@ const CATS = [
 ];
 const isCat = (v: string | null | undefined): v is string => !!v && CATS.some((c) => c.value === v);
 
+/**
+ * A portfolio's order type (`mode:` on its line): `usd` buys Size in dollars
+ * with a market order; `share` posts a limit order for at least the market's
+ * minimum shares (so it can cost more than Size). '' = the bot's
+ * COPY<N>_SIZE_MODE. Per portfolio since 2026-11-18 (slot 102 mixes them).
+ */
+const MODES = [
+  { value: 'usd', label: 'USD' },
+  { value: 'share', label: 'Share' },
+];
+
+/**
+ * A portfolio's sell mode (`exit:` on its line). '' = the bot's
+ * COPY<N>_EXIT_MODE. `sell999` rests a 99.9c limit sell on each position once
+ * the market allows it (tick 0.001, past 96c), so a won market's cash comes back
+ * before it resolves (2026-11-18).
+ */
+export const EXITS = [
+  { value: 'manual', label: 'Hold (manual)' },
+  { value: 'auto', label: 'Mirror sells (auto)' },
+  { value: 'flip', label: 'Flip' },
+  { value: 'sell999', label: 'Sell at 99.9¢' },
+];
+export const exitName = (v: string | undefined): string => EXITS.find((x) => x.value === v)?.label ?? (v || 'manual');
+
 /** One live slot Propose can send a wallet into (Pipeline / paper bot page). */
 export type LiveInto = {
   bot: number;
   label: string;
   sizeUsd: number;
+  /** The bot's COPY<N>_SIZE_MODE; absent from bots older than 2026-11-18 (= usd). */
+  sizeMode?: string;
+  /** The bot's COPY<N>_EXIT_MODE; absent from bots older than 2026-11-18 (= manual). */
+  exitMode?: string;
   botScope: string[];
   waiting?: { id: number; status: string };
 };
@@ -58,6 +87,8 @@ export function LiveTargetForm({
   min,
   slip,
   size,
+  botMode,
+  botExit,
   own,
   category,
   scope,
@@ -75,6 +106,10 @@ export function LiveTargetForm({
   slip: number;
   /** $ per copy as the target runs now (its own size, else the bot's). */
   size: number;
+  /** The bot's order type (COPY<N>_SIZE_MODE), shown as the blank choice; unset = usd. */
+  botMode?: string;
+  /** The bot's sell mode (COPY<N>_EXIT_MODE), shown as the blank choice; unset = manual. */
+  botExit?: string;
   /** The target's own gates when it is already followed; unset for a new target. */
   own?: Gates;
   /**
@@ -109,8 +144,8 @@ export function LiveTargetForm({
     () =>
       into && into.length > 0
         ? into
-        : [{ bot, label: `bot ${bot}`, sizeUsd: size, botScope, waiting }],
-    [into, bot, size, botScope, waiting],
+        : [{ bot, label: `bot ${bot}`, sizeUsd: size, sizeMode: botMode, exitMode: botExit, botScope, waiting }],
+    [into, bot, size, botMode, botExit, botScope, waiting],
   );
   const [destBot, setDestBot] = useState(() =>
     destinations.some((d) => d.bot === bot) ? bot : destinations[0]!.bot,
@@ -128,7 +163,11 @@ export function LiveTargetForm({
   // 2026-11-17: d37d's 49c buys on markets that settle 50/50 were copied at
   // 50-51c plus the fee, each a small loss; a 49c cap skips them.
   const ownMaxBuy = own?.maxBuyPrice !== undefined ? String(Math.round(own.maxBuyPrice * 100)) : '';
-  const [gate, setGate] = useState({ min: String(min), slip: String(slip), size: String(size), maxbuy: ownMaxBuy, cat: start });
+  const ownMode = own?.sizeMode ?? '';
+  const ownExit = own?.exitMode ?? '';
+  const [gate, setGate] = useState({ min: String(min), slip: String(slip), size: String(size), maxbuy: ownMaxBuy, mode: ownMode, exit: ownExit, cat: start });
+  const destMode = dest.sizeMode ?? 'usd';
+  const destExit = dest.exitMode ?? 'manual';
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: boolean }>({ busy: false, note: null, error: false });
   const m = Number(gate.min);
   const s = Number(gate.slip);
@@ -137,7 +176,7 @@ export function LiveTargetForm({
   // The bot refuses a change to the gates a target already has; say so here
   // instead of letting the request travel to Telegram and back. A legacy target
   // (no category) can always be sent: naming one is a change.
-  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy;
+  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy && gate.mode === ownMode && gate.exit === ownExit;
 
   function pickDest(next: number) {
     const d = destinations.find((x) => x.bot === next);
@@ -169,11 +208,24 @@ export function LiveTargetForm({
     // Blank leaves it out, so the target follows the bot's cap (and drops one it had).
     if (mb !== null) gates.maxbuy = Math.round(mb) / 100;
     if (own?.dailySpendLimitUsd !== undefined) gates.daily = own.dailySpendLimitUsd;
+    // Blank leaves it out, so the portfolio follows the bot's order type.
+    if (gate.mode) gates.mode = gate.mode;
+    // Blank leaves it out, so the portfolio follows the bot's sell mode.
+    if (gate.exit) gates.exit = gate.exit;
     // The portfolio's one category, and its scope: the bot refuses a mismatch.
     gates.scope = gate.cat;
     const warning = belowBar.length > 0 ? `\n\nBELOW THE PAPER BAR: ${belowBar.join(', ')}` : '';
     const cap = mb !== null ? ` / max price ${Math.round(mb)}¢` : '';
-    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / $${z} a copy${cap}, on ${gate.cat} markets only - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
+    const mode = gate.mode || destMode;
+    const how = mode === 'share' ? `limit orders of at least the market's minimum shares (~$${z}, can be more)` : `$${z} market orders`;
+    const exit = gate.exit || destExit;
+    const sells =
+      exit === 'sell999'
+        ? ', each position offered at 99.9¢ once the market allows it'
+        : exit === 'manual'
+          ? ', held to resolution'
+          : `, sell mode ${exit}`;
+    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / ${how}${cap}${sells}, on ${gate.cat} markets only - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
     if (!window.confirm(ask)) return;
     setState({ busy: true, note: null, error: false });
     try {
@@ -236,6 +288,38 @@ export function LiveTargetForm({
         {field('slip', 'Slippage', '¢', 'max slippage cents')}
         {field('size', 'Size', '$', 'USD per copy')}
         {field('maxbuy', 'Max price', '¢', "max buy price in cents, blank for the bot's", 'bot')}
+        <label
+          className="gate-field"
+          title="USD: buy Size in dollars with a market order. Share: a limit order for at least the market's minimum shares, so a copy can cost more than Size."
+        >
+          <span className="gate-name">Mode</span>
+          <span className="gate-box gate-select">
+            <select aria-label="order type for this portfolio" value={gate.mode} onChange={(e) => setGate({ ...gate, mode: e.target.value })}>
+              <option value="">bot ({destMode})</option>
+              {MODES.map((x) => (
+                <option key={x.value} value={x.value}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
+        <label
+          className="gate-field"
+          title="How its positions are left. Hold: to resolution. Mirror: sell when the target sells. Flip: sell the old side when the target switches sides. Sell at 99.9¢: a limit sell rests at 99.9¢ once the market's tick allows it (past 96¢), freeing a won position's cash before the market resolves. It needs at least the market's minimum shares (usually 5), so it suits Share mode."
+        >
+          <span className="gate-name">Sell mode</span>
+          <span className="gate-box gate-select">
+            <select aria-label="sell mode for this portfolio" value={gate.exit} onChange={(e) => setGate({ ...gate, exit: e.target.value })}>
+              <option value="">bot ({exitName(destExit)})</option>
+              {EXITS.map((x) => (
+                <option key={x.value} value={x.value}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
+          </span>
+        </label>
         <div
           className="gate-field"
           role="radiogroup"

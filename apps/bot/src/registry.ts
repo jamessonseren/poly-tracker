@@ -36,6 +36,7 @@ import {
   autoRange,
   type Config,
   type CopyBotConfig,
+  type CopySizeMode,
   copyCategories,
   formatTargetScope,
   isLiveSlot,
@@ -46,6 +47,12 @@ import {
   type MarketScope,
   parseTargetKey,
   parseTargetScope,
+  parseTargetSizeMode,
+  parseTargetExitMode,
+  EXIT_MODES,
+  exitLabel,
+  type ExitMode,
+  SIZE_MODES,
   slotCategory,
   TARGET_FIELDS,
   targetKey,
@@ -100,7 +107,7 @@ export interface LiveBotView {
     fav: number;
   }>;
   /** The bot's own gates, for the fields a target leaves unset. */
-  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number; scope: MarketCategory[] };
+  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number; scope: MarketCategory[]; sizeMode: CopySizeMode; exitMode: ExitMode };
   /**
    * Every mark/fav row for this bot, including removed wallets (marks never
    * reuse). Active targets also carry mark/fav inline; this is for retired
@@ -406,6 +413,8 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         maxSlippageCents: b.maxSlippageCents,
         sizeUsd: b.sizeUsd,
         maxBuyPrice: b.maxBuyPrice,
+        sizeMode: b.sizeMode,
+        exitMode: b.exitMode,
         scope: copyCategories(b, host?.marketScope ?? 'both'),
       },
       targets,
@@ -623,6 +632,13 @@ function gateChanges(before: TargetSettings | undefined, after: TargetSettings, 
     ['Max price', 'maxBuyPrice'],
   ];
   const out = rows.map(([label, key]) => ({ label, from: before ? show(before, key) : '', to: show(after, key) }));
+  // The order type: `usd` buys the size in dollars at market, `share` posts a
+  // limit order for at least the market's minimum shares.
+  const mode = (g?: TargetSettings) => (g?.sizeMode ? g.sizeMode : `${defaults.sizeMode} (bot)`);
+  out.splice(3, 0, { label: 'Mode', from: before ? mode(before) : '', to: mode(after) });
+  // How its positions are left: sell999 rests a 99.9c sell on each (exit999.ts).
+  const exit = (g?: TargetSettings) => (g?.exitMode ? exitLabel(g.exitMode) : `${exitLabel(defaults.exitMode)} (bot)`);
+  out.push({ label: 'Sell mode', from: before ? exit(before) : '', to: exit(after) });
   if (before?.dailySpendLimitUsd !== undefined || after.dailySpendLimitUsd !== undefined) {
     const d = (g?: TargetSettings) => (g?.dailySpendLimitUsd === undefined ? 'none' : noticeUsd(g.dailySpendLimitUsd));
     out.push({ label: 'Daily limit', from: before ? d(before) : '', to: d(after) });
@@ -1117,7 +1133,7 @@ function liveBot(host: RegistryHost, raw: unknown): CopyBotConfig | string {
   return bot;
 }
 
-/** Gates in the COPY<N>_TARGET_ spelling (min, slip, size, maxbuy, daily, scope), checked against its ranges. */
+/** Gates in the COPY<N>_TARGET_ spelling (min, slip, size, maxbuy, daily, scope, mode, exit), checked against its ranges. */
 export function parseTargetGates(raw: unknown): TargetSettings | string {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return 'gates must be an object such as {"min": 100, "slip": 2}';
   const out: TargetSettings = {};
@@ -1128,8 +1144,20 @@ export function parseTargetGates(raw: unknown): TargetSettings | string {
       out.scope = scope;
       continue;
     }
+    if (name.toLowerCase() === 'mode') {
+      const mode = parseTargetSizeMode(str(value));
+      if (!mode) return `mode must be ${SIZE_MODES.join(' or ')}`;
+      out.sizeMode = mode;
+      continue;
+    }
+    if (name.toLowerCase() === 'exit') {
+      const exit = parseTargetExitMode(str(value));
+      if (!exit) return `exit must be ${EXIT_MODES.join(', ')}`;
+      out.exitMode = exit;
+      continue;
+    }
     const field = TARGET_FIELDS[name.toLowerCase()];
-    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}`;
+    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit`;
     const n = num(value);
     if (n === null || n < field.min || n > field.max) return `${name} must be between ${field.min} and ${field.max}`;
     out[field.key] = n;
@@ -1145,6 +1173,8 @@ export function gatesByName(g: TargetSettings): Record<string, number | string> 
   const out: Record<string, number | string> = {};
   for (const [name, f] of Object.entries(TARGET_FIELDS)) if (g[f.key] !== undefined) out[name] = g[f.key]!;
   if (g.scope?.length) out.scope = formatTargetScope(g.scope);
+  if (g.sizeMode) out.mode = g.sizeMode;
+  if (g.exitMode) out.exit = g.exitMode;
   return out;
 }
 
@@ -1156,7 +1186,9 @@ export function formatGates(g: TargetSettings): string {
 
 const sameGates = (a: TargetSettings, b: TargetSettings): boolean =>
   Object.values(TARGET_FIELDS).every((f) => a[f.key] === b[f.key]) &&
-  formatTargetScope(a.scope ?? []) === formatTargetScope(b.scope ?? []);
+  formatTargetScope(a.scope ?? []) === formatTargetScope(b.scope ?? []) &&
+  a.sizeMode === b.sizeMode &&
+  a.exitMode === b.exitMode;
 
 function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCheck | string {
   const bot = liveBot(host, p.bot);

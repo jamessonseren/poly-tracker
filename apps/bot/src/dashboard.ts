@@ -153,6 +153,10 @@ export interface DashboardTarget extends Omit<TargetResult, 'category'> {
     dailyLimitUsd: number;
     /** Its own scope: gate, e.g. `esports`; null = the bot's. */
     scope: string | null;
+    /** Its order type: its own mode:, else the bot's SIZE_MODE (since 2026-11-18). */
+    sizeMode: string;
+    /** manual / auto / flip / sell999: its own exit:, else the bot's EXIT_MODE (since 2026-11-18). */
+    exitMode: string;
     /** True when a COPY<N>_TARGET_ line overrides the bot's defaults. */
     custom: boolean;
   } | null;
@@ -211,6 +215,8 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
           maxBuyPrice: g.maxBuyPrice,
           dailyLimitUsd: g.targetDailyLimitUsd,
           scope: g.scope ? formatTargetScope(g.scope) : null,
+          sizeMode: g.sizeMode,
+          exitMode: g.exitMode,
           custom: bot.targets.has(key),
         },
         paused: isTargetPaused(bot, key),

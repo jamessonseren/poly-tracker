@@ -490,7 +490,7 @@ async function main(): Promise<void> {
       bump('book over max price');
       continue;
     }
-    const plan = planEntry(gates.sizeUsd, c.bot.sizeMode, Math.min(price, gates.maxBuyPrice), null);
+    const plan = planEntry(gates.sizeUsd, gates.sizeMode, Math.min(price, gates.maxBuyPrice), null);
     const cost = plan.cost;
     const closed = liveSell.get(c.bot.id, c.fill.tokenId, GAP_FROM) !== undefined;
     if (closed) {

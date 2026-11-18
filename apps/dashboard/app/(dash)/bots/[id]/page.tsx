@@ -574,9 +574,10 @@ function gatesText(g: TargetRow['gates']): string | null {
   return [
     `min ${g.minCopyUsd.toLocaleString('en-US')}`,
     `slip ${g.maxSlippageCents}¢`,
-    `${g.sizeUsd} a copy`,
+    `${g.sizeUsd}${g.sizeMode === 'share' ? '+ (share)' : ''} a copy`,
     g.dailyLimitUsd > 0 ? `${g.dailyLimitUsd}/day` : null,
     g.scope ?? null,
+    g.exitMode === 'sell999' ? 'sells at 99.9¢' : g.exitMode && g.exitMode !== 'manual' ? `exit ${g.exitMode}` : null,
   ]
     .filter(Boolean)
     .join(' · ');

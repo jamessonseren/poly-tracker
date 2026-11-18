@@ -243,6 +243,38 @@ export async function fetchMarkPrice(tokenId: string): Promise<number | null> {
   }
 }
 
+/** A token's book as it is now: its CURRENT tick, minimum and best prices. */
+export interface BookInfo {
+  /** The tick right now - Polymarket narrows 0.01 to 0.001 once a price passes 96c (or 4c). */
+  tickSize: number;
+  /** Smallest limit order, in shares. */
+  minOrderSize: number;
+  /** 0 when nobody bids. */
+  bestBid: number;
+  /** 0 when nobody asks. */
+  bestAsk: number;
+}
+
+/**
+ * The live tick and best prices of one token, from its book. Not
+ * fetchMarketLimits: that caches the tick for good, and the tick moves - a
+ * 99.9c sell is only a legal price once it is 0.001 (copy/exit999.ts).
+ */
+export async function fetchBookInfo(tokenId: string): Promise<BookInfo | null> {
+  const book = await fetchBook(tokenId);
+  if (!book) return null;
+  const tickSize = Number(book.tick_size);
+  const minOrderSize = Number(book.min_order_size);
+  const bids = levels(book.bids).map((l) => l.price);
+  const asks = levels(book.asks).map((l) => l.price);
+  return {
+    tickSize: Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.01,
+    minOrderSize: Number.isFinite(minOrderSize) && minOrderSize > 0 ? minOrderSize : 5,
+    bestBid: bids.length ? Math.max(...bids) : 0,
+    bestAsk: asks.length ? Math.min(...asks) : 0,
+  };
+}
+
 export interface MarketLimits {
   /** Smallest order the market accepts, in SHARES. */
   minOrderSize: number;
@@ -1000,6 +1032,65 @@ export class OrderPlacer {
         ? `limit filled ${matched.toFixed(2)} of ${requested.toFixed(2)} shares — rest cancelled`
         : `limit filled ${matched.toFixed(2)} shares`,
     };
+  }
+
+  /**
+   * Rest a GTC limit SELL of `shares` at `price` - the 99.9c take-profit
+   * (copy/exit999.ts). Returns as soon as the exchange answers; its fills are
+   * read back later with {@link orderState}.
+   *
+   * The client caches each token's tick for good (`tickSizes`, filled on our
+   * first order there), and the tick narrows from 0.01 to 0.001 above 96c. With
+   * the old 0.01 cached, 0.999 is refused in the client itself ("invalid price
+   * (0.999), min: 0.01 - max: 0.99"), so the entry is dropped and read afresh.
+   */
+  async postRestingSell(
+    tokenId: string,
+    shares: number,
+    price: number,
+  ): Promise<{ ok: boolean; orderId?: string; status?: string; detail: string }> {
+    try {
+      await this.init();
+      const { OrderType, Side } = await import('@polymarket/clob-client-v2');
+      const client = this.client as {
+        tickSizes?: Record<string, string>;
+        createAndPostOrder: (o: unknown, opts: unknown, t: unknown) => Promise<Record<string, unknown>>;
+      };
+      if (client.tickSizes) delete client.tickSizes[tokenId];
+      const res = await client.createAndPostOrder({ tokenID: tokenId, price, size: shares, side: Side.SELL }, {}, OrderType.GTC);
+      const verdict = readOrderResult(res);
+      if (!verdict.ok || !verdict.orderId) {
+        log.warn(`resting sell refused: ${verdict.detail} · response ${JSON.stringify(res).slice(0, 300)}`);
+        return { ok: false, detail: verdict.detail || 'no order id in the answer' };
+      }
+      return { ok: true, orderId: verdict.orderId, status: verdict.status, detail: verdict.detail };
+    } catch (err) {
+      return { ok: false, detail: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /** One order as the exchange has it now (size matched, still live), or null when unreadable. */
+  async orderState(orderId: string): Promise<{ matched: number; live: boolean; status: string } | null> {
+    try {
+      await this.init();
+    } catch {
+      return null;
+    }
+    const o = await this.readOrder(orderId);
+    return o ? { matched: o.matched, live: o.live, status: o.status } : null;
+  }
+
+  /** Cancel one order; false when the exchange did not take the cancel. */
+  async cancel(orderId: string): Promise<boolean> {
+    try {
+      await this.init();
+      const client = this.client as { cancelOrder: (p: { orderID: string }) => Promise<unknown> };
+      const res = (await client.cancelOrder({ orderID: orderId })) as Record<string, unknown> | null;
+      return !(res && typeof res === 'object' && 'error' in res);
+    } catch (err) {
+      log.warn(`cancel of ${orderId.slice(0, 12)}… failed: ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
   }
 
   /**

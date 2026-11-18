@@ -47,6 +47,8 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
         bot: b.bot,
         label: b.label,
         sizeUsd: b.defaults.sizeUsd,
+        sizeMode: b.defaults.sizeMode,
+        exitMode: b.defaults.exitMode,
         botScope: botCategories(b),
         waiting: pendingLive(commands, b.bot, candidate.wallet, candidateCat || null),
       }))

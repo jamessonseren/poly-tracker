@@ -54,6 +54,10 @@ const GATES = ['min', 'slip', 'size', 'maxbuy', 'daily'];
  * each graded and gated apart (the user's decision).
  */
 const SCOPE = /^(esports|sports|weather)$/;
+/** The portfolio's order type (`mode:`): dollars at market, or a limit order in shares. */
+const MODE = /^(usd|share)$/;
+/** The portfolio's sell mode (`exit:`): hold, mirror sells, flip, or rest a 99.9c sell. */
+const EXIT = /^(manual|auto|flip|sell999)$/;
 /** What a review run grades - one category per run. */
 const REVIEW_CATEGORIES = ['esports', 'sports'];
 /** Open commands at once - a stuck bot should not collect an unbounded backlog. */
@@ -192,6 +196,16 @@ export async function POST(req: Request): Promise<NextResponse> {
         if (k === 'scope') {
           if (typeof v !== 'string' || !SCOPE.test(v)) return bad('scope must be one category: esports, sports or weather');
           gates.scope = v;
+          continue;
+        }
+        if (k === 'mode') {
+          if (typeof v !== 'string' || !MODE.test(v)) return bad('mode must be usd or share');
+          gates.mode = v;
+          continue;
+        }
+        if (k === 'exit') {
+          if (typeof v !== 'string' || !EXIT.test(v)) return bad('exit must be manual, auto, flip or sell999');
+          gates.exit = v;
           continue;
         }
         if (!GATES.includes(k)) return bad(`unknown gate "${k}"`);

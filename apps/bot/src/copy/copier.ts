@@ -2,7 +2,9 @@ import {
   type Config,
   type CopyBotConfig,
   type CopySizeMode,
+  botUsesExitMode,
   copyScopeOf,
+  type ExitMode,
   formatCopyScope,
   formatTargetScope,
   gatesFor,
@@ -11,6 +13,7 @@ import {
   marketCategoryOf,
   parseTargetKey,
   portfolioFor,
+  walletExitMode,
   walletPortfolios,
 } from '../config.js';
 import { logger } from '../logger.js';
@@ -424,7 +427,8 @@ export class Copier {
   /**
    * When a target flips - sells out of one outcome, then buys the other side of
    * the same market - sell what this bot holds of the first outcome FROM THAT
-   * TARGET, before the new buy is handled. Only under EXIT_MODE=flip.
+   * TARGET, before the new buy is handled. Only for a portfolio whose sell mode
+   * is flip (its own exit:, else the bot's EXIT_MODE).
    *
    * "Sold out" is the target's own book reaching zero (its fills since we began
    * watching), so a target that trims or holds both sides on purpose - a hedge,
@@ -438,9 +442,11 @@ export class Copier {
    * re-entered, the same one-entry-per-outcome rule as everywhere else.
    */
   async flipExits(signal: CopySignal): Promise<CopyDecision[]> {
-    if (this.bot.exitMode !== 'flip' || signal.side !== 'BUY' || this.bot.mode === 'consensus') return [];
+    if (!botUsesExitMode(this.bot, 'flip') || signal.side !== 'BUY' || this.bot.mode === 'consensus') return [];
     const market = await this.resolveMarket(signal.tokenId);
     if (!market?.conditionId) return [];
+    // Both outcomes are one market, so the buy's portfolio is the old side's too.
+    if (gatesFor(this.bot, this.portfolioOf(signal.wallet, market) ?? signal.wallet).exitMode !== 'flip') return [];
     const out: CopyDecision[] = [];
     for (const held of this.store.sharesFromTarget(this.bot.id, this.bot.paper, market.conditionId, signal.wallet)) {
       if (held.tokenId === signal.tokenId || held.shares < DUST_SHARES) continue;
@@ -617,6 +623,18 @@ export class Copier {
     });
   }
 
+  /**
+   * The sell mode a fill of this target follows. A wallet whose portfolios here
+   * agree (every target before 2026-11-18) needs no market read for it.
+   */
+  private async exitModeOf(signal: CopySignal): Promise<ExitMode> {
+    const same = walletExitMode(this.bot, signal.wallet);
+    if (same) return same;
+    const market = await this.resolveMarket(signal.tokenId);
+    const key = this.portfolioOf(signal.wallet, market);
+    return key ? gatesFor(this.bot, key).exitMode : this.bot.exitMode;
+  }
+
   /** The portfolio (config.ts targetKey) a fill of `wallet` in this market belongs to; undefined = none here covers its category. */
   private portfolioOf(wallet: string, market: MarketMeta | null): string | undefined {
     return portfolioFor(this.bot, wallet, market ? marketCategoryOf(market) : null);
@@ -658,10 +676,12 @@ export class Copier {
     // close: settlement is swept on COPY_SETTLE_INTERVAL_MS regardless of mode.
     // Under `flip` a sell is still not mirrored on its own: only the buy of the
     // other side that completes a flip closes the old one (flipExits).
-    if (signal.side === 'SELL' && this.bot.exitMode !== 'auto') {
-      return { action: 'skipped', reason: `sell ignored (COPY_EXIT_MODE=${this.bot.exitMode})`, signal, latencyMs };
-    }
+    // Each portfolio's own sell mode (exit:), else the bot's.
     if (signal.side === 'SELL') {
+      const exitMode = await this.exitModeOf(signal);
+      if (exitMode !== 'auto') {
+        return { action: 'skipped', reason: `sell ignored (sell mode ${exitMode})`, signal, latencyMs };
+      }
       return this.exit(signal, latencyMs, sourceHeld);
     }
 
@@ -1139,7 +1159,7 @@ export class Copier {
     // the daily limit and the bankroll are checked, because in `share` mode the
     // cost is not the configured size.
     const limits = await fetchMarketLimits(market.conditionId);
-    const plan = planEntry(gates.sizeUsd, this.bot.sizeMode, maxPrice, limits);
+    const plan = planEntry(gates.sizeUsd, gates.sizeMode, maxPrice, limits);
     const budget = plan.cost;
 
     const spent = this.store.spentToday(this.bot.id, this.bot.paper);

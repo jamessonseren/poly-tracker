@@ -125,8 +125,8 @@ export interface LiveTargetRow {
   /** The portfolio's category; '' = a target from before portfolios had one. */
   category?: string;
   label: string;
-  /** Numbers, and `scope` as a list of categories. */
-  gates: Record<string, number | readonly string[]>;
+  /** Numbers, `scope` as a list of categories, `sizeMode` as usd / share. */
+  gates: Record<string, number | string | readonly string[]>;
   status: string;
   actor: string;
   controlId: number | null;
@@ -156,6 +156,20 @@ function toControl(r: ControlRow): ControlItem {
     payload = { raw: r.payload };
   }
   return { id: r.id, at: r.at, actor: r.actor, kind: r.kind, payload, status: r.status, result: r.result, doneAt: r.done_at };
+}
+
+/** One 99.9c take-profit sell (exit_orders). */
+export interface ExitOrderRow {
+  orderId: string;
+  bot: number;
+  tokenId: string;
+  sourceWallet: string;
+  price: number;
+  shares: number;
+  /** Shares of it already booked as SELL rows. */
+  booked: number;
+  status: string;
+  createdAt: number;
 }
 
 export interface OpenPosition {
@@ -612,6 +626,24 @@ export class Store {
         closed_after INTEGER NOT NULL,
         synced_at    INTEGER NOT NULL
       );
+      -- The 99.9c take-profit sells resting on the exchange (copy/exit999.ts),
+      -- one per live lot (bot, token, target). booked: shares already written
+      -- to copy_positions as SELLs, so a fill is booked once across restarts.
+      -- open = 1 until it can match no more and every match is booked.
+      CREATE TABLE IF NOT EXISTS exit_orders (
+        order_id      TEXT PRIMARY KEY,
+        bot           INTEGER NOT NULL,
+        token_id      TEXT NOT NULL,
+        source_wallet TEXT NOT NULL,
+        price         REAL NOT NULL,
+        shares        REAL NOT NULL,
+        booked        REAL NOT NULL DEFAULT 0,
+        open          INTEGER NOT NULL DEFAULT 1,
+        status        TEXT NOT NULL DEFAULT '',
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_exit_orders_open ON exit_orders (open, bot, token_id);
     `);
 
     this.migrateCopyToBots();
@@ -2018,6 +2050,56 @@ export class Store {
                      AND token_id = ? AND created_at >= ? AND bot IN (${ids})`)
         .get(tokenId, at, ...bots) as { s: number | null }).s ?? 0;
     return { at, soldSince: sold };
+  }
+
+  /**
+   * A live bot's open LOTS: what it still holds of each outcome per target
+   * (its buys from that target less the sells booked against it), capped by
+   * the position. The 99.9c take-profit sells per lot, because a lot belongs to
+   * one portfolio and so to one sell mode.
+   */
+  openLots(bot: number): Array<OpenPosition & { sourceWallet: string }> {
+    return this.db
+      .prepare(
+        `SELECT p.token_id AS tokenId, b.condition_id AS conditionId, b.outcome, b.title, b.event_slug AS eventSlug,
+                p.source_wallet AS sourceWallet,
+                MIN(SUM(CASE WHEN p.side = 'BUY' THEN p.shares ELSE -p.shares END), b.buy_shares - b.sell_shares) AS shares,
+                SUM(CASE WHEN p.side = 'BUY' THEN p.usd ELSE 0 END) AS cost,
+                b.buy_usd / b.buy_shares AS entryPrice
+           FROM copy_positions p
+           JOIN copy_book b ON b.bot = p.bot AND b.paper = p.paper AND b.token_id = p.token_id
+          WHERE p.bot = ? AND p.paper = 0 AND p.status = 'filled' AND p.source_wallet LIKE '0x%'
+            AND b.buy_shares > 0 AND b.buy_shares - b.sell_shares > ${OPEN_DUST_SHARES}
+          GROUP BY p.token_id, p.source_wallet
+         HAVING shares > ${OPEN_DUST_SHARES}`,
+      )
+      .all(bot) as Array<OpenPosition & { sourceWallet: string }>;
+  }
+
+  /** Take-profit sells still resting (or not yet fully booked), for one bot or all. */
+  openExitOrders(bot?: number): ExitOrderRow[] {
+    return this.db
+      .prepare(
+        `SELECT order_id AS orderId, bot, token_id AS tokenId, source_wallet AS sourceWallet, price, shares, booked, status, created_at AS createdAt
+           FROM exit_orders WHERE open = 1${bot === undefined ? '' : ' AND bot = ?'} ORDER BY created_at`,
+      )
+      .all(...(bot === undefined ? [] : [bot])) as ExitOrderRow[];
+  }
+
+  addExitOrder(row: { orderId: string; bot: number; tokenId: string; sourceWallet: string; price: number; shares: number; status: string }, now = Date.now()): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO exit_orders (order_id, bot, token_id, source_wallet, price, shares, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(row.orderId, row.bot, row.tokenId, row.sourceWallet.toLowerCase(), row.price, row.shares, row.status, now, now);
+  }
+
+  /** Raise what is booked of an order (never lower it), and close it when it is done. */
+  updateExitOrder(orderId: string, booked: number, open: boolean, status: string, now = Date.now()): void {
+    this.db
+      .prepare('UPDATE exit_orders SET booked = MAX(booked, ?), open = ?, status = ?, updated_at = ? WHERE order_id = ?')
+      .run(booked, open ? 1 : 0, status, now, orderId);
   }
 
   /** What we still hold, net of any partial exits. */
