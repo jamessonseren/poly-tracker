@@ -29,6 +29,7 @@ apps/bot/logs/*.log
 docs/TARGET-ANALYSIS.md
 docs/ta-test.json
 docs/target-analysis*.json
+apps/bot/weather-backtest*.json
 
 # Dashboard
 .next/

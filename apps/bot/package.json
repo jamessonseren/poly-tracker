@@ -22,6 +22,7 @@
     "review": "tsx src/scripts/weekly-review.ts",
     "trace:deposit": "tsx src/scripts/trace-deposit.ts",
     "check:activity": "tsx src/scripts/activity.ts",
+    "backtest:weather": "tsx src/scripts/weather-backtest.ts",
     "e2e": "tsx src/scripts/e2e.ts"
   },
   "dependencies": {
