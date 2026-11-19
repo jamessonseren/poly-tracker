@@ -3,7 +3,16 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { cache, Suspense } from 'react';
 import { categoryOf, slotCode } from '@/lib/category';
-import { getBot, getBots, getBotChartDaily, getBotTargetDaily, getClosedRecords, getDaily, type TargetRow } from '@/lib/db';
+import {
+  getBot,
+  getBotAvgBuys,
+  getBots,
+  getBotChartDaily,
+  getBotTargetDaily,
+  getClosedRecords,
+  getDaily,
+  type TargetRow,
+} from '@/lib/db';
 import { getRegistry } from '@/lib/registry';
 import {
   ago,
@@ -85,12 +94,20 @@ export default async function BotPage({
   const activeCount = bot.targets.filter((t) => t.gates != null).length;
   // Per-target daily feeds the chart filter and the portfolio's Today columns.
   const needTargetDaily = bot.wallets.length > 1 || activeCount > 1 || bot.targets.some((t) => t.gates?.custom);
-  const [daily, chartDaily, records, targetDaily] = await Promise.all([
+  const [daily, chartDaily, records, targetDaily, avgBuys] = await Promise.all([
     getDaily(null, bot.bot),
     getBotChartDaily(bot.bot),
     getClosedRecords(sinceDay),
     needTargetDaily ? getBotTargetDaily(bot.bot) : Promise.resolve([]),
+    // Buy column X(Y) from this bot's trade history (fills even if the push
+    // has not yet sent avgBuy / avgBuyMean).
+    getBotAvgBuys(bot.bot, keys),
   ]);
+  const targetsWithBuy: TargetRow[] = bot.targets.map((t) => {
+    const fromHist = avgBuys[keyOf(t)];
+    if (!fromHist) return t;
+    return { ...t, avgBuy: fromHist.avgBuy, avgBuyMean: fromHist.avgBuyMean };
+  });
   const stats = buildPeriodStats([bot], daily, records, range);
   const s = stats.get(bot.bot) ?? emptyPeriodStats();
   // Chart uses final-exit day for Profit, Entries and spent together (ROI on
@@ -415,7 +432,7 @@ export default async function BotPage({
 
       {portfolio && (
         <Portfolio
-          targets={bot.targets}
+          targets={targetsWithBuy}
           tab={portfolioTab}
           hrefs={{ active: portfolioHref('active'), retired: portfolioHref('retired') }}
           twins={twins}

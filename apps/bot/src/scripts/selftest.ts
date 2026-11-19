@@ -1523,15 +1523,18 @@ console.log('\nportfolio bots and the feed race');
   // The dashboard shows each target's gates as the copier applies them, every
   // followed target even before its first copy, and a dropped target's results.
   const rowsShown = portfolioTargets(cfg, pbot, [
-    { wallet: WALLET_A, category: 'esports', entries: 3, staked: 3, closed: 2, wins: 1, realized: 0.4, open: 1 },
-    { wallet: WALLET_C, category: 'esports', entries: 5, staked: 5, closed: 5, wins: 2, realized: -1, open: 0 },
+    // 1 sh @ 0.2 + 9 sh @ 0.8 → VWAP 7.4/10=0.74, mean (0.2+0.8)/2=0.5.
+    { wallet: WALLET_A, category: 'esports', entries: 2, staked: 7.4, shares: 10, priceSum: 1.0, closed: 2, wins: 1, realized: 0.4, open: 0 },
+    { wallet: WALLET_C, category: 'esports', entries: 5, staked: 5, shares: 10, priceSum: 2.5, closed: 5, wins: 2, realized: -1, open: 0 },
   ]);
   const shownA = rowsShown.find((r) => r.wallet === WALLET_A);
   const shownB = rowsShown.find((r) => r.wallet === WALLET_B);
   const shownC = rowsShown.find((r) => r.wallet === WALLET_C);
   check('a target line shows its own gates', shownA?.gates?.minCopyUsd === 100 && shownA.gates.maxSlippageCents === 1 && shownA.gates.dailyLimitUsd === 2 && shownA.gates.custom === true);
-  check("a target's results ride with its gates", shownA?.entries === 3 && shownA.name === 'Whale-A');
-  check('a target not yet traded is still listed, on the bot defaults', shownB?.entries === 0 && shownB.gates?.minCopyUsd === 50 && shownB.gates.custom === false);
+  check("a target's results ride with its gates", shownA?.entries === 2 && shownA.name === 'Whale-A');
+  check("a target's VWAP buy is staked ÷ shares", Math.abs((shownA?.avgBuy ?? 0) - 0.74) < 1e-9 && shownC?.avgBuy === 0.5);
+  check("and its mean buy is sum(prices) ÷ buys", shownA?.avgBuyMean === 0.5 && shownC?.avgBuyMean === 0.5);
+  check('a target not yet traded is still listed, on the bot defaults', shownB?.entries === 0 && shownB.gates?.minCopyUsd === 50 && shownB.gates.custom === false && shownB.avgBuy === 0 && shownB.avgBuyMean === 0);
   check('a former target keeps its results, without gates', shownC?.gates === null && shownC.realized === -1);
 
   // Store: claims per target, legacy '' claims block every target.

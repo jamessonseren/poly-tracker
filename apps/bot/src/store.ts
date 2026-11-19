@@ -1345,7 +1345,20 @@ export class Store {
   targetBreakdown(
     bot: number,
     paper: boolean,
-  ): Array<{ wallet: string; category: string; entries: number; staked: number; closed: number; wins: number; realized: number; open: number }> {
+  ): Array<{
+    wallet: string;
+    category: string;
+    entries: number;
+    staked: number;
+    /** Filled BUY shares — with staked, the volume-weighted average buy price. */
+    shares: number;
+    /** Sum of fill_price over BUY fills — with entries, the unweighted mean buy price. */
+    priceSum: number;
+    closed: number;
+    wins: number;
+    realized: number;
+    open: number;
+  }> {
     const p = paper ? 1 : 0;
     // Per portfolio (wallet and its market's category, from the event cache,
     // which holds every ledger row's event): one wallet can be an esports and
@@ -1356,6 +1369,8 @@ export class Store {
                 ${EVENT_CATEGORY_SQL} AS category,
                 COUNT(*) AS entries,
                 COALESCE(SUM(b.usd), 0) AS staked,
+                COALESCE(SUM(b.shares), 0) AS shares,
+                COALESCE(SUM(b.fill_price), 0) AS priceSum,
                 COALESCE(SUM(CASE WHEN s.closed = 1 THEN 1 ELSE 0 END), 0) AS closed,
                 COALESCE(SUM(CASE WHEN s.closed = 1 AND b.shares * s.price > b.usd THEN 1 ELSE 0 END), 0) AS wins,
                 COALESCE(SUM(CASE WHEN s.closed = 1 THEN b.shares * s.price - b.usd ELSE 0 END), 0) AS realized,

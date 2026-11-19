@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { slotCode } from '@/lib/category';
 import type { TargetRow } from '@/lib/db';
-import { money, roiLabel, shortAddress, signed, tone, winRateLabel } from '@/lib/format';
+import { cents, money, roiLabel, shortAddress, signed, tone, winRateLabel } from '@/lib/format';
 import { keyOf } from '@/lib/portfolio-key';
 import { comparePortfolio } from '@/lib/portfolio-meta';
 import { FavControl, FavStars, MarkBadge } from '../../portfolio-meta';
@@ -14,6 +14,13 @@ import { exitName } from '../../live-target-form';
 
 /** A sell mode in a table cell; the full name is its tooltip (exitName). */
 const SELL_SHORT: Record<string, string> = { manual: 'hold', auto: 'mirror', flip: 'flip', sell999: '99.9¢' };
+
+/** Buy cell: `X(Y)` — X = volume-weighted avg, Y = unweighted mean of fill prices. */
+function buyLabel(avgBuy?: number, avgBuyMean?: number): string | null {
+  if (!(avgBuy && avgBuy > 0)) return null;
+  const y = avgBuyMean && avgBuyMean > 0 ? avgBuyMean : avgBuy;
+  return `${cents(avgBuy)}(${(y * 100).toFixed(1)})`;
+}
 
 /**
  * A target's name links to its paper bot's page, where its own record sits;
@@ -156,7 +163,17 @@ function ActiveTable({
           <tr className="group">
             {showMeta ? <th colSpan={3} /> : <th />}
             <th colSpan={6}>Copy settings</th>
-            <th colSpan={9}>Results</th>
+            <th colSpan={10}>Results</th>
+          </tr>
+          <tr className="group subgroup">
+            {showMeta ? <th colSpan={3} /> : <th />}
+            <th colSpan={6} />
+            <th colSpan={6} className="sep">
+              Total
+            </th>
+            <th colSpan={4} className="sep">
+              Today
+            </th>
           </tr>
           <tr>
             {showMeta ? (
@@ -174,28 +191,36 @@ function ActiveTable({
             </th>
             <th className="r">Size</th>
             <th className="r" title="Max buy price: a fill of theirs, or a book, above this is not copied">
-              Max limit
+              Limit
             </th>
             <th title="How its positions are left: hold to resolution, mirror the target's sells, flip, or a limit sell resting at 99.9¢ once the market allows it">
-              Sell mode
+              Sell
             </th>
             <th title="The market category copied from this target: one wallet can be an esports and a sports portfolio, each its own row">Scope</th>
             <th className="r sep">Entries</th>
             <th className="r">Open</th>
-            <th className="r">Win rate</th>
+            <th className="r" title="Win rate on settled positions">
+              WR
+            </th>
+            <th
+              className="r"
+              title="X(Y): X = volume-weighted avg buy (usd ÷ shares); Y = mean of buy prices (sum ÷ buys)"
+            >
+              Buy
+            </th>
             <th className="r">Realised</th>
             <th className="r">ROI</th>
             <th className="r sep today-n" title="Buy fills on positions that closed today (JST)">
-              Today #
+              Entry
             </th>
             <th className="r" title="Closed P&L today (JST)">
-              Today P&amp;L
+              P&amp;L
             </th>
             <th className="r" title="Win rate on positions that closed today (JST)">
-              Today WR
+              WR
             </th>
             <th className="r" title="Today's closed P&L ÷ what those positions cost">
-              Today ROI
+              ROI
             </th>
           </tr>
         </thead>
@@ -250,6 +275,16 @@ function ActiveTable({
                 <td className="n sep">{t.entries}</td>
                 <td className="n">{t.open}</td>
                 <td className="n">{winRateLabel(Number(t.wins), Number(t.closed) - Number(t.wins))}</td>
+                <td
+                  className="n buy-avg"
+                  title={
+                    t.avgBuy && t.avgBuy > 0
+                      ? `VWAP ${cents(t.avgBuy)} · mean ${cents(t.avgBuyMean && t.avgBuyMean > 0 ? t.avgBuyMean : t.avgBuy)}`
+                      : undefined
+                  }
+                >
+                  {buyLabel(t.avgBuy, t.avgBuyMean) ?? <span className="faint">—</span>}
+                </td>
                 <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
                 <td className={`n ${tone(realized)}`}>{roiLabel(realized, closedStake)}</td>
                 <td className={`n sep today-n ${todayEntries ? '' : 'faint'}`}>{todayEntries || '—'}</td>
@@ -296,7 +331,15 @@ function RetiredTable({
             <th>Target</th>
             <th className="r">Entries</th>
             <th className="r">Open</th>
-            <th className="r">Win rate</th>
+            <th className="r" title="Win rate on settled positions">
+              WR
+            </th>
+            <th
+              className="r"
+              title="X(Y): X = volume-weighted avg buy (usd ÷ shares); Y = mean of buy prices (sum ÷ buys)"
+            >
+              Buy
+            </th>
             <th className="r">Realised</th>
             <th className="r">ROI</th>
           </tr>
@@ -322,6 +365,16 @@ function RetiredTable({
                 <td className="n">{t.entries}</td>
                 <td className="n">{t.open}</td>
                 <td className="n">{winRateLabel(Number(t.wins), Number(t.closed) - Number(t.wins))}</td>
+                <td
+                  className="n buy-avg"
+                  title={
+                    t.avgBuy && t.avgBuy > 0
+                      ? `VWAP ${cents(t.avgBuy)} · mean ${cents(t.avgBuyMean && t.avgBuyMean > 0 ? t.avgBuyMean : t.avgBuy)}`
+                      : undefined
+                  }
+                >
+                  {buyLabel(t.avgBuy, t.avgBuyMean) ?? <span className="faint">—</span>}
+                </td>
                 <td className={`n ${tone(realized)}`}>{signed(realized)}</td>
                 <td className={`n ${tone(realized)}`}>{roiLabel(realized, closedStake)}</td>
               </tr>

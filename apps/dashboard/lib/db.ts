@@ -228,6 +228,12 @@ export interface TargetRow {
   wins: number;
   realized: number;
   open: number;
+  /**
+   * Buy cell `X(Y)`: X = volume-weighted avg fill (usd÷shares), Y = unweighted
+   * mean of fill prices (sum÷buys). Absent from bots older than 2026-11-18.
+   */
+  avgBuy?: number;
+  avgBuyMean?: number;
   /** The gates the copier applies to this target; null for a former target, absent from older bots. */
   gates?: {
     minCopyUsd: number;
@@ -548,6 +554,66 @@ export interface TargetDailyRow {
   closed: number;
   /** Of those, how many finished green. */
   wins: number;
+}
+
+/** Per-portfolio average buy from this bot's trade history (filled BUYs). */
+export type AvgBuyRow = { avgBuy: number; avgBuyMean: number; buys: number };
+
+/**
+ * Volume-weighted (usd÷shares) and unweighted (sum of prices ÷ buys) average
+ * buy fill per portfolio key. Used for the Portfolio Buy column so the cell
+ * fills from history even when a bot push has not yet sent avgBuy.
+ */
+export async function getBotAvgBuys(
+  bot: number,
+  keys: string[],
+): Promise<Record<string, AvgBuyRow>> {
+  await ensureSchema();
+  if (keys.length === 0) return {};
+  const resolve = portfolioResolver(keys);
+  const rows = (await sql()`
+    SELECT lower(t.source_wallet) AS wallet,
+           t.category,
+           COUNT(*)::int AS buys,
+           COALESCE(SUM(t.usd), 0)::float AS usd,
+           COALESCE(SUM(t.shares), 0)::float AS shares,
+           COALESCE(SUM(t.price), 0)::float AS price_sum
+      FROM trades t
+      JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
+     WHERE t.bot = ${bot}
+       AND t.status = 'filled'
+       AND t.side = 'BUY'
+       AND t.source_wallet LIKE '0x%'
+       AND (b.run_started_at IS NULL OR t.at >= b.run_started_at)
+     GROUP BY lower(t.source_wallet), t.category`) as unknown as Array<{
+    wallet: string;
+    category: string;
+    buys: number;
+    usd: number;
+    shares: number;
+    price_sum: number;
+  }>;
+  const out: Record<string, { usd: number; shares: number; priceSum: number; buys: number }> = {};
+  for (const r of rows) {
+    const key = resolve(r.wallet, r.category || null);
+    if (!key) continue;
+    const cur = out[key] ?? { usd: 0, shares: 0, priceSum: 0, buys: 0 };
+    cur.usd += Number(r.usd) || 0;
+    cur.shares += Number(r.shares) || 0;
+    cur.priceSum += Number(r.price_sum) || 0;
+    cur.buys += Number(r.buys) || 0;
+    out[key] = cur;
+  }
+  const result: Record<string, AvgBuyRow> = {};
+  for (const [key, v] of Object.entries(out)) {
+    if (!(v.buys > 0) || !(v.shares > 0)) continue;
+    result[key] = {
+      avgBuy: v.usd / v.shares,
+      avgBuyMean: v.priceSum / v.buys,
+      buys: v.buys,
+    };
+  }
+  return result;
 }
 
 export async function getBotTargetDaily(bot: number): Promise<TargetDailyRow[]> {

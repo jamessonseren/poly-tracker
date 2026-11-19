@@ -602,7 +602,7 @@ th.r {
   text-align: right;
 }
 
-/* Portfolio table: "Copy settings" | "Results" header groups. */
+/* Portfolio table: "Copy settings" | "Results" → Total / Today header groups. */
 /* Many columns (copy settings + today stats): keep cells tight so the table fits. */
 table.portfolio {
   font-size: 12.5px;
@@ -630,6 +630,16 @@ table.portfolio tr.group th + th {
   border-left: 1px solid var(--rule);
 }
 
+/* Second group line under Results: Total | Today. */
+table.portfolio tr.subgroup th {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
 table.portfolio .sep {
   border-left: 1px solid var(--rule);
 }
@@ -640,6 +650,13 @@ table.portfolio .today-n {
   white-space: nowrap;
   padding-left: 4px;
   padding-right: 4px;
+}
+
+/* Buy X(Y) — keep the pair on one line so it does not clip to empty. */
+table.portfolio .buy-avg {
+  width: 1%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 table.portfolio tr.former td {

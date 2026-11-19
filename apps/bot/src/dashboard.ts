@@ -140,6 +140,13 @@ export interface DashboardTarget extends Omit<TargetResult, 'category'> {
   /** WALLET_ALIASES name, or the short address. */
   name: string;
   /**
+   * Volume-weighted average BUY fill (staked ÷ shares). Shown as X in Buy's
+   * `X(Y)` cell. 0 when none.
+   */
+  avgBuy: number;
+  /** Unweighted mean of BUY fill prices (sum of prices ÷ buys). Y in `X(Y)`. */
+  avgBuyMean: number;
+  /**
    * The gates this target is copied under, exactly as the copier applies them
    * (`gatesFor`). Null for a wallet the bot no longer follows, whose past
    * results are still shown.
@@ -170,14 +177,22 @@ export interface DashboardTarget extends Omit<TargetResult, 'category'> {
  * the settings the copier actually trades with, not the bot's defaults.
  */
 export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: TargetResult[]): DashboardTarget[] {
-  const empty = { entries: 0, staked: 0, closed: 0, wins: 0, realized: 0, open: 0 };
+  const empty = { entries: 0, staked: 0, shares: 0, priceSum: 0, closed: 0, wins: 0, realized: 0, open: 0 };
   const add = (a: typeof empty, b: typeof empty): typeof empty => ({
     entries: a.entries + b.entries,
     staked: a.staked + b.staked,
+    shares: a.shares + b.shares,
+    priceSum: a.priceSum + b.priceSum,
     closed: a.closed + b.closed,
     wins: a.wins + b.wins,
     realized: a.realized + b.realized,
     open: a.open + b.open,
+  });
+  // X = volume-weighted (usd ÷ shares); Y = unweighted mean (sum of prices ÷ buys).
+  const withAvg = <T extends typeof empty>(sum: T): T & { avgBuy: number; avgBuyMean: number } => ({
+    ...sum,
+    avgBuy: sum.shares > 0 ? sum.staked / sum.shares : 0,
+    avgBuyMean: sum.entries > 0 ? sum.priceSum / sum.entries : 0,
   });
   // Each result row (wallet, market category) goes to one portfolio: the
   // wallet's only one, else the one of its category, else its unkeyed one.
@@ -189,8 +204,17 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
     const category = (r.category || null) as MarketCategory | null;
     const followed = bot.wallets.some((w) => w.toLowerCase() === wallet);
     const key = followed ? portfolioFor(bot, wallet, category) : undefined;
-    const { entries, staked, closed, wins, realized, open } = r;
-    const row = { entries, staked, closed, wins, realized, open };
+    const { entries, staked, shares, priceSum, closed, wins, realized, open } = r;
+    const row = {
+      entries,
+      staked,
+      shares: Number(shares) || 0,
+      priceSum: Number(priceSum) || 0,
+      closed,
+      wins,
+      realized,
+      open,
+    };
     if (key) sums.set(key, add(sums.get(key) ?? empty, row));
     else {
       const k = targetKey(wallet, category);
@@ -202,8 +226,9 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
     walletPortfolios(bot, wallet).map((key): DashboardTarget => {
       const g = gatesFor(bot, key);
       const category = parseTargetKey(key).category ?? (g.scope?.length === 1 ? g.scope[0]! : null);
+      const sum = withAvg(sums.get(key) ?? empty);
       return {
-        ...(sums.get(key) ?? empty),
+        ...sum,
         wallet,
         key,
         category,
@@ -223,9 +248,10 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
       };
     }),
   );
-  const gone = [...former].map(
-    ([key, f]): DashboardTarget => ({ ...f.sum, wallet: f.wallet, key, category: f.category, name: walletLabel(f.wallet, cfg), gates: null }),
-  );
+  const gone = [...former].map(([key, f]): DashboardTarget => {
+    const sum = withAvg(f.sum);
+    return { ...sum, wallet: f.wallet, key, category: f.category, name: walletLabel(f.wallet, cfg), gates: null };
+  });
   return [...followed, ...gone];
 }
 
