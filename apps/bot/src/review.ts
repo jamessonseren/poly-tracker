@@ -457,6 +457,21 @@ export function reviewCategoryOfScope(scope: readonly string[]): ReviewCategory 
 }
 
 /**
+ * The analyzer flags a grade's categories add: every grade drops stale snipes
+ * (src/stale-snipe.ts), sports also pays each market's own fee.
+ *
+ * Until 2026-11-18 only sports grades dropped them, so esports grades still
+ * counted an in-play entry no one traded after as filled at the wallet's
+ * median slip. Slot 101's esports live rows graded ~$2,900/mo at their sizes
+ * while 101 had booked -$116 and the paper fleet -$109
+ * (docs/PROFIT-SYSTEM-ANALYSIS-2026-11-18.md, B1). An esports map or round
+ * swings a book as a goal does; a copier seconds late gets no such price.
+ */
+export function gradeFlags(scope: readonly string[]): string[] {
+  return [...(scope.includes('sports') ? ['--fee=market'] : []), '--drop-stale-snipes'];
+}
+
+/**
  * The live bots a review grades and proposes on: enabled ones only. A disabled
  * live slot copies nothing, so it is not graded, proposed on or counted as
  * covering a wallet. On 2026-11-16 the review still proposed a REGATE and two

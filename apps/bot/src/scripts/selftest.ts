@@ -79,7 +79,7 @@ import {
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, discoverable, discoveryFunnel, disciplineTag, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
+  type CapRow as ReviewCapRow, discoverable, discoveryFunnel, disciplineTag, gradeFlags, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
   pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, reviewProgress, reviewTitle, rowAt, STEP_SECONDS,
   type WalletGrade as ReviewGrade,
 } from '../review.js';
@@ -5604,6 +5604,12 @@ console.log('\nScreening history cache');
   check('an unmeasured pre-match entry is not (it keeps the median slip)', !isStaleSnipe({ inPlay: false, deferAt: 0, copySlip: null }));
   check('a deferred entry is not (priced near kickoff, not on the in-play tape)', !isStaleSnipe({ inPlay: true, deferAt: 1_000, copySlip: null }));
   check('an entry never measured (no --copy-slip) is not', !isStaleSnipe({ inPlay: true, deferAt: 0 }));
+  // Until 2026-11-18 only sports grades dropped them; esports grades still
+  // counted them filled (PROFIT-SYSTEM-ANALYSIS-2026-11-18, B1).
+  check('an esports grade drops stale snipes', gradeFlags(['esports']).includes('--drop-stale-snipes'));
+  check('an esports grade keeps the flat fee', !gradeFlags(['esports']).includes('--fee=market'));
+  check('a sports grade drops them and pays each market\'s fee', ['--fee=market', '--drop-stale-snipes'].every((f) => gradeFlags(['sports']).includes(f)));
+  check('an esports+sports grade pays each market\'s fee', gradeFlags(['esports', 'sports']).includes('--fee=market'));
 }
 
 // ── market end for MAX_DAYS_TO_END (market-end.ts, copier + analyze-targets) ──

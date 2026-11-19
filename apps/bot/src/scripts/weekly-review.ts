@@ -192,9 +192,10 @@ function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: 
     '--copy-slip', '--max-slip=99', `--days=${DAYS}`, `--defer=${deferMs}`, `--max-price=${maxPrice}`,
     ...(maxDaysToEnd > 0 ? [`--max-days-to-end=${maxDaysToEnd}`] : []),
     `--scope=${scope.join('+')}`,
-    // Sports: each market's own fee, and no credit for an in-play entry no one
-    // traded after, at any price (CLAUDE.md's stale-snipe trap, src/stale-snipe.ts).
-    ...(scope.includes('sports') ? ['--fee=market', '--drop-stale-snipes'] : []),
+    // No credit for an in-play entry no one traded after, at any price, in any
+    // category (since 2026-11-18; sports only before); sports also pays each
+    // market's own fee (R.gradeFlags, src/stale-snipe.ts).
+    ...R.gradeFlags(scope),
   ];
 }
 /**

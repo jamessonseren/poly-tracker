@@ -124,7 +124,7 @@ const DUMP_ENTRIES = argv.includes('--dump-entries');
  * seconds late never gets - the trap CLAUDE.md names for sports. Until
  * 2026-11-16 only entries under 20c were dropped, which passed an in-play
  * sniper whose measured entries lost 3.3%. The weekly review passes it for
- * sports grades only, so esports grades are as before.
+ * every grade since 2026-11-18 (sports only before; review.ts gradeFlags).
  */
 const DROP_STALE_SNIPES = argv.includes('--drop-stale-snipes');
 /**

@@ -2,6 +2,7 @@ import { getBotTargetDaily } from '@/lib/db';
 import type { DailyRow, TargetRow } from '@/lib/db';
 import { currentPeriod, expectationsFor, overDays, PERIOD_DAY, type TargetExpectation } from '@/lib/expected';
 import { money, shortAddress, signed, tone } from '@/lib/format';
+import { FILL_DAYS, PAPER_CLOSED } from '@/lib/realistic';
 import { keyOf, portfolioResolver } from '@/lib/portfolio-key';
 import { MarkBadge } from '../../portfolio-meta';
 import { PortfolioCat } from '../../slot-label';
@@ -11,6 +12,14 @@ const dayName = (day: string): string =>
   new Date(`${day}T00:00:00Z`).toLocaleString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 const pct = (v: number): string => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}%`;
 const range = ([lo, hi]: [number, number]): string => `${signed(lo)} … ${signed(hi)}`;
+/** How a row's realistic figure was cut, for its tooltip. */
+const realTitle = (t: TargetExpectation): string => {
+  const r = t.realistic;
+  if (!r) return '';
+  const roi = r.roiBasis === 'paper' ? `paper twin ROI ${pct(r.roi)}` : `grade's lower 95% bound ${pct(r.roi)} (twin < ${PAPER_CLOSED} closed)`;
+  const fill = r.fillBasis === 'paper' ? `${Math.round(r.fill * 100)}% of graded entries (twin's pace)` : `all graded entries (no twin with ${FILL_DAYS}+ days)`;
+  return `${roi} · ${fill} · ~${Math.round(r.perMonth)} entries/mo`;
+};
 
 /**
  * What this bot's targets are expected to make a month, and by the next 25th,
@@ -57,9 +66,13 @@ export async function ExpectedProfit({
     },
     [0, 0] as [number, number],
   );
+  // The headline and the projections use the realistic figure (lib/realistic.ts):
+  // grade × size alone read thousands a month on 101 while it booked -$116.
+  const totalReal = activeRows.reduce((a, t) => a + (t.realistic?.profit ?? 0), 0);
+  const totalRealEntries = activeRows.reduce((a, t) => a + (t.realistic?.perMonth ?? 0), 0);
   const known = knownRows.length;
-  const toEnd = overDays(totalProfit, period.left);
-  const toNow = overDays(totalProfit, period.elapsed);
+  const toEnd = overDays(totalReal, period.left);
+  const toNow = overDays(totalReal, period.elapsed);
   const projected = period.realized + toEnd;
   const newest = exp.targets.reduce<TargetExpectation | null>(
     (a, t) => (t.known && t.generatedAt && (!a || t.generatedAt > a.generatedAt!) ? t : a),
@@ -81,14 +94,17 @@ export async function ExpectedProfit({
         <>
           <div className="exp-tiles">
             <div className="exp-tile">
-              <div className="k">Per month</div>
-              <div className={`v ${known ? tone(totalProfit) : ''}`}>{known ? signed(totalProfit) : '—'}</div>
+              <div className="k" title="Grade cut to the paper twin: its ROI once it has 30 closed (else the grade's lower 95% bound) × its share of the graded entries">
+                Per month · realistic
+              </div>
+              <div className={`v ${known ? tone(totalReal) : ''}`}>{known ? signed(totalReal) : '—'}</div>
               <div className="s">
                 {known ? (
                   <>
-                    {Math.round(totalEntries)} entries · {money(totalStake)} staked
+                    ~{Math.round(totalRealEntries)} entries · grade says{' '}
+                    <span className={tone(totalProfit)}>{signed(totalProfit)}</span>
                     <br />
-                    95% {range(totalRange)}
+                    grade: {Math.round(totalEntries)} entries · {money(totalStake)} staked · 95% {range(totalRange)}
                     {exp.ungraded.length > 0 ? ` · ${exp.ungraded.length} marked` : ''}
                   </>
                 ) : (
@@ -104,8 +120,8 @@ export async function ExpectedProfit({
               <div className="s">
                 {known ? (
                   <>
-                    ~{Math.round(overDays(totalEntries, period.left))} entries · 95%{' '}
-                    {range([overDays(totalRange[0], period.left), overDays(totalRange[1], period.left)])}
+                    ~{Math.round(overDays(totalRealEntries, period.left))} entries · grade{' '}
+                    {signed(overDays(totalProfit, period.left))}
                   </>
                 ) : (
                   '—'
@@ -147,12 +163,18 @@ export async function ExpectedProfit({
                   <th className="r exp-num" title="USD per copy">
                     Size
                   </th>
-                  <th className="r exp-num" title="Expected P&L per 30 days at this size">
-                    $/mo
+                  <th className="r exp-num" title="Grade: expected P&L per 30 days at this size (an upper bound)">
+                    Grade $/mo
                   </th>
                   <th
                     className="r exp-num"
-                    title={`Expected from now until the next ${PERIOD_DAY}th (settlement day each month, JST)`}
+                    title="Realistic: the grade cut to the paper twin's ROI (30+ closed, else the grade's lower 95% bound) and its share of the graded entries"
+                  >
+                    Real $/mo
+                  </th>
+                  <th
+                    className="r exp-num"
+                    title={`Realistic, from now until the next ${PERIOD_DAY}th (settlement day each month, JST)`}
                   >
                     To 25th
                   </th>
@@ -170,6 +192,7 @@ export async function ExpectedProfit({
                   const current = currentByKey.get(t.key) ?? 0;
                   if (t.known && t.profit !== null && t.roi !== null && t.ci !== null && t.perMonth !== null) {
                     const profit = t.profit;
+                    const real = t.realistic?.profit ?? 0;
                     return (
                       <tr key={t.key} className={paused ? 'exp-paused' : undefined}>
                         <td>
@@ -215,7 +238,10 @@ export async function ExpectedProfit({
                         >
                           {signed(profit)}
                         </td>
-                        <td className={`r exp-num ${tone(profit)}`}>{signed(overDays(profit, period.left))}</td>
+                        <td className={`r exp-num ${tone(real)}`} title={realTitle(t)}>
+                          {signed(real)}
+                        </td>
+                        <td className={`r exp-num ${tone(real)}`}>{signed(overDays(real, period.left))}</td>
                         <td className={`r exp-num ${tone(current)}`}>{signed(current)}</td>
                       </tr>
                     );
@@ -244,6 +270,7 @@ export async function ExpectedProfit({
                       <td className="r exp-num">{money(t.sizeUsd)}</td>
                       <td className="r faint exp-num">—</td>
                       <td className="r faint exp-num">—</td>
+                      <td className="r faint exp-num">—</td>
                       <td className={`r exp-num ${tone(current)}`}>{signed(current)}</td>
                     </tr>
                   );
@@ -252,9 +279,11 @@ export async function ExpectedProfit({
             </table>
           </div>
           <p className="faint card-note">
-            Copies a month × ROI × copy size from a weekly report row at each target&apos;s current min / slip (live
-            grade, else paper twin, else the report&apos;s suggested gates after a REGATE). Size alone differs from
-            paper ($1). Paused targets still show their grade; they are left out of Per month / Until totals.{' '}
+            <b>Grade</b>: copies a month × ROI × copy size from a weekly report row at each target&apos;s current min /
+            slip (live grade, else paper twin, else the report&apos;s suggested gates after a REGATE) - an upper bound.{' '}
+            <b>Real</b>: the same, with the ROI cut to the paper twin&apos;s once it has {PAPER_CLOSED} closed (before
+            that the grade&apos;s lower 95% bound) and the copies cut to the twin&apos;s pace once it has run{' '}
+            {FILL_DAYS} days. The tiles and To 25th use Real. Size alone differs from paper ($1). Paused targets still show their grade; they are left out of Per month / Until totals.{' '}
             <b>Now</b> is realised this period (
             {dayName(period.start)} → {dayName(period.end)}, JST). Periods run from the {PERIOD_DAY}th to the{' '}
             {PERIOD_DAY}th.

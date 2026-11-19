@@ -1,6 +1,7 @@
 import { calendarDay } from './format';
 import type { DailyRow, TargetRow } from './db';
 import { keyOf } from './portfolio-key';
+import { realisticOf, type Realistic } from './realistic';
 import { categoryOfRun, getReview, listReviews, type ReviewCell, type ReviewRun, type ReviewSubject } from './reviews';
 
 /**
@@ -48,13 +49,15 @@ export interface TargetExpectation {
   stake: number | null;
   profit: number | null;
   range: [number, number] | null;
+  /** The grade cut to what the paper twin has shown (lib/realistic.ts); null when ungraded. */
+  realistic: Realistic | null;
 }
 
 export interface Expectations {
   targets: TargetExpectation[];
   /** Followed portfolios (keys) with no matching report grade at their current gates. */
   ungraded: string[];
-  total: { entries: number; stake: number; profit: number; range: [number, number] };
+  total: { entries: number; stake: number; profit: number; range: [number, number]; realistic: number };
 }
 
 type Hit = {
@@ -63,6 +66,8 @@ type Hit = {
   letter: string | null;
   source: 'live' | 'paper' | 'suggested';
   priority: number;
+  /** The subject's paper record: a live target's twin, a paper bot's own book. */
+  paper: ReviewSubject['paper'];
 };
 
 const gatesEq = (a: { minUsd: number; cap: number } | null | undefined, b: { minUsd: number; cap: number }): boolean =>
@@ -90,10 +95,10 @@ function suggestedCell(s: ReviewSubject['suggested']): ReviewCell | null {
  */
 function hitAtGates(s: ReviewSubject, bot: number, cur: { minUsd: number; cap: number }): Hit | null {
   if (s.slot === bot && s.r3 && gatesEq(s.gates, cur)) {
-    return { cell: s.r3, gates: s.gates!, letter: s.letter, source: 'live', priority: 3 };
+    return { cell: s.r3, gates: s.gates!, letter: s.letter, source: 'live', priority: 3, paper: s.paper };
   }
   if (s.kind === 'paper' && s.r3 && gatesEq(s.gates, cur)) {
-    return { cell: s.r3, gates: s.gates!, letter: s.letter, source: 'paper', priority: 2 };
+    return { cell: s.r3, gates: s.gates!, letter: s.letter, source: 'paper', priority: 2, paper: s.paper };
   }
   const sug = suggestedCell(s.suggested);
   if (sug && s.suggested && gatesEq({ minUsd: s.suggested.minUsd, cap: s.suggested.cap }, cur)) {
@@ -103,6 +108,7 @@ function hitAtGates(s: ReviewSubject, bot: number, cur: { minUsd: number; cap: n
       letter: s.suggestedLetter ?? s.letter,
       source: 'suggested',
       priority: 1,
+      paper: s.paper,
     };
   }
   return null;
@@ -165,6 +171,7 @@ export async function expectationsFor(bot: number, targets: TargetRow[]): Promis
       stake: known.reduce((a, t) => a + (t.stake ?? 0), 0),
       profit,
       range: [profit - half, profit + half],
+      realistic: known.reduce((a, t) => a + (t.realistic?.profit ?? 0), 0),
     },
   };
 }
@@ -189,6 +196,7 @@ function unknown(t: TargetRow, current: { minUsd: number; cap: number }): Target
     stake: null,
     profit: null,
     range: null,
+    realistic: null,
   };
 }
 
@@ -219,6 +227,7 @@ function scale(
     stake,
     profit: stake * hit.cell.roi,
     range: [stake * hit.cell.ci[0], stake * hit.cell.ci[1]],
+    realistic: realisticOf(hit.cell, hit.paper ?? null, size),
   };
 }
 
