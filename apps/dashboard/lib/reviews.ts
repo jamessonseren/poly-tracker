@@ -60,6 +60,69 @@ export interface ReviewSubject {
   action: string;
   reasons: string[];
   queued: number | null;
+  /** The held-out week replayed at the bot's gates; absent / null before 2026-11-19. */
+  holdout?: HoldoutSim | null;
+}
+
+/**
+ * One trade of a review's simulated held-out week (SimTrade in
+ * apps/bot/src/review.ts): what the bot would have done at $1 at its gates,
+ * priced by the grade's copy model. Never a real fill - always shown marked.
+ */
+export interface SimTrade {
+  at: number;
+  title: string;
+  outcome: string;
+  slug: string;
+  theirPrice: number;
+  copyPrice: number;
+  slipCents: number;
+  measured: boolean;
+  status: "filled" | "skipped";
+  skipReason: string | null;
+  stake: number;
+  shares: number;
+  fee: number;
+  settle: number | null;
+  pnl: number | null;
+  closedAt: number | null;
+  inPlay: boolean;
+}
+
+export interface HoldoutSim {
+  /** Unix ms of the held-out window. */
+  from: number;
+  to: number;
+  gates: { minUsd: number; cap: number };
+  trades: SimTrade[];
+}
+
+/** A bot's latest simulated week and the run it came from. */
+export interface BotHoldoutSim extends HoldoutSim {
+  runId: string;
+  runStartedAt: string | null;
+}
+
+/**
+ * The newest review that simulated this bot's held-out week: the bot itself
+ * graded as a paper bot (its slot), else the candidate whose ADD made it (same
+ * wallet, same category). Only recent runs are read: a run is ~0.5 MB.
+ */
+export async function getBotHoldoutSim(slot: number, wallet: string, category: ReviewCategory): Promise<BotHoldoutSim | null> {
+  await ensureReviewsSchema();
+  const rows = (await sql()`SELECT data FROM reviews ORDER BY generated_at DESC, id DESC LIMIT 12`) as Array<{ data: unknown }>;
+  const w = wallet.toLowerCase();
+  for (const row of rows) {
+    const run = parse<ReviewRun>(row.data);
+    if (categoryOfRun(run) !== category) continue;
+    const hit = run.subjects.find(
+      (s) =>
+        s.holdout &&
+        ((s.kind === "paper" && s.slot === slot) || (s.kind === "candidate" && s.action === "ADD" && s.wallet.toLowerCase() === w)),
+    );
+    if (hit?.holdout) return { ...hit.holdout, runId: run.id, runStartedAt: run.startedAt };
+  }
+  return null;
 }
 
 /**

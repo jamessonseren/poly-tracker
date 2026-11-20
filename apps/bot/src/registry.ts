@@ -63,7 +63,7 @@ import { liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/
 import { formatMarketFilter, type MarketFilter, parseMarketFilter, sameMarketFilter } from './market-filter.js';
 import { botRef, categoryName, type Notice, noticeCents, noticeUsd, portfolioRef, requestFooter } from './notice.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
-import { type DiscoveryFunnel, labelFor, type ReviewCategory, type ReviewProgress, runPrefix } from './review.js';
+import { type DiscoveryFunnel, type HoldoutSim, labelFor, type ReviewCategory, type ReviewProgress, runPrefix, type SimTrade } from './review.js';
 import type { AutoBotRow, ControlItem, LiveTargetRow, RegistryEvent, Store } from './store.js';
 
 /** What the dashboard's /pipeline page shows, sent with every snapshot. */
@@ -102,6 +102,8 @@ export interface LiveBotView {
     /** Paused on its own (live_pause): no new buys until a confirmed resume. */
     paused: boolean;
     gaps: string[];
+    /** Set when the review's grade pass, not the paper record, clears the bar (promotion.ts promotionVerdict). */
+    clearedBy: string | null;
     /** Per-bot portfolio mark (1 → "001"); assigned once, never reused. */
     mark: number;
     /** Operator fav 0..13 (half stars then big★1–3); display + sort only. */
@@ -143,6 +145,8 @@ export interface CandidateView {
   markets: string;
   twin: PaperRecord;
   gaps: string[];
+  /** Set when the review's grade pass, not the paper record, clears the bar. */
+  clearedBy: string | null;
 }
 
 export interface ReviewSummary {
@@ -191,6 +195,8 @@ export interface ReviewSubjectView {
   action: string;
   reasons: string[];
   queued: number | null;
+  /** The held-out week replayed at the bot's gates: the dashboard's simulated trades. null before 2026-11-19. */
+  holdout: HoldoutSim | null;
 }
 export interface ReviewCell {
   roi: number;
@@ -237,6 +243,7 @@ export function reviewFiles(dir = REVIEWS_DIR): { id: string; file: string; writ
 interface RawSubject {
   kind: string;
   wallet: string;
+  holdout?: unknown;
   slot?: number | null;
   label?: string;
   newLabel?: string | null;
@@ -351,11 +358,28 @@ export function readReview(id: string, dir = REVIEWS_DIR): ReviewRun | null {
         action: s.proposal.action,
         reasons: s.proposal.reasons,
         queued: s.queued ?? null,
+        holdout: holdoutView(s.holdout),
       })),
     };
   } catch {
     return null;
   }
+}
+
+/**
+ * A subject's simulated held-out week, if it reads as one (review.ts
+ * HoldoutSim). Reports before 2026-11-19 have none; a malformed one is dropped
+ * rather than drawn wrong.
+ */
+export function holdoutView(raw: unknown): HoldoutSim | null {
+  const h = raw as Partial<HoldoutSim> | null | undefined;
+  const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+  if (!h || !num(h.from) || !num(h.to) || !h.gates || !num(h.gates.minUsd) || !num(h.gates.cap) || !Array.isArray(h.trades)) return null;
+  const trades = h.trades.filter(
+    (t): t is SimTrade =>
+      !!t && num(t.at) && typeof t.title === 'string' && (t.status === 'filled' || t.status === 'skipped') && num(t.copyPrice) && num(t.theirPrice),
+  );
+  return { from: h.from, to: h.to, gates: { minUsd: h.gates.minUsd, cap: h.gates.cap }, trades };
 }
 
 /** The newest weekly review, cut to what the dashboard lists. Null when none can be read. */
@@ -397,7 +421,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
       const mine = row?.status === 'active' ? row : undefined;
       // Read on what this portfolio copies, so an esports portfolio is judged
       // on its E- twin's esports trades and a sports one on its S- twin's.
-      const { twin, gaps } = twinOf(bots, store, p.wallet, now, p.scope);
+      const { twin, gaps, clearedBy } = twinOf(bots, store, p.wallet, now, p.scope);
       // First sight of a portfolio gets the next mark for this bot; one that
       // was removed and comes back keeps its old mark (row never deleted).
       const port = store.ensureLivePortfolio(b.id, p.wallet, dbCategory, now);
@@ -413,6 +437,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         twin: twin ?? null,
         paused: isTargetPaused(b, p.key),
         gaps,
+        clearedBy: clearedBy ?? null,
         mark: port.mark,
         fav: port.fav,
       };
@@ -444,7 +469,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
     const wallet = b.wallets[0]!;
     const category = twinCategory(b);
     if (followed.has(`${wallet}:${category}`) || candidates.some((c) => c.wallet === wallet && c.category === category)) continue;
-    const { twin, gaps } = twinOf(bots, store, wallet, now, [category]);
+    const { twin, gaps, clearedBy } = twinOf(bots, store, wallet, now, [category]);
     if (!twin) continue;
     candidates.push({
       bot: b.id,
@@ -456,6 +481,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
       markets: b.markets ? formatMarketFilter(b.markets) : '',
       twin,
       gaps,
+      clearedBy: clearedBy ?? null,
     });
   }
   // Clearing the bar first, then the most settled trades.
@@ -1341,12 +1367,13 @@ function describeLive(store: Store, host: RegistryHost, item: ControlItem, check
   // Read on what Confirm would copy: a live_set's category, else the portfolio's as it stands.
   const marketScope = host.marketScope ?? 'both';
   const scope = check.kind === 'live_set' ? [check.category] : liveTargetScope(check.bot, check.key!, marketScope);
-  const { twin, gaps } = twinOf(host.bots(), store, check.wallet!, now, scope);
+  const { twin, gaps, clearedBy } = twinOf(host.bots(), store, check.wallet!, now, scope);
   const roi = twin && twin.staked > 0 ? ` · ROI ${((twin.pnl / twin.staked) * 100).toFixed(1)}%` : '';
   const twinLine = twin
     ? `${botRef({ id: twin.bot, label: twin.label, paper: true })} · ${twin.closed} closed · ${usd(twin.pnl)}${roi} · 7d ${usd(twin.recentPnl)}`
     : 'none - no paper record in this category';
-  const bar = gaps.length === 0 ? 'Clears' : 'Below';
+  // A young twin can clear on the review's held-out week instead of the paper wait (promotionVerdict).
+  const bar = gaps.length > 0 ? 'Below' : clearedBy ? `Clears on the review's grade, not yet on paper (${clearedBy})` : 'Clears';
   // Said in full, as CLAUDE.md asks of a proposal below the bar.
   const below = gaps.length === 0 ? [] : [`⚠️ BELOW THE PAPER BAR: ${gaps.join(', ')}`];
   // Which portfolio, since one wallet can be two on the same bot.

@@ -606,7 +606,7 @@ export default async function PipelinePage({
                                   <TwinRecord r={t.twin} />
                                 </td>
                                 <td>
-                                  <Bar gaps={t.gaps} />
+                                  <Bar gaps={t.gaps} clearedBy={t.clearedBy} />
                                 </td>
                                 <td className="live-change">
                                   {(() => {
@@ -863,7 +863,7 @@ export default async function PipelinePage({
                           <TwinRecord r={c.twin} />
                         </td>
                         <td>
-                          <Bar gaps={c.gaps} />
+                          <Bar gaps={c.gaps} clearedBy={c.clearedBy} />
                         </td>
                         <td>
                           {weak ? (
@@ -915,7 +915,7 @@ export default async function PipelinePage({
                             <TwinRecord r={c.twin} />
                           </td>
                           <td>
-                            <Bar gaps={c.gaps} />
+                            <Bar gaps={c.gaps} clearedBy={c.clearedBy} />
                           </td>
                           <td>
                             {weak || !proposeInto ? null : (

@@ -10,6 +10,7 @@ import {
   type CopyBotConfig,
   formatCopyScope,
   gatesFor,
+  isTargetPaused,
   livePortfolios,
   type MarketCategory,
   marketCategoryOf,
@@ -62,6 +63,7 @@ import type { ControlItem } from '../store.js';
 import { spawnOrphan } from '../orphan.js';
 import { formatDateTime } from '../time.js';
 import { TradeLog } from './tradelog.js';
+import { DORMANCY_RULE, DormancyWatch, type FollowedWallet, readWalletFunds } from './dormancy.js';
 import { type CopySignal, OnChainWatcher } from './onchain.js';
 import { FeedRace, PolynodeWatcher } from './polynode.js';
 
@@ -296,7 +298,13 @@ export class CopyRunner {
   private readonly liveWallets = new Set<string>();
   /** Live buys being confirmed in the background: order id -> who and what. */
   private readonly pendingOrders = new Map<string, { bot: BotRuntime; signal: CopySignal }>();
+  /**
+   * Two signal lanes: live wallets never wait behind paper bots' book reads
+   * (project review 2026-11-19 §4.4 #7). One serial queue per lane, so gates
+   * still see each other's writes inside the lane.
+   */
   private queue: Promise<void> = Promise.resolve();
+  private liveQueue: Promise<void> = Promise.resolve();
   private maintaining: Promise<void> | null = null;
   /**
    * The settlement sweep and the take-profit both book SELLs on live positions;
@@ -305,6 +313,8 @@ export class CopyRunner {
   private bookLock: Promise<unknown> = Promise.resolve();
   private readonly takeProfit: TakeProfit;
   private takeProfitTimer: ReturnType<typeof setInterval> | null = null;
+  /** Dormant followed wallets and retired ones worth watching (copy/dormancy.ts). */
+  private readonly dormancy: DormancyWatch;
   private takeProfitQueued = false;
   private lastMarkAt = 0;
   private lastSettleAt = 0;
@@ -371,6 +381,29 @@ export class CopyRunner {
     });
 
     for (const b of this.bots) if (!b.cfg.paper) for (const w of b.wallets) this.liveWallets.add(w);
+    // Dormant wallets (copy/dormancy.ts): read once a day, a comeback reported on its first fill.
+    this.dormancy = new DormancyWatch({
+      store,
+      send: (html) => this.notifier.send(html),
+      followed: () => this.followedWallets(),
+      retired: () =>
+        this.store
+          .listAutoBots()
+          .filter((b) => b.status === 'retired')
+          .map((b) => {
+            const closed = this.store.closedTrades(b.id, true);
+            return { wallet: b.wallet, bot: { id: b.id, label: b.label }, closed: closed.length, pnl: closed.reduce((a, t) => a + t.pnl, 0) };
+          })
+          .filter((r) => r.closed >= DORMANCY_RULE.retiredMinClosed && r.pnl > 0),
+      pause: (bot, wallet, category, reason) => {
+        const id = this.store.enqueueControl('dormancy', 'live_pause', { bot: bot.id, wallet, ...(category ? { category } : {}), reason });
+        this.syncRegistry();
+        const done = this.store.getControl(id);
+        return { ok: done?.status === 'applied', result: done?.result ?? 'not applied yet' };
+      },
+      read: (wallet) => readWalletFunds(cfg.polygonRpcUrl, wallet),
+      alias: (w) => walletLabel(w, cfg),
+    });
     this.takeProfit = new TakeProfit({
       store,
       placer: (id) => this.placers.get(id),
@@ -632,6 +665,28 @@ export class CopyRunner {
    * and the target watch, for every live bot. Each failure is logged and
    * left to the next sweep - a guard must never stop the maintenance loop.
    */
+  /** Every wallet an enabled bot copies: its live portfolios and its paper bots (dormancy.ts). */
+  private followedWallets(): FollowedWallet[] {
+    const by = new Map<string, FollowedWallet>();
+    const get = (w: string): FollowedWallet => {
+      const k = w.toLowerCase();
+      let f = by.get(k);
+      if (!f) by.set(k, (f = { wallet: k, live: [], paper: [] }));
+      return f;
+    };
+    for (const b of this.bots) {
+      if (!this.isEnabled(b)) continue;
+      if (b.cfg.paper) {
+        for (const w of b.cfg.wallets) get(w).paper.push(b.cfg);
+        continue;
+      }
+      for (const p of livePortfolios(b.cfg, this.cfg.marketScope)) {
+        get(p.wallet).live.push({ bot: b.cfg, key: p.key, category: p.category, paused: isTargetPaused(b.cfg, p.key) });
+      }
+    }
+    return [...by.values()];
+  }
+
   private async guardLive(now = Date.now()): Promise<void> {
     for (const bot of this.bots.filter((b) => !b.cfg.paper)) {
       try {
@@ -1019,11 +1074,21 @@ export class CopyRunner {
    * serial queue reaches it: market metadata and the book run in parallel here
    * instead of one after the other in the handler (~250ms -> ~50ms on a new
    * market). Both are shared with the handler, so nothing is fetched twice.
+   * Also warm each live placer's CLOB market-info cache: the first order on a
+   * token otherwise pays two GETs inside createAndPost* (review §4.4 #6).
    */
   private prewarm(signal: CopySignal): void {
     if (signal.side !== 'BUY' || !this.liveWallets.has(signal.wallet.toLowerCase())) return;
     void this.resolveMarket(signal.tokenId).catch(() => undefined);
     prefetchBook(signal.tokenId);
+    const warmed = new Set<OrderPlacer>();
+    for (const bot of this.bots) {
+      if (bot.cfg.paper || !bot.wallets.has(signal.wallet.toLowerCase())) continue;
+      const placer = this.placers.get(bot.cfg.id);
+      if (!placer || warmed.has(placer)) continue;
+      warmed.add(placer);
+      void placer.warmToken(signal.tokenId);
+    }
   }
 
   private onChainSignal(signal: CopySignal): void {
@@ -1137,7 +1202,8 @@ export class CopyRunner {
         const h = this.polynode.health();
         const opening = !h.connected && Date.now() - this.polynodeStartedAt < 30_000;
         polynode = {
-          state: h.connected ? 'up' : opening ? 'opening' : 'down',
+          // healthy (not merely connected): an open-but-silent socket is down.
+          state: h.healthy ? 'up' : opening ? 'opening' : 'down',
           mode: this.cfg.polynodeMode,
         };
       }
@@ -1348,16 +1414,26 @@ export class CopyRunner {
    * other's writes. A sweep across many maker orders arrives as a burst of
    * logs in one block; processing those concurrently would let several slip
    * past the same limit.
+   *
+   * Live wallets ride `liveQueue` so they never wait behind paper bots' book
+   * reads on an unrelated signal (project review 2026-11-19 §4.4 #7).
    */
   private enqueue(signal: CopySignal): void {
-    this.queue = this.queue.then(() => this.handle(signal)).catch((err) => log.error('copy handler failed', err));
+    const live = this.liveWallets.has(signal.wallet.toLowerCase());
+    const run = () => this.handle(signal);
+    if (live) {
+      this.liveQueue = this.liveQueue.then(run).catch((err) => log.error('copy handler failed', err));
+    } else {
+      this.queue = this.queue.then(run).catch((err) => log.error('copy handler failed', err));
+    }
   }
 
-  /** Wake from a Copier timer: flush due deferred entries on the serial queue. */
+  /** Wake from a Copier timer: flush due deferred entries on the right lane. */
   private enqueueDeferredFlush(bot: BotRuntime): void {
-    this.queue = this.queue
-      .then(() => this.flushDeferredFor(bot))
-      .catch((err) => log.error(`[${bot.cfg.label}] deferred flush failed`, err));
+    const run = () => this.flushDeferredFor(bot);
+    const onErr = (err: unknown) => log.error(`[${bot.cfg.label}] deferred flush failed`, err);
+    if (bot.cfg.paper) this.queue = this.queue.then(run).catch(onErr);
+    else this.liveQueue = this.liveQueue.then(run).catch(onErr);
   }
 
   private async flushDeferredFor(bot: BotRuntime): Promise<void> {
@@ -1395,6 +1471,8 @@ export class CopyRunner {
       log.debug(`duplicate fill ${signal.txHash.slice(0, 12)}…#${signal.logIndex} ignored`);
       return;
     }
+    // A dormant wallet's first fill is reported at once (in-memory check; live stays paused).
+    this.dormancy.onFill(signal.wallet, signal);
 
     // Fold the fill into our picture of what the copied wallet holds - ONCE,
     // whatever the bots do next. This is a property of them, not of us, and
@@ -1500,7 +1578,11 @@ export class CopyRunner {
         // The token too: a flip exit answers the target's buy with a sell of the other side.
         fillKey: `${s.txHash}:${s.logIndex}:${s.tokenId}`,
         sourceWallet: s.wallet,
+        // Target fill time (block) when the feed has it - for the card's clock.
         at: s.blockTimeMs ?? s.seenAt,
+        // When we saw the signal (server clock). Latency stats must use this,
+        // not `at`: chain blockTime is a median ~0.86 s later (review §4.4 #8).
+        seenAt: s.seenAt,
         decidedAt: Date.now(),
         side: s.side,
         tokenId: s.tokenId,
@@ -1706,6 +1788,9 @@ export class CopyRunner {
     for (const b of this.bots) b.tradeLog.flush();
     // Right after the settlement sweep - when a live trade or a twin's closes.
     if (due) await this.guardLive();
+    // Once a day (it gates itself), detached: ~150 wallets' balances take a
+    // minute or two and must not hold up the next sweep.
+    if (due) void this.dormancy.tick().catch((err) => log.error('dormancy check failed', err));
   }
 
   /**
@@ -2131,14 +2216,31 @@ export class CopyRunner {
       }
       return;
     }
+    // Open-but-silent first: reconnect before the status notice so the next
+    // minute can recover without waiting for a close that never comes.
+    const silenced = this.polynode.nudgeIfSilent();
     const h = this.polynode.health();
     // The first 30s are the socket opening; a refused key shows up after that.
-    if (!h.connected && Date.now() - this.polynodeStartedAt < 30_000) return;
-    if (h.connected !== this.lastPolynodeHealthy) {
-      this.lastPolynodeHealthy = h.connected;
+    if (!h.connected && !silenced && Date.now() - this.polynodeStartedAt < 30_000) return;
+    const up = h.healthy;
+    if (silenced && this.lastPolynodeHealthy !== false) {
+      this.lastPolynodeHealthy = false;
+      await this.notifier.send(
+        renderNotice({
+          icon: '📡',
+          title: 'Polynode silent',
+          changes: [{ label: 'Status', from: 'Connected', to: 'Silent' }],
+          notes: [
+            'Socket was open but delivered no frame; reconnecting this one connection.',
+            'Live bots fall back to the Alchemy chain feed (~3 s slower) until it recovers.',
+          ],
+        }),
+      );
+    } else if (up !== this.lastPolynodeHealthy) {
+      this.lastPolynodeHealthy = up;
       await this.notifier.send(
         renderNotice(
-          h.connected
+          up
             ? { icon: '✅', title: 'Polynode back', changes: [{ label: 'Status', from: 'Down', to: 'Connected' }], notes: ['Live bots take pending fills from it again.'] }
             : {
                 icon: '📡',
@@ -2157,6 +2259,20 @@ export class CopyRunner {
           `median ${(r.medianLeadMs / 1000).toFixed(1)}s, p90 ${(r.p90LeadMs / 1000).toFixed(1)}s · ` +
           `side/outcome mismatches ${r.sideMismatch} · price/size mismatches ${r.amountMismatch} · polynode-only ${r.polynodeOnly} · chain-only ${r.chainOnly}`,
       );
+      // Chain-only with nothing matched: the open socket is not delivering
+      // fills the chain feed is seeing - reconnect this one watcher.
+      if (!silenced && r.chainOnly >= 3 && r.matched === 0) {
+        this.polynode.reconnect(`hourly race: ${r.chainOnly} chain-only fills, 0 matched`);
+        this.lastPolynodeHealthy = false;
+        await this.notifier.send(
+          renderNotice({
+            icon: '📡',
+            title: 'Polynode miss',
+            fields: [{ label: 'Chain-only', value: String(r.chainOnly) }, { label: 'Matched', value: '0' }],
+            notes: ['Hourly race saw chain fills with no polynode pair; reconnecting this one connection.'],
+          }),
+        );
+      }
     }
   }
 

@@ -7,6 +7,9 @@
  * and lost $2.83 of $5.12 before it was dropped; pepeludo went live after four.
  * Neither had a paper record that could have said no.
  *
+ * Since 2026-11-19 a young twin can also clear the bar on the weekly review's
+ * held-out week instead of waiting out the paper days (promotionVerdict).
+ *
  * This only WARNS. A target added on purpose below the bar still runs - the
  * point is that nobody adds one without being told. The grade check (paper ROI
  * inside the grade's 95% range) needs analyze-targets output and stays a review
@@ -24,6 +27,7 @@ import {
   type MarketScope,
   slotCategory,
 } from '../config.js';
+import { type GradeLookup, type GradePassRecord, reportGradeLookup } from '../grade-pass.js';
 import type { Store } from '../store.js';
 
 export const PROMOTION_RULE = {
@@ -62,6 +66,34 @@ export function promotionGaps(rec: PaperRecord, now = Date.now(), rule = PROMOTI
   if (rec.recentClosed === 0) gaps.push(`nothing closed in the last ${rule.recentDays} days`);
   else if (rec.recentPnl <= 0) gaps.push(`last ${rule.recentDays} days $${rec.recentPnl.toFixed(2)}`);
   return gaps;
+}
+
+/**
+ * The bar with the review's grade pass (src/grade-pass.ts) taken into account.
+ *
+ * Since 2026-11-19 (at the user's request) the review's held-out week replaces
+ * the paper WAIT: a twin that has not yet reached the paper sample (minDays and
+ * minClosed) clears the bar when the newest review verdict for its wallet and
+ * category is a pass. A 7-day paper run and a held-out week are the same
+ * amount of evidence (the review measured the grade's copy price within a
+ * point of the bot's real fills), and the held-out week needs no waiting.
+ *
+ * Once the twin HAS the paper sample, its record judges it exactly as before,
+ * so the target watch (BELOW_BAR_ACTION) still catches a twin that loses on
+ * paper. A failed or stale verdict leaves the paper gaps in place.
+ */
+export function promotionVerdict(
+  rec: PaperRecord,
+  now = Date.now(),
+  rule = PROMOTION_RULE,
+  grade?: GradePassRecord,
+): { gaps: string[]; clearedBy?: string } {
+  const gaps = promotionGaps(rec, now, rule);
+  if (gaps.length === 0) return { gaps };
+  const days = rec.startedAt === undefined ? 0 : (now - rec.startedAt) / DAY_MS;
+  const sampled = days >= rule.minDays && rec.closed >= rule.minClosed;
+  if (!sampled && grade?.ok) return { gaps: [], clearedBy: `review ${grade.runId}: ${grade.reason}` };
+  return { gaps };
 }
 
 /**
@@ -130,6 +162,8 @@ export interface PromotionCheck {
   /** The twin judged: the one with the most closed trades. Undefined = no paper twin at all. */
   twin?: PaperRecord;
   gaps: string[];
+  /** Set when the review's grade pass, not the paper record, clears the bar. */
+  clearedBy?: string;
 }
 
 /**
@@ -138,12 +172,12 @@ export interface PromotionCheck {
  * A single-wallet mirror twin is preferred, since its book is that wallet's
  * alone; a multi-wallet one is used only when there is nothing better.
  */
-export function checkLivePromotion(cfg: Config, store: Store, now = Date.now()): PromotionCheck[] {
+export function checkLivePromotion(cfg: Config, store: Store, now = Date.now(), grades: GradeLookup = reportGradeLookup): PromotionCheck[] {
   const out: PromotionCheck[] = [];
   for (const live of cfg.copyBots.filter((b) => !b.paper)) {
     // Per portfolio: a wallet live in esports and sports is judged twice, each on its own twin.
     for (const p of livePortfolios(live, cfg.marketScope)) {
-      out.push({ liveBot: live, wallet: p.wallet, key: p.key, category: p.category, ...twinOf(cfg.copyBots, store, p.wallet, now, p.scope) });
+      out.push({ liveBot: live, wallet: p.wallet, key: p.key, category: p.category, ...twinOf(cfg.copyBots, store, p.wallet, now, p.scope, grades) });
     }
   }
   return out;
@@ -161,7 +195,9 @@ export function twinOf(
   wallet: string,
   now = Date.now(),
   scope?: readonly MarketCategory[],
-): { twin?: PaperRecord; gaps: string[] } {
+  /** The review's grade passes (src/grade-pass.ts): the reports on disk by default. */
+  grades: GradeLookup = reportGradeLookup,
+): { twin?: PaperRecord; gaps: string[]; clearedBy?: string } {
   const all = bots.filter((b) => b.paper && !isLiveSlot(b.id) && b.mode === 'mirror' && b.wallets.includes(wallet));
   // A twin of the portfolio's own category first: a wallet's E- twin is no
   // record of its sports trades (it never copied them), nor its S- twin of esports.
@@ -170,7 +206,11 @@ export function twinOf(
   const solo = twins.filter((b) => b.wallets.length === 1);
   const records = (solo.length > 0 ? solo : twins).map((b) => paperRecord(store, b, now, PROMOTION_RULE, scope));
   const twin = records.sort((a, b) => b.closed - a.closed)[0];
-  return { twin, gaps: twin ? promotionGaps(twin, now) : ['no paper twin mirrors this wallet'] };
+  if (!twin) return { gaps: ['no paper twin mirrors this wallet'] };
+  // The verdict for the twin's own category: an E- twin's pass is the esports grade.
+  const twinBot = twins.find((b) => b.id === twin.bot);
+  const grade = twinBot ? grades(wallet, twinCategory(twinBot)) : undefined;
+  return { twin, ...promotionVerdict(twin, now, PROMOTION_RULE, grade) };
 }
 
 /** One line per check, for logs and preflight. */
@@ -178,6 +218,6 @@ export function formatPromotion(c: PromotionCheck, alias = (w: string) => `${w.s
   const twin = c.twin ? ` (paper ${c.twin.bot} ${c.twin.label})` : '';
   const who = `${alias(c.wallet)}${c.category ? ` ${c.category}` : ''}`;
   return c.gaps.length === 0
-    ? `${c.liveBot.label} · ${who}${twin}: clears the paper bar`
+    ? `${c.liveBot.label} · ${who}${twin}: ${c.clearedBy ? `clears the bar on the review's grade (${c.clearedBy})` : 'clears the paper bar'}`
     : `${c.liveBot.label} · ${who}${twin}: below the paper bar - ${c.gaps.join(', ')}`;
 }

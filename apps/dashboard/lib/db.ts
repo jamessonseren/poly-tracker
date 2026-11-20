@@ -125,6 +125,9 @@ export function ensureSchema(): Promise<void> {
     // their trades and decisions apart. '' = unknown, or from before the bot sent it.
     await db`ALTER TABLE trades ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
     await db`ALTER TABLE decisions ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`;
+    // When the bot saw the signal (server clock), beside `at` (block time).
+    // Latency stats must use this (bot review 2026-11-19 §4.4 #8).
+    await db`ALTER TABLE decisions ADD COLUMN IF NOT EXISTS seen_at TIMESTAMPTZ`;
     // Copied wallets' settled P&L by category and UTC day, from the bot's
     // target-pnl.ts (lib/target-pnl.ts). The target cards' chart and calendar
     // read it instead of Polymarket's whole-wallet series.
@@ -785,6 +788,8 @@ export interface DecisionRow {
   category: string;
   /** The target's fill. */
   at: string;
+  /** When the bot saw the signal (server clock); null on rows from before 2026-11-19. */
+  seen_at: string | null;
   decided_at: string;
   side: string;
   outcome: string;
@@ -811,6 +816,8 @@ export interface IncomingDecision {
   action: string; kind: string; reason: string; price: number | null; usd: number | null;
   /** From 2026-11-16; absent from an older bot. */
   category?: string;
+  /** When the bot saw the signal (server clock); from 2026-11-19. */
+  seenAt?: number;
 }
 
 /**
@@ -828,12 +835,15 @@ export async function storeDecisions(input: unknown): Promise<number> {
   const col = <T,>(f: (d: IncomingDecision) => T): T[] => decisions.map(f);
   const iso = (ms: number) => new Date(ms).toISOString();
   const num = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+  const seenIso = (d: IncomingDecision) =>
+    Number.isFinite(d.seenAt) && (d.seenAt as number) > 0 ? iso(d.seenAt as number) : null;
   await sql()`
-    INSERT INTO decisions (key, bot, paper, source_wallet, at, decided_at, side, outcome, title, event_slug,
+    INSERT INTO decisions (key, bot, paper, source_wallet, at, seen_at, decided_at, side, outcome, title, event_slug,
       source_price, source_usd, action, kind, reason, price, usd, category)
     SELECT DISTINCT ON (t.key) * FROM unnest(
       ${col((d) => d.key)}::text[], ${col((d) => Math.trunc(d.bot))}::int[], ${col((d) => Boolean(d.paper))}::bool[],
       ${col((d) => String(d.sourceWallet ?? '').toLowerCase())}::text[], ${col((d) => iso(d.at))}::timestamptz[],
+      ${col(seenIso)}::timestamptz[],
       ${col((d) => iso(d.decidedAt || d.at))}::timestamptz[], ${col((d) => String(d.side ?? ''))}::text[],
       ${col((d) => String(d.outcome ?? ''))}::text[], ${col((d) => String(d.title ?? ''))}::text[],
       ${col((d) => String(d.eventSlug ?? ''))}::text[], ${col((d) => Number(d.sourcePrice) || 0)}::float8[],
@@ -841,11 +851,11 @@ export async function storeDecisions(input: unknown): Promise<number> {
       ${col((d) => String(d.kind ?? 'skip'))}::text[], ${col((d) => String(d.reason ?? ''))}::text[],
       ${col((d) => num(d.price))}::float8[], ${col((d) => num(d.usd))}::float8[],
       ${col((d) => String(d.category ?? ''))}::text[]
-    ) AS t(key, bot, paper, source_wallet, at, decided_at, side, outcome, title, event_slug,
+    ) AS t(key, bot, paper, source_wallet, at, seen_at, decided_at, side, outcome, title, event_slug,
            source_price, source_usd, action, kind, reason, price, usd, category)
     ORDER BY t.key, t.decided_at DESC
     ON CONFLICT (key) DO UPDATE SET
-      category = EXCLUDED.category,
+      category = EXCLUDED.category, seen_at = EXCLUDED.seen_at,
       decided_at = EXCLUDED.decided_at, action = EXCLUDED.action, kind = EXCLUDED.kind,
       reason = EXCLUDED.reason, price = EXCLUDED.price, usd = EXCLUDED.usd,
       outcome = EXCLUDED.outcome, title = EXCLUDED.title, event_slug = EXCLUDED.event_slug`;

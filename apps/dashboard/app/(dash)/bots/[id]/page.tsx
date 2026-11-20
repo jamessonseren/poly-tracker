@@ -14,6 +14,7 @@ import {
   type TargetRow,
 } from '@/lib/db';
 import { getRegistry } from '@/lib/registry';
+import { getBotHoldoutSim, type BotHoldoutSim } from '@/lib/reviews';
 import {
   ago,
   calendarDay,
@@ -42,7 +43,7 @@ import { markedLabel } from '@/lib/portfolio-meta';
 import { keyOf, portfolioResolver, portfoliosPerWallet, PORTFOLIO_SHORT, asPortfolioCategory } from '@/lib/portfolio-key';
 import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay } from '@/lib/range';
 import { FeedBadge, ModeBadge } from '../../live-badge';
-import { PnlChartSection } from '../../pnl-chart-section';
+import { PnlChartSection, type ChartSim } from '../../pnl-chart-section';
 import { MarkBadge } from '../../portfolio-meta';
 import { RangeFilter } from '../../range-filter';
 import { SlotLabel } from '../../slot-label';
@@ -137,6 +138,14 @@ export default async function BotPage({
     return (perWallet.get(w) ?? 0) > 1 && c ? `${nameOf(w)} · ${PORTFOLIO_SHORT[c]}` : nameOf(w);
   };
   const twins = portfolio ? await twinBots(bot.bot, bot.targets) : {};
+  // The weekly review's simulated held-out week for a single-wallet paper bot:
+  // drawn beside its real paper results, always marked as simulated.
+  const simCategory = categoryOf(bot.bot);
+  const holdoutSim =
+    bot.paper && bot.wallets.length === 1 && (simCategory === 'esports' || simCategory === 'sports')
+      ? await getBotHoldoutSim(bot.bot, bot.wallets[0]!, simCategory).catch(() => null)
+      : null;
+  const chartSim = holdoutSim ? simChart(holdoutSim) : undefined;
   const portfolioMeta = !bot.paper ? await livePortfolioMeta(bot.bot) : undefined;
   /**
    * A row's mark: its portfolio's, from the source wallet and the market's
@@ -279,6 +288,7 @@ export default async function BotPage({
         range={range}
         title="P&L history"
         portfolios={chartPortfolios}
+        sim={chartSim}
         compare={
           // One followed wallet only: comparing against wallets[0] on a
           // portfolio bot would pick an arbitrary target. Spent matches the
@@ -522,10 +532,36 @@ export default async function BotPage({
           marks={Object.keys(markMap).length ? markMap : undefined}
           showSource={multiTarget}
           href={historyHref}
+          sim={holdoutSim}
         />
       </div>
     </>
   );
+}
+
+/**
+ * The simulated week as chart days, booked like the real chart: a copy's
+ * stake, entry and P&L all on the day its market settled (close-day ROI).
+ * Open and skipped copies add nothing. The span runs from the window's first
+ * day to its last settlement.
+ */
+function simChart(sim: BotHoldoutSim): ChartSim | undefined {
+  const by = new Map<string, ChartDay>();
+  for (const t of sim.trades) {
+    if (t.status !== 'filled' || t.pnl === null || t.closedAt === null) continue;
+    const day = calendarDay(t.closedAt);
+    const d = by.get(day) ?? { day, realized: 0, entries: 0, spent: 0 };
+    d.realized += t.pnl;
+    d.entries += 1;
+    d.spent += t.stake;
+    by.set(day, d);
+  }
+  const first = calendarDay(sim.from);
+  const last = [calendarDay(sim.to), ...by.keys()].sort().at(-1)!;
+  by.set(first, by.get(first) ?? { day: first, realized: 0, entries: 0, spent: 0 });
+  by.set(last, by.get(last) ?? { day: last, realized: 0, entries: 0, spent: 0 });
+  const days = fillChartDays([...by.values()], Date.parse(`${last}T12:00:00Z`)).filter((d) => d.day >= first && d.day <= last);
+  return { label: `Review sim · ${sim.runId}`, days };
 }
 
 /**

@@ -85,12 +85,8 @@ export interface Gates {
   markets?: ReadonlyArray<{ type: string; side?: string }>;
 }
 
-/** A market filter in the `markets:` spelling (`spreads+totals.under`); '' = none. */
-export function marketsText(m: Gates['markets'] | string | null | undefined): string {
-  if (!m) return '';
-  if (typeof m === 'string') return m;
-  return m.map((r) => (r.side ? `${r.type}.${r.side}` : r.type)).join('+');
-}
+// Lives in lib/markets.ts so browser components can use it without this module's database code.
+export { marketsText } from './markets';
 export interface LiveBot {
   bot: number;
   label: string;
@@ -126,6 +122,8 @@ export interface LiveBot {
     since: number | null;
     twin: PaperRecord | null;
     gaps: string[];
+    /** Set when the review's grade pass, not the paper record, clears the bar; absent from bots older than 2026-11-19. */
+    clearedBy?: string | null;
     /** Paused on its own (live_pause); absent from bots older than 2026-10-28. */
     paused?: boolean;
     /** Per-bot portfolio mark (1 → "001"); absent from bots older than 2026-11-10. */
@@ -149,6 +147,8 @@ export interface Candidate {
   markets?: string;
   twin: PaperRecord;
   gaps: string[];
+  /** Set when the review's grade pass, not the paper record, clears the bar; absent from bots older than 2026-11-19. */
+  clearedBy?: string | null;
   /**
    * The paper twin's category - the portfolio it would become. A wallet with an
    * E- and an S- bot is two candidates. Absent from bots older than 2026-11-16

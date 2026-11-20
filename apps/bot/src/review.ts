@@ -50,10 +50,39 @@ export const REVIEW_RULE = {
   keepShare: 0.9,
   /**
    * Grade on the earlier part of the window; the last this many days are held
-   * out and never used to pick gates or the letter. ADD needs the holdout to
-   * agree (PROJECT-REVIEW-2026-11-19 §5). With --days=37 this is days 37–8 vs 7–0.
+   * out and never used to pick gates or the letter. ADD needs the holdout not to
+   * contradict the grade (PROJECT-REVIEW-2026-11-19 §5). The review grades
+   * gradeDays + holdoutDays: days 97–8 vs 7–0.
    */
   holdoutDays: 7,
+  /**
+   * Days the gates and the letter are fit on. 90 since 2026-11-19 (it was 30):
+   * a wallet's long record was the only thing that carried over in the
+   * walk-forward test (rank correlation 0.28 on 100+ entries before and after),
+   * and on 30 days few wallets reach MIN_RESOLVED. The history cache keeps 120.
+   */
+  gradeDays: 90,
+  /**
+   * A held-out week with fewer resolved copies says the wallet barely traded:
+   * nothing to check the grade against, so no ADD and no grade pass.
+   */
+  holdoutMinResolved: 10,
+  /**
+   * Discovery reads the leaderboard saved by a run this many days ago (±), so
+   * the 30-day P&L that ranked the wallets ends where the held-out week starts.
+   * The slack lets a Monday run use last Monday's file when this week's
+   * leaderboard read was a few minutes quicker; a quarter-day overlap of a
+   * 30-day ranking is negligible.
+   */
+  snapshotSlackDays: 0.25,
+  /** The oldest snapshot used: one a week older than the holdout still ranks before it. */
+  snapshotMaxExtraDays: 7,
+  /**
+   * How long a review's grade pass stands in for the paper wait on the live
+   * bar (promotion.ts). Reviews are weekly; past this the twin is judged on
+   * paper alone until the next review.
+   */
+  gradePassMaxAgeDays: 10,
   /**
    * Empirical-Bayes prior for a copy's ROI: fleet paper sits near −2%, and true
    * edges across wallets spread about 3 points (PROJECT-REVIEW §5 item 6). A
@@ -98,6 +127,8 @@ export interface WalletGrade {
    * REVIEW_RULE.holdoutDays. Absent when the analyzer ran without --holdout-days.
    */
   holdoutSweeps?: Record<string, CapRow[]>;
+  /** The held-out entries per MIN_COPY_USD row (analyze-targets --dump-holdout), cap not yet applied. */
+  holdoutEntries?: Record<string, HoldoutEntry[]>;
   /** Flat-slip rows per MIN_COPY_USD; only the halves / style are read from them. */
   rows: {
     minUsd: number;
@@ -129,6 +160,118 @@ export const usable = (r: CapRow | undefined): r is CapRow =>
   // Older grades (before review-v2) omit matches; treat them as thin so a
   // reused JSON cannot pass the new bar without a fresh grade.
   (r.matches ?? 0) >= MIN_MATCHES;
+
+/** One held-out entry from analyze-targets --dump-holdout: priced, cap not applied. */
+export interface HoldoutEntry {
+  at: number;
+  title: string;
+  outcome: string;
+  slug: string;
+  tokenId: string;
+  theirPrice: number;
+  /** Modelled copy slip in cents. */
+  slip: number;
+  measured: boolean;
+  cost: number;
+  priceOk: boolean;
+  settle: number | null;
+  fee: number;
+  closedAt: number | null;
+  inPlay: boolean;
+}
+
+/**
+ * One trade of the review's simulated held-out week, as the bot at `gates`
+ * would have taken it at $1: what the dashboard draws beside the real paper
+ * trades, always marked as simulated. Not a fill - the copy price is the
+ * grade's model (within about a point of the bots' real fills, PROJECT-REVIEW).
+ */
+export interface SimTrade {
+  at: number;
+  title: string;
+  outcome: string;
+  slug: string;
+  theirPrice: number;
+  /** The modelled copy price a share. */
+  copyPrice: number;
+  slipCents: number;
+  /** false = the slip was the wallet's median, nothing traded to measure it. */
+  measured: boolean;
+  status: 'filled' | 'skipped';
+  /** For a skip: why, as the copier would log it. */
+  skipReason: string | null;
+  stake: number;
+  /** Shares after the taker fee comes out of them, as a paper fill books it. */
+  shares: number;
+  fee: number;
+  /** 1 / 0 once resolved, null while open. */
+  settle: number | null;
+  /** Realised P&L once resolved; null while open or when skipped. */
+  pnl: number | null;
+  closedAt: number | null;
+  inPlay: boolean;
+}
+
+/** The simulated week at a bot's gates, and the window it covers. */
+export interface HoldoutSim {
+  /** Unix ms of the held-out window: the run's start minus holdoutDays, to the run's start. */
+  from: number;
+  to: number;
+  gates: Gates;
+  trades: SimTrade[];
+}
+
+/** The held-out entries of the MIN_COPY_USD row a bot's gates read (as rowAt). */
+export function holdoutEntriesAt(g: WalletGrade | undefined, gates: Gates): HoldoutEntry[] | undefined {
+  const table = g?.holdoutEntries;
+  if (!table) return undefined;
+  const mins = Object.keys(table).map(Number).sort((a, b) => a - b);
+  const min = [...mins].reverse().find((m) => m <= gates.minUsd) ?? mins[0];
+  return min === undefined ? undefined : table[String(min)];
+}
+
+/**
+ * The held-out entries replayed at a bot's slippage cap and a flat stake: a
+ * copy whose modelled slip is over the cap is skipped, as the copier skips it;
+ * the rest are bought at their copy price with the fee out of the shares
+ * (polymarket.ts takerFee) and held to resolution.
+ */
+export function simulateHoldout(entries: readonly HoldoutEntry[], gates: Gates, stake = 1): SimTrade[] {
+  return [...entries]
+    .sort((a, b) => a.at - b.at)
+    .map((e) => {
+      const over = e.slip > gates.cap + 1e-6;
+      const skipReason = !e.priceOk
+        ? `copy price ${(e.cost * 100).toFixed(1)}¢ outside the bot's price range`
+        : over
+          ? `slippage ${e.slip.toFixed(1)}¢ > cap ${gates.cap}¢`
+          : null;
+      const filled = skipReason === null;
+      const grossShares = filled ? stake / e.cost : 0;
+      const feeShares = grossShares * e.fee * (1 - e.cost);
+      const shares = grossShares - feeShares;
+      const pnl = filled && e.settle !== null ? shares * e.settle - stake : null;
+      return {
+        at: e.at,
+        title: e.title,
+        outcome: e.outcome,
+        slug: e.slug,
+        theirPrice: e.theirPrice,
+        copyPrice: e.cost,
+        slipCents: e.slip,
+        measured: e.measured,
+        status: filled ? ('filled' as const) : ('skipped' as const),
+        skipReason,
+        stake: filled ? stake : 0,
+        shares: Math.round(shares * 10_000) / 10_000,
+        fee: Math.round(feeShares * e.cost * 10_000) / 10_000,
+        settle: e.settle,
+        pnl: pnl === null ? null : Math.round(pnl * 10_000) / 10_000,
+        closedAt: e.closedAt,
+        inPlay: e.inPlay,
+      };
+    });
+}
 
 /**
  * The sweep cell for a bot's gates. Off-grid values read the nearest grid
@@ -202,20 +345,108 @@ export function shrinkRoi(
 }
 
 /**
- * The holdout week agrees with an A when it is profitable at the same gates
- * (any resolved sample). Missing holdout data means the analyzer did not split
- * the window - refuse ADD rather than trust an in-sample grade alone.
+ * The held-out week as a VETO on the train grade, at the same gates.
+ *
+ * One week cannot confirm an edge: ~15 copies carry ±25 points of noise, so
+ * the rule before 2026-11-19 ("holdout ROI > 0") passed half of the wallets
+ * with no edge and failed ~40% of real +5% ones. What a week can show is a
+ * wallet that broke: it stopped trading (fewer than holdoutMinResolved), or it
+ * did clearly worse than the train window measured - the week's 95% upper end
+ * (by match) below the train ROI. The 90-day record decides the rest.
+ *
+ * Missing holdout data means the analyzer did not split the window - refuse
+ * rather than trust an in-sample grade alone.
  */
-export function holdoutAgrees(holdout: CapRow | undefined): { ok: boolean; reason: string } {
+export function holdoutAgrees(
+  holdout: CapRow | undefined,
+  train?: CapRow,
+  rule: Pick<typeof REVIEW_RULE, 'holdoutMinResolved'> = REVIEW_RULE,
+): { ok: boolean; reason: string } {
   if (!holdout) return { ok: false, reason: 'no holdout week graded (re-run with --holdout-days)' };
-  if (holdout.resolved < 1) return { ok: false, reason: 'holdout week has no resolved copies' };
-  if (!(holdout.roi > 0)) {
+  if (holdout.resolved < rule.holdoutMinResolved) {
     return {
       ok: false,
-      reason: `holdout week ${pct(holdout.roi)} on ${holdout.resolved} resolved (selection never saw it)`,
+      reason: `holdout week has only ${holdout.resolved} resolved (< ${rule.holdoutMinResolved}): too little trading to check the grade`,
     };
   }
-  return { ok: true, reason: `holdout ${pct(holdout.roi)} on ${holdout.resolved} resolved` };
+  const trainRoi = train?.roi ?? 0;
+  if (holdout.ci[1] < trainRoi) {
+    return {
+      ok: false,
+      reason:
+        `holdout week ${pct(holdout.roi)} (95% ${range(holdout)}) on ${holdout.resolved} resolved, ` +
+        `clearly below the train window's ${pct(trainRoi)}: the edge did not carry over`,
+    };
+  }
+  return { ok: true, reason: `holdout ${pct(holdout.roi)} (95% ${range(holdout)}) on ${holdout.resolved} resolved, consistent with the grade` };
+}
+
+/**
+ * A review's verdict on whether a wallet's grade can stand in for the paper
+ * wait on the live bar (promotion.ts promotionVerdict). Written per subject
+ * into the report; the bot reads the newest verdict per wallet and category
+ * (src/grade-pass.ts). null = no verdict this run (an older one may stand).
+ */
+export interface GradePass {
+  ok: boolean;
+  reason: string;
+}
+
+/**
+ * A new candidate's pass: its ADD (grade A on the train window, holdout not
+ * contradicting it), unless discovery itself saw the held-out week - then the
+ * week was part of what picked the wallet and checks nothing.
+ */
+export function candidateGradePass(p: Proposal, discoveryLeak: boolean): GradePass {
+  if (p.action !== 'ADD') return { ok: false, reason: p.reasons.join('; ') };
+  if (discoveryLeak) {
+    return { ok: false, reason: 'discovery read a leaderboard that includes the holdout week (no snapshot 7-14 days old): paper bar applies' };
+  }
+  return { ok: true, reason: p.reasons.join('; ') };
+}
+
+/**
+ * An existing paper bot's pass: grade A at its own gates and the holdout week
+ * not contradicting it. null for a bot younger than the holdout: the run that
+ * added it picked it on data overlapping this week, so its ADD's verdict
+ * stands instead.
+ */
+export function paperGradePass(
+  letter: Letter,
+  train: CapRow | undefined,
+  holdout: CapRow | undefined,
+  paperDays: number | undefined,
+  rule: Pick<typeof REVIEW_RULE, 'holdoutDays' | 'holdoutMinResolved'> = REVIEW_RULE,
+): GradePass | null {
+  if (paperDays === undefined || paperDays < rule.holdoutDays) return null;
+  if (letter !== 'A') return { ok: false, reason: `grade ${letter} at its gates` };
+  const h = holdoutAgrees(holdout, train, rule);
+  return h.ok ? { ok: true, reason: `grade A at its gates; ${h.reason}` } : { ok: false, reason: `grade A at its gates, but ${h.reason}` };
+}
+
+/** A leaderboard CSV a past run saved, and when it was read. */
+export interface LeaderboardSnapshot {
+  file: string;
+  at: number;
+}
+
+/**
+ * The leaderboard discovery reads: the newest one saved holdoutDays (± slack)
+ * to holdoutDays + snapshotMaxExtraDays ago, so the P&L that ranked a wallet
+ * never covers the held-out week. Today's leaderboard ranks on the last 30
+ * days: a wallet that reached the top 1,000 on a lucky last week would be
+ * picked on the very week meant to test it. null = no such file (discovery
+ * then uses today's, and its candidates get no grade pass).
+ */
+export function pickDiscoverySnapshot(
+  snaps: readonly LeaderboardSnapshot[],
+  now: number,
+  rule: Pick<typeof REVIEW_RULE, 'holdoutDays' | 'snapshotSlackDays' | 'snapshotMaxExtraDays'> = REVIEW_RULE,
+): LeaderboardSnapshot | null {
+  const day = 86_400_000;
+  const minAge = (rule.holdoutDays - rule.snapshotSlackDays) * day;
+  const maxAge = (rule.holdoutDays + rule.snapshotMaxExtraDays) * day;
+  return [...snaps].filter((s) => now - s.at >= minAge && now - s.at <= maxAge).sort((a, b) => b.at - a.at)[0] ?? null;
 }
 
 /** Style fields at a MIN_COPY_USD row (or the lowest available). */
@@ -276,6 +507,8 @@ export interface BotInput {
   paper: Paper | undefined;
   /** Gaps against the promotion bar (promotion.ts); empty = clears it. */
   gaps: string[];
+  /** Set when a review's grade pass, not the paper record, clears the bar (promotionVerdict). */
+  clearedBy?: string;
   daysSinceFill: number;
 }
 
@@ -326,7 +559,10 @@ export function proposePaper(b: BotInput & { isLiveTarget: boolean }, rule = REV
   if (!b.isLiveTarget && b.gaps.length === 0 && b.letter === 'A' && ok) {
     return {
       action: 'PROMOTE',
-      reasons: [`clears the paper bar; grade A at its gates (${pct(b.r3!.roi)}, 95% ${range(b.r3!)})`],
+      reasons: [
+        `${b.clearedBy ? `clears the bar on the review's grade (${b.clearedBy}), not yet on paper` : 'clears the paper bar'}; ` +
+          `grade A at its gates (${pct(b.r3!.roi)}, 95% ${range(b.r3!)})`,
+      ],
     };
   }
   const notes = [`grade ${b.letter}${usable(b.r3) ? ` ${pct(b.r3.roi)} (95% ${range(b.r3)})` : ''}`];
@@ -367,7 +603,7 @@ export function proposeCandidate(
     return { action: 'WATCH', reasons: [`grade A, but on only ${spanDays.toFixed(1)} days of history (< ${rule.minHistoryDays})`] };
   }
   if (letter === 'A' && suggested) {
-    const held = holdoutAgrees(holdout);
+    const held = holdoutAgrees(holdout, suggested.row, rule);
     if (!held.ok) {
       return { action: 'WATCH', reasons: [`grade A on the train window, but ${held.reason}`] };
     }
@@ -684,6 +920,8 @@ export function gradeFlags(scope: readonly string[]): string[] {
     ...(scope.includes('sports') ? ['--fee=market'] : []),
     '--drop-stale-snipes',
     `--holdout-days=${REVIEW_RULE.holdoutDays}`,
+    // The held-out week trade by trade, for the dashboard's simulated rows.
+    '--dump-holdout',
   ];
 }
 

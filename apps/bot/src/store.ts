@@ -27,6 +27,12 @@ export interface DecisionRow {
   sourceWallet: string;
   /** The target's fill (block time when the feed has it, else when we saw it). */
   at: number;
+  /**
+   * When the bot saw the signal (server clock). Latency stats must use this,
+   * not `at`: chain blockTime is a median ~0.86 s later (review 2026-11-19 §4.4 #8).
+   * 0 on rows written before the column existed.
+   */
+  seenAt: number;
   decidedAt: number;
   side: string;
   tokenId: string;
@@ -377,6 +383,7 @@ export class Store {
         fill_key      TEXT    NOT NULL,
         source_wallet TEXT    NOT NULL,
         at            INTEGER NOT NULL,
+        seen_at       INTEGER NOT NULL DEFAULT 0,
         decided_at    INTEGER NOT NULL,
         side          TEXT    NOT NULL,
         token_id      TEXT    NOT NULL,
@@ -666,6 +673,16 @@ export class Store {
     this.migrateAutoBotMaxBuy();
     this.migrateAutoBotMarkets();
     this.migrateAutoBotPaperRules();
+    this.migrateDecisionSeenAt();
+  }
+
+  /** Server-clock signal time beside block `at` (review 2026-11-19 §4.4 #8). */
+  private migrateDecisionSeenAt(): void {
+    const cols = this.db.prepare('PRAGMA table_info(copy_decisions)').all() as Array<{ name: string }>;
+    if (cols.length === 0) return;
+    if (!cols.some((c) => c.name === 'seen_at')) {
+      this.db.exec('ALTER TABLE copy_decisions ADD COLUMN seen_at INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   /**
@@ -1955,12 +1972,12 @@ export class Store {
       this.db.prepare('DELETE FROM copy_decisions WHERE bot = ? AND fill_key = ?').run(row.bot, row.fillKey);
       this.db
         .prepare(
-          `INSERT INTO copy_decisions (bot, paper, fill_key, source_wallet, at, decided_at, side, token_id, outcome,
+          `INSERT INTO copy_decisions (bot, paper, fill_key, source_wallet, at, seen_at, decided_at, side, token_id, outcome,
              title, event_slug, source_price, source_usd, action, kind, reason, price, usd)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
-          row.bot, row.paper ? 1 : 0, row.fillKey, row.sourceWallet.toLowerCase(), row.at, row.decidedAt, row.side,
+          row.bot, row.paper ? 1 : 0, row.fillKey, row.sourceWallet.toLowerCase(), row.at, row.seenAt || 0, row.decidedAt, row.side,
           row.tokenId, row.outcome, row.title, row.eventSlug, row.sourcePrice, row.sourceUsd, row.action, row.kind,
           row.reason, row.price, row.usd,
         );
@@ -1971,7 +1988,8 @@ export class Store {
   decisionsAfter(afterId: number, limit: number): DecisionRow[] {
     const rows = this.db
       .prepare(
-        `SELECT d.id, d.bot, d.paper, d.fill_key AS fillKey, d.source_wallet AS sourceWallet, d.at, d.decided_at AS decidedAt, d.side,
+        `SELECT d.id, d.bot, d.paper, d.fill_key AS fillKey, d.source_wallet AS sourceWallet, d.at, d.seen_at AS seenAt,
+                d.decided_at AS decidedAt, d.side,
                 d.token_id AS tokenId, d.outcome, d.title, d.event_slug AS eventSlug, d.source_price AS sourcePrice,
                 d.source_usd AS sourceUsd, d.action, d.kind, d.reason, d.price, d.usd, ${EVENT_CATEGORY_SQL} AS category
            FROM copy_decisions d LEFT JOIN event_cache e ON e.slug = d.event_slug

@@ -38,7 +38,7 @@
  * Runs from apps/bot. Safe while the bot runs: it opens no polynode socket.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   autoBotConfig,
@@ -55,7 +55,9 @@ import {
   slotRange,
   SLOT_RANGES,
 } from '../config.js';
-import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionGaps, type PaperRecord } from '../copy/promotion.js';
+import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionVerdict, twinCategory, type PaperRecord } from '../copy/promotion.js';
+import { reportGradeLookup } from '../grade-pass.js';
+import { DORMANCY_RULE, howItWent, isDormant, readWalletFunds, storedDormant } from '../copy/dormancy.js';
 import { escapeHtml, walletLabel } from '../format.js';
 import { actorName, botRef, categoryName, renderNotice } from '../notice.js';
 import { readProgress } from '../progress.js';
@@ -83,8 +85,8 @@ const ACTOR = `review ${new Date().toLocaleDateString('sv-SE')}${flag('actor') ?
 const TOP = Number(flag('top') ?? 1000);
 /** No cap by default: every wallet that passes is graded (~30 s each at both latencies). */
 const MAX_CANDIDATES = Number(flag('candidates') ?? Infinity);
-/** Train + holdout: last REVIEW_RULE.holdoutDays are held out (default 37 = 30+7). */
-const DAYS = Number(flag('days') ?? 30 + R.REVIEW_RULE.holdoutDays);
+/** Train + holdout: last REVIEW_RULE.holdoutDays are held out (default 97 = 90+7, since 2026-11-19; 37 before). */
+const DAYS = Number(flag('days') ?? R.REVIEW_RULE.gradeDays + R.REVIEW_RULE.holdoutDays);
 const LATENCIES = [3, 6] as const;
 const DAY_MS = 86_400_000;
 
@@ -256,11 +258,13 @@ function readGrades(file: string, k: string, latency: number): void {
     const copySlip = w.copySlip as {
       sweeps?: Record<string, R.CapRow[]>;
       holdoutSweeps?: Record<string, R.CapRow[]>;
+      holdoutEntries?: Record<string, R.HoldoutEntry[]>;
     } | null;
     const last = w.lastFillAt as number | string;
     const g: R.WalletGrade = {
       sweeps: copySlip?.sweeps ?? {},
       holdoutSweeps: copySlip?.holdoutSweeps,
+      holdoutEntries: copySlip?.holdoutEntries,
       rows: (w.rows as R.WalletGrade['rows']) ?? [],
       leagueMix: String(w.leagueMix ?? ''),
       lastFillAt: typeof last === 'number' ? last : Date.parse(last),
@@ -284,12 +288,43 @@ function historyWallets(file: string): R.KnownWallet[] {
 /** Where this run's leaderboard went (the report's summary); null with --skip-discovery. */
 let funnel: R.DiscoveryFunnel | null = null;
 
+/**
+ * The leaderboard discovery read: a past run's snapshot (R.pickDiscoverySnapshot),
+ * or today's when none fits - then `leak` is set and its candidates get no
+ * grade pass (the held-out week helped pick them).
+ */
+let discoverySource: { file: string; at: number; leak: boolean } | null = null;
+
+/** Leaderboards earlier runs of this category saved (.analyze-cache/reviews/<date>[_sports]/leaderboard.csv). */
+function leaderboardSnapshots(): R.LeaderboardSnapshot[] {
+  const dir = join(ROOT, '.analyze-cache', 'reviews');
+  if (!existsSync(dir)) return [];
+  const re = CATEGORY === 'sports' ? /^\d{4}-\d{2}-\d{2}_sports$/ : /^\d{4}-\d{2}-\d{2}$/;
+  const out: R.LeaderboardSnapshot[] = [];
+  for (const d of readdirSync(dir)) {
+    const file = join(dir, d, 'leaderboard.csv');
+    if (!re.test(d) || file === join(RAW, 'leaderboard.csv') || !existsSync(file)) continue;
+    // Written when its leaderboard read finished: the end of the 30 days it ranks.
+    out.push({ file, at: statSync(file).mtimeMs });
+  }
+  return out;
+}
+
 async function discover(known: Set<string>): Promise<{ wallet: string; name: string; predScore: number }[]> {
   const csv = join(RAW, 'leaderboard.csv');
+  // Today's leaderboard is still read: it is next week's snapshot.
   if (!(REUSE && existsSync(csv))) {
     await run('esports-leaderboard.ts', [`--category=${CATEGORY.toUpperCase()}`, `--top=${TOP}`, `--out=${csv}`], 'leaderboard');
   }
-  const found = R.discoveryFunnel(R.parseCsv(readFileSync(csv, 'utf8')), Date.now(), known, MAX_CANDIDATES);
+  const snap = R.pickDiscoverySnapshot(leaderboardSnapshots(), Date.now());
+  discoverySource = snap ? { ...snap, leak: false } : { file: csv, at: Date.now(), leak: true };
+  console.log(
+    snap
+      ? `  discovery on the leaderboard read ${new Date(snap.at).toISOString().slice(0, 16)} (${((Date.now() - snap.at) / DAY_MS).toFixed(1)} d ago): its P&L ends before the held-out week`
+      : `  no leaderboard snapshot ${R.REVIEW_RULE.holdoutDays}-${R.REVIEW_RULE.holdoutDays + R.REVIEW_RULE.snapshotMaxExtraDays} days old: discovery uses today's, which includes the held-out week - candidates get no grade pass`,
+  );
+  // Idle is judged as of the snapshot: its last_active is that day's.
+  const found = R.discoveryFunnel(R.parseCsv(readFileSync(discoverySource.file, 'utf8')), discoverySource.at, known, MAX_CANDIDATES);
   funnel = found.funnel;
   return found.picked.map((r) => ({ wallet: r.address!.toLowerCase(), name: r.name ?? '', predScore: Number(r.prediction_score) }));
 }
@@ -343,9 +378,28 @@ interface Evaluated {
   newLabel?: string;
   /** With --apply: the control_queue id this proposal was queued as. */
   queued?: number;
+  /**
+   * This run's verdict on whether the grade can stand in for the paper wait on
+   * the live bar (R.GradePass; read back by src/grade-pass.ts). null = none
+   * this run: a live target, or a paper bot younger than the holdout.
+   */
+  gradePass: R.GradePass | null;
+  /** Set when a grade pass, not the paper record, clears the bar. */
+  clearedBy?: string;
+  /** The held-out week replayed at the bot's gates (an ADD's suggested ones), for the dashboard's simulated trades. */
+  holdout?: R.HoldoutSim;
 }
 
-function evaluate(s: Subject): Omit<Evaluated, 'slot' | 'label' | 'paper' | 'gaps' | 'proposal'> {
+/** The held-out week at `gates`, from the 3 s grade (the bot's measured copy speed). */
+function holdoutSim(s: Subject, gates: R.Gates | null | undefined): R.HoldoutSim | undefined {
+  if (!gates) return undefined;
+  const entries = R.holdoutEntriesAt(gradeOf(s, 3), gates);
+  if (!entries) return undefined;
+  const to = STARTED.getTime();
+  return { from: to - R.REVIEW_RULE.holdoutDays * DAY_MS, to, gates: { minUsd: gates.minUsd, cap: gates.cap }, trades: R.simulateHoldout(entries, gates) };
+}
+
+function evaluate(s: Subject): Omit<Evaluated, 'slot' | 'label' | 'paper' | 'gaps' | 'proposal' | 'gradePass'> {
   const g3 = gradeOf(s, 3);
   const g6 = gradeOf(s, 6);
   const r3 = R.rowAt(g3, s.gates);
@@ -573,6 +627,8 @@ async function main(): Promise<void> {
   }
 
   // Comparison.
+  // Wallets the running bot has marked dormant (its daily check, copy/dormancy.ts).
+  const dormantStore = storedDormant(store);
   const promo = checkLivePromotion(cfg, store);
   const evaluated: Evaluated[] = [];
   for (const s of subjects) {
@@ -580,29 +636,57 @@ async function main(): Promise<void> {
     if (s.kind === 'paper') {
       const rec = paperRecord(store, s.bot!);
       const paper = toPaper(rec);
-      const gaps = promotionGaps(rec);
+      // This run's verdict on the bot (A at its gates, holdout not against it),
+      // else - for a bot younger than the holdout - the newest earlier one, its ADD's.
+      const gradePass = R.paperGradePass(e.letter, e.r3, R.rowAt(gradeOf(s, 3), s.gates, 'holdout'), paper?.days);
+      const twinCat = slotCategory(s.bot!.id);
+      const prior = reportGradeLookup(s.wallet, twinCategory(s.bot!));
+      const grade = gradePass ? { ...gradePass, runId: RUN_ID, at: STARTED.getTime() } : prior;
+      const { gaps, clearedBy } = promotionVerdict(rec, Date.now(), PROMOTION_RULE, grade);
       // A twin of a live portfolio in ITS category: a wallet live in esports
       // only does not make its S- bot a live target's twin.
-      const twinCat = slotCategory(s.bot!.id);
       const isLiveTarget = liveBots.some(
         (b) => livePortfolios(b, cfg.marketScope).some((p) => p.wallet === s.wallet && p.scope.includes(twinCat as MarketCategory)),
       );
-      const proposal = R.proposePaper({ ...e, gates: s.gates, paper, gaps, isLiveTarget });
+      const proposal = R.proposePaper({ ...e, gates: s.gates, paper, gaps, clearedBy, isLiveTarget });
       // The analyzer grades hold-to-resolution; a flip bot sells on a target's flip.
       if (s.bot!.exitMode === 'flip') proposal.reasons.push('graded as hold-to-resolution - its EXIT_MODE=flip is not modelled');
-      evaluated.push({ ...e, slot: s.bot!.id, label: s.bot!.label, paper, gaps, proposal });
+      const dz = dormantStore[s.wallet.toLowerCase()];
+      if (dz) proposal.reasons.push(`wallet dormant since ${new Date(dz.since).toISOString().slice(0, 10)} ($${dz.funds.toFixed(2)} left)`);
+      evaluated.push({ ...e, slot: s.bot!.id, label: s.bot!.label, paper, gaps, clearedBy, proposal, gradePass, holdout: holdoutSim(s, s.gates) });
     } else if (s.kind === 'live') {
       const c = promo.find((c) => c.liveBot.id === s.bot!.id && c.key === s.key);
       const paper = toPaper(c?.twin);
       const gaps = c?.gaps ?? [];
       const proposal = R.proposeLive({ ...e, gates: s.gates, paper, gaps, hasTwin: !!c?.twin });
+      const dz = dormantStore[s.wallet.toLowerCase()];
+      if (dz) proposal.reasons.push(`wallet dormant since ${new Date(dz.since).toISOString().slice(0, 10)} ($${dz.funds.toFixed(2)} left) - the bot pauses a dormant wallet's live portfolios`);
       const label = `${s.bot!.label} · ${alias(s.wallet)}${s.category ? ` (${s.category})` : ''}`;
-      evaluated.push({ ...e, slot: s.bot!.id, label, paper, gaps, proposal });
+      evaluated.push({ ...e, slot: s.bot!.id, label, paper, gaps, clearedBy: c?.clearedBy, proposal, gradePass: null });
     } else {
       const g3 = gradeOf(s, 3);
       const holdout = e.suggested ? R.rowAt(g3, e.suggested, 'holdout') : undefined;
-      const proposal = R.proposeCandidate(e.suggestedLetter ?? 'WATCH', e.suggested, g3?.spanDays, R.REVIEW_RULE, holdout);
-      evaluated.push({ ...e, label: s.name || s.wallet.slice(0, 10), gaps: [], proposal });
+      let proposal = R.proposeCandidate(e.suggestedLetter ?? 'WATCH', e.suggested, g3?.spanDays, R.REVIEW_RULE, holdout);
+      // A wallet with no money left is not added (copy/dormancy.ts). Read only
+      // for an ADD: a read per graded candidate is ~200 calls for nothing.
+      if (proposal.action === 'ADD') {
+        const funds = dormantStore[s.wallet.toLowerCase()] ? null : await readWalletFunds(cfg.polygonRpcUrl, s.wallet);
+        const known = dormantStore[s.wallet.toLowerCase()];
+        if (known || (funds && isDormant(funds, Date.now()))) {
+          const left = known ? known.funds : funds!.cash + funds!.positions;
+          proposal = {
+            action: 'WATCH',
+            reasons: [
+              `grade A, but the wallet is dormant: $${left.toFixed(2)} left (< $${DORMANCY_RULE.maxFundsUsd}), ` +
+                `no trade for ${DORMANCY_RULE.idleDays}+ days${funds ? ` - ${howItWent(funds.weekPnl)}` : ''}`,
+            ],
+          };
+        }
+      }
+      const gradePass = R.candidateGradePass(proposal, discoverySource?.leak ?? true);
+      // An ADD's week at the gates its new bot will run.
+      const sim = proposal.action === 'ADD' ? holdoutSim(s, proposal.gates) : undefined;
+      evaluated.push({ ...e, label: s.name || s.wallet.slice(0, 10), gaps: [], proposal, gradePass, holdout: sim });
     }
   }
 
@@ -686,6 +770,12 @@ async function main(): Promise<void> {
         latencies: LATENCIES,
         profiles: [...profiles.keys()],
         discovery: funnel,
+        // The leaderboard discovery ranked on; leak = today's (it saw the held-out week).
+        discoverySource: discoverySource && {
+          file: discoverySource.file,
+          readAt: new Date(discoverySource.at).toISOString(),
+          leak: discoverySource.leak,
+        },
         scorecard: {
           bots: scorecard.bots,
           judged: scorecard.judged,
@@ -711,6 +801,11 @@ async function main(): Promise<void> {
           suggestedLetter: e.suggestedLetter,
           paper: e.paper ?? null,
           gaps: e.gaps,
+          clearedBy: e.clearedBy ?? null,
+          // Read back by the bot for the live bar (src/grade-pass.ts).
+          gradePass: e.gradePass,
+          // The dashboard draws it as simulated trades beside the bot's real paper ones.
+          holdout: e.holdout ?? null,
           daysSinceFill: Number.isFinite(e.daysSinceFill) ? Math.round(e.daysSinceFill * 10) / 10 : null,
           leagueMix: e.leagueMix,
           proposal: e.proposal,
@@ -836,6 +931,21 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number,
     '',
   );
   if (funnel) out.push(`**Discovery:** ${funnelLine(funnel)}.`, '');
+  if (discoverySource) {
+    out.push(
+      discoverySource.leak
+        ? `**Discovery source:** today's leaderboard - no snapshot ${R.REVIEW_RULE.holdoutDays}-${R.REVIEW_RULE.holdoutDays + R.REVIEW_RULE.snapshotMaxExtraDays} days old, so the held-out week helped pick these candidates; their ADDs carry no grade pass and go live only on the paper bar.`
+        : `**Discovery source:** the leaderboard read ${new Date(discoverySource.at).toISOString().slice(0, 16).replace('T', ' ')} UTC, whose 30-day P&L ends before the held-out week.`,
+      '',
+    );
+  }
+  const passes = ev.filter((e) => e.gradePass?.ok);
+  if (passes.length) {
+    out.push(
+      `**Grade passes:** ${passes.length} (${passes.map((e) => e.newLabel ?? e.label).join(', ')}) - each clears the live bar while its paper twin is younger than ${PROMOTION_RULE.minDays} days or ${PROMOTION_RULE.minClosed} closed.`,
+      '',
+    );
+  }
 
   out.push('## Forecast scorecard', '');
   for (const line of scorecard.lines) out.push(`- ${line}`);
@@ -942,10 +1052,10 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number,
     '## How to read this',
     '',
     `- Grade A: the 95% range (match-cluster bootstrap) is above zero at 3 s and 6 s, and both halves of the train window made money. B: profitable at both, not A. WATCH: fewer than ${R.MIN_PER_MONTH} entries a month, ${R.MIN_RESOLVED} resolved or ${R.MIN_MATCHES} matches. REJECT: not profitable.`,
-    `- Gates and the letter are fit on days ${DAYS}–${R.REVIEW_RULE.holdoutDays + 1}; the last ${R.REVIEW_RULE.holdoutDays} days are held out. ADD needs the holdout week profitable at the same gates, and shows a shrunk ROI toward the fleet prior (${(R.REVIEW_RULE.shrinkPrior * 100).toFixed(0)}% ± ${(R.REVIEW_RULE.shrinkTau * 100).toFixed(0)} pts).`,
+    `- Gates and the letter are fit on days ${DAYS}–${R.REVIEW_RULE.holdoutDays + 1}; the last ${R.REVIEW_RULE.holdoutDays} days are held out, and discovery ranks on a leaderboard read before them. The holdout week is a veto: ADD needs ≥${R.REVIEW_RULE.holdoutMinResolved} resolved copies in it and its 95% upper end at or above the train ROI, at the same gates. It shows a shrunk ROI toward the fleet prior (${(R.REVIEW_RULE.shrinkPrior * 100).toFixed(0)}% ± ${(R.REVIEW_RULE.shrinkTau * 100).toFixed(0)} pts).`,
     `- Paper is judged against the grade's 95% range once it has ${R.REVIEW_RULE.minJudged} closed trades; a paper bot is proposed for retirement below that range only with ${R.REVIEW_RULE.minRetire}+ closed and a loss. A losing week alone proposes nothing.`,
     `- A re-gate is proposed only when the current gates earn under ${R.REVIEW_RULE.regateMargin * 100}% of the 90%-rule gates, because the best cap moves between overlapping windows.`,
-    `- PROMOTE also needs the paper bar (≥${PROMOTION_RULE.minDays} days, ≥${PROMOTION_RULE.minClosed} closed, profitable overall and over the last ${PROMOTION_RULE.recentDays} days).`,
+    `- PROMOTE also needs the paper bar (≥${PROMOTION_RULE.minDays} days, ≥${PROMOTION_RULE.minClosed} closed, profitable overall and over the last ${PROMOTION_RULE.recentDays} days). A twin short of that sample clears it instead on a grade pass from the last ${R.REVIEW_RULE.gradePassMaxAgeDays} days (an ADD with an untouched holdout, or grade A at its gates with the holdout agreeing); once it has the sample, paper judges it.`,
     `- Rules: ${R.REVIEW_RULE.version}. Raw grades: \`apps/bot/.analyze-cache/reviews/${DATE}${SUFFIX}/\`. Snapshot: \`docs/reviews/${RUN_ID}.json\`.`,
     '',
   );

@@ -12,7 +12,17 @@ export type ChartSeries = {
   label: string;
   color: string;
   days: ChartDay[];
+  /**
+   * A simulated series (the review's held-out week): drawn dashed / hatched,
+   * never mistaken for real trades.
+   */
+  simulated?: boolean;
+  /** Draw this series only on days inside [from, to] (YYYY-MM-DD, inclusive). */
+  span?: [string, string];
 };
+
+/** Whether series `s` has a mark on `day`. */
+const inSpan = (s: ChartSeries, day: string): boolean => !s.span || (day >= s.span[0] && day <= s.span[1]);
 
 type Point = {
   day: string;
@@ -102,7 +112,7 @@ export function DailyBars({
   const innerW = w - pad.l - pad.r;
   const innerH = h - pad.t - pad.b;
 
-  const values = points.flatMap((p) => series.map((_, s) => valueAt(p, s)));
+  const values = points.flatMap((p) => series.flatMap((ser, s) => (inSpan(ser, p.day) ? [valueAt(p, s)] : [])));
   const minV = Math.min(0, ...values);
   const maxV = Math.max(0, ...values);
   const span = Math.max(maxV - minV, 0.01);
@@ -126,10 +136,15 @@ export function DailyBars({
   const zeroY = yAt(0);
   const xFor = (i: number, si = primary) => (isBar ? barX(i, si) : xAt(i));
 
-  const paths = series.map((_, s) => {
+  const paths = series.map((ser, s) => {
     let d = '';
     let pen = false;
     points.forEach((p, i) => {
+      // Outside its span the pen lifts: a simulated week draws only its own days.
+      if (!inSpan(ser, p.day)) {
+        pen = false;
+        return;
+      }
       const v = valueAt(p, s);
       d += `${pen ? 'L' : 'M'} ${xAt(i).toFixed(2)} ${yAt(v).toFixed(2)} `;
       pen = true;
@@ -204,7 +219,10 @@ export function DailyBars({
         <div className="pnl-chart-legend" aria-hidden="true">
           {series.map((s) => (
             <span key={s.id} className="pnl-chart-legend-item">
-              <span className="pnl-chart-swatch" style={{ background: s.color }} />
+              <span
+                className="pnl-chart-swatch"
+                style={s.simulated ? { background: 'transparent', border: `1.5px dashed ${s.color}` } : { background: s.color }}
+              />
               {s.label}
             </span>
           ))}
@@ -255,6 +273,7 @@ export function DailyBars({
           {isBar
             ? points.map((p, i) =>
                 series.map((s, si) => {
+                  if (!inSpan(s, p.day)) return null;
                   const v = valueAt(p, si);
                   const x = barX(i, si);
                   const y = yAt(v);
@@ -269,7 +288,14 @@ export function DailyBars({
                       height={height}
                       rx={2}
                       className={`pnl-bar${hover === i ? ' is-hover' : ''}${multi ? '' : v >= 0 ? ' up' : ' down'}`}
-                      style={multi ? { fill: s.color, opacity: 0.9 } : undefined}
+                      // Simulated: an outline only, so it never reads as a real day.
+                      style={
+                        s.simulated
+                          ? { fill: 'none', stroke: s.color, strokeWidth: 1.4, strokeDasharray: '3 2', vectorEffect: 'non-scaling-stroke' }
+                          : multi
+                            ? { fill: s.color, opacity: 0.9 }
+                            : undefined
+                      }
                     />
                   );
                 }),
@@ -282,6 +308,7 @@ export function DailyBars({
                     fill="none"
                     stroke={s.color}
                     strokeWidth="2.2"
+                    strokeDasharray={s.simulated ? '6 4' : undefined}
                     vectorEffect="non-scaling-stroke"
                   />
                 ))
@@ -304,6 +331,7 @@ export function DailyBars({
           {showAnyLabel &&
             points.map((p, i) =>
               series.map((s, si) => {
+                if (!inSpan(s, p.day)) return null;
                 const row = p.rows[si]!;
                 const pnl = variant === 'cumulative' ? row.cumPnl : row.realized;
                 const v = valueAt(p, si);
@@ -349,7 +377,7 @@ export function DailyBars({
             <>
               <line x1={tipX} x2={tipX} y1={pad.t} y2={h - pad.b} className="pnl-chart-cross" />
               {!isBar &&
-                series.map((s, si) => (
+                series.map((s, si) => !inSpan(s, points[hi]!.day) ? null : (
                   <circle
                     key={s.id}
                     cx={xAt(hi)}
@@ -382,6 +410,7 @@ export function DailyBars({
           >
             <div className="pnl-chart-tooltip-date">{formatDay(active.day)}</div>
             {series.map((s, si) => {
+              if (!inSpan(s, active.day)) return null;
               const row = active.rows[si]!;
               const pnl = variant === 'cumulative' ? row.cumPnl : row.realized;
               const roi = variant === 'cumulative' ? row.totalRoi : row.dailyRoi;

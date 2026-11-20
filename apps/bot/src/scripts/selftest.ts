@@ -78,10 +78,12 @@ import {
   startOfDayMs,
 } from '../time.js';
 import { PaperLedger } from '../copy/ledger.js';
-import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, promotionGaps } from '../copy/promotion.js';
+import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, PROMOTION_RULE, promotionGaps, promotionVerdict, twinOf } from '../copy/promotion.js';
+import { type GradeLookup, type GradePassRecord, gradePassesFromReports, noGradeLookup } from '../grade-pass.js';
+import { type DormancyDeps, DormancyWatch, howItWent, isDormant, type WalletFunds } from '../copy/dormancy.js';
 import {
   type CapRow as ReviewCapRow, candidateRank, discoverable, discoveryFunnel, disciplineTag, forecastScorecard, gradeFlags, gradeLetter, halvesAt, historyWallets, holdoutAgrees, knownIn, labelFor, lowestFreeSlots, MIN_MATCHES, MIN_RESOLVED, parseCsv, parseGradeForecast, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
-  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, REVIEW_RULE, reviewProgress, reviewTitle, rowAt, shrinkRoi, STEP_SECONDS, styleAt,
+  candidateGradePass, type HoldoutEntry, holdoutEntriesAt, paperGradePass, pickDiscoverySnapshot, pickGates, simulateHoldout, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, REVIEW_RULE, reviewProgress, reviewTitle, rowAt, shrinkRoi, STEP_SECONDS, styleAt,
   type WalletGrade as ReviewGrade,
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
@@ -106,6 +108,7 @@ import {
   gatesByName,
   parseTargetGates,
   registrySnapshot,
+  holdoutView,
   latestReview,
   readReview,
   reviewCategory,
@@ -1802,6 +1805,54 @@ console.log('\nportfolio bots and the feed race');
     check('and the new subscription carries both wallets', sub.includes(WALLET_A) && sub.includes(WALLET_B), sub);
     pn.stop();
     check('never more than one polynode socket open at once', overlap === 0 && sockets.every((x) => x.closed), `overlaps ${overlap}`);
+  }
+
+  // Silence check: an OPEN socket with no frames is unhealthy and reconnects
+  // (project review 2026-11-19 §4.4 #5) - still one socket at a time.
+  {
+    type Listener = (ev: { data?: unknown }) => void;
+    class FakeSocket implements PolynodeSocket {
+      readyState = 0;
+      closed = false;
+      sent: string[] = [];
+      private readonly on = new Map<string, Listener[]>();
+      addEventListener(type: string, l: Listener): void {
+        this.on.set(type, [...(this.on.get(type) ?? []), l]);
+      }
+      send(data: string): void {
+        this.sent.push(data);
+      }
+      close(): void {
+        this.closed = true;
+        this.readyState = 3;
+      }
+      fire(type: string, ev: { data?: unknown } = {}): void {
+        if (type === 'open') this.readyState = 1;
+        for (const l of this.on.get(type) ?? []) l(ev);
+      }
+    }
+    const sockets: FakeSocket[] = [];
+    const pn = new PolynodeWatcher('k', [WALLET_A], () => {}, {
+      createSocket: () => {
+        const ws = new FakeSocket();
+        sockets.push(ws);
+        return ws;
+      },
+      connectTimeoutMs: 5_000,
+      reconnectMs: [10],
+      silentAfterMs: 40,
+    });
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    pn.start();
+    sockets[0]!.fire('open');
+    check('just-opened socket is healthy (open counts as activity)', pn.health().healthy && !pn.health().silent);
+    await wait(60);
+    check('open socket with no frame past silentAfterMs is silent', pn.health().silent && !pn.health().healthy);
+    const before = sockets.length;
+    check('nudgeIfSilent reconnects the silent socket', pn.nudgeIfSilent() && sockets.length === before + 1 && sockets[0]!.closed);
+    sockets[sockets.length - 1]!.fire('open');
+    check('reconnect is healthy again', pn.health().healthy);
+    pn.stop();
   }
 }
 
@@ -3657,14 +3708,14 @@ console.log('\ncopy decisions');
   const dir = mkdtempSync(join(tmpdir(), 'polybot-decisions-'));
   const s = new Store(join(dir, 'd.db'));
   try {
-    const row = (action: string, kind: string, at: number) => ({
-      bot: 13, paper: true, fillKey: '0xabc:7:tok', sourceWallet: '0xC49F', at, decidedAt: at, side: 'BUY', tokenId: 'tok',
+    const row = (action: string, kind: string, at: number, seenAt = at) => ({
+      bot: 13, paper: true, fillKey: '0xabc:7:tok', sourceWallet: '0xC49F', at, seenAt, decidedAt: at, side: 'BUY', tokenId: 'tok',
       outcome: 'NAVI', title: 'CS2', eventSlug: 'cs2-x', sourcePrice: 0.42, sourceUsd: 300, action, kind, reason: '',
       price: action === 'filled' ? 0.43 : null, usd: action === 'filled' ? 1 : null,
     });
     s.recordDecision(row('deferred', 'deferred', 1));
     const first = s.decisionsAfter(0, 10);
-    s.recordDecision(row('filled', 'copied', 2));
+    s.recordDecision(row('filled', 'copied', 2, 1_500));
     const after = s.decisionsAfter(first[0]!.id, 10);
     check(
       "a deferred entry's buy replaces its row under a new id, so the next push sends it",
@@ -3672,6 +3723,7 @@ console.log('\ncopy decisions');
       JSON.stringify(after),
     );
     check('the wallet is stored lower-case, as the dashboard matches it', after[0]!.sourceWallet === '0xc49f' && after[0]!.paper === true);
+    check('seenAt is stored apart from at (latency clock)', after[0]!.seenAt === 1_500 && after[0]!.at === 2, JSON.stringify(after[0]));
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -3763,6 +3815,98 @@ console.log('\nmanual-exit holdings sync');
   }
 }
 
+// ── dormancy: a followed wallet with no money left (user, 2026-11-20) ───
+
+console.log('\ndormancy: wallets with no money left');
+await (async () => {
+  const D = 86_400_000;
+  const now = Date.parse('2026-11-20T12:00:00Z');
+  check('$5 left and 4 days idle is dormant', isDormant({ cash: 3, positions: 2, lastTradeAt: now - 4 * D, weekPnl: -100 }, now));
+  check('$5 left but traded yesterday is not (between sessions)', !isDormant({ cash: 5, positions: 0, lastTradeAt: now - D, weekPnl: 0 }, now));
+  check('no cash but $800 in positions is not', !isDormant({ cash: 0, positions: 800, lastTradeAt: now - 10 * D, weekPnl: 0 }, now));
+  check('a wallet that never traded and holds nothing is', isDormant({ cash: 0, positions: 0, lastTradeAt: null, weekPnl: null }, now));
+  check('a week that lost reads as a bust', howItWent(-250).includes('broke') && howItWent(80).includes('withdrawn'));
+
+  const A = '0xaaaa00000000000000000000000000000000dddd';
+  const B = '0xbbbb00000000000000000000000000000000eeee';
+  const R1 = '0xcccc00000000000000000000000000000000ffff';
+  const meta = new Map<string, string>();
+  const store = { getMeta: (k: string) => meta.get(k), setMeta: (k: string, v: string) => void meta.set(k, v) };
+  const sent: string[] = [];
+  const paused: string[] = [];
+  let clock = now;
+  const funds = new Map<string, WalletFunds | null>([
+    [A, { cash: 1, positions: 0, lastTradeAt: now - 5 * D, weekPnl: -300 }],
+    [B, { cash: 400, positions: 50, lastTradeAt: now - 3_600_000, weekPnl: 12 }],
+    [R1, { cash: 0, positions: 0, lastTradeAt: now - 40 * D, weekPnl: 0 }],
+  ]);
+  const live = testBot({ id: 101, paper: false, wallets: [A, B] });
+  const paperA = testBot({ id: 1020, label: 'twin-a', wallets: [A] });
+  let aPaused = false;
+  const w = new DormancyWatch({
+    store,
+    send: async (html) => void sent.push(html),
+    followed: () => [
+      { wallet: A, live: [{ bot: live, key: `${A}:esports`, category: 'esports', paused: aPaused }], paper: [paperA] },
+      { wallet: B, live: [{ bot: live, key: `${B}:esports`, category: 'esports', paused: false }], paper: [] },
+    ],
+    retired: () => [{ wallet: R1, bot: { id: 1010, label: 'old-good' }, closed: 60, pnl: 9 }],
+    pause: (bot, wallet, category) => {
+      paused.push(`${bot.id}:${wallet}:${category}`);
+      aPaused = true;
+      return { ok: true, result: 'paused' };
+    },
+    read: async (wallet) => funds.get(wallet.toLowerCase()) ?? null,
+    alias: (x) => x.slice(0, 6),
+    now: () => clock,
+  });
+  await w.tick();
+  check('a dormant wallet is marked, an active one is not', w.isDormant(A) && !w.isDormant(B), w.dormantWallets().join());
+  check("its live portfolio is paused, nothing of the active wallet's", paused.length === 1 && paused[0] === `101:${A}:esports`, paused.join());
+  check('the alert says dormant, how, and that paper keeps running', sent.some((m) => m.includes('Wallet dormant') && m.includes('broke') && m.includes('Paper keeps running')));
+  check('a retired wallet is first recorded silently', !sent.some((m) => m.includes('Retired wallet')));
+  const n1 = sent.length;
+  await w.tick();
+  check('the check runs once a day', sent.length === n1);
+  clock += D + 1;
+  await w.tick();
+  check('a wallet already dormant is not announced again', sent.length === n1 && paused.length === 1);
+
+  // Funded again before trading: one notice, then the first fill.
+  funds.set(A, { cash: 120, positions: 0, lastTradeAt: now - 6 * D, weekPnl: 0 });
+  clock += D + 1;
+  await w.tick();
+  check('a refill is reported once, still dormant until it trades', sent.filter((m) => m.includes('funded again')).length === 1 && w.isDormant(A));
+  clock += D + 1;
+  await w.tick();
+  check('and not again the next day', sent.filter((m) => m.includes('funded again')).length === 1);
+  w.onFill(B, { side: 'BUY', usd: 50, price: 0.5 });
+  const n2 = sent.length;
+  w.onFill(A.toUpperCase().replace('0X', '0x'), { side: 'BUY', usd: 25, price: 0.42 });
+  await new Promise((r) => setTimeout(r, 0));
+  check("an active wallet's fill says nothing", n2 === sent.length - 1);
+  check('the first fill of a dormant wallet is reported at once', sent.at(-1)!.includes('traded again') && !w.isDormant(A));
+  check('and live stays paused until resumed', sent.at(-1)!.includes('Live stays paused'));
+  check('a second fill says nothing more', (w.onFill(A, { side: 'BUY', usd: 1, price: 0.5 }), sent.length === n2 + 1));
+
+  // A read that fails never marks a wallet.
+  funds.set(B, null);
+  clock += D + 1;
+  await w.tick();
+  check('a failed read marks nothing', !w.isDormant(B));
+
+  // The retired wallet comes back: a newer trade and money.
+  funds.set(R1, { cash: 300, positions: 0, lastTradeAt: clock - 3_600_000, weekPnl: 0 });
+  clock += D + 1;
+  await w.tick();
+  check('a retired good wallet trading again is reported', sent.some((m) => m.includes('Retired wallet is trading again') && m.includes('60 closed')));
+  const n3 = sent.length;
+  clock += D + 1;
+  await w.tick();
+  check('once, not every day', sent.length === n3);
+  check('the state survives a restart', new DormancyWatch({ ...({} as DormancyDeps), store, followed: () => [], retired: () => [], send: async () => undefined, pause: () => ({ ok: true, result: '' }), read: async () => null, alias: (x) => x }).dormantWallets().length === w.dormantWallets().length);
+})();
+
 // ── promotion: a live target's paper twin must clear the bar ────────────
 //
 // 8d9f went live one day after its paper slot opened (2026-10-22) and lost.
@@ -3778,6 +3922,47 @@ console.log('\npromotion: live targets vs their paper twins');
   check('a losing last week fails though the run is up', promotionGaps({ ...rec, recentPnl: -0.5 }, now).some((g) => g.startsWith('last 7 days')));
   check('a twin that closed nothing this week fails', promotionGaps({ ...rec, recentClosed: 0, recentPnl: 0 }, now).some((g) => g.includes('nothing closed')));
   check('a twin that never filled fails', promotionGaps({ ...rec, startedAt: undefined, closed: 0, pnl: 0, recentClosed: 0, recentPnl: 0 }, now).length >= 2);
+
+  // promotionVerdict: a grade pass replaces the WAIT, never a paper record that has its sample.
+  {
+    const gp: GradePassRecord = { ok: true, reason: 'r', runId: 'run1', at: now };
+    const fresh = { ...rec, startedAt: now, closed: 0, pnl: 0, recentClosed: 0, recentPnl: 0 };
+    const v = promotionVerdict(fresh, now, PROMOTION_RULE, gp);
+    check('a brand-new twin with a grade pass clears', v.gaps.length === 0 && v.clearedBy === 'review run1: r', JSON.stringify(v));
+    check('without a pass the new twin is below', promotionVerdict(fresh, now).gaps.length > 0);
+    check('a failed pass changes nothing', promotionVerdict(fresh, now, PROMOTION_RULE, { ...gp, ok: false }).gaps.length > 0);
+    const seasonedLoser = { ...rec, pnl: -3, recentPnl: -1 };
+    check('a twin with its paper sample is judged on paper, pass or not', promotionVerdict(seasonedLoser, now, PROMOTION_RULE, gp).gaps.length === 2);
+    check('a passing seasoned twin clears on paper (no clearedBy)', promotionVerdict(rec, now, PROMOTION_RULE, gp).clearedBy === undefined);
+    const youngLoser = { ...rec, startedAt: now - 3 * 86_400_000, closed: 8, pnl: -2, recentClosed: 8, recentPnl: -2 };
+    check('a young losing twin still clears on its pass (8 closed is noise)', promotionVerdict(youngLoser, now, PROMOTION_RULE, gp).gaps.length === 0);
+  }
+
+  // grade-pass.ts: the newest verdict per wallet and category, from recent reports.
+  {
+    const W = '0xAAAA000000000000000000000000000000000001';
+    const iso = (d: number) => new Date(now - d * 86_400_000).toISOString();
+    const rep = (id: string, daysAgo: number, category: string, gradePass: unknown) => ({
+      id,
+      json: { run: { id, category, startedAt: iso(daysAgo) }, subjects: [{ wallet: W, gradePass: gradePass as { ok: boolean; reason: string } | null }] },
+    });
+    const m = gradePassesFromReports(
+      [
+        rep('old-pass', 6, 'esports', { ok: true, reason: 'add' }),
+        rep('new-none', 1, 'esports', null),
+        rep('mid-fail', 3, 'sports', { ok: false, reason: 'holdout against' }),
+        rep('ancient', 30, 'sports', { ok: true, reason: 'too old' }),
+      ],
+      now,
+    );
+    const k = `${W.toLowerCase()}:esports`;
+    check('a run with no verdict leaves the older pass standing', m.get(k)?.ok === true && m.get(k)?.runId === 'old-pass', JSON.stringify([...m]));
+    check('categories are kept apart, and a fail is a verdict', m.get(`${W.toLowerCase()}:sports`)?.ok === false);
+    const m2 = gradePassesFromReports([rep('ancient', 30, 'esports', { ok: true, reason: 'x' })], now);
+    check(`a verdict older than ${REVIEW_RULE.gradePassMaxAgeDays} days is ignored`, m2.size === 0);
+    const m3 = gradePassesFromReports([rep('a', 6, 'esports', { ok: true, reason: 'x' }), rep('b', 2, 'esports', { ok: false, reason: 'y' })], now);
+    check('the newest verdict wins', m3.get(k)?.runId === 'b' && m3.get(k)?.ok === false);
+  }
 
   const dir = mkdtempSync(join(tmpdir(), 'polybot-promo-'));
   const s = new Store(join(dir, 'p.db'));
@@ -3819,6 +4004,18 @@ console.log('\npromotion: live targets vs their paper twins');
     check('on esports only, the NBA and uncategorised trades are left out', scoped.closed === 25 && Math.abs(scoped.pnl - 25) < 1e-9, JSON.stringify(scoped));
     const c = checkLivePromotion({ ...cfg, copyBots: [esLive, twin] }, s, now)[0]!;
     check('the bar reads the twin on the live scope (25 closed < 30)', c.twin?.closed === 25 && c.gaps.some((g) => g.includes('25 closed')), c.gaps.join('; '));
+
+    // 2026-11-19: the review's held-out week stands in for the paper wait.
+    const pass: GradePassRecord = { ok: true, reason: 'grade A; holdout ok', runId: '2026-11-19', at: now };
+    const passB: GradeLookup = (w, cat) => (w === WALLET_B && cat === 'esports' ? pass : undefined);
+    const gb = checkLivePromotion({ ...cfg, copyBots: bots }, s, now, passB).find((x) => x.wallet === WALLET_B)!;
+    check('a young twin with a grade pass clears the bar, saying how', gb.gaps.length === 0 && !!gb.clearedBy?.includes('2026-11-19'), JSON.stringify(gb.gaps));
+    check('the warning line says it cleared on the grade', formatPromotion(gb).includes("review's grade"), formatPromotion(gb));
+    const failB: GradeLookup = (w) => (w === WALLET_B ? { ...pass, ok: false } : undefined);
+    check('a failed grade leaves the paper gaps', checkLivePromotion({ ...cfg, copyBots: bots }, s, now, failB).find((x) => x.wallet === WALLET_B)!.gaps.length > 0);
+    const passSports: GradeLookup = (w, cat) => (w === WALLET_B && cat === 'sports' ? pass : undefined);
+    check("a pass in the other category does not clear an E- twin", twinOf(bots, s, WALLET_B, now, undefined, passSports).gaps.length > 0);
+    check('without a lookup hit nothing changes', twinOf(bots, s, WALLET_B, now, undefined, noGradeLookup).clearedBy === undefined);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -3834,8 +4031,10 @@ console.log('\nweekly review rules');
   const row = (cap: number, roi: number, lo: number, hi: number, perMonth: number, monthlyProfit: number, matches = 80): ReviewCapRow => ({
     cap, filled: Math.max(perMonth, MIN_RESOLVED), perMonth, resolved: Math.max(Math.round(perMonth), MIN_RESOLVED), matches, roi, ci: [lo, hi], monthlyProfit, winRate: 0.6,
   });
-  const holdOk: ReviewCapRow = { cap: 1, filled: 40, perMonth: 40, resolved: 35, matches: 20, roi: 0.05, ci: [-0.1, 0.2], monthlyProfit: 2, winRate: 0.55 };
-  const holdBad: ReviewCapRow = { ...holdOk, roi: -0.08, monthlyProfit: -3 };
+  // A week of 35 copies spans about ±25 points.
+  const holdOk: ReviewCapRow = { cap: 1, filled: 40, perMonth: 40, resolved: 35, matches: 20, roi: 0.05, ci: [-0.2, 0.3], monthlyProfit: 2, winRate: 0.55 };
+  // Clearly worse than the train window: its 95% upper end is below zero.
+  const holdBad: ReviewCapRow = { ...holdOk, roi: -0.15, ci: [-0.3, -0.02], monthlyProfit: -3 };
   // 1e52 on 2026-10-28: +24.4% (+8..+42) at 100/1¢, but the month's halves +18% then −2%.
   const g: ReviewGrade = {
     sweeps: {
@@ -3913,6 +4112,56 @@ console.log('\nweekly review rules');
     check('a raw +30% on 60 entries shrinks near −0.5%', Math.abs(shrunk - -0.005) < 0.01, String(shrunk));
     check('holdoutAgrees rejects a missing week', !holdoutAgrees(undefined).ok);
     check('holdoutAgrees accepts a profitable week', holdoutAgrees(holdOk).ok);
+    // The holdout is a veto (2026-11-19): a noisy losing week is not evidence against a 90-day grade.
+    const noisyLoss: ReviewCapRow = { ...holdOk, roi: -0.08, ci: [-0.3, 0.25] };
+    check('a noisy losing week does not veto a +10% grade', holdoutAgrees(noisyLoss, { ...holdOk, roi: 0.1 }).ok);
+    check('a week whose upper end is below the train ROI vetoes it', !holdoutAgrees({ ...holdOk, roi: 0.0, ci: [-0.2, 0.08] }, { ...holdOk, roi: 0.1 }).ok);
+    const thinWeek = holdoutAgrees({ ...holdOk, resolved: REVIEW_RULE.holdoutMinResolved - 1 }, holdOk);
+    check('a week with too few resolved copies vetoes (the wallet barely traded)', !thinWeek.ok && thinWeek.reason.includes('too little trading'), thinWeek.reason);
+    check('an A with a noisy losing week is still added', proposeCandidate('A', pick, 28.8, REVIEW_RULE, { ...noisyLoss, ci: [-0.3, 0.9] }).action === 'ADD');
+
+    // Grade passes: what the live bar reads (src/grade-pass.ts).
+    const addP = proposeCandidate('A', pick, 28.8, REVIEW_RULE, holdOk);
+    check('an ADD from a clean discovery is a grade pass', candidateGradePass(addP, false).ok);
+    check('an ADD whose discovery saw the holdout is not', !candidateGradePass(addP, true).ok);
+    check('a WATCH is no pass', !candidateGradePass(proposeCandidate('B', pick, 28.8, REVIEW_RULE, holdOk), false).ok);
+    check('a paper bot younger than the holdout gets no verdict', paperGradePass('A', holdOk, holdOk, 3) === null);
+    check('a seasoned A paper bot with an agreeing holdout passes', paperGradePass('A', holdOk, holdOk, 10)?.ok === true);
+    check('a B paper bot fails', paperGradePass('B', holdOk, holdOk, 10)?.ok === false);
+    check('an A paper bot with a contradicting holdout fails', paperGradePass('A', holdOk, holdBad, 10)?.ok === false);
+
+    // Discovery reads a leaderboard that ends where the holdout starts.
+    const D = 86_400_000;
+    const t0 = Date.parse('2026-11-19T00:10:00Z');
+    const snaps = [
+      { file: 'a', at: t0 - 2 * D },
+      { file: 'b', at: t0 - 7 * D + 20 * 60_000 }, // last Monday's, read 20 min later than today's
+      { file: 'c', at: t0 - 8 * D },
+      { file: 'd', at: t0 - 20 * D },
+    ];
+    check('discovery takes the newest snapshot about a week old', pickDiscoverySnapshot(snaps, t0)?.file === 'b');
+    check('a 2-day-old snapshot is never used (it covers the holdout)', pickDiscoverySnapshot([snaps[0]!], t0) === null);
+    check('a 20-day-old snapshot is too stale', pickDiscoverySnapshot([snaps[3]!], t0) === null);
+
+    // The simulated held-out week the dashboard draws beside real paper (marked SIM).
+    const he = (over: Partial<HoldoutEntry>): HoldoutEntry => ({
+      at: t0, title: 'A vs B', outcome: 'A', slug: 'a-vs-b', tokenId: 't', theirPrice: 0.5, slip: 1, measured: true,
+      cost: 0.51, priceOk: true, settle: 1, fee: 0.05, closedAt: t0 + 3_600_000, inPlay: false, ...over,
+    });
+    const simT = simulateHoldout([he({}), he({ at: t0 - 1, slip: 4, cost: 0.54 }), he({ at: t0 + 1, settle: null, closedAt: null }), he({ at: t0 + 2, priceOk: false })], { minUsd: 0, cap: 2 });
+    const won = simT.find((t) => t.at === t0)!;
+    const want = (1 / 0.51) * (1 - 0.05 * (1 - 0.51)) - 1;
+    check('a filled sim copy books the fee out of its shares, as paper does', won.status === 'filled' && Math.abs(won.pnl! - want) < 1e-3, JSON.stringify(won));
+    check('a copy over the cap is a skip, with the reason', simT.find((t) => t.at === t0 - 1)?.skipReason?.includes('> cap 2') === true);
+    check('an open market has no P&L yet', simT.find((t) => t.at === t0 + 1)?.pnl === null);
+    check('a price outside the range is skipped at any cap', simT.find((t) => t.at === t0 + 2)?.status === 'skipped');
+    check('sim trades come oldest first', simT[0]!.at === t0 - 1);
+    const gh: ReviewGrade = { ...g, holdoutEntries: { '0': [he({})], '100': [he({}), he({ at: t0 + 5 })] } };
+    check('holdoutEntriesAt reads the row at the bot min, as rowAt', holdoutEntriesAt(gh, { minUsd: 150, cap: 2 })?.length === 2 && holdoutEntriesAt(gh, { minUsd: 50, cap: 2 })?.length === 1);
+    check('every grade dumps the held-out week', gradeFlags(['esports']).includes('--dump-holdout'));
+    const view = holdoutView({ from: 1, to: 2, gates: { minUsd: 0, cap: 2 }, trades: [...simT, { junk: true }] });
+    check('the report reader keeps good sim trades and drops junk', view?.trades.length === simT.length);
+    check('a malformed sim is dropped, not drawn', holdoutView({ from: 'x' }) === null && holdoutView(undefined) === null);
     const add = proposeCandidate('A', pick, 28.8, REVIEW_RULE, holdOk);
     check('ADD reasons name the shrunk ROI', add.reasons.some((r) => r.includes('shrunk')), add.reasons.join('; '));
     const parsed = parseGradeForecast(add.reasons[0]!);

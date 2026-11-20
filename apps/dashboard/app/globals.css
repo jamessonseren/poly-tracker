@@ -729,6 +729,31 @@ td a:hover {
   border-color: var(--rule);
 }
 
+/* The weekly review's simulated held-out week: never mistaken for a real trade. */
+.pill.sim {
+  background: transparent;
+  color: var(--muted);
+  border: 1px dashed var(--muted);
+}
+
+.sim-row td {
+  opacity: 0.62;
+  font-style: italic;
+}
+
+.sim-row td:first-child {
+  box-shadow: inset 3px 0 0 var(--muted);
+}
+
+.sim-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px dashed var(--rule);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
 .pill.on {
   background: var(--up-soft);
   color: var(--up);

@@ -13,6 +13,14 @@ const RECONNECT_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
  * next try and the live bot ran on the chain feed alone until a restart.
  */
 const CONNECT_TIMEOUT_MS = 15_000;
+/**
+ * An open socket with no frame for this long is treated as dead and reconnected.
+ * `health()` used to report only readyState===OPEN, so a hung socket looked fine
+ * while live bots fell back to the chain feed (~3 s slower) with no alert
+ * (project review 2026-11-19 §4.4 #5). Shorter than the chain feed's 5 min
+ * blindness window: pending fills should arrive often on a live subscription.
+ */
+const SILENT_AFTER_MS = 3 * 60_000;
 /** WebSocket.OPEN, spelled out so the selftest's fake sockets need no global. */
 const SOCKET_OPEN = 1;
 /** A key seen on one feed only, this long ago, is counted as missed by the other. */
@@ -201,6 +209,8 @@ export interface PolynodeWatcherOptions {
   createSocket?: (url: string) => PolynodeSocket;
   connectTimeoutMs?: number;
   reconnectMs?: number[];
+  /** Override SILENT_AFTER_MS (selftest). */
+  silentAfterMs?: number;
 }
 
 /**
@@ -229,6 +239,7 @@ export class PolynodeWatcher {
   private readonly createSocket: (url: string) => PolynodeSocket;
   private readonly connectTimeoutMs: number;
   private readonly reconnectMs: number[];
+  private readonly silentAfterMs: number;
 
   constructor(
     private readonly apiKey: string,
@@ -240,6 +251,7 @@ export class PolynodeWatcher {
     this.createSocket = opts.createSocket ?? ((url) => new WebSocket(url));
     this.connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS;
     this.reconnectMs = opts.reconnectMs ?? RECONNECT_MS;
+    this.silentAfterMs = opts.silentAfterMs ?? SILENT_AFTER_MS;
   }
 
   get isRunning(): boolean {
@@ -250,8 +262,55 @@ export class PolynodeWatcher {
     return this.walletSet.size;
   }
 
-  health(): { connected: boolean; lastMessageAt: number; reconnects: number } {
-    return { connected: this.ws?.readyState === SOCKET_OPEN, lastMessageAt: this.lastMessageAt, reconnects: this.reconnects };
+  /**
+   * `connected`: the socket is OPEN. `silent`: OPEN but no frame for
+   * silentAfterMs. `healthy`: connected and not silent - what /status and the
+   * COPY FEED notice should use.
+   */
+  health(now = Date.now()): {
+    connected: boolean;
+    healthy: boolean;
+    silent: boolean;
+    lastMessageAt: number;
+    reconnects: number;
+  } {
+    const connected = this.ws?.readyState === SOCKET_OPEN;
+    const last = this.lastMessageAt || this.connectedAt;
+    const silent = !!connected && last > 0 && now - last > this.silentAfterMs;
+    return {
+      connected: !!connected,
+      healthy: !!connected && !silent,
+      silent,
+      lastMessageAt: this.lastMessageAt,
+      reconnects: this.reconnects,
+    };
+  }
+
+  /**
+   * If the socket is open but silent too long, reconnect this one watcher
+   * (still the project's single polynode connection). Returns whether it did.
+   */
+  nudgeIfSilent(now = Date.now()): boolean {
+    if (!this.health(now).silent) return false;
+    const last = this.lastMessageAt || this.connectedAt;
+    this.reconnect(`silent for ${((now - last) / 1000).toFixed(1)}s`);
+    return true;
+  }
+
+  /**
+   * Reconnect this watcher. connect() closes the old socket first, so the
+   * project never holds two polynode connections. Used when silence or the
+   * hourly race says the open socket is not delivering.
+   */
+  reconnect(reason: string): void {
+    if (this.stopped) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    log.warn(`polynode reconnecting: ${reason} (chain feed still copying)`);
+    this.reconnects++;
+    this.connect();
   }
 
   /**
@@ -324,6 +383,9 @@ export class PolynodeWatcher {
       this.connectTimer = null;
       this.attempt = 0;
       this.connectedAt = Date.now();
+      // Count the open as activity so silence does not fire before the first
+      // real frame (or the subscribe ack) on a quiet wallet set.
+      this.lastMessageAt = this.connectedAt;
       apiMeter.call('polynode', 'connect', { ok: true, ms: this.connectedAt - this.lastAttemptAt });
       apiMeter.setConnected('polynode', true);
       apiMeter.setWallets('polynode', 'live', this.walletSet.size);

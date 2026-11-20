@@ -136,6 +136,13 @@ const MAX_DAYS_TO_END = Number(flag('max-days-to-end') ?? 0);
 /** Write every entry of every MIN_COPY_USD row (price, copy slip, kickoff, result) into the report. */
 const DUMP_ENTRIES = argv.includes('--dump-entries');
 /**
+ * With --copy-slip and --holdout-days: list each held-out entry of every
+ * MIN_COPY_USD row with its modelled copy price and result, so the review can
+ * show what the bot would have done that week (the dashboard's simulated
+ * trades, beside the real paper ones). The cap is applied by the reader.
+ */
+const DUMP_HOLDOUT = argv.includes('--dump-holdout');
+/**
  * With --copy-slip: leave out of the cap sweep any non-deferred entry that no
  * one traded after (nothing to measure its copy price on) - in-play and
  * pre-match alike (isStaleSnipe, src/stale-snipe.ts). Such an entry otherwise
@@ -1286,6 +1293,59 @@ function dumpEntries(entries: Entry[], markets: Map<string, Market>): Record<str
   });
 }
 
+/** One held-out entry as the review's simulated week reads it (review.ts HoldoutEntry). */
+interface HoldoutEntryDump {
+  /** When the copier would buy (kickoff minus defer for a deferred entry). */
+  at: number;
+  title: string;
+  outcome: string;
+  slug: string;
+  tokenId: string;
+  /** Their fill price. */
+  theirPrice: number;
+  /** Modelled copy slip in cents (measured, else the wallet's median for its role), as capSweep charges it. */
+  slip: number;
+  measured: boolean;
+  /** What the copy pays a share: their price plus the slip. */
+  cost: number;
+  /** False when the cost is outside --max-price / --min-price: the copier skips it at any cap. */
+  priceOk: boolean;
+  /** 1 / 0 once resolved, null while open. */
+  settle: number | null;
+  fee: number;
+  /** When the market resolved (its end), null while open. */
+  closedAt: number | null;
+  inPlay: boolean;
+}
+
+/** The held-out entries priced as capSweep prices them, cap left to the reader. */
+function dumpHoldout(entries: Entry[], markets: Map<string, Market>): HoldoutEntryDump[] {
+  const { slipOf } = slipModel(entries);
+  return entries.map((e) => {
+    const m = markets.get(e.conditionId);
+    const slip = slipOf(e);
+    const cost = copyCost(e, slipOf);
+    const raw = e.signalPrice + slip / 100;
+    const settle = m?.resolved ? (m.settle[e.tokenId] ?? null) : null;
+    return {
+      at: entryAt(e),
+      title: e.title,
+      outcome: e.outcome,
+      slug: e.slug,
+      tokenId: e.tokenId,
+      theirPrice: e.signalPrice,
+      slip: Math.round(slip * 100) / 100,
+      measured: !e.deferAt && typeof e.copySlip === 'number',
+      cost: Math.round(cost * 10_000) / 10_000,
+      priceOk: raw <= MAX_BUY_PRICE && !(MIN_BUY_PRICE > 0 && raw < MIN_BUY_PRICE),
+      settle,
+      fee: FEE_PER_MARKET ? (m?.feeRate ?? FEE_RATE) : FEE_RATE,
+      closedAt: settle === null ? null : m?.endMs || e.at,
+      inPlay: e.inPlay,
+    };
+  });
+}
+
 /** Each entry's copy slip in cents, as capSweep charges it, and the measured ones it is built from. */
 function slipModel(entries: Entry[]): { slipOf: (e: Entry) => number; slips: number[] } {
   const measuredOf = (taker: boolean) =>
@@ -1627,7 +1687,9 @@ async function main(): Promise<void> {
     // Flat-slip rows / halves / style: on the train window when a holdout is
     // set, so the letter never peeks at the last week.
     const nowMs = Date.now();
-    const trainSpanDays = HOLDOUT_DAYS > 0 ? Math.max(1, Math.min(data.spanDays, DAYS - HOLDOUT_DAYS)) : data.spanDays;
+    // The train part of the wallet's span: a 20-day-old account trained on 13
+    // days, not 20 (its last 7 are the holdout), or its perMonth reads low.
+    const trainSpanDays = HOLDOUT_DAYS > 0 ? Math.max(1, Math.min(data.spanDays, DAYS) - HOLDOUT_DAYS) : data.spanDays;
     const holdoutSpanDays = HOLDOUT_DAYS > 0 ? Math.min(HOLDOUT_DAYS, data.spanDays) : 0;
     const rows = MIN_USD_GRID.map((minUsd) => {
       const all = simulated.get(minUsd) as Entry[];
@@ -1654,6 +1716,7 @@ async function main(): Promise<void> {
       const sweeps = new Map<number, ReturnType<typeof capSweep>>();
       const holdoutSweeps = new Map<number, ReturnType<typeof capSweep>>();
       const sweptBy = new Map<number, Entry[]>();
+      const holdoutDump = new Map<number, HoldoutEntryDump[]>();
       /** Entries --drop-stale-snipes took out of each row's sweep. */
       const staleDropped = new Map<number, number>();
       for (const minUsd of MIN_USD_GRID) {
@@ -1665,6 +1728,7 @@ async function main(): Promise<void> {
         sweptBy.set(minUsd, train);
         sweeps.set(minUsd, capSweep(train, markets, trainSpanDays));
         if (HOLDOUT_DAYS > 0) holdoutSweeps.set(minUsd, capSweep(holdout, markets, Math.max(holdoutSpanDays, 1)));
+        if (HOLDOUT_DAYS > 0 && DUMP_HOLDOUT) holdoutDump.set(minUsd, dumpHoldout(holdout, markets));
       }
       const all = (sweeps.get(0) as ReturnType<typeof capSweep>).slips;
       const immediate = (simulated.get(0) as Entry[]).filter((e) => !e.deferAt).length;
@@ -1697,6 +1761,7 @@ async function main(): Promise<void> {
         holdoutSweeps: HOLDOUT_DAYS > 0
           ? Object.fromEntries([...holdoutSweeps].map(([m, sw]) => [m, sw.rows]))
           : undefined,
+        holdoutEntries: holdoutDump.size ? Object.fromEntries(holdoutDump) : undefined,
         best,
       };
       process.stdout.write(

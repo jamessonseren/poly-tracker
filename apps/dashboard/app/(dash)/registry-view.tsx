@@ -21,7 +21,15 @@ export function TwinRecord({ r }: { r: PaperRecord | null }) {
 }
 
 /** One pill per gap, stacked — keeps the live-targets table narrow enough to read without X-scroll. */
-export function Bar({ gaps }: { gaps: string[] }) {
+export function Bar({ gaps, clearedBy }: { gaps: string[]; clearedBy?: string | null }) {
+  // A young twin cleared by the review's held-out week (since 2026-11-19), not yet by paper.
+  if (gaps.length === 0 && clearedBy) {
+    return (
+      <span className="pill on" title={clearedBy}>
+        clears on review grade
+      </span>
+    );
+  }
   if (gaps.length === 0) return <span className="pill on">clears the bar</span>;
   return (
     <div className="bar-stack" title={gaps.join('\n')}>

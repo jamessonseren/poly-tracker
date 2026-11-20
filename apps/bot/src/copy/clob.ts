@@ -593,6 +593,22 @@ export class OrderPlacer {
     return this.initing;
   }
 
+  /**
+   * Prefetch the CLOB client's per-token market-info cache (condition map +
+   * feeInfos) so the first createAndPost* on this token does not pay two GETs
+   * inside `_ensureMarketInfoCached` (project review 2026-11-19 §4.4 #6).
+   * Best-effort: a miss just leaves the order path to fetch as before.
+   */
+  async warmToken(tokenId: string): Promise<void> {
+    try {
+      await this.init();
+      const client = this.client as { getFeeExponent?: (t: string) => Promise<unknown> } | null;
+      if (client && typeof client.getFeeExponent === 'function') await client.getFeeExponent(tokenId);
+    } catch {
+      // cold path still works
+    }
+  }
+
   private async doInit(): Promise<void> {
     // The client's HTTP calls have no timeout of their own: a hung POST or
     // getOrder blocked the serial queue until the socket died (~100s behind a

@@ -4,6 +4,7 @@ import { cents, eventUrl, formatStamp, money, signed, sourceLabel, tone } from '
 import { portfolioResolver } from '@/lib/portfolio-key';
 import { markedLabel } from '@/lib/portfolio-meta';
 import { MarkBadge } from '../../portfolio-meta';
+import type { BotHoldoutSim, SimTrade } from '@/lib/reviews';
 import { TradeTable } from '../../trade-table';
 
 export type HistoryTab = 'activity' | 'log';
@@ -33,6 +34,7 @@ export async function History({
   marks,
   showSource,
   href,
+  sim,
 }: {
   botId: number;
   tab: HistoryTab;
@@ -47,6 +49,8 @@ export async function History({
   showSource: boolean;
   /** This page's URL with the history tab and page set. */
   href: (tab: HistoryTab, page: number) => string;
+  /** The weekly review's simulated held-out week: SIM rows in Activity (page 1), never counted as real. */
+  sim?: BotHoldoutSim | null;
 }) {
   const data = tab === 'log' ? await getTradesPage(botId, page, PER_PAGE) : await getActivityPage(botId, page, PER_PAGE);
   const pages = Math.max(1, Math.ceil(data.total / PER_PAGE));
@@ -82,8 +86,10 @@ export async function History({
         <span className="stamp">
           {data.total} {tab === 'activity' ? 'positions' : 'trades'}
           {pages > 1 ? ` · page ${Math.min(page, pages)} of ${pages}` : ''}
+          {tab === 'activity' && sim && sim.trades.length > 0 ? ` · ${sim.trades.length} simulated (page 1)` : ''}
         </span>
       </div>
+      {tab === 'activity' && sim && sim.trades.length > 0 && page === 1 && <SimNote sim={sim} />}
       {tab === 'log' ? (
         <TradeTable
           trades={(data as Awaited<ReturnType<typeof getTradesPage>>).rows}
@@ -96,6 +102,7 @@ export async function History({
           rows={(data as Awaited<ReturnType<typeof getActivityPage>>).rows}
           name={showSource ? name : undefined}
           markOf={showSource ? markOf : undefined}
+          sim={page === 1 ? (sim?.trades ?? []) : []}
         />
       )}
       {pages > 1 && <Pager page={Math.min(page, pages)} pages={pages} to={(p) => href(tab, p)} />}
@@ -109,16 +116,93 @@ function exitKindTitle(kind: 'flip' | 'redeem'): string {
     : 'Held to resolution';
 }
 
+/** What the SIM rows are, said once above the table. */
+function SimNote({ sim }: { sim: BotHoldoutSim }) {
+  const filled = sim.trades.filter((t) => t.status === 'filled');
+  const settled = filled.filter((t) => t.pnl !== null);
+  const pnl = settled.reduce((a, t) => a + (t.pnl ?? 0), 0);
+  const staked = settled.reduce((a, t) => a + t.stake, 0);
+  return (
+    <p className="sim-note">
+      <span className="pill sim">SIM</span> Rows marked SIM are the weekly review&apos;s backtest of the held-out week{' '}
+      {formatStamp(sim.from)} → {formatStamp(sim.to)} (run {sim.runId}), at this bot&apos;s gates (min {sim.gates.minUsd} /{' '}
+      {sim.gates.cap}¢) and $1 a copy, priced by the grade&apos;s copy model. They are not real trades and are not in any
+      total. {filled.length} would fill, {sim.trades.length - filled.length} skipped · settled {settled.length}:{' '}
+      <span className={tone(pnl)}>{signed(pnl)}</span>
+      {staked > 0 ? ` (${((pnl / staked) * 100).toFixed(1)}%)` : ''}.
+    </p>
+  );
+}
+
+/** One simulated copy, styled apart: dashed outline, muted, a SIM badge. */
+function SimRow({ t, withSource }: { t: SimTrade; withSource: boolean }) {
+  const url = eventUrl(t.slug);
+  const filled = t.status === 'filled';
+  const amount = filled && t.settle !== null ? t.shares * t.settle : null;
+  const pct = t.pnl !== null && t.stake > 0 ? (t.pnl / t.stake) * 100 : null;
+  return (
+    <tr className="sim-row" title="Simulated by the weekly review - not a real trade">
+      <td style={{ maxWidth: 340, overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${t.title}\n${t.slug}`}>
+        <span className="pill sim">SIM</span>{' '}
+        {url ? (
+          <a href={url} target="_blank" rel="noreferrer">
+            {t.title}
+          </a>
+        ) : (
+          t.title
+        )}
+        <div className="faint" style={{ fontSize: '0.85em', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          {t.slug}
+        </div>
+      </td>
+      <td>{t.outcome}</td>
+      <td className="n">{filled ? t.shares.toFixed(2) : '—'}</td>
+      <td className="n" title={`their price ${cents(t.theirPrice)} + ${t.slipCents.toFixed(1)}¢ ${t.measured ? 'measured' : 'median (not measured)'} slippage`}>
+        {cents(t.copyPrice)} <span className="faint">→</span>{' '}
+        {t.settle === null ? <span className="faint">open</span> : cents(t.settle)}
+      </td>
+      <td className="n">{filled ? money(t.stake) : '—'}</td>
+      <td className={`n ${amount !== null ? tone(t.pnl ?? 0) : ''}`}>{amount !== null ? money(amount) : '—'}</td>
+      <td className="n faint">{filled && t.fee > 0 ? `$${t.fee.toFixed(3)}` : '—'}</td>
+      <td className={`n ${t.pnl !== null ? tone(t.pnl) : 'faint'}`}>
+        {!filled ? (
+          <span className="faint">skipped · {t.skipReason}</span>
+        ) : t.pnl !== null ? (
+          `${signed(t.pnl)} (${pct! >= 0 ? '+' : ''}${pct!.toFixed(1)}%)`
+        ) : (
+          'open'
+        )}
+      </td>
+      <td className="faint nowrap">{formatStamp(t.at)}</td>
+      <td className="faint nowrap">{t.closedAt !== null && filled ? formatStamp(t.closedAt) : '—'}</td>
+      {withSource && <td className="faint">simulated</td>}
+    </tr>
+  );
+}
+
 function ActivityTable({
   rows,
   name,
   markOf,
+  sim = [],
 }: {
   rows: ActivityRow[];
   name?: (wallet: string) => string;
   markOf?: (wallet: string, category?: string | null) => number | undefined;
+  /** Simulated copies, merged in by entry time and drawn apart (SimRow). */
+  sim?: SimTrade[];
 }) {
-  if (rows.length === 0) return <div className="empty">No positions yet.</div>;
+  if (rows.length === 0 && sim.length === 0) return <div className="empty">No positions yet.</div>;
+  // Real rows keep their order (newest first entry); each SIM row goes before
+  // the first real row that entered earlier than it.
+  const merged: Array<{ real: ActivityRow } | { sim: SimTrade }> = [];
+  const pending = [...sim].sort((a, b) => b.at - a.at);
+  for (const r of rows) {
+    const t = Date.parse(r.first_entry);
+    while (pending.length && pending[0]!.at >= t) merged.push({ sim: pending.shift()! });
+    merged.push({ real: r });
+  }
+  for (const s of pending) merged.push({ sim: s });
   return (
     <div className="scroll">
       <table className="activity">
@@ -140,7 +224,9 @@ function ActivityTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => {
+          {merged.map((m) => {
+            if ('sim' in m) return <SimRow key={`sim|${m.sim.slug}|${m.sim.outcome}|${m.sim.at}`} t={m.sim} withSource={!!name} />;
+            const r = m.real;
             const url = eventUrl(r.event_slug);
             // A flip row's unsold dust (under 0.01 sh) is not a second position.
             const closed = r.sell_shares >= r.buy_shares - (r.exit_kind ? 0.01 : 1e-6);

@@ -2,7 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
-import { type Gates, marketsText } from '@/lib/registry';
+import { marketsText } from '@/lib/markets';
+import type { Gates } from '@/lib/registry';
 import { MARKETS_RE } from './markets-form';
 
 /**

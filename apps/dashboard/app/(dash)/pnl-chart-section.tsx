@@ -54,6 +54,34 @@ export interface ChartPortfolio {
 
 type TargetDay = [day: string, realized: number, volume: number];
 
+/**
+ * The weekly review's simulated held-out week for this bot (its grade's copy
+ * model, at the bot's gates, $1 a copy): drawn dashed in grey on the same
+ * axis, only over its own days, and never added into the real series.
+ */
+export interface ChartSim {
+  label: string;
+  /** Contiguous days of the simulated week (through its last settlement). */
+  days: ChartDay[];
+}
+
+const SIM_COLOR = '#94a3b8';
+
+/** Every day from `from` to `to` (YYYY-MM-DD), inclusive. */
+function dayRange(from: string, to: string): string[] {
+  const out: string[] = [];
+  const t0 = Date.UTC(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8, 10));
+  const t1 = Date.UTC(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8, 10));
+  for (let t = t0; t <= t1; t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+/** `days` laid on `axis`, zero where it has no day. */
+function onAxis(days: ChartDay[], axis: string[]): ChartDay[] {
+  const by = new Map(days.map((d) => [d.day, d]));
+  return axis.map((day) => by.get(day) ?? { day, realized: 0, entries: 0, spent: 0 });
+}
+
 export function PnlChartSection({
   days,
   range,
@@ -64,7 +92,10 @@ export function PnlChartSection({
   allLabel = 'All targets',
   pnlOnly = false,
   emptyText = 'Nothing has settled yet.',
+  sim,
 }: {
+  /** The review's simulated held-out week, drawn beside the real series (bot pages). */
+  sim?: ChartSim;
   /**
    * Full available daily series. Prefer ChartDay (realized + entries + spent);
    * a plain [day, realized] tuple is accepted for the overview page.
@@ -97,7 +128,18 @@ export function PnlChartSection({
   const [targetDays, setTargetDays] = useState<TargetDay[] | null>(null);
   const [targetError, setTargetError] = useState<string | null>(null);
 
-  const allDays = useMemo(() => normalizeDays(days), [days]);
+  const [showSim, setShowSim] = useState(true);
+  const realDays = useMemo(() => normalizeDays(days), [days]);
+  const simOn = Boolean(sim && sim.days.length > 0 && showSim);
+  // One day axis for real and simulated: the simulated week usually sits just
+  // before the paper bot's first day, so the real series is padded with zero
+  // days back to it (and the simulated one forward), never summed together.
+  const axis = useMemo(() => {
+    if (!simOn) return null;
+    const all = [...realDays.map((d) => d.day), ...sim!.days.map((d) => d.day)].sort();
+    return dayRange(all[0]!, all.at(-1)!);
+  }, [simOn, realDays, sim]);
+  const allDays = useMemo(() => (axis ? onAxis(realDays, axis) : realDays), [axis, realDays]);
   const showNumbers = allDays.some((d) => d.spent > 0 || d.entries > 0) || Boolean(portfolios?.length);
   const showSeries = (portfolios?.length ?? 0) > 1;
 
@@ -118,13 +160,23 @@ export function PnlChartSection({
         id: p.id,
         label: p.label,
         color: SERIES_COLORS[(i + 1) % SERIES_COLORS.length]!,
-        days: sliceChartDays(p.days, range),
+        days: sliceChartDays(axis ? onAxis(p.days, axis) : p.days, range),
       });
     });
-    return out.length > 0
-      ? out
-      : [{ id: 'all', label: allLabel, color: SERIES_COLORS[0]!, days: sliceChartDays(allDays, range) }];
-  }, [allDays, portfolios, range, selected, allLabel]);
+    if (out.length === 0) out.push({ id: 'all', label: allLabel, color: SERIES_COLORS[0]!, days: sliceChartDays(allDays, range) });
+    if (simOn && axis) {
+      const simDays = sim!.days.map((d) => d.day);
+      out.push({
+        id: 'sim',
+        label: sim!.label,
+        color: SIM_COLOR,
+        days: sliceChartDays(onAxis(sim!.days, axis), range),
+        simulated: true,
+        span: [simDays[0]!, simDays.at(-1)!],
+      });
+    }
+    return out;
+  }, [allDays, portfolios, range, selected, allLabel, axis, simOn, sim]);
 
   const stamp = [stampPrefix, pnlRangeStamp(range, activeSeries[0]?.days.length ?? 0)]
     .filter(Boolean)
@@ -195,6 +247,15 @@ export function PnlChartSection({
       <div className="card-head">
         <h2>{title}</h2>
         <span className="spacer" />
+        {sim && sim.days.length > 0 && !comparing && (
+          <label
+            className="compare-toggle"
+            title="The weekly review's backtest of the held-out week at this bot's gates, $1 a copy. Simulated, not real trades."
+          >
+            <input type="checkbox" checked={showSim} onChange={(e) => setShowSim(e.target.checked)} />
+            Review sim
+          </label>
+        )}
         {compare && selected.has('all') && selected.size === 1 && (
           <label className="compare-toggle" title="Compare with the copied wallet, as return on dollars traded">
             <input type="checkbox" checked={showTarget} onChange={(e) => setShowTarget(e.target.checked)} />

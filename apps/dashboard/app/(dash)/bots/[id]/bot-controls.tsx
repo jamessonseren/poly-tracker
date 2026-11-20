@@ -138,7 +138,7 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
                     <span className={`pill ${t.paused ? 'paused' : 'copying'}`}>{t.paused ? 'paused' : 'copying'}</span>
                   </td>
                   <td>
-                    <Bar gaps={t.gaps} />
+                    <Bar gaps={t.gaps} clearedBy={t.clearedBy} />
                   </td>
                   <td>
                     <TargetPause
@@ -160,7 +160,7 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
         <div className="controls" style={{ padding: '0 17px 15px' }}>
           <span>Paper record:</span>
           <TwinRecord r={candidate.twin} />
-          <Bar gaps={candidate.gaps} />
+          <Bar gaps={candidate.gaps} clearedBy={candidate.clearedBy} />
           {weak ? (
             <span className="faint">change the default password to propose it for live</span>
           ) : candidate.gaps.length > 0 ? (
