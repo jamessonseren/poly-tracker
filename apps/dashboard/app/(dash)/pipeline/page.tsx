@@ -24,6 +24,7 @@ import {
   getRegistry,
   type Gates,
   type LiveBot,
+  marketsText,
   type Registry,
 } from "@/lib/registry";
 import { CommandButton } from "../command-button";
@@ -94,6 +95,9 @@ function GateChips({ g, d }: { g: Gates; d: LiveBot["defaults"] }) {
   if (g.sizeMode !== undefined) chips.push(["mode", g.sizeMode]);
   // Its own sell mode: sell999 rests a 99.9c sell on each position.
   if (g.exitMode !== undefined) chips.push(["sell", g.exitMode === "sell999" ? "99.9¢" : g.exitMode]);
+  // Its market filter (e.g. spreads+totals.under); else the bot's, if it has one.
+  const markets = marketsText(g.markets) || d.markets || "";
+  if (markets) chips.push(["markets", markets]);
   if (g.dailySpendLimitUsd !== undefined)
     chips.push(["daily", `$${g.dailySpendLimitUsd}`]);
   return (
@@ -654,6 +658,7 @@ export default async function PipelinePage({
                                         }
                                         botMode={selectedLive.defaults.sizeMode}
                                         botExit={selectedLive.defaults.exitMode}
+                                        botMarkets={selectedLive.defaults.markets}
                                         own={t.gates}
                                         category={t.category}
                                         scope={t.gates.scope?.join("+") ?? ""}
@@ -879,6 +884,8 @@ export default async function PipelinePage({
                               into={intoFor(c.wallet, candidateCat(c) || null)}
                               action="Propose"
                               belowBar={c.gaps}
+                              twinMarkets={c.markets ?? null}
+                              botMarkets={proposeInto!.defaults.markets}
                             />
                           )}
                         </td>
@@ -925,6 +932,8 @@ export default async function PipelinePage({
                                 into={intoFor(c.wallet, candidateCat(c) || null)}
                                 action="Propose below the bar"
                                 belowBar={c.gaps}
+                                twinMarkets={c.markets ?? null}
+                                botMarkets={proposeInto.defaults.markets}
                               />
                             )}
                           </td>

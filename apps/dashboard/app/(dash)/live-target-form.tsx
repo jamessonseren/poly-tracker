@@ -2,7 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
-import type { Gates } from '@/lib/registry';
+import { type Gates, marketsText } from '@/lib/registry';
+import { MARKETS_RE } from './markets-form';
 
 /**
  * The category a target is copied on - exactly one. A live target is a
@@ -97,6 +98,8 @@ export function LiveTargetForm({
   action,
   belowBar,
   into,
+  twinMarkets,
+  botMarkets,
   children,
 }: {
   bot: number;
@@ -136,6 +139,14 @@ export function LiveTargetForm({
    * change on a bot that already follows it). Several = choose which live bot.
    */
   into?: LiveInto[];
+  /**
+   * The paper twin's own market filter, the start for a new portfolio: a
+   * confirmed live_set copies the live filter onto the twin (none clears it),
+   * so proposing a filtered twin without it would undo the twin's filter.
+   */
+  twinMarkets?: string | null;
+  /** The live bot's COPY<N>_MARKETS, shown as the blank choice; '' = every market. */
+  botMarkets?: string;
   /** More buttons for the same target (Pause, Remove), on the action row. */
   children?: ReactNode;
 }) {
@@ -165,7 +176,19 @@ export function LiveTargetForm({
   const ownMaxBuy = own?.maxBuyPrice !== undefined ? String(Math.round(own.maxBuyPrice * 100)) : '';
   const ownMode = own?.sizeMode ?? '';
   const ownExit = own?.exitMode ?? '';
-  const [gate, setGate] = useState({ min: String(min), slip: String(slip), size: String(size), maxbuy: ownMaxBuy, mode: ownMode, exit: ownExit, cat: start });
+  // Market filter (`markets:`, e.g. spreads+totals.under); blank = the bot's, else every market (2026-11-19).
+  const ownMarkets = own ? marketsText(own.markets) : (twinMarkets ?? '');
+  const [gate, setGate] = useState({
+    min: String(min),
+    slip: String(slip),
+    size: String(size),
+    maxbuy: ownMaxBuy,
+    mode: ownMode,
+    exit: ownExit,
+    markets: ownMarkets,
+    cat: start,
+  });
+  const mk = gate.markets.trim().toLowerCase();
   const destMode = dest.sizeMode ?? 'usd';
   const destExit = dest.exitMode ?? 'manual';
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: boolean }>({ busy: false, note: null, error: false });
@@ -176,7 +199,7 @@ export function LiveTargetForm({
   // The bot refuses a change to the gates a target already has; say so here
   // instead of letting the request travel to Telegram and back. A legacy target
   // (no category) can always be sent: naming one is a change.
-  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy && gate.mode === ownMode && gate.exit === ownExit;
+  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy && gate.mode === ownMode && gate.exit === ownExit && mk === marketsText(own?.markets);
 
   function pickDest(next: number) {
     const d = destinations.find((x) => x.bot === next);
@@ -200,6 +223,10 @@ export function LiveTargetForm({
       setState({ busy: false, note: 'pick the category to copy it on', error: true });
       return;
     }
+    if (mk && !MARKETS_RE.test(mk)) {
+      setState({ busy: false, note: "markets: market types joined by +, e.g. spreads+totals.under - or blank for the bot's", error: true });
+      return;
+    }
     // The approved gates replace the target's whole COPY<N>_TARGET_ line, so
     // its other own fields ride along. Size is sent when the target has its
     // own or it changes; otherwise the target keeps following the bot's size.
@@ -212,6 +239,8 @@ export function LiveTargetForm({
     if (gate.mode) gates.mode = gate.mode;
     // Blank leaves it out, so the portfolio follows the bot's sell mode.
     if (gate.exit) gates.exit = gate.exit;
+    // Blank leaves it out, so the portfolio copies the bot's markets (usually every one).
+    if (mk) gates.markets = mk;
     // The portfolio's one category, and its scope: the bot refuses a mismatch.
     gates.scope = gate.cat;
     const warning = belowBar.length > 0 ? `\n\nBELOW THE PAPER BAR: ${belowBar.join(', ')}` : '';
@@ -225,7 +254,9 @@ export function LiveTargetForm({
         : exit === 'manual'
           ? ', held to resolution'
           : `, sell mode ${exit}`;
-    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / ${how}${cap}${sells}, on ${gate.cat} markets only - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
+    const kinds = mk || botMarkets || '';
+    const where = kinds ? `on ${gate.cat} markets of type ${kinds} only` : `on ${gate.cat} markets only`;
+    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / ${how}${cap}${sells}, ${where} - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
     if (!window.confirm(ask)) return;
     setState({ busy: true, note: null, error: false });
     try {
@@ -318,6 +349,20 @@ export function LiveTargetForm({
                 </option>
               ))}
             </select>
+          </span>
+        </label>
+        <label
+          className="gate-field"
+          title="Market types copied from this portfolio: Gamma's sportsMarketType names joined by +, with .under / .over for one side of a type (spreads+totals.under = spreads, and the Under of totals). Blank = the bot's, usually every market. The paper twin takes the same filter on Confirm."
+        >
+          <span className="gate-name">Markets</span>
+          <span className="gate-box">
+            <input
+              value={gate.markets}
+              placeholder={botMarkets ? `bot (${botMarkets})` : 'all'}
+              onChange={(e) => setGate({ ...gate, markets: e.target.value })}
+              aria-label="market types copied, blank for the bot's"
+            />
           </span>
         </label>
         <div

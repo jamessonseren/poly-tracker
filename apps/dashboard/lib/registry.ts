@@ -21,6 +21,8 @@ export interface AutoBot {
   maxSlippageCents: number;
   /** Its own max buy price; null / absent = the shared COPY_MAX_BUY_PRICE / MAX_BUY_PRICE. From 2026-11-17. */
   maxBuyPrice?: number | null;
+  /** Its own market filter (`spreads+totals.under`); null / absent = every market. From 2026-11-19. */
+  markets?: string | null;
   status: string;
   reason: string;
   createdAt: number;
@@ -79,6 +81,15 @@ export interface Gates {
   sizeMode?: string;
   /** The portfolio's sell mode (manual / auto / flip / sell999); absent = the bot's (defaults.exitMode). */
   exitMode?: string;
+  /** The market types copied (the bot's market-filter.ts rules); absent = the bot's (defaults.markets), else every market. */
+  markets?: ReadonlyArray<{ type: string; side?: string }>;
+}
+
+/** A market filter in the `markets:` spelling (`spreads+totals.under`); '' = none. */
+export function marketsText(m: Gates['markets'] | string | null | undefined): string {
+  if (!m) return '';
+  if (typeof m === 'string') return m;
+  return m.map((r) => (r.side ? `${r.type}.${r.side}` : r.type)).join('+');
 }
 export interface LiveBot {
   bot: number;
@@ -93,6 +104,8 @@ export interface LiveBot {
     sizeMode?: string;
     /** COPY<N>_EXIT_MODE; absent from bots older than 2026-11-18 (= manual). */
     exitMode?: string;
+    /** COPY<N>_MARKETS (`spreads+totals.under`); '' or absent = every market. */
+    markets?: string;
     /** The categories the bot copies (its SCOPE, else MARKET_SCOPE); absent from bots older than 2026-11-04. */
     scope?: string[];
   };
@@ -132,6 +145,8 @@ export interface Candidate {
   wallet: string;
   minCopyUsd: number;
   maxSlippageCents: number;
+  /** The twin's market filter (`spreads+totals.under`); ''/absent = every market. From 2026-11-19. */
+  markets?: string;
   twin: PaperRecord;
   gaps: string[];
   /**
@@ -287,5 +302,6 @@ export function describeCommand(c: Pick<CommandRow, 'kind' | 'payload'>): string
   }
   if (p.fav !== undefined) parts.push(`fav ${String(p.fav)}`);
   if (c.kind === 'set_max_price') parts.push(typeof p.maxBuyPrice === 'number' ? `→ ${Math.round(p.maxBuyPrice * 100)}¢` : '→ shared');
+  if (c.kind === 'set_markets') parts.push(typeof p.markets === 'string' && p.markets ? `→ ${p.markets}` : '→ every market');
   return parts.join(' ');
 }

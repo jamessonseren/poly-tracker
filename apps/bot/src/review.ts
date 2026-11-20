@@ -16,12 +16,18 @@
  *     10-25, 1¢ on 10-28).
  */
 
-/** Mirrors analyze-targets: a row is only usable with this many entries a month and resolved. */
+/**
+ * Mirrors analyze-targets: a row is only usable with this many entries a month,
+ * resolved copies and distinct matches. Raised 2026-11-19 (PROJECT-REVIEW): 20
+ * resolved was one lucky weekend; one copy's return SD is ~1.05× stake, so an A
+ * needs hundreds of independent entries across dozens of matches.
+ */
 export const MIN_PER_MONTH = 30;
-export const MIN_RESOLVED = 20;
+export const MIN_RESOLVED = 200;
+export const MIN_MATCHES = 60;
 
 export const REVIEW_RULE = {
-  version: 'review-v1',
+  version: 'review-v2',
   /** Closed paper trades before paper is judged against the grade's range. */
   minJudged: 30,
   /** Closed paper trades before a paper bot below its range is proposed for retirement. */
@@ -42,6 +48,21 @@ export const REVIEW_RULE = {
   minHistoryDays: 21,
   /** The 90%-of-best rule from CLAUDE.md. */
   keepShare: 0.9,
+  /**
+   * Grade on the earlier part of the window; the last this many days are held
+   * out and never used to pick gates or the letter. ADD needs the holdout to
+   * agree (PROJECT-REVIEW-2026-11-19 §5). With --days=37 this is days 37–8 vs 7–0.
+   */
+  holdoutDays: 7,
+  /**
+   * Empirical-Bayes prior for a copy's ROI: fleet paper sits near −2%, and true
+   * edges across wallets spread about 3 points (PROJECT-REVIEW §5 item 6). A
+   * raw +30% on 60 entries shrinks to about −0.5%.
+   */
+  shrinkPrior: -0.02,
+  shrinkTau: 0.03,
+  /** Per-copy return SD used to weight the observation (section 6 of the review). */
+  shrinkTradeSd: 1.05,
 } as const;
 
 /** One (MIN_COPY_USD, MAX_SLIPPAGE_CENTS) cell of analyze-targets' measured-slip sweep. */
@@ -50,17 +71,44 @@ export interface CapRow {
   filled: number;
   perMonth: number;
   resolved: number;
+  /** Distinct matches (eventSlug) among resolved entries; independent units for the CI. */
+  matches?: number;
   roi: number;
   ci: [number, number];
   monthlyProfit: number;
   winRate: number;
 }
 
+/** Style / long-record fields the review uses to rank candidates (item 12). */
+export interface GradeStyle {
+  /** t-statistic of mean profit at the headline / measured slip. */
+  tStat: number;
+  /** Share of entries before kickoff. */
+  preKickShare: number;
+  /** Share of entries that were taker fills. */
+  takerShare: number;
+  resolved: number;
+}
+
 /** The fields of an analyze-targets wallet the review reads. */
 export interface WalletGrade {
   sweeps: Record<string, CapRow[]>;
-  /** Flat-slip rows per MIN_COPY_USD; only the halves are read from them. */
-  rows: { minUsd: number; firstHalfRoi: number; secondHalfRoi: number; topTradeShare?: number }[];
+  /**
+   * Holdout sweeps at the same (minUsd, cap) grid, graded only on the last
+   * REVIEW_RULE.holdoutDays. Absent when the analyzer ran without --holdout-days.
+   */
+  holdoutSweeps?: Record<string, CapRow[]>;
+  /** Flat-slip rows per MIN_COPY_USD; only the halves / style are read from them. */
+  rows: {
+    minUsd: number;
+    firstHalfRoi: number;
+    secondHalfRoi: number;
+    topTradeShare?: number;
+    takerShare?: number;
+    inPlayShare?: number;
+    tStat?: number;
+    resolved?: number;
+  }[];
   leagueMix: string;
   lastFillAt: number;
   /** Days between its first and last fill in the window. */
@@ -75,17 +123,24 @@ export interface Gates {
 }
 
 export const usable = (r: CapRow | undefined): r is CapRow =>
-  !!r && r.perMonth >= MIN_PER_MONTH && r.resolved >= MIN_RESOLVED;
+  !!r &&
+  r.perMonth >= MIN_PER_MONTH &&
+  r.resolved >= MIN_RESOLVED &&
+  // Older grades (before review-v2) omit matches; treat them as thin so a
+  // reused JSON cannot pass the new bar without a fresh grade.
+  (r.matches ?? 0) >= MIN_MATCHES;
 
 /**
  * The sweep cell for a bot's gates. Off-grid values read the nearest grid
  * point at or below them (MIN 300 reads 250), else the lowest.
  */
-export function rowAt(g: WalletGrade | undefined, gates: Gates): CapRow | undefined {
+export function rowAt(g: WalletGrade | undefined, gates: Gates, sweeps: 'train' | 'holdout' = 'train'): CapRow | undefined {
   if (!g) return undefined;
-  const mins = Object.keys(g.sweeps).map(Number).sort((a, b) => a - b);
+  const table = sweeps === 'holdout' ? g.holdoutSweeps : g.sweeps;
+  if (!table) return undefined;
+  const mins = Object.keys(table).map(Number).sort((a, b) => a - b);
   const min = [...mins].reverse().find((m) => m <= gates.minUsd) ?? mins[0];
-  const rows = min === undefined ? [] : (g.sweeps[String(min)] ?? []);
+  const rows = min === undefined ? [] : (table[String(min)] ?? []);
   return [...rows].reverse().find((r) => r.cap <= gates.cap) ?? rows[0];
 }
 
@@ -112,6 +167,9 @@ export function pickGates(g: WalletGrade | undefined, keepShare: number = REVIEW
  *    made money - the halves are what would have caught 1e52 (+18% then −2%).
  * B: profitable at both latencies, but the range reaches zero or a half lost.
  * WATCH: too few trades to say. REJECT: not profitable.
+ *
+ * The letter is graded on the train window only. The holdout week is a separate
+ * ADD gate in proposeCandidate (holdoutAgrees), not part of the letter.
  */
 export function gradeLetter(r3: CapRow | undefined, r6: CapRow | undefined, halves?: { first: number; second: number }): Letter {
   if (!usable(r3)) return 'WATCH';
@@ -125,6 +183,65 @@ export function halvesAt(g: WalletGrade | undefined, minUsd: number): { first: n
   const rows = (g?.rows ?? []).filter((r) => r.minUsd <= minUsd).sort((a, b) => b.minUsd - a.minUsd);
   const r = rows[0];
   return r ? { first: r.firstHalfRoi, second: r.secondHalfRoi } : undefined;
+}
+
+/**
+ * Shrink a raw ROI toward the fleet prior. Weight = τ² / (τ² + σ²/n): a short
+ * hot streak barely moves the prior; a long measured edge keeps most of itself.
+ */
+export function shrinkRoi(
+  roi: number,
+  resolved: number,
+  rule: Pick<typeof REVIEW_RULE, 'shrinkPrior' | 'shrinkTau' | 'shrinkTradeSd'> = REVIEW_RULE,
+): number {
+  if (!(resolved > 0) || !Number.isFinite(roi)) return rule.shrinkPrior;
+  const se2 = (rule.shrinkTradeSd * rule.shrinkTradeSd) / resolved;
+  const tau2 = rule.shrinkTau * rule.shrinkTau;
+  const w = tau2 / (tau2 + se2);
+  return rule.shrinkPrior + w * (roi - rule.shrinkPrior);
+}
+
+/**
+ * The holdout week agrees with an A when it is profitable at the same gates
+ * (any resolved sample). Missing holdout data means the analyzer did not split
+ * the window - refuse ADD rather than trust an in-sample grade alone.
+ */
+export function holdoutAgrees(holdout: CapRow | undefined): { ok: boolean; reason: string } {
+  if (!holdout) return { ok: false, reason: 'no holdout week graded (re-run with --holdout-days)' };
+  if (holdout.resolved < 1) return { ok: false, reason: 'holdout week has no resolved copies' };
+  if (!(holdout.roi > 0)) {
+    return {
+      ok: false,
+      reason: `holdout week ${pct(holdout.roi)} on ${holdout.resolved} resolved (selection never saw it)`,
+    };
+  }
+  return { ok: true, reason: `holdout ${pct(holdout.roi)} on ${holdout.resolved} resolved` };
+}
+
+/** Style fields at a MIN_COPY_USD row (or the lowest available). */
+export function styleAt(g: WalletGrade | undefined, minUsd = 0): GradeStyle | undefined {
+  const rows = (g?.rows ?? []).filter((r) => r.minUsd <= minUsd).sort((a, b) => b.minUsd - a.minUsd);
+  const r = rows[0];
+  if (!r || r.tStat === undefined || r.takerShare === undefined || r.inPlayShare === undefined) return undefined;
+  return {
+    tStat: r.tStat,
+    preKickShare: 1 - r.inPlayShare,
+    takerShare: r.takerShare,
+    resolved: r.resolved ?? 0,
+  };
+}
+
+/**
+ * Rank key for candidates: prefer a long measured edge (t-stat), then
+ * pre-match share, then taker share. Higher is better.
+ */
+export function candidateRank(style: GradeStyle | undefined, row: CapRow | undefined): number {
+  if (!row) return Number.NEGATIVE_INFINITY;
+  const t = style?.tStat ?? (row.resolved > 1 ? row.roi / (REVIEW_RULE.shrinkTradeSd / Math.sqrt(row.resolved)) : 0);
+  const pre = style?.preKickShare ?? 0;
+  const taker = style?.takerShare ?? 0;
+  // t-stat dominates; style breaks ties among similar edges.
+  return t * 1000 + pre * 10 + taker;
 }
 
 export interface Paper {
@@ -244,22 +361,115 @@ export function proposeCandidate(
   suggested: (Gates & { row: CapRow }) | null,
   spanDays = Infinity,
   rule = REVIEW_RULE,
+  holdout?: CapRow | undefined,
 ): Proposal {
   if (letter === 'A' && suggested && spanDays < rule.minHistoryDays) {
     return { action: 'WATCH', reasons: [`grade A, but on only ${spanDays.toFixed(1)} days of history (< ${rule.minHistoryDays})`] };
   }
   if (letter === 'A' && suggested) {
+    const held = holdoutAgrees(holdout);
+    if (!held.ok) {
+      return { action: 'WATCH', reasons: [`grade A on the train window, but ${held.reason}`] };
+    }
+    const shrunk = shrinkRoi(suggested.row.roi, suggested.row.resolved, rule);
     return {
       action: 'ADD',
       gates: { minUsd: suggested.minUsd, cap: suggested.cap },
       reasons: [
-        `grade A: ${pct(suggested.row.roi)} (95% ${range(suggested.row)}), ${Math.round(suggested.row.perMonth)}/mo, ` +
-          `$${suggested.row.monthlyProfit.toFixed(2)}/mo at $1`,
+        `grade A: raw ${pct(suggested.row.roi)} (95% ${range(suggested.row)}), shrunk ${pct(shrunk)}, ` +
+          `${Math.round(suggested.row.perMonth)}/mo, $${suggested.row.monthlyProfit.toFixed(2)}/mo at $1; ${held.reason}`,
       ],
     };
   }
   if (letter === 'REJECT') return { action: 'REJECT', reasons: ['not profitable after measured slippage and fees'] };
   return { action: 'WATCH', reasons: [letter === 'WATCH' ? 'too few trades to grade' : 'grade B: positive, not yet A'] };
+}
+
+// ── forecast scorecard ─────────────────────────────────────────────────────
+
+/** One automatic bot that a past review added on a grade-A forecast. */
+export interface ScorecardBot {
+  /** Review run id that added it, when known. */
+  runId: string;
+  label: string;
+  wallet: string;
+  /** Predicted ROI from the ADD reason (raw, before shrinkage). */
+  predictedRoi: number;
+  predictedLo: number;
+  predictedHi: number;
+  predictedPerMonth: number;
+  predictedUsdMonth: number;
+  /** Realised paper book since add. */
+  closed: number;
+  staked: number;
+  pnl: number;
+  realisedRoi: number;
+}
+
+export interface ScorecardSummary {
+  bots: number;
+  judged: number;
+  meanPredictedRoi: number;
+  pooledRealisedRoi: number;
+  /** Of judged bots, how many realised below the grade's 95% low. */
+  belowRange: number;
+  /** Of judged bots, how many realised ROI > 0. */
+  profitable: number;
+  lines: string[];
+}
+
+const GRADE_A_RE =
+  /grade A:\s*(?:raw\s+)?([+\-−][\d.]+)%\s*\(95%\s*([+\-−][\d.]+)%…([+\-−][\d.]+)%\)(?:,\s*shrunk\s+[+\-−][\d.]+%)?,\s*(\d+)\/mo,\s*\$([\d.]+)\/mo/;
+
+/** Parse the predicted numbers out of an ADD reason string. */
+export function parseGradeForecast(reason: string): Omit<ScorecardBot, 'runId' | 'label' | 'wallet' | 'closed' | 'staked' | 'pnl' | 'realisedRoi'> | null {
+  const m = reason.match(GRADE_A_RE);
+  if (!m) return null;
+  const num = (s: string) => Number(s.replace('−', '-'));
+  return {
+    predictedRoi: num(m[1]!) / 100,
+    predictedLo: num(m[2]!) / 100,
+    predictedHi: num(m[3]!) / 100,
+    predictedPerMonth: Number(m[4]),
+    predictedUsdMonth: Number(m[5]),
+  };
+}
+
+/**
+ * Scorecard of past ADD forecasts against what those paper bots then did.
+ * Printed every review so a wrong measurement stays visible (PROJECT-REVIEW §5 item 7).
+ */
+export function forecastScorecard(
+  bots: ScorecardBot[],
+  minJudged = REVIEW_RULE.minJudged,
+): ScorecardSummary {
+  const judged = bots.filter((b) => b.closed >= minJudged);
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const mean = (xs: number[]) => (xs.length ? sum(xs) / xs.length : NaN);
+  const staked = sum(bots.map((b) => b.staked));
+  const pnl = sum(bots.map((b) => b.pnl));
+  const pooled = staked > 0 ? pnl / staked : NaN;
+  const below = judged.filter((b) => b.realisedRoi < b.predictedLo).length;
+  const profit = judged.filter((b) => b.realisedRoi > 0).length;
+  const pct1 = (x: number) => (Number.isFinite(x) ? pct(x) : '—');
+  const lines = [
+    `Past ADD forecasts vs paper: ${bots.length} bots, ${judged.length} with ≥${minJudged} closed.`,
+    `  mean predicted ROI ${pct1(mean(bots.map((b) => b.predictedRoi)))} → pooled realised ${pct1(pooled)}` +
+      (staked > 0 ? ` on $${staked.toFixed(0)} staked` : ''),
+    judged.length
+      ? `  of judged: ${profit}/${judged.length} profitable, ${below}/${judged.length} below their grade's 95% low` +
+        ` (≈${(judged.length * 0.025).toFixed(1)} expected if the range were honest)`
+      : '  not enough closed trades yet to judge calibration.',
+  ];
+  return {
+    bots: bots.length,
+    judged: judged.length,
+    meanPredictedRoi: mean(bots.map((b) => b.predictedRoi)),
+    pooledRealisedRoi: pooled,
+    belowRange: below,
+    profitable: profit,
+    lines,
+  };
 }
 
 // ── discovery ──────────────────────────────────────────────────────────────
@@ -468,7 +678,13 @@ export function reviewCategoryOfScope(scope: readonly string[]): ReviewCategory 
  * swings a book as a goal does; a copier seconds late gets no such price.
  */
 export function gradeFlags(scope: readonly string[]): string[] {
-  return [...(scope.includes('sports') ? ['--fee=market'] : []), '--drop-stale-snipes'];
+  // Hold out the last week from gate picking / the letter; drop every
+  // unpriced non-deferred entry (pre-match included) - review-v2.
+  return [
+    ...(scope.includes('sports') ? ['--fee=market'] : []),
+    '--drop-stale-snipes',
+    `--holdout-days=${REVIEW_RULE.holdoutDays}`,
+  ];
 }
 
 /**

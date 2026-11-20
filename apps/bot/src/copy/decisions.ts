@@ -42,6 +42,8 @@ const SKIPS: Array<[RegExp, DecisionKind]> = [
   [/^book (moved .* past|fell .* below) their/, 'slippage'],
   [/above MAX_BUY_PRICE/, 'max-price'],
   [/^outside (its SCOPE|this target's scope)/, 'scope'],
+  // A market type its markets: filter leaves out (market-filter.ts) - a narrower scope.
+  [/ is outside markets:/, 'scope'],
   [/MAX_DAYS_TO_END/, 'days-to-end'],
   [/^sell ignored/, 'sell-ignored'],
   [/^deferred entry cancelled/, 'cancelled'],

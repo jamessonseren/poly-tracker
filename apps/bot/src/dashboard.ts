@@ -25,6 +25,7 @@ import {
   walletPortfolios,
 } from './config.js';
 import { walletLabel } from './format.js';
+import { formatMarketFilter } from './market-filter.js';
 import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
 import type { DecisionRow, Store, TargetPnlDay } from './store.js';
@@ -164,6 +165,8 @@ export interface DashboardTarget extends Omit<TargetResult, 'category'> {
     sizeMode: string;
     /** manual / auto / flip / sell999: its own exit:, else the bot's EXIT_MODE (since 2026-11-18). */
     exitMode: string;
+    /** The market types it copies (`spreads+totals.under`): its own markets:, else the bot's; null = every market (since 2026-11-19). */
+    markets: string | null;
     /** True when a COPY<N>_TARGET_ line overrides the bot's defaults. */
     custom: boolean;
   } | null;
@@ -242,6 +245,7 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
           scope: g.scope ? formatTargetScope(g.scope) : null,
           sizeMode: g.sizeMode,
           exitMode: g.exitMode,
+          markets: g.markets ? formatMarketFilter(g.markets) : null,
           custom: bot.targets.has(key),
         },
         paused: isTargetPaused(bot, key),

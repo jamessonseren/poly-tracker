@@ -248,6 +248,8 @@ export interface TargetRow {
     sizeMode?: string;
     /** manual / auto / flip / sell999: its own exit:, else the bot's; absent from bots older than 2026-11-18. */
     exitMode?: string;
+    /** The market types copied (`spreads+totals.under`); null or absent = every market (since 2026-11-19). */
+    markets?: string | null;
     /** Set by a COPY<N>_TARGET_ line rather than inherited from the bot. */
     custom: boolean;
   } | null;

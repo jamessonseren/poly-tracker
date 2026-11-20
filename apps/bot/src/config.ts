@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { setLogLevel } from './logger.js';
 import { DEFAULT_TIMEZONE, configureTimezone, isValidTimeZone } from './time.js';
+import { type MarketFilter, parseMarketFilter } from './market-filter.js';
 
 /**
  * How a bot decides a signal is worth copying.
@@ -112,6 +113,8 @@ export interface TargetSettings {
   maxSlippageCents?: number;
   sizeUsd?: number;
   maxBuyPrice?: number;
+  /** Skip buys below this price for this target; unset = the bot's. */
+  minBuyPrice?: number;
   /** This target's own daily spend limit, inside the bot's. */
   dailySpendLimitUsd?: number;
   /**
@@ -133,6 +136,11 @@ export interface TargetSettings {
    * bot's COPY<N>_EXIT_MODE (user, 2026-11-18).
    */
   exitMode?: ExitMode;
+  /**
+   * The market types copied from this target (`markets:spreads+totals.under`,
+   * market-filter.ts); unset = the bot's COPY<N>_MARKETS, else every market.
+   */
+  markets?: MarketFilter;
 }
 
 /**
@@ -229,6 +237,7 @@ export function gatesFor(
   maxSlippageCents: number;
   sizeUsd: number;
   maxBuyPrice: number;
+  minBuyPrice: number;
   targetDailyLimitUsd: number;
   /** The target's own scope; undefined = the bot's. */
   scope: readonly MarketCategory[] | undefined;
@@ -236,6 +245,8 @@ export function gatesFor(
   sizeMode: CopySizeMode;
   /** The portfolio's sell mode: its own `exit:`, else the bot's EXIT_MODE. */
   exitMode: ExitMode;
+  /** The market types copied: its own `markets:`, else the bot's; undefined = every market. */
+  markets: MarketFilter | undefined;
 } {
   const t = targetSettings(bot, target) ?? {};
   return {
@@ -243,11 +254,13 @@ export function gatesFor(
     maxSlippageCents: t.maxSlippageCents ?? bot.maxSlippageCents,
     sizeUsd: t.sizeUsd ?? bot.sizeUsd,
     maxBuyPrice: t.maxBuyPrice ?? bot.maxBuyPrice,
+    minBuyPrice: t.minBuyPrice ?? bot.minBuyPrice,
     targetDailyLimitUsd: t.dailySpendLimitUsd ?? 0,
     // A portfolio of one category copies that category, whatever its line says.
     scope: categoryOfTarget(bot, target) ? [categoryOfTarget(bot, target)!] : t.scope,
     sizeMode: t.sizeMode ?? bot.sizeMode,
     exitMode: t.exitMode ?? bot.exitMode,
+    markets: t.markets ?? bot.markets,
   };
 }
 
@@ -329,8 +342,27 @@ export interface CopyBotConfig {
    * politics, and crypto) trades too.
    */
   scope?: CopyScope;
+  /**
+   * Which market types it copies (COPY<N>_MARKETS, or set_markets for an
+   * automatic bot; market-filter.ts). Unset = every market. A target's own
+   * `markets:` overrides it.
+   */
+  markets?: MarketFilter;
   /** Skip buys above this price. Falls back to MAX_BUY_PRICE. */
   maxBuyPrice: number;
+  /**
+   * Skip buys below this price. 0 = off. Paper rule B/C (PROJECT-REVIEW-2026-11-19
+   * §5 Step 3): cost of a fixed-cent slip falls as price rises; a 40¢ / 60¢
+   * floor is the test.
+   */
+  minBuyPrice: number;
+  /**
+   * Skip any buy at or after kickoff (markets with no kickoff still copy).
+   * Paper rule A: in-play copies had ~0 edge at the target's price; pre-match
+   * kept it. Was a former gate; analyze-targets `--pregame` graded the what-if
+   * until the bot grew it back for the Step 3 paper tests.
+   */
+  pregameOnly: boolean;
   /**
    * The Polygon endpoint this bot's wallets are watched on. Unset = POLYGON_RPC_URL.
    *
@@ -886,6 +918,12 @@ export interface AutoBotSpec {
   maxSlippageCents: number;
   /** Its own max buy price; null / absent = the shared baseline's. */
   maxBuyPrice?: number | null;
+  /** Its own min buy price; null / absent = the shared baseline's (0 = off). */
+  minBuyPrice?: number | null;
+  /** Skip in-play buys; null / absent = the shared COPY_PREGAME_ONLY. DB stores 0/1. */
+  pregameOnly?: boolean | number | null;
+  /** Its own market filter (`spreads+totals.under`, set_markets); null / absent = every market. */
+  markets?: string | null;
   status: string;
 }
 
@@ -895,6 +933,13 @@ export interface AutoBotSpec {
  * limits that never bind (MAX_OPEN_POSITIONS 1000, no daily cap), no deferral
  * for weather (its gameStartTime is local midnight), no season outrights.
  */
+/** A stored filter was checked when set_markets wrote it; a bad one is a hand edit of the database. */
+function autoMarkets(id: number, value: string): MarketFilter {
+  const f = parseMarketFilter(value);
+  if (typeof f === 'string') throw new ConfigError(`bot ${id}: ${f}`);
+  return f;
+}
+
 export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
   const range = autoRange(spec.id);
   if (!range) throw new ConfigError(`bot ${spec.id} is outside the automatic blocks`);
@@ -903,7 +948,7 @@ export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
   }
   const wallet = spec.wallet.toLowerCase();
   if (!ADDRESS_RE.test(wallet)) throw new ConfigError(`bot ${spec.id}: "${spec.wallet}" is not a wallet address`);
-  const { pnum, pchoice } = readers('');
+  const { pnum, pflag, pchoice } = readers('');
   const weather = range.category === 'weather';
   return {
     id: spec.id,
@@ -914,6 +959,10 @@ export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
     scope: [range.category],
     // Its own when the registry has one (set_max_price), else the shared one.
     maxBuyPrice: spec.maxBuyPrice ?? pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
+    minBuyPrice: spec.minBuyPrice ?? pnum('MIN_BUY_PRICE', 0, 0, 1),
+    pregameOnly: spec.pregameOnly == null ? pflag('PREGAME_ONLY', false) : Boolean(spec.pregameOnly),
+    // Never the shared COPY_MARKETS: a filter is chosen for one wallet's trades.
+    markets: spec.markets ? autoMarkets(spec.id, spec.markets) : undefined,
     rpcUrl: range.rpcKey === 'POLYGON_RPC_URL' ? undefined : raw(range.rpcKey),
     targets: new Map(),
     maxUsdPerOutcome: 0,
@@ -995,17 +1044,18 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  */
 const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
 
-/** The numeric gates. `scope`, `mode` and `exit` are the ones that are not numbers (parseTargetScope, parseTargetSizeMode, parseTargetExitMode). */
-export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope' | 'sizeMode' | 'exitMode'>; min: number; max: number }> = {
+/** The numeric gates. `scope`, `mode`, `exit` and `markets` are the ones that are not numbers (parseTargetScope, parseTargetSizeMode, parseTargetExitMode, parseMarketFilter). */
+export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope' | 'sizeMode' | 'exitMode' | 'markets'>; min: number; max: number }> = {
   min: { key: 'minCopyUsd', min: 0, max: 1_000_000 },
   slip: { key: 'maxSlippageCents', min: 0, max: 100 },
   size: { key: 'sizeUsd', min: 0.1, max: 100_000 },
   maxbuy: { key: 'maxBuyPrice', min: 0.01, max: 1 },
+  minbuy: { key: 'minBuyPrice', min: 0, max: 1 },
   daily: { key: 'dailySpendLimitUsd', min: 0, max: 1_000_000 },
 };
 
 /**
- * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports,mode:share,exit:sell999`,
+ * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports,mode:share,exit:sell999,markets:spreads+totals.under`,
  * or `COPY<N>_TARGET_<wallet>_SPORTS=...` for a wallet's second portfolio.
  *
  * The address in the key must be one of the bot's wallets: an override for a
@@ -1049,9 +1099,15 @@ export function parseTargets(id: number, wallets: string[]): Map<string, TargetS
         settings.exitMode = exit;
         continue;
       }
+      if ((name ?? '').toLowerCase() === 'markets') {
+        const markets = parseMarketFilter(raw ?? '');
+        if (typeof markets === 'string') throw new ConfigError(`${key}: ${markets}`);
+        settings.markets = markets;
+        continue;
+      }
       const field = TARGET_FIELDS[(name ?? '').toLowerCase()];
       const n = Number(raw);
-      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit`);
+      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets`);
       if (!Number.isFinite(n) || n < field.min || n > field.max) {
         throw new ConfigError(`${key}: ${name} must be between ${field.min} and ${field.max}, got "${raw}"`);
       }
@@ -1073,6 +1129,14 @@ export function parseTargets(id: number, wallets: string[]): Map<string, TargetS
     out.set(k, settings);
   }
   return out;
+}
+
+/** `COPY<N>_MARKETS` (market-filter.ts); unset or empty = every market. */
+function readMarkets(prefix: string, value: string | undefined): MarketFilter | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const f = parseMarketFilter(value.split('#')[0] ?? '');
+  if (typeof f === 'string') throw new ConfigError(`${prefix || 'COPY_'}MARKETS: ${f}`);
+  return f;
 }
 
 /**
@@ -1213,7 +1277,10 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     enabled: (pick('ENABLED') ?? 'true').toLowerCase() !== 'false',
     wallets,
     scope,
+    markets: readMarkets(prefix, pick('MARKETS')),
     maxBuyPrice: pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
+    minBuyPrice: pnum('MIN_BUY_PRICE', 0, 0, 1),
+    pregameOnly: pflag('PREGAME_ONLY', false),
     rpcUrl,
     targets,
     maxUsdPerOutcome: pnum('MAX_USD_PER_OUTCOME', 0, 0, 1_000_000),

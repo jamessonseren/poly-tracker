@@ -43,6 +43,7 @@ import { fromV2Position, fromV2Trade, v2Rows, v2Url, v2Walk, type V2Trade } from
 import { exitProfit, theirSells, type TheirSell } from '../exit-sim.js';
 import { isStaleSnipe } from '../stale-snipe.js';
 import { expectedEndMs } from '../market-end.js';
+import { formatMarketFilter, inMarketFilter, parseMarketFilter, sameMarketFilter } from '../market-filter.js';
 import {
   addDays as wxAddDays,
   bucketHolds,
@@ -79,8 +80,8 @@ import {
 import { PaperLedger } from '../copy/ledger.js';
 import { checkLivePromotion, formatPromotion, liveTargetScope, paperRecord, promotionGaps } from '../copy/promotion.js';
 import {
-  type CapRow as ReviewCapRow, discoverable, discoveryFunnel, disciplineTag, gradeFlags, gradeLetter, halvesAt, historyWallets, knownIn, labelFor, lowestFreeSlots, parseCsv, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
-  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, reviewProgress, reviewTitle, rowAt, STEP_SECONDS,
+  type CapRow as ReviewCapRow, candidateRank, discoverable, discoveryFunnel, disciplineTag, forecastScorecard, gradeFlags, gradeLetter, halvesAt, historyWallets, holdoutAgrees, knownIn, labelFor, lowestFreeSlots, MIN_MATCHES, MIN_RESOLVED, parseCsv, parseGradeForecast, reviewCategoryOfScope, reviewedLiveBots, runPrefix,
+  pickGates, predictionScore, predictionSe, proposeCandidate, proposeLive, proposePaper, REVIEW_RULE, reviewProgress, reviewTitle, rowAt, shrinkRoi, STEP_SECONDS, styleAt,
   type WalletGrade as ReviewGrade,
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
@@ -160,6 +161,8 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     consensusWindowMs: 1_800_000,
     consensusScope: 'token',
     maxBuyPrice: 0.95,
+    minBuyPrice: 0,
+    pregameOnly: false,
     targets: new Map(),
     maxUsdPerOutcome: 0,
     maxDaysToEnd: 0,
@@ -1285,6 +1288,31 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
     const exiting = build({ takerOnly: true, exitMode: 'auto' });
     const exit = await exiting.handle(sig({ side: 'SELL', isMaker: true }), 500);
     check('TAKER_ONLY never blocks an exit', !blocked(exit, 'TAKER_ONLY'), exit.reason);
+
+    // ── MIN_BUY_PRICE / PREGAME_ONLY (paper rules B/C and A) ─────────────
+    check(
+      'MIN_BUY_PRICE skips a fill under the floor',
+      blocked(await build({ minBuyPrice: 0.4 }).handle(sig({ price: 0.35, usd: 1 }), 0), 'MIN_BUY_PRICE'),
+    );
+    check(
+      'MIN_BUY_PRICE lets a fill on the floor through',
+      !blocked(await build({ minBuyPrice: 0.4 }).handle(sig({ price: 0.4, usd: 1 }), 0), 'MIN_BUY_PRICE'),
+    );
+    {
+      const kick = Date.now() - 60_000;
+      const inPlay = await build({ pregameOnly: true }, {}, { gameStartMs: kick }).handle(
+        sig({ blockTimeMs: Date.now(), seenAt: Date.now() }),
+        0,
+      );
+      check('PREGAME_ONLY skips an in-play fill', blocked(inPlay, 'PREGAME_ONLY'), inPlay.reason);
+      const pre = await build({ pregameOnly: true }, {}, { gameStartMs: Date.now() + 3_600_000 }).handle(
+        sig({ blockTimeMs: Date.now(), seenAt: Date.now() }),
+        0,
+      );
+      check('PREGAME_ONLY still copies before kickoff', !blocked(pre, 'PREGAME_ONLY'), pre.reason);
+      const noKick = await build({ pregameOnly: true }, {}, { gameStartMs: 0 }).handle(sig(), 0);
+      check('PREGAME_ONLY leaves markets with no kickoff alone', !blocked(noKick, 'PREGAME_ONLY'), noKick.reason);
+    }
 
     // ── DEFER_UNTIL_START_MS ─────────────────────────────────────────────
     const hoursOut = Date.now() + 3 * 3_600_000;
@@ -3578,6 +3606,29 @@ console.log('\nscreening market class');
   check("a bot's own SCOPE wins over MARKET_SCOPE", copyCategories({ scope: ['weather'] }, 'both').join('+') === 'weather');
 }
 
+// ── Market filter (markets:, market-filter.ts) ───────────────────────────
+console.log('\nmarket filter');
+{
+  const f = parseMarketFilter('spreads+totals.under');
+  const ok = typeof f !== 'string';
+  check('spreads+totals.under parses', ok, String(f));
+  if (ok) {
+    check('a spread is copied, either side', inMarketFilter(f, { sportsMarketType: 'spreads', outcome: 'Bucks' }) && inMarketFilter(f, { sportsMarketType: 'spreads', outcome: 'Trail Blazers' }));
+    check('a total is copied on its Under only', inMarketFilter(f, { sportsMarketType: 'totals', outcome: 'Under' }) && !inMarketFilter(f, { sportsMarketType: 'totals', outcome: 'Over' }));
+    check('a moneyline is not', !inMarketFilter(f, { sportsMarketType: 'moneyline', outcome: 'Bucks' }));
+    // Outrights carry no sportsMarketType (market-end.ts): a filtered target never copies one.
+    check('nor a market with no market type (an outright)', !inMarketFilter(f, { sportsMarketType: '', outcome: 'Yes' }) && !inMarketFilter(f, {}));
+    check('Gamma\'s case does not matter', inMarketFilter(f, { sportsMarketType: 'TOTALS', outcome: ' under ' }));
+  }
+  check('two spellings of one filter are the same filter', sameMarketFilter(parseMarketFilter('totals.under+spreads') as never, parseMarketFilter('SPREADS + totals.under') as never));
+  check('a whole type covers its sides', formatMarketFilter(parseMarketFilter('totals+totals.over') as never) === 'totals');
+  check('no filter equals only no filter', sameMarketFilter(undefined, undefined) && !sameMarketFilter(undefined, parseMarketFilter('spreads') as never));
+  check(
+    'an empty filter, a side other than under / over, or a bad name is refused',
+    typeof parseMarketFilter('') === 'string' && typeof parseMarketFilter('totals.yes') === 'string' && typeof parseMarketFilter('a.b.c') === 'string' && typeof parseMarketFilter('9ers') === 'string',
+  );
+}
+
 // ── Copy decisions for the dashboard's target cards ──────────────────────
 console.log('\ncopy decisions');
 {
@@ -3592,6 +3643,7 @@ console.log('\ncopy decisions');
   );
   check('an ignored sell reads as sell-ignored', skip('sell ignored (COPY_EXIT_MODE=manual)') === 'sell-ignored');
   check("a target's scope reads as scope", skip("outside this target's scope:esports") === 'scope');
+  check('a market type outside its filter reads as scope', skip('totals Over is outside markets:spreads+totals.under') === 'scope');
   check(
     'a far market end reads as days-to-end',
     skip('market ends 4.0 days after the copy would be bought, beyond its MAX_DAYS_TO_END (3)') === 'days-to-end',
@@ -3778,31 +3830,39 @@ console.log('\npromotion: live targets vs their paper twins');
 
 console.log('\nweekly review rules');
 {
-  const row = (cap: number, roi: number, lo: number, hi: number, perMonth: number, monthlyProfit: number): ReviewCapRow => ({
-    cap, filled: perMonth, perMonth, resolved: perMonth, roi, ci: [lo, hi], monthlyProfit, winRate: 0.6,
+  // review-v2: usable needs ≥200 resolved across ≥60 matches (was 20 resolved).
+  const row = (cap: number, roi: number, lo: number, hi: number, perMonth: number, monthlyProfit: number, matches = 80): ReviewCapRow => ({
+    cap, filled: Math.max(perMonth, MIN_RESOLVED), perMonth, resolved: Math.max(Math.round(perMonth), MIN_RESOLVED), matches, roi, ci: [lo, hi], monthlyProfit, winRate: 0.6,
   });
+  const holdOk: ReviewCapRow = { cap: 1, filled: 40, perMonth: 40, resolved: 35, matches: 20, roi: 0.05, ci: [-0.1, 0.2], monthlyProfit: 2, winRate: 0.55 };
+  const holdBad: ReviewCapRow = { ...holdOk, roi: -0.08, monthlyProfit: -3 };
   // 1e52 on 2026-10-28: +24.4% (+8..+42) at 100/1¢, but the month's halves +18% then −2%.
   const g: ReviewGrade = {
     sweeps: {
       '0': [row(1, 0.1, -0.05, 0.25, 200, 20), row(5, 0.05, -0.05, 0.15, 300, 15)],
-      '100': [row(1, 0.244, 0.08, 0.42, 137, 33.5), row(2, 0.142, 0.0, 0.3, 188, 26.8), row(5, 0.107, -0.03, 0.24, 225, 24)],
+      '100': [row(1, 0.244, 0.08, 0.42, 220, 33.5), row(2, 0.142, 0.0, 0.3, 220, 26.8), row(5, 0.107, -0.03, 0.24, 225, 24)],
       '1000': [row(1, 0.3, 0.05, 0.5, 10, 3)],
     },
+    holdoutSweeps: {
+      '100': [holdOk, { ...holdOk, cap: 2 }, { ...holdOk, cap: 5 }],
+    },
     rows: [
-      { minUsd: 0, firstHalfRoi: 0.1, secondHalfRoi: 0.05 },
-      { minUsd: 100, firstHalfRoi: 0.183, secondHalfRoi: -0.023 },
+      { minUsd: 0, firstHalfRoi: 0.1, secondHalfRoi: 0.05, tStat: 2.1, takerShare: 0.8, inPlayShare: 0.3, resolved: 220 },
+      { minUsd: 100, firstHalfRoi: 0.183, secondHalfRoi: -0.023, tStat: 1.4, takerShare: 0.7, inPlayShare: 0.4, resolved: 220 },
     ],
     leagueMix: 'cs2 78% · other 20% · lol 2% · dota2 0%',
     lastFillAt: Date.now(),
   };
   check('rowAt reads the exact cell', rowAt(g, { minUsd: 100, cap: 2 })?.monthlyProfit === 26.8);
   check('rowAt reads off-grid gates at the grid point below', rowAt(g, { minUsd: 300, cap: 3 })?.cap === 2);
+  check('rowAt reads the holdout sweep when asked', rowAt(g, { minUsd: 100, cap: 1 }, 'holdout')?.roi === 0.05);
   const pick = pickGates(g);
   check('the 90% rule keeps the smallest cap within 90% of the best', pick?.minUsd === 100 && pick.cap === 1, JSON.stringify(pick));
   check('a 10-a-month cell is never picked, however good', pickGates({ ...g, sweeps: { '1000': g.sweeps['1000']! } }) === null);
+  check('a cell under 60 matches is never usable', pickGates({ ...g, sweeps: { '100': [row(1, 0.5, 0.2, 0.8, 220, 110, 40)] } }) === null);
   check('grade A needs both halves up - 1e52 is a B', gradeLetter(pick!.row, pick!.row, halvesAt(g, 100)) === 'B');
   check('with both halves up it is an A', gradeLetter(pick!.row, pick!.row, { first: 0.1, second: 0.1 }) === 'A');
-  check('losing at 6 s is a REJECT', gradeLetter(pick!.row, row(1, -0.01, -0.2, 0.1, 137, -1)) === 'REJECT');
+  check('losing at 6 s is a REJECT', gradeLetter(pick!.row, row(1, -0.01, -0.2, 0.1, 220, -2)) === 'REJECT');
   check('too few trades is WATCH, not REJECT', gradeLetter(row(1, 0.5, 0.1, 0.9, 10, 5), undefined) === 'WATCH');
 
   const base = {
@@ -3826,8 +3886,8 @@ console.log('\nweekly review rules');
   // and read as $0, so a worse gate was proposed.
   const thin = proposeLive({
     ...base, hasTwin: true, letter: 'WATCH', gates: { minUsd: 1000, cap: 2 },
-    r3: { ...row(2, 0.133, -0.188, 0.441, 28.2, 3.75), resolved: 27 },
-    suggested: { minUsd: 0, cap: 3, row: row(3, 0.097, -0.23, 0.408, 31.4, 3.06) }, suggestedLetter: 'B',
+    r3: { ...row(2, 0.133, -0.188, 0.441, 28.2, 3.75), resolved: 27, matches: 20 },
+    suggested: { minUsd: 0, cap: 3, row: row(3, 0.097, -0.23, 0.408, 220, 3.06) }, suggestedLetter: 'B',
   });
   check('gates just short of usable are judged on what they earned, not $0', thin.action === 'KEEP', JSON.stringify(thin));
   const young = proposePaper({ ...base, isLiveTarget: true, gates: { minUsd: 100, cap: 5 }, r3: g.sweeps['100']![2], paper: { ...base.paper, days: 3 } });
@@ -3842,10 +3902,29 @@ console.log('\nweekly review rules');
     return p.action === 'KEEP' && p.reasons.some((r) => r.includes('20 closed'));
   })());
 
-  check('an A candidate is proposed for paper', proposeCandidate('A', pick).action === 'ADD');
-  check('a B candidate is only watched', proposeCandidate('B', pick).action === 'WATCH');
-  check('an A on 7.6 days of history is only watched', proposeCandidate('A', pick, 7.6).action === 'WATCH');
-  check('an A on 28 days of history is added', proposeCandidate('A', pick, 28.8).action === 'ADD');
+  check('an A candidate with a profitable holdout is proposed for paper', proposeCandidate('A', pick, 28.8, REVIEW_RULE, holdOk).action === 'ADD');
+  check('an A without a holdout week is only watched', proposeCandidate('A', pick, 28.8).action === 'WATCH');
+  check('an A whose holdout lost is only watched', proposeCandidate('A', pick, 28.8, REVIEW_RULE, holdBad).action === 'WATCH');
+  check('a B candidate is only watched', proposeCandidate('B', pick, 28.8, REVIEW_RULE, holdOk).action === 'WATCH');
+  check('an A on 7.6 days of history is only watched', proposeCandidate('A', pick, 7.6, REVIEW_RULE, holdOk).action === 'WATCH');
+  check('an A on 28 days of history is added', proposeCandidate('A', pick, 28.8, REVIEW_RULE, holdOk).action === 'ADD');
+  {
+    const shrunk = shrinkRoi(0.3, 60);
+    check('a raw +30% on 60 entries shrinks near −0.5%', Math.abs(shrunk - -0.005) < 0.01, String(shrunk));
+    check('holdoutAgrees rejects a missing week', !holdoutAgrees(undefined).ok);
+    check('holdoutAgrees accepts a profitable week', holdoutAgrees(holdOk).ok);
+    const add = proposeCandidate('A', pick, 28.8, REVIEW_RULE, holdOk);
+    check('ADD reasons name the shrunk ROI', add.reasons.some((r) => r.includes('shrunk')), add.reasons.join('; '));
+    const parsed = parseGradeForecast(add.reasons[0]!);
+    check('the ADD reason still parses for the scorecard', !!parsed && Math.abs(parsed!.predictedRoi - pick!.row.roi) < 1e-9, JSON.stringify(parsed));
+    const sc = forecastScorecard([
+      { runId: 't', label: 'x', wallet: '0x', predictedRoi: 0.3, predictedLo: 0.1, predictedHi: 0.5, predictedPerMonth: 50, predictedUsdMonth: 15, closed: 40, staked: 40, pnl: -2, realisedRoi: -0.05 },
+      { runId: 't', label: 'y', wallet: '0y', predictedRoi: 0.1, predictedLo: -0.05, predictedHi: 0.25, predictedPerMonth: 40, predictedUsdMonth: 4, closed: 40, staked: 40, pnl: 2, realisedRoi: 0.05 },
+    ]);
+    check('the scorecard counts bots below their 95% low', sc.belowRange === 1 && sc.profitable === 1 && sc.judged === 2, JSON.stringify(sc));
+    check('styleAt reads pre-kick and taker share', styleAt(g, 100)?.preKickShare === 0.6 && styleAt(g, 100)?.takerShare === 0.7);
+    check('candidateRank prefers a higher t-stat', candidateRank(styleAt(g, 0), g.sweeps['0']![0]) > candidateRank(styleAt(g, 100), pick!.row));
+  }
   {
     const now = Date.parse('2026-10-28T06:00:00Z');
     const row = { held_to_resolution: '40', prediction_score: '3.5', prediction_se: '2.0', last_active: '2026-10-27T10:00:00Z', esports_share: '0.2' };
@@ -4253,6 +4332,23 @@ console.log('\nlive approval');
   check('an exit: gate is read as the portfolio\'s sell mode', typeof exited !== 'string' && exited.exitMode === 'sell999' && gatesByName(exited).exit === 'sell999');
   check('exit: survives the round trip through the registry', JSON.stringify(parseTargetGates(gatesByName(exited as never))) === JSON.stringify(exited));
   check('an unknown sell mode is refused', typeof parseTargetGates({ min: 100, slip: 2, exit: 'sell99' }) === 'string');
+  // A portfolio's market filter (2026-11-19, market-filter.ts): luckycat8888's
+  // NBA spreads + Unders, without its Overs and moneylines.
+  const filtered = parseTargetGates({ min: 0, slip: 1, scope: 'sports', markets: 'totals.under+spreads' });
+  check(
+    'a markets: gate is read as the portfolio\'s market filter, in one spelling',
+    typeof filtered !== 'string' && formatMarketFilter(filtered.markets ?? []) === 'spreads+totals.under' && gatesByName(filtered).markets === 'spreads+totals.under',
+    JSON.stringify(filtered),
+  );
+  check('markets: survives the round trip through the registry', JSON.stringify(parseTargetGates(gatesByName(filtered as never))) === JSON.stringify(filtered));
+  check(
+    'an empty markets: is every market, so the dashboard can clear one',
+    (() => {
+      const g = parseTargetGates({ min: 0, slip: 1, markets: '' });
+      return typeof g !== 'string' && g.markets === undefined;
+    })(),
+  );
+  check('a bad markets: is refused', typeof parseTargetGates({ min: 0, slip: 1, markets: 'totals.middle' }) === 'string' && typeof parseTargetGates({ min: 0, slip: 1, markets: 'Spreads!' }) === 'string');
   check('an empty scope: is refused, not read as every category', typeof parseTargetScope('esports') !== 'string' && typeof parseTargetScope('') === 'string');
 
   const dir = mkdtempSync(join(tmpdir(), 'polybot-live-'));
@@ -4330,6 +4426,36 @@ console.log('\nlive approval');
       'a confirmed gate change updates the paper twin too',
       ctl(34).status === 'applied' && twin.minCopyUsd === 250 && twin.maxSlippageCents === 3 && targetSettings(live, WALLET_C)?.minCopyUsd === 250,
       ctl(34).result,
+    );
+
+    // A market filter rides in live_set and lands on the twin (2026-11-19):
+    // paper measures what live copies.
+    const kinds = send(35, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 250, slip: 3, scope: 'esports', markets: 'spreads+totals.under' } });
+    check('a markets change is a change (not "already copies")', kinds.status === 'awaiting', kinds.result);
+    line = await runner.decideLive(kinds.id, s.getApproval(kinds.id)!.nonce, true, 'admin @boss');
+    check(
+      'Confirm gives the live portfolio its filter',
+      ctl(35).status === 'applied' && formatMarketFilter(targetSettings(live, WALLET_C)?.markets ?? []) === 'spreads+totals.under',
+      ctl(35).result,
+    );
+    const storedRow = s.listLiveTargets().find((r) => r.bot === 100 && r.wallet === WALLET_C && r.status === 'active');
+    const reread = storedRow ? parseTargetGates(gatesByName(storedRow.gates as never)) : 'missing';
+    check(
+      'it is stored, and reads back the same at the next start',
+      typeof reread !== 'string' && formatMarketFilter(reread.markets ?? []) === 'spreads+totals.under',
+      JSON.stringify(storedRow?.gates),
+    );
+    check(
+      'and the paper twin takes the same filter',
+      formatMarketFilter(twin.markets ?? []) === 'spreads+totals.under' && ctl(35).result.includes('markets all → markets spreads+totals.under'),
+      ctl(35).result,
+    );
+    const cleared = send(36, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 250, slip: 3, scope: 'esports' } });
+    await runner.decideLive(cleared.id, s.getApproval(cleared.id)!.nonce, true, 'admin @boss');
+    check(
+      'a live_set without markets clears it, on live and on the twin',
+      ctl(36).status === 'applied' && targetSettings(live, WALLET_C)?.markets === undefined && twin.markets === undefined,
+      ctl(36).result,
     );
 
     check('removing a target applies at once', send(7, 'live_remove', { bot: 100, wallet: WALLET_A }).status === 'applied' && !live.wallets.includes(WALLET_A) && !runner.find(100)!.wallets.has(WALLET_A));
@@ -4577,6 +4703,26 @@ console.log('\nper-category portfolios');
       badExit = String(err);
     }
     check('an unknown exit: is refused at startup', badExit.includes('exit must be'), badExit);
+    // Each portfolio its own market filter; a wallet without one takes the bot's.
+    process.env[envKeys[0]!] = 'min:0,slip:1,scope:esports';
+    process.env[envKeys[1]!] = 'min:0,slip:1,markets:spreads+totals.under';
+    const kinds = parseTargets(110, [WALLET_A]);
+    const kindBot = testBot({ wallets: [WALLET_A, WALLET_B], targets: kinds, markets: parseMarketFilter('moneyline') as never });
+    check(
+      'markets: on a target line sets that portfolio\'s filter, others keep the bot\'s',
+      formatMarketFilter(gatesFor(kindBot, `${WALLET_A}:sports`).markets ?? []) === 'spreads+totals.under' &&
+        formatMarketFilter(gatesFor(kindBot, `${WALLET_A}:esports`).markets ?? []) === 'moneyline' &&
+        formatMarketFilter(gatesFor(kindBot, WALLET_B).markets ?? []) === 'moneyline',
+    );
+    check('a bot with no filter copies every market', gatesFor(testBot({ wallets: [WALLET_B] }), WALLET_B).markets === undefined);
+    process.env[envKeys[1]!] = 'min:0,slip:1,markets:totals.both';
+    let badMarkets = '';
+    try {
+      parseTargets(110, [WALLET_A]);
+    } catch (err) {
+      badMarkets = String(err);
+    }
+    check('a bad markets: is refused at startup', badMarkets.includes('a side must be'), badMarkets);
   } finally {
     for (const k of envKeys) delete process.env[k];
   }
@@ -4679,6 +4825,39 @@ console.log('\nper-category portfolios');
     check('an auto portfolio mirrors its target\'s sell', autoSell.action === 'filled' && autoSell.reason.includes('EXIT'), autoSell.reason);
     check('the same wallet\'s manual portfolio ignores it', heldSell.action === 'skipped' && heldSell.reason.includes('sell mode manual'), heldSell.reason);
 
+    // A portfolio's market filter (luckycat8888 on 101, 2026-11-19): its NBA
+    // spreads and Unders are copied, its Overs and moneylines are not.
+    const kindOf: Record<string, [string, string]> = {
+      spk1: ['spreads', 'Bucks'],
+      spk2: ['totals', 'Under'],
+      spk3: ['totals', 'Over'],
+      spk4: ['moneyline', 'Bucks'],
+      spk5: ['', 'Yes'],
+    };
+    const metaKind = async (tokenId: string) => ({
+      ...(await metaOf(tokenId)),
+      sportsMarketType: kindOf[tokenId]?.[0] ?? '',
+      outcome: kindOf[tokenId]?.[1] ?? 'X',
+    });
+    const picky = testBot({
+      id: 63, wallets: [WALLET_A], dailySpendLimitUsd: 1000,
+      targets: new Map([[`${WALLET_A}:sports`, { minCopyUsd: 0, maxSlippageCents: 2, scope: ['sports'] as const, markets: parseMarketFilter('spreads+totals.under') as never }]]),
+    });
+    const ck = new Copier({ ...cfg, marketScope: 'all' }, picky, s, new PaperLedger(s, picky.id, 1000, true), metaKind, async () => ({ ok: true, detail: 'ok' }));
+    const spread = await ck.handle(sig('spk1', 200), 0);
+    const under = await ck.handle(sig('spk2', 200), 0);
+    const over = await ck.handle(sig('spk3', 200), 0);
+    const ml = await ck.handle(sig('spk4', 200), 0);
+    const outright = await ck.handle(sig('spk5', 200), 0);
+    check('a filtered portfolio copies a spread', spread.action === 'filled', spread.reason);
+    check('and the Under of a total', under.action === 'filled', under.reason);
+    check('but skips the Over, saying why', over.action === 'skipped' && over.reason === 'totals Over is outside markets:spreads+totals.under', over.reason);
+    check('and a moneyline', ml.action === 'skipped' && ml.reason.includes('outside markets:'), ml.reason);
+    check('and a market with no market type', outright.action === 'skipped' && outright.reason.startsWith('no market type is outside markets:'), outright.reason);
+    // Sells are not filtered: a held position still follows its target out (here: manual, so held).
+    const overSell = await ck.handle({ ...sig('spk1', 200), side: 'SELL' }, 400);
+    check('a sell is not judged by the filter', !overSell.reason.includes('outside markets:'), overSell.reason);
+
     // Paper: an E- bot does not stop an S- bot on the same wallet; a second S- one does.
     const host = { bots: () => [] as import('../config.js').CopyBotConfig[], setEnabled: () => undefined };
     const addP = (id: number, category: string) =>
@@ -4705,6 +4884,22 @@ console.log('\nper-category portfolios');
     check('a live slot is refused (its cap is live_set)', setMax(14, 101, 0.49).status === 'rejected');
     check('null returns it to the shared price', setMax(15, eBot.id, null).status === 'applied' && s.listAutoBots().find((b) => b.id === eBot.id)?.maxBuyPrice === null);
     check('the dashboard may send it', (DASHBOARD_KINDS as readonly string[]).includes('set_max_price'));
+
+    // An automatic bot's own market filter (set_markets, 2026-11-19), so a live
+    // portfolio's filter is measured on its paper twin too.
+    const { renderNotice: renderNoticeText } = await import('../notice.js');
+    const setMk = (n: number, bot: number, markets: unknown) =>
+      applyControl(s, host, { id: n, at: 0, actor: 'dashboard:t', kind: 'set_markets', status: 'pending', result: '', doneAt: null, payload: { bot, markets } });
+    check('an automatic bot starts on every market', eBot.markets === null && autoBotConfig(eBot).markets === undefined);
+    const mk = setMk(16, eBot.id, 'totals.under+spreads');
+    check('set_markets gives it its own, in one spelling', mk.status === 'applied' && s.listAutoBots().find((b) => b.id === eBot.id)?.markets === 'spreads+totals.under', mk.result);
+    check('which its config runs', formatMarketFilter(autoBotConfig(s.listAutoBots().find((b) => b.id === eBot.id)!).markets ?? []) === 'spreads+totals.under');
+    check('and its Telegram message shows before → after', !!mk.notice && renderNoticeText(mk.notice).includes('all → <b>spreads+totals.under</b>'), mk.notice ? renderNoticeText(mk.notice) : '');
+    check('the same filter again is refused', setMk(17, eBot.id, 'spreads+totals.under').status === 'rejected');
+    check('a bad filter is refused', setMk(18, eBot.id, 'totals.middle').status === 'rejected');
+    check('a live slot is refused (its filter is live_set)', setMk(19, 101, 'spreads').status === 'rejected');
+    check('null returns it to every market', setMk(23, eBot.id, null).status === 'applied' && s.listAutoBots().find((b) => b.id === eBot.id)?.markets === null);
+    check('the dashboard may send set_markets', (DASHBOARD_KINDS as readonly string[]).includes('set_markets'));
 
     // Telegram messages (notice.ts): the bot, before → after, who asked. Until
     // 2026-11-17 the channel got the raw log line of each registry change.
@@ -5601,15 +5796,17 @@ console.log('\nScreening history cache');
 {
   // Until 2026-11-16 only unmeasured in-play entries under 20c were dropped;
   // 0xb595's 20-90c ones carried a passing sports grade its measured entries
-  // (-3.3%) did not support. Any price now.
+  // (-3.3%) did not support. Any price now. Until 2026-11-19 pre-match
+  // unmeasured entries kept the median slip; review-v2 drops those too.
   check('an unmeasured in-play entry at 85c is a stale snipe', isStaleSnipe({ inPlay: true, deferAt: 0, copySlip: null }));
   check('a measured in-play entry is not', !isStaleSnipe({ inPlay: true, deferAt: 0, copySlip: 1.5 }));
-  check('an unmeasured pre-match entry is not (it keeps the median slip)', !isStaleSnipe({ inPlay: false, deferAt: 0, copySlip: null }));
-  check('a deferred entry is not (priced near kickoff, not on the in-play tape)', !isStaleSnipe({ inPlay: true, deferAt: 1_000, copySlip: null }));
+  check('an unmeasured pre-match entry is also dropped (no price the grade saw)', isStaleSnipe({ inPlay: false, deferAt: 0, copySlip: null }));
+  check('a deferred entry is not (priced near kickoff, not on the post-fill tape)', !isStaleSnipe({ inPlay: true, deferAt: 1_000, copySlip: null }));
   check('an entry never measured (no --copy-slip) is not', !isStaleSnipe({ inPlay: true, deferAt: 0 }));
   // Until 2026-11-18 only sports grades dropped them; esports grades still
   // counted them filled (PROFIT-SYSTEM-ANALYSIS-2026-11-18, B1).
   check('an esports grade drops stale snipes', gradeFlags(['esports']).includes('--drop-stale-snipes'));
+  check('an esports grade holds out the last week', gradeFlags(['esports']).includes(`--holdout-days=${REVIEW_RULE.holdoutDays}`));
   check('an esports grade keeps the flat fee', !gradeFlags(['esports']).includes('--fee=market'));
   check('a sports grade drops them and pays each market\'s fee', ['--fee=market', '--drop-stale-snipes'].every((f) => gradeFlags(['sports']).includes(f)));
   check('an esports+sports grade pays each market\'s fee', gradeFlags(['esports', 'sports']).includes('--fee=market'));

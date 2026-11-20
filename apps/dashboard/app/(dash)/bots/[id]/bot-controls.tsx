@@ -8,6 +8,7 @@ import { ago } from '@/lib/format';
 import { botCategories, CONTROL_PILL, describeCommand, getRegistry } from '@/lib/registry';
 import { CommandButton } from '../../command-button';
 import { LiveTargetForm, ProposeAnyway } from '../../live-target-form';
+import { MarketsForm } from '../../markets-form';
 import { MaxPriceForm } from '../../max-price-form';
 import { MarkBadge } from '../../portfolio-meta';
 import { Bar, TargetPause, TwinRecord } from '../../registry-view';
@@ -95,6 +96,7 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
           />
         ) : null}
         {auto ? <MaxPriceForm bot={bot.bot} own={auto.maxBuyPrice ?? null} shared={null} /> : null}
+        {auto ? <MarketsForm bot={bot.bot} own={auto.markets ?? null} /> : null}
       </>
     );
   }
@@ -175,6 +177,8 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               into={into}
               action="Propose below the bar"
               belowBar={candidate.gaps}
+              twinMarkets={candidate.markets ?? null}
+              botMarkets={liveInto.defaults.markets}
             />
           ) : (
             <LiveTargetForm
@@ -190,6 +194,8 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               into={into}
               action="Propose"
               belowBar={candidate.gaps}
+              twinMarkets={candidate.markets ?? null}
+              botMarkets={liveInto.defaults.markets}
             />
           )}
         </div>

@@ -18,6 +18,7 @@ import {
   type TargetSettings,
 } from '../config.js';
 import { MarketClassifier } from '../markets.js';
+import { formatMarketFilter, sameMarketFilter } from '../market-filter.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { formatPortfolioTag } from '../portfolio-meta.js';
 import { logger } from '../logger.js';
@@ -920,11 +921,24 @@ export class CopyRunner {
         c.minCopyUsd = row.minCopyUsd;
         c.maxSlippageCents = row.maxSlippageCents;
       }
+      let fresh: CopyBotConfig;
+      try {
+        fresh = autoBotConfig(row);
+      } catch (err) {
+        log.warn(`registry bot ${row.id} not updated: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
       // Its own max price, or back to the shared one when cleared.
-      const maxBuy = autoBotConfig(row).maxBuyPrice;
+      const maxBuy = fresh.maxBuyPrice;
       if (c.maxBuyPrice !== maxBuy) {
         log.info(`[${c.label}] max buy price ${Math.round(c.maxBuyPrice * 100)}¢ → ${Math.round(maxBuy * 100)}¢ (registry)`);
         c.maxBuyPrice = maxBuy;
+      }
+      // Its own market filter (set_markets, or synced from its live portfolio).
+      if (!sameMarketFilter(c.markets, fresh.markets)) {
+        const show = (f: CopyBotConfig['markets']) => (f ? formatMarketFilter(f) : 'all');
+        log.info(`[${c.label}] markets ${show(c.markets)} → ${show(fresh.markets)} (registry)`);
+        c.markets = fresh.markets;
       }
       c.enabled = row.status === 'active';
     }

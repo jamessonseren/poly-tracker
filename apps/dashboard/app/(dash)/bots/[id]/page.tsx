@@ -595,6 +595,7 @@ function gatesText(g: TargetRow['gates']): string | null {
     g.dailyLimitUsd > 0 ? `${g.dailyLimitUsd}/day` : null,
     g.scope ?? null,
     g.exitMode === 'sell999' ? 'sells at 99.9¢' : g.exitMode && g.exitMode !== 'manual' ? `exit ${g.exitMode}` : null,
+    g.markets ? `markets ${g.markets}` : null,
   ]
     .filter(Boolean)
     .join(' · ');

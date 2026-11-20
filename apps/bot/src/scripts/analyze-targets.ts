@@ -20,8 +20,9 @@
  *   3. entered-before      one entry per token id, ever
  *
  * Optional:
- *   4. --pregame           what-if only (the bot no longer has this gate): a buy
- *                          at or after kickoff is skipped, after the size gate
+ *   4. --pregame           mirrors COPY_PREGAME_ONLY: a buy at or after kickoff
+ *                          is skipped, after the size gate
+ *   4b. --min-price=       mirrors COPY_MIN_BUY_PRICE (0 = off)
  *   5. --defer=<ms>        mirrors COPY_DEFER_UNTIL_START_MS: an earlier entry is
  *                          bought <ms> before kickoff at the price then, cancelled
  *                          if they exited or it moved more than --max-slip cents
@@ -54,6 +55,7 @@ import { reportProgress } from '../progress.js';
 import { EXIT_RULES, exitProfit, theirSells, type ExitRule, type TheirSell } from '../exit-sim.js';
 import { isStaleSnipe } from '../stale-snipe.js';
 import { expectedEndMs } from '../market-end.js';
+import { formatMarketFilter, inMarketFilter, type MarketFilter, parseMarketFilter } from '../market-filter.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   freshHistory,
@@ -78,10 +80,12 @@ const DAYS = Number(flag('days') ?? 90);
 /** Headline slippage assumption, in cents. The full sweep is always printed. */
 const SLIP_CENTS = Number(flag('slip') ?? 2);
 const MAX_BUY_PRICE = Number(flag('max-price') ?? 0.95);
+/** Mirrors COPY_MIN_BUY_PRICE: skip buys below this. 0 = off. */
+const MIN_BUY_PRICE = Number(flag('min-price') ?? 0);
 /** Mirrors MIN_COPY_WINDOW_MS: how long their fills on one outcome are summed. */
 const MIN_WINDOW_MS = Number(flag('window') ?? 900_000);
 const MEASURE_DRIFT = argv.includes('--drift');
-/** What-if: a buy at or after kickoff is skipped, not entered. The bot itself copies in-play. */
+/** Mirrors COPY_PREGAME_ONLY: a buy at or after kickoff is skipped. */
 const PREGAME_ONLY = argv.includes('--pregame');
 /** Mirrors COPY_DEFER_UNTIL_START_MS: early entries are bought this long before kickoff, at that price. */
 const DEFER_MS = Number(flag('defer') ?? 0);
@@ -112,21 +116,44 @@ if (SCOPE && SCOPE.some((c) => c !== 'esports' && c !== 'sports' && c !== 'weath
   console.error(`--scope must be esports, sports, weather or a + list of them, got "${SCOPE_ARG}"`);
   process.exit(1);
 }
+/**
+ * Mirrors a portfolio's `markets:` (COPY<N>_MARKETS, market-filter.ts): only buys
+ * of these market types are replayed, e.g. --markets=spreads+totals.under. So a
+ * filtered target is graded on what is copied from it, not on every bet it makes.
+ */
+const MARKETS_ARG = flag('markets');
+const MARKETS: MarketFilter | undefined = (() => {
+  if (MARKETS_ARG === undefined || MARKETS_ARG.trim() === '') return undefined;
+  const f = parseMarketFilter(MARKETS_ARG);
+  if (typeof f === 'string') {
+    console.error(`--${f}`);
+    process.exit(1);
+  }
+  return f;
+})();
 /** Mirrors COPY<N>_MAX_DAYS_TO_END: a market ending further out than this is skipped. 0 = off. */
 const MAX_DAYS_TO_END = Number(flag('max-days-to-end') ?? 0);
 /** Write every entry of every MIN_COPY_USD row (price, copy slip, kickoff, result) into the report. */
 const DUMP_ENTRIES = argv.includes('--dump-entries');
 /**
- * With --copy-slip: leave out of the cap sweep an in-play entry that no one
- * traded after (nothing to measure its copy price on), at any price
- * (isStaleSnipe, src/stale-snipe.ts). Such an entry otherwise takes the
- * wallet's median slip and counts as filled, but it is a stale price a copier
- * seconds late never gets - the trap CLAUDE.md names for sports. Until
- * 2026-11-16 only entries under 20c were dropped, which passed an in-play
- * sniper whose measured entries lost 3.3%. The weekly review passes it for
- * every grade since 2026-11-18 (sports only before; review.ts gradeFlags).
+ * With --copy-slip: leave out of the cap sweep any non-deferred entry that no
+ * one traded after (nothing to measure its copy price on) - in-play and
+ * pre-match alike (isStaleSnipe, src/stale-snipe.ts). Such an entry otherwise
+ * takes the wallet's median slip and counts as filled, but that is a price the
+ * grade never saw. Until 2026-11-19 only in-play ones were dropped; until
+ * 2026-11-16 only those under 20c. The weekly review passes it for every grade
+ * since 2026-11-18 (review.ts gradeFlags).
  */
 const DROP_STALE_SNIPES = argv.includes('--drop-stale-snipes');
+/**
+ * Hold out the last N days of the window from gate picking and the letter
+ * grade. Cap sweeps run on the earlier part; a parallel holdoutSweeps grades
+ * the same (min, cap) cells on the held-out week. Weekly review: --days=37
+ * --holdout-days=7 (PROJECT-REVIEW-2026-11-19 §5 items 5 and 9).
+ */
+const HOLDOUT_DAYS = Number(flag('holdout-days') ?? 0);
+/** Seed for the match-cluster bootstrap so every run prints the same 95% range. */
+const BOOTSTRAP_SEED = Number(flag('seed') ?? 7);
 /**
  * Measure each entry's real copy price instead of assuming SLIP_CENTS: the
  * first buy-equivalent taker trade on that outcome at least --latency seconds
@@ -181,6 +208,9 @@ const MIN_USD_GRID = [0, 100, 250, 500, 1000, 2000, 5000, 10_000];
 const SLIP_GRID = [0, 1, 2, 3, 5];
 /** The user's floor: fewer entries than this a month is not a usable target. */
 const MIN_ENTRIES_PER_MONTH = 30;
+/** Mirrors review.ts MIN_RESOLVED / MIN_MATCHES (raised 2026-11-19). */
+const MIN_RESOLVED = 200;
+const MIN_MATCHES = 60;
 
 // ── http ──────────────────────────────────────────────────────────────────
 
@@ -625,9 +655,10 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
 
   for (const fill of fills) {
     if (fill.side !== 'BUY') continue;
-    // MAX_BUY_PRICE is tested before the size gate in the copier, so a fill
-    // above it must not contribute to the running total either.
+    // MAX_BUY_PRICE / MIN_BUY_PRICE are tested before the size gate in the
+    // copier, so a fill outside them must not contribute to the running total.
     if (fill.price > MAX_BUY_PRICE) continue;
+    if (MIN_BUY_PRICE > 0 && fill.price < MIN_BUY_PRICE) continue;
 
     const key = `${fill.wallet}|${fill.tokenId}`;
 
@@ -647,6 +678,9 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     // After the size gate, as in the copier: an in-play fill still counts
     // toward what they committed, it just cannot be the one we act on.
     const market = markets.get(fill.conditionId);
+    // A market type outside the filter is never copied (copier: markets:). One
+    // token is one market type and outcome, so every fill on it is out together.
+    if (MARKETS && !inMarketFilter(MARKETS, { sportsMarketType: market?.sportsMarketType, outcome: fill.outcome })) continue;
     const startMs = market?.gameStartMs ?? 0;
     if (PREGAME_ONLY && startMs > 0 && fill.at >= startMs) continue;
     // When the copier would buy: at kickoff minus the defer for a fill before
@@ -832,24 +866,77 @@ function median(xs: number[]): number {
   return s.length % 2 ? (s[m] as number) : (((s[m - 1] as number) + (s[m] as number)) / 2);
 }
 
+/** Deterministic PRNG so every grade prints the same 95% interval. */
+function rng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
- * 95% CI on mean profit per trade, by bootstrap.
+ * 95% CI on mean profit, resampling whole matches (eventSlug / conditionId).
  *
- * A normal-theory interval is wrong here for the reason that matters most: at
- * 20c a win pays +$4 and a loss costs $1, so the per-trade distribution is
- * violently right-skewed and a t-interval understates how easily a good-looking
- * ROI is luck. Resampling makes no distributional claim.
+ * Copies of the same match by one wallet (several markets, map/game) win and
+ * lose together and are not independent trades. An iid bootstrap treated 200
+ * map bets on 40 matches as 200 independent samples and printed ranges that
+ * were far too narrow (PROJECT-REVIEW-2026-11-19 §5 item 8).
  */
-function bootstrapCI(xs: number[], iterations = 2000): [number, number] {
-  if (xs.length < 2) return [0, 0];
+function bootstrapCI(
+  items: { value: number; cluster: string }[] | number[],
+  iterations = 2000,
+  seed = BOOTSTRAP_SEED,
+): [number, number] {
+  const rows: { value: number; cluster: string }[] = Array.isArray(items) && typeof items[0] === 'number'
+    ? (items as number[]).map((value, i) => ({ value, cluster: String(i) }))
+    : (items as { value: number; cluster: string }[]);
+  if (rows.length < 2) return [0, 0];
+  const by = new Map<string, number[]>();
+  for (const r of rows) {
+    const a = by.get(r.cluster) ?? [];
+    a.push(r.value);
+    by.set(r.cluster, a);
+  }
+  const clusters = [...by.values()];
+  if (clusters.length < 2) return [0, 0];
+  const rand = rng(seed);
   const means: number[] = [];
   for (let i = 0; i < iterations; i++) {
     let sum = 0;
-    for (let k = 0; k < xs.length; k++) sum += xs[(Math.random() * xs.length) | 0] as number;
-    means.push(sum / xs.length);
+    let n = 0;
+    for (let k = 0; k < clusters.length; k++) {
+      const c = clusters[(rand() * clusters.length) | 0]!;
+      for (const v of c) {
+        sum += v;
+        n++;
+      }
+    }
+    means.push(n ? sum / n : 0);
   }
   means.sort((a, b) => a - b);
   return [means[Math.floor(iterations * 0.025)] as number, means[Math.floor(iterations * 0.975)] as number];
+}
+
+function clusterOf(g: Graded, markets: Map<string, Market>): string {
+  const m = markets.get(g.entry.conditionId);
+  return m?.eventSlug || g.entry.conditionId || g.entry.tokenId;
+}
+
+function matchCount(gs: Graded[], markets: Map<string, Market>): number {
+  return new Set(gs.map((g) => clusterOf(g, markets))).size;
+}
+
+function tStatOf(xs: number[]): number {
+  if (xs.length < 2) return 0;
+  const m = mean(xs);
+  let ss = 0;
+  for (const x of xs) ss += (x - m) * (x - m);
+  const sd = Math.sqrt(ss / (xs.length - 1));
+  return sd > 0 ? m / (sd / Math.sqrt(xs.length)) : 0;
 }
 
 /**
@@ -919,6 +1006,8 @@ interface Row {
   /** ROI in the most recent half of the window vs the older half. */
   firstHalfRoi: number;
   secondHalfRoi: number;
+  /** t-statistic of headline-slip profits (long-record ranking). */
+  tStat: number;
 }
 
 /**
@@ -957,14 +1046,15 @@ function summarise(entries: Entry[], markets: Map<string, Market>, spanDays: num
   const roi: Record<number, number> = {};
   for (const s of SLIP_GRID) roi[s] = mean(gs.map((g) => profit(g, s)));
 
-  const headline = gs.map((g) => profit(g, SLIP_CENTS));
+  const headline = gs.map((g) => ({ value: profit(g, SLIP_CENTS), cluster: clusterOf(g, markets) }));
+  const headlineVals = headline.map((h) => h.value);
   const wins = gs.filter((g) => g.settle > 0.5).length;
   const prices = entries.map((e) => e.price);
   const { dd, longestLossStreak } = maxDrawdown(gs, SLIP_CENTS);
 
   // Concentration: if one trade carries the whole result, the "edge" is a
   // single lucky longshot rather than a repeatable process.
-  const positives = headline.filter((p) => p > 0);
+  const positives = headlineVals.filter((p) => p > 0);
   const totalWin = positives.reduce((a, b) => a + b, 0);
   const topTradeShare = totalWin > 0 ? Math.max(...positives, 0) / totalWin : 0;
 
@@ -1000,6 +1090,7 @@ function summarise(entries: Entry[], markets: Map<string, Market>, spanDays: num
     byPrice: priceBands(gs, SLIP_CENTS),
     firstHalfRoi: mean(byTime.slice(0, half).map((g) => profit(g, SLIP_CENTS))),
     secondHalfRoi: mean(byTime.slice(half).map((g) => profit(g, SLIP_CENTS))),
+    tStat: tStatOf(headlineVals),
   };
 }
 
@@ -1153,6 +1244,7 @@ interface CapRow {
   filled: number;
   perMonth: number;
   resolved: number;
+  matches: number;
   roi: number;
   ci: [number, number];
   monthlyProfit: number;
@@ -1166,7 +1258,7 @@ interface CapRow {
  * it; the rest are bought at their measured price (a negative slip - the price
  * fell back - is a cheaper fill). Deferred entries carry the move to their
  * kickoff-time price. An entry with nothing to measure takes the wallet's
- * median, so a quiet market is neither free nor excluded.
+ * median unless --drop-stale-snipes removed it first (the weekly review always does).
  */
 /**
  * One line per entry. A screen's headline ROI on in-play longshots can be a
@@ -1224,7 +1316,10 @@ function slipModel(entries: Entry[]): { slipOf: (e: Entry) => number; slips: num
 function filledAt(entries: Entry[], slipOf: (e: Entry) => number, cap: number): Entry[] {
   return entries.filter((e) => {
     const s = slipOf(e);
-    return s <= cap + SLIP_EPS && e.signalPrice + s / 100 <= MAX_BUY_PRICE;
+    const cost = e.signalPrice + s / 100;
+    if (s > cap + SLIP_EPS || cost > MAX_BUY_PRICE) return false;
+    if (MIN_BUY_PRICE > 0 && cost < MIN_BUY_PRICE) return false;
+    return true;
   });
 }
 
@@ -1247,17 +1342,22 @@ function capSweep(
   profitOf: (g: Graded, cost: number) => number = holdProfit,
 ): { rows: CapRow[]; slips: number[] } {
   const { slipOf, slips: all } = slipModel(entries);
+  const days = Math.max(spanDays, 1);
   const rows = CAP_GRID.map((cap) => {
     const filled = filledAt(entries, slipOf, cap);
     const gs = gradedSet(filled, markets);
-    const profits = gs.map((g) => profitOf(g, copyCost(g.entry, slipOf)));
-    const perMonth = (filled.length / spanDays) * 30.44;
-    const roi = mean(profits);
+    const profits = gs.map((g) => ({
+      value: profitOf(g, copyCost(g.entry, slipOf)),
+      cluster: clusterOf(g, markets),
+    }));
+    const perMonth = (filled.length / days) * 30.44;
+    const roi = mean(profits.map((p) => p.value));
     return {
       cap,
       filled: filled.length,
       perMonth,
       resolved: gs.length,
+      matches: matchCount(gs, markets),
       roi,
       ci: bootstrapCI(profits),
       monthlyProfit: roi * perMonth,
@@ -1265,6 +1365,19 @@ function capSweep(
     };
   });
   return { rows, slips: all };
+}
+
+/** When the copier would act on an entry: defer-at for deferred ones, else fill time. */
+const entryAt = (e: Entry): number => e.deferAt || e.at;
+
+/** Split entries into train (earlier) and holdout (last HOLDOUT_DAYS). */
+function splitHoldout(entries: Entry[], nowMs: number): { train: Entry[]; holdout: Entry[] } {
+  if (!(HOLDOUT_DAYS > 0)) return { train: entries, holdout: [] };
+  const cut = nowMs - HOLDOUT_DAYS * 86_400_000;
+  const train: Entry[] = [];
+  const holdout: Entry[] = [];
+  for (const e of entries) (entryAt(e) >= cut ? holdout : train).push(e);
+  return { train, holdout };
 }
 
 // ── exit behaviour ────────────────────────────────────────────────────────
@@ -1391,6 +1504,7 @@ async function main(): Promise<void> {
       `MIN_COPY_WINDOW_MS=${MIN_WINDOW_MS} · headline slip ${SLIP_CENTS}¢ · ` +
       (FEE_PER_MARKET ? 'taker fee per market' : `taker fee ${FEE_RATE * 100}%`) +
       (SCOPE ? ` · scope ${SCOPE.join('+')}` : '') +
+      (MARKETS ? ` · markets ${formatMarketFilter(MARKETS)}` : '') +
       (MAX_DAYS_TO_END > 0 ? ` · MAX_DAYS_TO_END=${MAX_DAYS_TO_END}` : '') +
       (COPY_SLIP ? ` · copy latency ${LATENCY_S}s` : '') +
       (COPY_SLIP && DROP_STALE_SNIPES ? ' · unmeasured in-play entries dropped (stale snipes)' : '') +
@@ -1471,6 +1585,7 @@ async function main(): Promise<void> {
     maxSlipCents: MAX_SLIP_CENTS,
     fee: FEE_PER_MARKET ? 'market' : FEE_RATE,
     scope: SCOPE?.join('+') ?? 'all',
+    markets: MARKETS ? formatMarketFilter(MARKETS) : 'all',
     dropStaleSnipes: DROP_STALE_SNIPES,
     maxDaysToEnd: MAX_DAYS_TO_END,
     latencyS: COPY_SLIP ? LATENCY_S : null,
@@ -1509,9 +1624,16 @@ async function main(): Promise<void> {
         deferStats.set(minUsd, applied.stats);
       }
     }
-    const rows = MIN_USD_GRID.map((minUsd) =>
-      summarise(simulated.get(minUsd) as Entry[], markets, data.spanDays, minUsd),
-    );
+    // Flat-slip rows / halves / style: on the train window when a holdout is
+    // set, so the letter never peeks at the last week.
+    const nowMs = Date.now();
+    const trainSpanDays = HOLDOUT_DAYS > 0 ? Math.max(1, Math.min(data.spanDays, DAYS - HOLDOUT_DAYS)) : data.spanDays;
+    const holdoutSpanDays = HOLDOUT_DAYS > 0 ? Math.min(HOLDOUT_DAYS, data.spanDays) : 0;
+    const rows = MIN_USD_GRID.map((minUsd) => {
+      const all = simulated.get(minUsd) as Entry[];
+      const { train } = splitHoldout(all, nowMs);
+      return summarise(HOLDOUT_DAYS > 0 ? train : all, markets, trainSpanDays, minUsd);
+    });
     const exits = exitBehaviour(data.fills);
 
     const baseline = simulated.get(0) as Entry[];
@@ -1523,10 +1645,14 @@ async function main(): Promise<void> {
       .map(([l, n]) => `${l} ${Math.round((n / Math.max(1, baseline.length)) * 100)}%`)
       .join(' · ');
 
+    const cellOk = (row: CapRow): boolean =>
+      row.perMonth >= MIN_ENTRIES_PER_MONTH && row.resolved >= MIN_RESOLVED && row.matches >= MIN_MATCHES;
+
     let copySlip: Record<string, unknown> | null = null;
     if (COPY_SLIP) {
       process.stdout.write(`  measuring copy slippage for ${wallet.slice(0, 10)}…`);
       const sweeps = new Map<number, ReturnType<typeof capSweep>>();
+      const holdoutSweeps = new Map<number, ReturnType<typeof capSweep>>();
       const sweptBy = new Map<number, Entry[]>();
       /** Entries --drop-stale-snipes took out of each row's sweep. */
       const staleDropped = new Map<number, number>();
@@ -1535,8 +1661,10 @@ async function main(): Promise<void> {
         await measureCopySlip(entries, markets);
         const swept = DROP_STALE_SNIPES ? entries.filter((e) => !isStaleSnipe(e)) : entries;
         if (DROP_STALE_SNIPES) staleDropped.set(minUsd, entries.length - swept.length);
-        sweptBy.set(minUsd, swept);
-        sweeps.set(minUsd, capSweep(swept, markets, data.spanDays));
+        const { train, holdout } = splitHoldout(swept, nowMs);
+        sweptBy.set(minUsd, train);
+        sweeps.set(minUsd, capSweep(train, markets, trainSpanDays));
+        if (HOLDOUT_DAYS > 0) holdoutSweeps.set(minUsd, capSweep(holdout, markets, Math.max(holdoutSpanDays, 1)));
       }
       const all = (sweeps.get(0) as ReturnType<typeof capSweep>).slips;
       const immediate = (simulated.get(0) as Entry[]).filter((e) => !e.deferAt).length;
@@ -1545,11 +1673,12 @@ async function main(): Promise<void> {
         return s.length ? (s[Math.min(s.length - 1, Math.floor(p * s.length))] as number) : NaN;
       };
       // The (minimum size, cap) pair with the most expected profit that still
-      // trades often enough and has a resolved sample to stand on.
+      // trades often enough and has a resolved sample to stand on. Gates are
+      // chosen on the train window only when a holdout is set.
       let best: { minUsd: number; row: CapRow } | null = null;
       for (const [minUsd, sw] of sweeps) {
         for (const row of sw.rows) {
-          if (row.perMonth < MIN_ENTRIES_PER_MONTH || row.resolved < 20) continue;
+          if (!cellOk(row)) continue;
           if (!best || row.monthlyProfit > best.row.monthlyProfit) best = { minUsd, row };
         }
       }
@@ -1559,14 +1688,22 @@ async function main(): Promise<void> {
         coverage: immediate ? all.length / immediate : 0,
         // --drop-stale-snipes: entries each MIN_COPY_USD row lost to it (isStaleSnipe).
         staleDropped: Object.fromEntries(staleDropped),
+        holdoutDays: HOLDOUT_DAYS > 0 ? HOLDOUT_DAYS : undefined,
         p25: q(0.25),
         p50: q(0.5),
         p75: q(0.75),
         p90: q(0.9),
         sweeps: Object.fromEntries([...sweeps].map(([m, sw]) => [m, sw.rows])),
+        holdoutSweeps: HOLDOUT_DAYS > 0
+          ? Object.fromEntries([...holdoutSweeps].map(([m, sw]) => [m, sw.rows]))
+          : undefined,
         best,
       };
-      process.stdout.write(` median ${q(0.5).toFixed(1)}¢ · p75 ${q(0.75).toFixed(1)}¢ · p90 ${q(0.9).toFixed(1)}¢ (n=${all.length})\n`);
+      process.stdout.write(
+        ` median ${q(0.5).toFixed(1)}¢ · p75 ${q(0.75).toFixed(1)}¢ · p90 ${q(0.9).toFixed(1)}¢ (n=${all.length})` +
+          (HOLDOUT_DAYS > 0 ? ` · holdout ${HOLDOUT_DAYS}d` : '') +
+          `\n`,
+      );
 
       if (EXITS) {
         // Their sells of every outcome a row copies, from the earliest buy any
@@ -1592,8 +1729,8 @@ async function main(): Promise<void> {
           const profitOf = (g: Graded, cost: number) => exitProfit(copyOf(g), cost, sellsOf.get(g.entry.tokenId) ?? [], rule, exitSlipOf).profit;
           let ruleBest: ExitGrade['best'] = null;
           for (const [minUsd, swept] of sweptBy) {
-            for (const row of capSweep(swept, markets, data.spanDays, profitOf).rows) {
-              if (row.perMonth < MIN_ENTRIES_PER_MONTH || row.resolved < 20) continue;
+            for (const row of capSweep(swept, markets, trainSpanDays, profitOf).rows) {
+              if (!cellOk(row)) continue;
               if (!ruleBest || row.monthlyProfit > ruleBest.row.monthlyProfit) ruleBest = { minUsd, row };
             }
           }
@@ -1659,7 +1796,7 @@ async function main(): Promise<void> {
     );
 
     for (const r of rows) {
-      const ok = r.perMonth >= MIN_ENTRIES_PER_MONTH && r.resolved >= 20;
+      const ok = r.perMonth >= MIN_ENTRIES_PER_MONTH && r.resolved >= MIN_RESOLVED;
       const mark = ok && (r.roi[SLIP_CENTS] ?? 0) > 0 ? '✓' : ok ? ' ' : '·';
       console.log(
         `${mark}${String(r.minUsd).padStart(6)}` +
@@ -1696,7 +1833,7 @@ async function main(): Promise<void> {
 
     // The best row that still meets the entry-rate floor, then its price
     // breakdown - a price band is a second filter, and it is free to apply.
-    const usable = rows.filter((r) => r.perMonth >= MIN_ENTRIES_PER_MONTH && r.resolved >= 20);
+    const usable = rows.filter((r) => r.perMonth >= MIN_ENTRIES_PER_MONTH && r.resolved >= MIN_RESOLVED);
     const best = usable.sort((a, b) => b.monthlyProfit - a.monthlyProfit)[0];
     if (best) {
       console.log(
@@ -1715,7 +1852,7 @@ async function main(): Promise<void> {
       console.log(
         `  measured copy slip (${LATENCY_S}s): median ${(copySlip.p50 as number).toFixed(1)}¢ · p75 ${(copySlip.p75 as number).toFixed(1)}¢ · ` +
           `p90 ${(copySlip.p90 as number).toFixed(1)}¢ · measured ${copySlip.measured} (${pct(copySlip.coverage as number)} of immediate entries)` +
-          (DROP_STALE_SNIPES ? ` · ${(copySlip.staleDropped as Record<number, number>)[0] ?? 0} unmeasured in-play dropped` : ''),
+          (DROP_STALE_SNIPES ? ` · ${(copySlip.staleDropped as Record<number, number>)[0] ?? 0} unmeasured dropped` : ''),
       );
       if (cb) {
         console.log(
@@ -1776,7 +1913,7 @@ async function main(): Promise<void> {
   console.log(`\n${'═'.repeat(118)}`);
   console.log(`full detail → ${OUT}`);
   console.log(
-    `\n✓ = clears ${MIN_ENTRIES_PER_MONTH} entries/month with ≥20 resolved AND is profitable at ${SLIP_CENTS}¢ slippage.` +
+    `\n✓ = clears ${MIN_ENTRIES_PER_MONTH} entries/month with ≥${MIN_RESOLVED} resolved (≥${MIN_MATCHES} matches) AND is profitable at ${SLIP_CENTS}¢ slippage.` +
       `\nBE¢ = cents of slippage the edge survives. $/mo = expected profit at $1 flat, ${SLIP_CENTS}¢ slip.`,
   );
 }

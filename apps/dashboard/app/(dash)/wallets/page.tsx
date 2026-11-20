@@ -1,5 +1,6 @@
-import { compactUsd, formatStamp, shortAddress, signed } from '@/lib/format';
+import { compactUsd, formatStamp, money, shortAddress, signed } from '@/lib/format';
 import { parseRange } from '@/lib/range';
+import { getWalletBalance, type WalletBalance } from '@/lib/target';
 import {
   PERIOD_HINT,
   PERIOD_LABEL,
@@ -26,6 +27,9 @@ const tone = (v: number | null): 'up' | 'down' | 'flat' => (v === null || Math.a
 
 /** Cents while small, $2.03K once a wallet's figures run to thousands. */
 const pnlText = (v: number): string => (Math.abs(v) >= 1_000 ? compactUsd(v, true) : signed(v));
+
+/** Portfolio balance (not a P&L) - same compact rule once it hits thousands. */
+const balText = (v: number): string => (Math.abs(v) >= 1_000 ? compactUsd(v) : money(v));
 
 const jstShort = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Tokyo', weekday: 'short', month: 'numeric', day: 'numeric' });
 const jstStamp = new Intl.DateTimeFormat('en-CA', {
@@ -66,10 +70,22 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
   }
 
   const sinceOf = (w: WatchedWallet): number | null => (w.since_at ? Date.parse(w.since_at) : null);
-  const pnls = await walletPnls(
-    watched.map((w) => ({ address: w.address, sinceMs: sinceOf(w) })),
-    now,
-  );
+  const [pnls, balanceRows] = await Promise.all([
+    walletPnls(
+      watched.map((w) => ({ address: w.address, sinceMs: sinceOf(w) })),
+      now,
+    ),
+    Promise.all(
+      watched.map(async (w) => {
+        try {
+          return [w.address, await getWalletBalance(w.address)] as const;
+        } catch {
+          return [w.address, null] as const;
+        }
+      }),
+    ),
+  ]);
+  const balances = new Map<string, WalletBalance | null>(balanceRows);
   const labels = new Map(watched.map((w) => [w.address, w.label]));
   const starts_ = new Map(watched.map((w) => [w.address, sinceOf(w)]));
   const rows = sortByAllTime(watched.map((w) => pnls.get(w.address)).filter((r): r is WalletPnl => Boolean(r)));
@@ -85,6 +101,18 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
       label: titleOf(r),
       days: byWallet.get(r.address)!.map(([day, realized]) => ({ day, realized, entries: 0, spent: 0 })),
     }));
+  // Sum only wallets whose balance read succeeded; unread ones stay out of the total.
+  let balanceTotal = 0;
+  let balanceKnown = 0;
+  let balanceMissing = 0;
+  for (const r of rows) {
+    const v = balances.get(r.address)?.value;
+    if (v === null || v === undefined) balanceMissing++;
+    else {
+      balanceTotal += v;
+      balanceKnown++;
+    }
+  }
 
   return (
     <>
@@ -94,9 +122,9 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
           <p className="sub">
             Worked out from each wallet&apos;s trades on Polymarket by the same rules as the rest of the dashboard, from
             the wallet&apos;s start: fees included in every figure, a position&apos;s P&amp;L realised on the day it is sold
-            or its market settles. 1D / 1W / 1M are today, this week
-            (from Monday) and this month, from 00:00 JST; All time adds open positions at their current price.
-            Trades are kept in the dashboard&apos;s database and topped up from Polymarket at most every{' '}
+            or its market settles. Balance is live portfolio value (open positions + on-chain cash). 1D / 1W / 1M are
+            today, this week (from Monday) and this month, from 00:00 JST; All time adds open positions at their current
+            price. Trades are kept in the dashboard&apos;s database and topped up from Polymarket at most every{' '}
             {FRESH_MS / 60_000} minutes.
             {rows.length ? ` As of ${formatStamp(now)}.` : ''}
           </p>
@@ -114,6 +142,17 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
 
       {rows.length ? (
         <div className="tiles">
+          <div
+            className="tile"
+            title="Open positions at current prices plus on-chain collateral (pUSD / USDC.e)"
+          >
+            <div className="k">Total · Balance</div>
+            <div className="v flat">{balanceKnown ? balText(balanceTotal) : '—'}</div>
+            <div className="s">
+              {balanceKnown ? `${balanceKnown} wallet${balanceKnown === 1 ? '' : 's'}` : 'unread'}
+              {balanceMissing ? ` · ${balanceMissing} unread` : ''}
+            </div>
+          </div>
           {[...WATCH_PERIODS].reverse().map((p) => (
             <div className="tile" key={p} title={PERIOD_HINT[p]}>
               <div className="k">Total · {PERIOD_LABEL[p]}</div>
@@ -145,6 +184,9 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
               <thead>
                 <tr>
                   <th>Wallet</th>
+                  <th className="r" title="Open positions at current prices plus on-chain collateral">
+                    Balance
+                  </th>
                   {WATCH_PERIODS.map((p) => (
                     <th key={p} className="r" title={PERIOD_HINT[p]}>
                       {PERIOD_LABEL[p]}
@@ -161,6 +203,7 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                     title={titleOf(r)}
                     label={labels.get(r.address) ?? ''}
                     sinceMs={starts_.get(r.address) ?? null}
+                    balance={balances.get(r.address) ?? null}
                   />
                 ))}
               </tbody>
@@ -169,6 +212,9 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
                   <tr>
                     <td>
                       <strong>Total</strong> <span className="faint">· {rows.length} wallets</span>
+                    </td>
+                    <td className="r num" title={balanceMissing ? `${balanceMissing} unread` : undefined}>
+                      <strong>{balanceKnown ? balText(balanceTotal) : '—'}</strong>
                     </td>
                     {WATCH_PERIODS.map((p) => (
                       <td key={p} className={`r num ${tone(totals.pnl[p])}`}>
@@ -208,7 +254,26 @@ export default async function WalletsPage({ searchParams }: { searchParams: Prom
   );
 }
 
-function WalletRow({ row, title, label, sinceMs }: { row: WalletPnl; title: string; label: string; sinceMs: number | null }) {
+function WalletRow({
+  row,
+  title,
+  label,
+  sinceMs,
+  balance,
+}: {
+  row: WalletPnl;
+  title: string;
+  label: string;
+  sinceMs: number | null;
+  balance: WalletBalance | null;
+}) {
+  const value = balance?.value ?? null;
+  const cash = balance?.cash ?? null;
+  const positions = balance?.positions ?? null;
+  const balTitle =
+    value === null
+      ? 'Could not be read'
+      : `positions ${positions === null ? '—' : balText(positions)} + cash ${cash === null ? '—' : balText(cash)}`;
   return (
     <tr>
       <td>
@@ -231,6 +296,9 @@ function WalletRow({ row, title, label, sinceMs }: { row: WalletPnl; title: stri
           ) : null}
         </div>
         <div className="cell-sub">{sinceMs === null ? 'from the first trade' : `from ${jstStamp.format(sinceMs)} JST`}</div>
+      </td>
+      <td className="r num" title={balTitle}>
+        {value === null ? '—' : balText(value)}
       </td>
       {WATCH_PERIODS.map((p) => {
         // No record anywhere: $0.00s would read as a measured result.

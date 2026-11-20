@@ -281,6 +281,37 @@ export function getTargetStats(address: string): Promise<TargetStats> {
   return cached(statsCache, key, () => load(key));
 }
 
+/** Cash + open positions only - what the Wallets page shows as Balance. */
+export interface WalletBalance {
+  cash: number | null;
+  positions: number | null;
+  /** positions + cash; null only when both reads failed. */
+  value: number | null;
+}
+
+const balanceCache = new Map<string, { at: number; p: Promise<WalletBalance> }>();
+
+/**
+ * Portfolio balance for a watched wallet: on-chain collateral plus `/v2/value`
+ * positions. Lighter than `getTargetStats` (no profile / rewards / activity),
+ * so the Wallets list can load many addresses without the full target card.
+ */
+export function getWalletBalance(address: string): Promise<WalletBalance> {
+  const key = address.toLowerCase();
+  return cached(balanceCache, key, async () => {
+    const [value, cash] = await Promise.all([
+      getJson<V2<{ value: number }>>(`${DATA_API}/v2/value?user=${key}`),
+      cashBalance(key),
+    ]);
+    const positions = value?.data ? n(value.data.value) : null;
+    return {
+      cash,
+      positions,
+      value: positions === null && cash === null ? null : (positions ?? 0) + (cash ?? 0),
+    };
+  });
+}
+
 /** 1D / 7D / 30D / all-time P&L: of one category for a portfolio that has one, else of the whole wallet. */
 export function getTargetPeriods(address: string, category: string | null): Promise<TargetPeriods> {
   const a = address.toLowerCase();

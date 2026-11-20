@@ -60,6 +60,7 @@ import {
   walletPortfolios,
 } from './config.js';
 import { liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
+import { formatMarketFilter, type MarketFilter, parseMarketFilter, sameMarketFilter } from './market-filter.js';
 import { botRef, categoryName, type Notice, noticeCents, noticeUsd, portfolioRef, requestFooter } from './notice.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
 import { type DiscoveryFunnel, labelFor, type ReviewCategory, type ReviewProgress, runPrefix } from './review.js';
@@ -107,7 +108,17 @@ export interface LiveBotView {
     fav: number;
   }>;
   /** The bot's own gates, for the fields a target leaves unset. */
-  defaults: { minCopyUsd: number; maxSlippageCents: number; sizeUsd: number; maxBuyPrice: number; scope: MarketCategory[]; sizeMode: CopySizeMode; exitMode: ExitMode };
+  defaults: {
+    minCopyUsd: number;
+    maxSlippageCents: number;
+    sizeUsd: number;
+    maxBuyPrice: number;
+    scope: MarketCategory[];
+    sizeMode: CopySizeMode;
+    exitMode: ExitMode;
+    /** The bot's COPY<N>_MARKETS (`spreads+totals.under`); '' = every market. */
+    markets: string;
+  };
   /**
    * Every mark/fav row for this bot, including removed wallets (marks never
    * reuse). Active targets also carry mark/fav inline; this is for retired
@@ -128,6 +139,8 @@ export interface CandidateView {
   category: MarketCategory;
   minCopyUsd: number;
   maxSlippageCents: number;
+  /** The twin's market filter (`spreads+totals.under`), the start for its live portfolio; '' = every market. */
+  markets: string;
   twin: PaperRecord;
   gaps: string[];
 }
@@ -415,6 +428,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         maxBuyPrice: b.maxBuyPrice,
         sizeMode: b.sizeMode,
         exitMode: b.exitMode,
+        markets: b.markets ? formatMarketFilter(b.markets) : '',
         scope: copyCategories(b, host?.marketScope ?? 'both'),
       },
       targets,
@@ -432,7 +446,17 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
     if (followed.has(`${wallet}:${category}`) || candidates.some((c) => c.wallet === wallet && c.category === category)) continue;
     const { twin, gaps } = twinOf(bots, store, wallet, now, [category]);
     if (!twin) continue;
-    candidates.push({ bot: b.id, label: b.label, wallet, category, minCopyUsd: b.minCopyUsd, maxSlippageCents: b.maxSlippageCents, twin, gaps });
+    candidates.push({
+      bot: b.id,
+      label: b.label,
+      wallet,
+      category,
+      minCopyUsd: b.minCopyUsd,
+      maxSlippageCents: b.maxSlippageCents,
+      markets: b.markets ? formatMarketFilter(b.markets) : '',
+      twin,
+      gaps,
+    });
   }
   // Clearing the bar first, then the most settled trades.
   candidates.sort((a, b) => a.gaps.length - b.gaps.length || b.twin.closed - a.twin.closed);
@@ -530,6 +554,8 @@ export const DASHBOARD_KINDS = [
   'set_status',
   /** An automatic paper bot's own max buy price (or back to the shared one). */
   'set_max_price',
+  /** An automatic paper bot's own market filter (or back to every market). */
+  'set_markets',
   'run_review',
   'add_candidate',
   'live_stop',
@@ -639,6 +665,12 @@ function gateChanges(before: TargetSettings | undefined, after: TargetSettings, 
   // How its positions are left: sell999 rests a 99.9c sell on each (exit999.ts).
   const exit = (g?: TargetSettings) => (g?.exitMode ? exitLabel(g.exitMode) : `${exitLabel(defaults.exitMode)} (bot)`);
   out.push({ label: 'Sell mode', from: before ? exit(before) : '', to: exit(after) });
+  // Which market types it copies (market-filter.ts); shown only when one side has a filter.
+  if (before?.markets || after.markets || defaults.markets) {
+    const m = (g?: TargetSettings) =>
+      g?.markets ? formatMarketFilter(g.markets) : defaults.markets ? `${formatMarketFilter(defaults.markets)} (bot)` : 'all';
+    out.push({ label: 'Markets', from: before ? m(before) : '', to: m(after) });
+  }
   if (before?.dailySpendLimitUsd !== undefined || after.dailySpendLimitUsd !== undefined) {
     const d = (g?: TargetSettings) => (g?.dailySpendLimitUsd === undefined ? 'none' : noticeUsd(g.dailySpendLimitUsd));
     out.push({ label: 'Daily limit', from: before ? d(before) : '', to: d(after) });
@@ -830,8 +862,45 @@ export function applyControl(store: Store, host: RegistryHost, item: ControlItem
     };
   }
 
+  // An automatic paper bot's own market filter (market-filter.ts), or null back
+  // to every market. Paper only: a live portfolio's goes through live_set and
+  // Telegram, and a confirmed one is copied onto its twin (syncPaperTwinGates).
+  if (item.kind === 'set_markets') {
+    const id = num(p.bot);
+    if (id === null) return reject('bot must be a number');
+    if (isLiveSlot(id)) return reject(`bot ${id} is live - a live portfolio's markets are set with live_set`);
+    const auto = store.listAutoBots().find((b) => b.id === id);
+    if (!auto) return reject(`bot ${id} is not an automatic bot - .env bots set COPY${id}_MARKETS in .env`);
+    if (auto.status === 'retired') return reject(`${slotCode(id)} is retired`);
+    const raw = p.markets;
+    let next: string | null = null;
+    if (raw !== null && raw !== undefined && str(raw).trim() !== '') {
+      const f = parseMarketFilter(str(raw));
+      if (typeof f === 'string') return reject(f);
+      next = formatMarketFilter(f);
+    }
+    if (next === (auto.markets ?? null)) return reject(`${slotCode(id)} already copies ${next ? `markets ${next}` : 'every market'}`);
+    store.setAutoBotMarkets(id, next, now);
+    const show = (v: string | null) => v ?? 'all';
+    const detail = `markets ${show(auto.markets)} → ${show(next)} · ${reason}`;
+    store.addRegistryEvent({ bot: id, wallet: auto.wallet, action: 'markets', detail, actor: item.actor }, now);
+    return {
+      status: 'applied',
+      result: `${slotCode(id)} ${auto.label}: ${detail}`,
+      notice: {
+        icon: '🔧',
+        title: 'Paper bot market filter changed',
+        bot: botRef({ id, label: auto.label, paper: true }),
+        changes: [{ label: 'Markets', from: show(auto.markets), to: show(next) }],
+        fields: [{ label: 'Wallet', value: auto.wallet }],
+        notes: [next ? `Buys outside ${next} are skipped.` : 'Copies every market again.', ...reasonNote(reason)],
+        footer: requestFooter(item.actor, item.id),
+      },
+    };
+  }
+
   if (item.kind === 'live_stop') {
-    const only = p.bot === undefined || p.bot === null ? null : num(p.bot);
+    const only =p.bot === undefined || p.bot === null ? null : num(p.bot);
     const live = host.bots().filter((b) => !b.paper && (only === null || b.id === only));
     if (live.length === 0) return reject(only === null ? 'there is no live bot' : `bot ${String(p.bot)} is not a live bot`);
     for (const b of live) {
@@ -1157,7 +1226,15 @@ export function parseTargetGates(raw: unknown): TargetSettings | string {
       continue;
     }
     const field = TARGET_FIELDS[name.toLowerCase()];
-    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit`;
+    if (name.toLowerCase() === 'markets') {
+      // Empty / null = every market, so the dashboard can clear a filter.
+      if (value === null || value === undefined || str(value).trim() === '') continue;
+      const markets = parseMarketFilter(str(value));
+      if (typeof markets === 'string') return markets;
+      out.markets = markets;
+      continue;
+    }
+    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets`;
     const n = num(value);
     if (n === null || n < field.min || n > field.max) return `${name} must be between ${field.min} and ${field.max}`;
     out[field.key] = n;
@@ -1175,6 +1252,7 @@ export function gatesByName(g: TargetSettings): Record<string, number | string> 
   if (g.scope?.length) out.scope = formatTargetScope(g.scope);
   if (g.sizeMode) out.mode = g.sizeMode;
   if (g.exitMode) out.exit = g.exitMode;
+  if (g.markets?.length) out.markets = formatMarketFilter(g.markets);
   return out;
 }
 
@@ -1188,7 +1266,8 @@ const sameGates = (a: TargetSettings, b: TargetSettings): boolean =>
   Object.values(TARGET_FIELDS).every((f) => a[f.key] === b[f.key]) &&
   formatTargetScope(a.scope ?? []) === formatTargetScope(b.scope ?? []) &&
   a.sizeMode === b.sizeMode &&
-  a.exitMode === b.exitMode;
+  a.exitMode === b.exitMode &&
+  sameMarketFilter(a.markets, b.markets);
 
 function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCheck | string {
   const bot = liveBot(host, p.bot);
@@ -1434,7 +1513,9 @@ export function decideApproval(
     },
     now,
   );
-  const twinNote = syncPaperTwinGates(store, host, check.wallet, check.gates, actor, now, [check.category]);
+  // The twin takes the filter the live portfolio actually runs: its own, else its bot's.
+  const effective = { ...check.gates, markets: check.gates.markets ?? check.bot.markets };
+  const twinNote = syncPaperTwinGates(store, host, check.wallet, effective, actor, now, [check.category]);
   const result =
     `bot ${check.bot.id}: ${kept || check.wallet} (${check.category}) ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
     (twinNote ? ` · ${twinNote}` : '');
@@ -1489,6 +1570,7 @@ export const KIND_TITLES: Record<string, string> = {
   add_candidate: 'Add a review candidate as a paper bot',
   set_status: "Change a paper bot's status",
   set_max_price: "Change a paper bot's max price",
+  set_markets: "Change a paper bot's market filter",
   regate: 'Re-gate a paper bot',
   live_stop: 'Stop live buying',
   live_remove: 'Remove a live portfolio',
@@ -1522,28 +1604,39 @@ export function syncPaperTwinGates(
   if (!twin) return null;
   const bot = host.bots().find((b) => b.id === twin.bot);
   if (!bot || !bot.paper) return null;
-  if (bot.minCopyUsd === min && bot.maxSlippageCents === cap) return null;
+  // The market filter goes across too, cleared when live has none: a twin
+  // copying Overs its live portfolio skips would judge it on bets it never makes.
+  const gatesChange = bot.minCopyUsd !== min || bot.maxSlippageCents !== cap;
+  const marketsChange = !sameMarketFilter(bot.markets, gates.markets);
+  if (!gatesChange && !marketsChange) return null;
 
   const auto = store.listAutoBots().find((b) => b.id === twin.bot);
   if (auto?.status === 'retired') {
-    return `paper ${slotCode(twin.bot)} is retired - min/slip left at ${bot.minCopyUsd}/${bot.maxSlippageCents}¢`;
+    return `paper ${slotCode(twin.bot)} is retired - its gates are left as they are`;
   }
-  const before = `min ${bot.minCopyUsd} / ${bot.maxSlippageCents}¢`;
-  const after = `min ${min} / ${cap}¢`;
+  const parts: Array<{ before: string; after: string }> = [];
+  if (gatesChange) parts.push({ before: `min ${bot.minCopyUsd} / ${bot.maxSlippageCents}¢`, after: `min ${min} / ${cap}¢` });
+  if (marketsChange) parts.push({ before: `markets ${showMarkets(bot.markets)}`, after: `markets ${showMarkets(gates.markets)}` });
+  const before = parts.map((p) => p.before).join(', ');
+  const after = parts.map((p) => p.after).join(', ');
   if (auto) {
-    store.updateAutoBot(twin.bot, { minCopyUsd: min, maxSlippageCents: cap }, now);
+    if (gatesChange) store.updateAutoBot(twin.bot, { minCopyUsd: min, maxSlippageCents: cap }, now);
+    if (marketsChange) store.setAutoBotMarkets(twin.bot, gates.markets ? formatMarketFilter(gates.markets) : null, now);
   }
   // The running copier reads these fields on every signal; do not wait for the
   // next loadAutoBots tick (and .env twins have no such tick).
-  const mutable = bot as { minCopyUsd: number; maxSlippageCents: number };
+  const mutable = bot as { minCopyUsd: number; maxSlippageCents: number; markets?: MarketFilter };
   mutable.minCopyUsd = min;
   mutable.maxSlippageCents = cap;
+  mutable.markets = gates.markets;
   const detail = auto
     ? `${before} → ${after} · synced from live`
-    : `${before} → ${after} · synced from live (in memory - set COPY${twin.bot}_MIN_COPY_USD / MAX_SLIPPAGE_CENTS in .env for next start)`;
+    : `${before} → ${after} · synced from live (in memory - set COPY${twin.bot}_MIN_COPY_USD / MAX_SLIPPAGE_CENTS / MARKETS in .env for next start)`;
   store.addRegistryEvent({ bot: twin.bot, wallet, action: 'regated', detail, actor }, now);
   return auto ? `paper ${slotCode(twin.bot)} ${before} → ${after}` : `paper ${twin.bot} ${before} → ${after} (update .env)`;
 }
+
+const showMarkets = (f: MarketFilter | undefined): string => (f ? formatMarketFilter(f) : 'all');
 
 /**
  * Another live request on the same bot and portfolio still waiting for its

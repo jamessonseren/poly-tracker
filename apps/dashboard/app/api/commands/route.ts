@@ -6,6 +6,8 @@
  *   set_status   pause / resume / retire a PAPER bot (live bots are refused)
  *   set_max_price  an AUTOMATIC paper bot's own max buy price (0.01-1), or
  *                null back to the shared one; a live target's is live_set
+ *   set_markets  an AUTOMATIC paper bot's own market filter
+ *                (`spreads+totals.under`), or null back to every market
  *   run_review   start the weekly review now, for esports or sports (one per run)
  *   add_candidate  a review candidate becomes a PAPER bot; only the run and the
  *                wallet are sent - the bot takes gates and name from the report
@@ -58,6 +60,12 @@ const SCOPE = /^(esports|sports|weather)$/;
 const MODE = /^(usd|share)$/;
 /** The portfolio's sell mode (`exit:`): hold, mirror sells, flip, or rest a 99.9c sell. */
 const EXIT = /^(manual|auto|flip|sell999)$/;
+/**
+ * The portfolio's market filter (`markets:`, the bot's market-filter.ts):
+ * Gamma sportsMarketType names joined by +, each optionally .under / .over.
+ * Empty = every market. The bot parses it again.
+ */
+const MARKETS = /^[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?(?:\+[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?)*$/;
 /** What a review run grades - one category per run. */
 const REVIEW_CATEGORIES = ['esports', 'sports'];
 /** Open commands at once - a stuck bot should not collect an unbounded backlog. */
@@ -81,6 +89,7 @@ type Body = {
   fav?: unknown;
   decision?: unknown;
   maxBuyPrice?: unknown;
+  markets?: unknown;
 };
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -133,6 +142,16 @@ export async function POST(req: Request): Promise<NextResponse> {
         return bad('maxBuyPrice must be 0.01-1, or null for the shared one');
       }
       payload = { bot, maxBuyPrice: price === null ? null : Math.round(price * 100) / 100, reason };
+      break;
+    }
+    case 'set_markets': {
+      // Automatic bots only (1000+): .env bots set COPY<N>_MARKETS; the bot checks again.
+      if (!Number.isInteger(bot) || bot < 1000) return bad('bot must be an automatic bot (1000+)');
+      const m = body.markets === null || body.markets === undefined ? '' : body.markets;
+      if (typeof m !== 'string') return bad('markets must be text such as spreads+totals.under, or null for every market');
+      const v = m.trim().toLowerCase();
+      if (v && !MARKETS.test(v)) return bad('markets must be market types joined by + (e.g. spreads+totals.under)');
+      payload = { bot, markets: v || null, reason };
       break;
     }
     case 'run_review': {
@@ -206,6 +225,15 @@ export async function POST(req: Request): Promise<NextResponse> {
         if (k === 'exit') {
           if (typeof v !== 'string' || !EXIT.test(v)) return bad('exit must be manual, auto, flip or sell999');
           gates.exit = v;
+          continue;
+        }
+        if (k === 'markets') {
+          // Left out or empty = every market: live_set sends the whole gate set.
+          if (v === null || v === '') continue;
+          if (typeof v !== 'string' || !MARKETS.test(v.trim().toLowerCase())) {
+            return bad('markets must be market types joined by + (e.g. spreads+totals.under)');
+          }
+          gates.markets = v.trim().toLowerCase();
           continue;
         }
         if (!GATES.includes(k)) return bad(`unknown gate "${k}"`);

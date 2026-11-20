@@ -69,6 +69,12 @@ export interface AutoBotRow {
   maxSlippageCents: number;
   /** Its own max buy price; null = the shared COPY_MAX_BUY_PRICE / MAX_BUY_PRICE. */
   maxBuyPrice: number | null;
+  /** Its own min buy price; null = the shared COPY_MIN_BUY_PRICE (0 = off). */
+  minBuyPrice: number | null;
+  /** Skip in-play; null = the shared COPY_PREGAME_ONLY. */
+  pregameOnly: number | null;
+  /** Its own market filter (`spreads+totals.under`, market-filter.ts); null = every market. */
+  markets: string | null;
   status: string;
   reason: string;
   createdAt: number;
@@ -125,8 +131,8 @@ export interface LiveTargetRow {
   /** The portfolio's category; '' = a target from before portfolios had one. */
   category?: string;
   label: string;
-  /** Numbers, `scope` as a list of categories, `sizeMode` as usd / share. */
-  gates: Record<string, number | string | readonly string[]>;
+  /** Numbers, `scope` as a list of categories, `sizeMode` as usd / share, `markets` as a list of {type, side?} (market-filter.ts). */
+  gates: Record<string, number | string | readonly string[] | ReadonlyArray<{ type: string; side?: string }>>;
   status: string;
   actor: string;
   controlId: number | null;
@@ -658,6 +664,19 @@ export class Store {
     this.migrateLivePortfolioCategory();
     this.migrateTargetPnlDating();
     this.migrateAutoBotMaxBuy();
+    this.migrateAutoBotMarkets();
+    this.migrateAutoBotPaperRules();
+  }
+
+  /**
+   * An automatic bot's own market filter (2026-11-19, market-filter.ts); NULL =
+   * every market. So a live portfolio's `markets:` is measured on its paper
+   * twin too (S-4049 for luckycat8888's spreads + Unders on 101).
+   */
+  private migrateAutoBotMarkets(): void {
+    const cols = this.db.prepare('PRAGMA table_info(auto_bots)').all() as Array<{ name: string }>;
+    if (cols.length === 0 || cols.some((c) => c.name === 'markets')) return;
+    this.db.exec('ALTER TABLE auto_bots ADD COLUMN markets TEXT');
   }
 
   /**
@@ -670,6 +689,18 @@ export class Store {
     const cols = this.db.prepare('PRAGMA table_info(auto_bots)').all() as Array<{ name: string }>;
     if (cols.length === 0 || cols.some((c) => c.name === 'max_buy_price')) return;
     this.db.exec('ALTER TABLE auto_bots ADD COLUMN max_buy_price REAL');
+  }
+
+  /**
+   * Paper rule tests A/B/C (PROJECT-REVIEW-2026-11-19 Step 3): an automatic
+   * bot can keep its own PREGAME_ONLY / MIN_BUY_PRICE without a shared toggle
+   * that would hit the whole fleet.
+   */
+  private migrateAutoBotPaperRules(): void {
+    const cols = this.db.prepare('PRAGMA table_info(auto_bots)').all() as Array<{ name: string }>;
+    if (cols.length === 0) return;
+    if (!cols.some((c) => c.name === 'min_buy_price')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN min_buy_price REAL');
+    if (!cols.some((c) => c.name === 'pregame_only')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN pregame_only INTEGER');
   }
 
   /**
@@ -1017,7 +1048,8 @@ export class Store {
     return this.db
       .prepare(
         `SELECT id, category, wallet, label, min_copy_usd AS minCopyUsd, max_slippage_cents AS maxSlippageCents,
-                max_buy_price AS maxBuyPrice, status, reason, created_at AS createdAt, updated_at AS updatedAt
+                max_buy_price AS maxBuyPrice, min_buy_price AS minBuyPrice, pregame_only AS pregameOnly,
+                markets, status, reason, created_at AS createdAt, updated_at AS updatedAt
            FROM auto_bots ORDER BY id`,
       )
       .all() as AutoBotRow[];
@@ -1029,7 +1061,7 @@ export class Store {
    * Null when the block is full.
    */
   insertAutoBot(
-    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt' | 'maxBuyPrice'>,
+    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt' | 'maxBuyPrice' | 'minBuyPrice' | 'pregameOnly' | 'markets'>,
     block: { first: number; last: number },
     now = Date.now(),
   ): number | null {
@@ -1062,6 +1094,23 @@ export class Store {
   /** Set an automatic bot's own max buy price, or clear it (null) back to the shared one. */
   setAutoBotMaxBuy(id: number, maxBuyPrice: number | null, now = Date.now()): void {
     this.db.prepare('UPDATE auto_bots SET max_buy_price = ?, updated_at = ? WHERE id = ?').run(maxBuyPrice, now, id);
+  }
+
+  /** Set an automatic bot's own min buy price, or clear it (null) back to the shared one. */
+  setAutoBotMinBuy(id: number, minBuyPrice: number | null, now = Date.now()): void {
+    this.db.prepare('UPDATE auto_bots SET min_buy_price = ?, updated_at = ? WHERE id = ?').run(minBuyPrice, now, id);
+  }
+
+  /** Set an automatic bot's own PREGAME_ONLY, or clear it (null) back to the shared one. */
+  setAutoBotPregame(id: number, pregameOnly: boolean | null, now = Date.now()): void {
+    this.db
+      .prepare('UPDATE auto_bots SET pregame_only = ?, updated_at = ? WHERE id = ?')
+      .run(pregameOnly === null ? null : pregameOnly ? 1 : 0, now, id);
+  }
+
+  /** Set an automatic bot's own market filter (checked by the caller), or clear it (null) back to every market. */
+  setAutoBotMarkets(id: number, markets: string | null, now = Date.now()): void {
+    this.db.prepare('UPDATE auto_bots SET markets = ?, updated_at = ? WHERE id = ?').run(markets, now, id);
   }
 
   addRegistryEvent(e: { bot?: number; wallet?: string; action: string; detail?: string; actor: string }, now = Date.now()): void {

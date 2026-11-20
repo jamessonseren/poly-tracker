@@ -60,6 +60,7 @@ import { escapeHtml, walletLabel } from '../format.js';
 import { actorName, botRef, categoryName, renderNotice } from '../notice.js';
 import { readProgress } from '../progress.js';
 import * as R from '../review.js';
+import { formatMarketFilter, type MarketFilter } from '../market-filter.js';
 import { applyLiveOverlay, clearReviewLock, reviewLock, setReviewLock, setReviewProgress } from '../registry.js';
 import { Store } from '../store.js';
 import { TelegramNotifier } from '../telegram.js';
@@ -82,7 +83,8 @@ const ACTOR = `review ${new Date().toLocaleDateString('sv-SE')}${flag('actor') ?
 const TOP = Number(flag('top') ?? 1000);
 /** No cap by default: every wallet that passes is graded (~30 s each at both latencies). */
 const MAX_CANDIDATES = Number(flag('candidates') ?? Infinity);
-const DAYS = Number(flag('days') ?? 30);
+/** Train + holdout: last REVIEW_RULE.holdoutDays are held out (default 37 = 30+7). */
+const DAYS = Number(flag('days') ?? 30 + R.REVIEW_RULE.holdoutDays);
 const LATENCIES = [3, 6] as const;
 const DAY_MS = 86_400_000;
 
@@ -187,11 +189,14 @@ function lastCandidateCount(): number {
 // ── grading profiles ───────────────────────────────────────────────────────
 
 /** The analyzer flags that mirror one bot's filters, so the grade is of what it runs. */
-function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: number): string[] {
+function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: number, markets?: MarketFilter): string[] {
   return [
     '--copy-slip', '--max-slip=99', `--days=${DAYS}`, `--defer=${deferMs}`, `--max-price=${maxPrice}`,
     ...(maxDaysToEnd > 0 ? [`--max-days-to-end=${maxDaysToEnd}`] : []),
     `--scope=${scope.join('+')}`,
+    // A market filter (markets:, market-filter.ts) is graded on the buys it lets
+    // through: luckycat8888's spreads + Unders, not its Overs and moneylines.
+    ...(markets?.length ? [`--markets=${formatMarketFilter(markets)}`] : []),
     // No credit for an in-play entry no one traded after, at any price, in any
     // category (since 2026-11-18; sports only before); sports also pays each
     // market's own fee (R.gradeFlags, src/stale-snipe.ts).
@@ -248,10 +253,14 @@ function gradeOf(s: Subject, latency: number): R.WalletGrade | undefined {
 function readGrades(file: string, k: string, latency: number): void {
   const report = JSON.parse(readFileSync(file, 'utf8')) as { wallets: Record<string, Record<string, unknown>> };
   for (const [wallet, w] of Object.entries(report.wallets)) {
-    const copySlip = w.copySlip as { sweeps?: Record<string, R.CapRow[]> } | null;
+    const copySlip = w.copySlip as {
+      sweeps?: Record<string, R.CapRow[]>;
+      holdoutSweeps?: Record<string, R.CapRow[]>;
+    } | null;
     const last = w.lastFillAt as number | string;
     const g: R.WalletGrade = {
       sweeps: copySlip?.sweeps ?? {},
+      holdoutSweeps: copySlip?.holdoutSweeps,
       rows: (w.rows as R.WalletGrade['rows']) ?? [],
       leagueMix: String(w.leagueMix ?? ''),
       lastFillAt: typeof last === 'number' ? last : Date.parse(last),
@@ -409,7 +418,7 @@ async function main(): Promise<void> {
         wallet: b.wallets[0]!,
         bot: b,
         gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-        args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
+        args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets),
       });
     }
   }
@@ -439,7 +448,7 @@ async function main(): Promise<void> {
       wallet: b.wallets[0]!,
       bot: b,
       gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-      args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd),
+      args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets),
     });
   }
   if (otherRun) skipped.push(`${otherRun} paper bot(s) of the ${CATEGORY === 'esports' ? 'sports' : 'esports'} blocks: graded by the ${CATEGORY === 'esports' ? 'sports' : 'esports'} run`);
@@ -465,7 +474,7 @@ async function main(): Promise<void> {
         bot: live,
         gates: { minUsd: g.minCopyUsd, cap: g.maxSlippageCents },
         // A target's own scope: gate narrows what it is graded on, as it narrows what is copied.
-        args: profile(scope, live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd),
+        args: profile(scope, live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd, g.markets),
       });
     }
   }
@@ -590,14 +599,25 @@ async function main(): Promise<void> {
       const label = `${s.bot!.label} · ${alias(s.wallet)}${s.category ? ` (${s.category})` : ''}`;
       evaluated.push({ ...e, slot: s.bot!.id, label, paper, gaps, proposal });
     } else {
-      const proposal = R.proposeCandidate(e.suggestedLetter ?? 'WATCH', e.suggested, gradeOf(s, 3)?.spanDays);
+      const g3 = gradeOf(s, 3);
+      const holdout = e.suggested ? R.rowAt(g3, e.suggested, 'holdout') : undefined;
+      const proposal = R.proposeCandidate(e.suggestedLetter ?? 'WATCH', e.suggested, g3?.spanDays, R.REVIEW_RULE, holdout);
       evaluated.push({ ...e, label: s.name || s.wallet.slice(0, 10), gaps: [], proposal });
     }
   }
 
-  // Slots and labels for the A's: the lowest slots of this category's .env
-  // block with no config and no history.
-  const adds = evaluated.filter((e) => e.proposal.action === 'ADD');
+  // Among ADD candidates, prefer long measured edges and pre-match takers
+  // (PROJECT-REVIEW §5 item 12). Slot assignment follows this order.
+  const adds = evaluated
+    .filter((e) => e.proposal.action === 'ADD')
+    .sort((a, b) => {
+      const ga = gradeOf(a.subject, 3);
+      const gb = gradeOf(b.subject, 3);
+      return (
+        R.candidateRank(R.styleAt(gb, b.suggested?.minUsd), b.suggested?.row) -
+        R.candidateRank(R.styleAt(ga, a.suggested?.minUsd), a.suggested?.row)
+      );
+    });
   if (adds.length) {
     const block = SLOT_RANGES.find((r) => r.category === CATEGORY)!;
     const taken = new Set(cfg.copyBots.map((b) => b.id));
@@ -641,12 +661,17 @@ async function main(): Promise<void> {
     const n = evaluated.filter((e) => e.queued !== undefined).length;
     console.log(`queued ${n} paper action(s) for the running bot`);
   }
+  // Forecast scorecard: each past ADD's predicted ROI vs what that paper bot
+  // then did (PROJECT-REVIEW §5 item 7). Built before the store closes.
+  const scorecard = R.forecastScorecard(loadScorecardBots(store, CATEGORY));
+  for (const line of scorecard.lines) console.log(line);
+
   lockStore = null;
   clearReviewLock(store);
   store.close();
 
   // ── report ──
-  const md = renderMarkdown(evaluated, skipped, candidates.length);
+  const md = renderMarkdown(evaluated, skipped, candidates.length, scorecard);
   writeFileSync(join(REPORTS, `${RUN_ID}.md`), md);
   writeFileSync(
     join(REPORTS, `${RUN_ID}.json`),
@@ -657,9 +682,19 @@ async function main(): Promise<void> {
         rule: R.REVIEW_RULE,
         promotionRule: PROMOTION_RULE,
         days: DAYS,
+        holdoutDays: R.REVIEW_RULE.holdoutDays,
         latencies: LATENCIES,
         profiles: [...profiles.keys()],
         discovery: funnel,
+        scorecard: {
+          bots: scorecard.bots,
+          judged: scorecard.judged,
+          meanPredictedRoi: scorecard.meanPredictedRoi,
+          pooledRealisedRoi: scorecard.pooledRealisedRoi,
+          belowRange: scorecard.belowRange,
+          profitable: scorecard.profitable,
+          lines: scorecard.lines,
+        },
         subjects: evaluated.map((e) => ({
           kind: e.subject.kind,
           wallet: e.subject.wallet,
@@ -723,20 +758,88 @@ async function main(): Promise<void> {
   }
 }
 
-function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number): string {
+/**
+ * Past ADD forecasts from saved review JSON, joined to each automatic bot's
+ * current paper book. One row per (wallet, category) - the latest ADD wins.
+ */
+function loadScorecardBots(store: Store, category: R.ReviewCategory): R.ScorecardBot[] {
+  const byWallet = new Map<string, R.ScorecardBot & { at: number }>();
+  if (!existsSync(REPORTS)) return [];
+  for (const name of readdirSync(REPORTS).filter((n) => n.endsWith('.json')).sort()) {
+    let j: {
+      run?: { id?: string; category?: string; startedAt?: string };
+      subjects?: { kind?: string; wallet?: string; label?: string; newLabel?: string; proposal?: { action?: string; reasons?: string[] } }[];
+    };
+    try {
+      j = JSON.parse(readFileSync(join(REPORTS, name), 'utf8'));
+    } catch {
+      continue;
+    }
+    if ((j.run?.category ?? 'esports') !== category) continue;
+    const at = Date.parse(j.run?.startedAt ?? '') || 0;
+    for (const s of j.subjects ?? []) {
+      if (s.kind !== 'candidate' || s.proposal?.action !== 'ADD' || !s.wallet) continue;
+      const reason = (s.proposal.reasons ?? []).join('; ');
+      const forecast = R.parseGradeForecast(reason);
+      if (!forecast) continue;
+      const key = s.wallet.toLowerCase();
+      const prev = byWallet.get(key);
+      if (prev && prev.at >= at) continue;
+      byWallet.set(key, {
+        runId: j.run?.id ?? name.replace(/\.json$/, ''),
+        label: s.newLabel || s.label || key.slice(0, 10),
+        wallet: key,
+        ...forecast,
+        closed: 0,
+        staked: 0,
+        pnl: 0,
+        realisedRoi: NaN,
+        at,
+      });
+    }
+  }
+  const autos = store.listAutoBots().filter((b) => b.category === category);
+  const out: R.ScorecardBot[] = [];
+  for (const row of byWallet.values()) {
+    const bot = autos.find((b) => b.wallet.toLowerCase() === row.wallet);
+    if (!bot) continue;
+    const rec = paperRecord(store, autoBotConfig(bot));
+    out.push({
+      runId: row.runId,
+      label: bot.label,
+      wallet: row.wallet,
+      predictedRoi: row.predictedRoi,
+      predictedLo: row.predictedLo,
+      predictedHi: row.predictedHi,
+      predictedPerMonth: row.predictedPerMonth,
+      predictedUsdMonth: row.predictedUsdMonth,
+      closed: rec.closed,
+      staked: rec.staked,
+      pnl: rec.pnl,
+      realisedRoi: rec.staked > 0 ? rec.pnl / rec.staked : NaN,
+    });
+  }
+  return out;
+}
+
+function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number, scorecard: R.ScorecardSummary): string {
   const by = (k: Subject['kind']) => ev.filter((e) => e.subject.kind === k);
   const actionable = ev.filter((e) => ['RETIRE', 'REGATE', 'PROMOTE', 'DROP', 'ADD'].includes(e.proposal.action));
   const out: string[] = [];
   out.push(`# ${RUN_TITLE} ${DATE} · ${CATEGORY}${RUN_KIND === 'manual' ? ` (${STARTED.toTimeString().slice(0, 5)}, started by ${RUN_ACTOR})` : ''}`, '');
   out.push(
     `${by('paper').length} paper bots, ${by('live').length} live targets and ${nCandidates} new candidates graded over ${DAYS} days ` +
-      `(\`analyze-targets --copy-slip\` at ${LATENCIES.join(' s and ')} s, each at its own bot's filters). ` +
+      `(last ${R.REVIEW_RULE.holdoutDays} held out; \`analyze-targets --copy-slip\` at ${LATENCIES.join(' s and ')} s, each at its own bot's filters). ` +
       (APPLY
         ? 'Paper actions marked *queued* went to the running bot, which applies them within a minute (new paper bots, retirements, re-gates of automatic bots); everything else - live above all - needs your decision.'
         : 'Nothing here has been applied: each proposal needs your decision.'),
     '',
   );
   if (funnel) out.push(`**Discovery:** ${funnelLine(funnel)}.`, '');
+
+  out.push('## Forecast scorecard', '');
+  for (const line of scorecard.lines) out.push(`- ${line}`);
+  out.push('');
 
   out.push('## Proposals', '');
   if (!actionable.length) out.push('None in this run.', '');
@@ -838,7 +941,8 @@ function renderMarkdown(ev: Evaluated[], skipped: string[], nCandidates: number)
   out.push(
     '## How to read this',
     '',
-    `- Grade A: the 95% range is above zero at 3 s and 6 s, and both halves of the month made money. B: profitable at both, not A. WATCH: fewer than ${R.MIN_PER_MONTH} entries a month or ${R.MIN_RESOLVED} resolved. REJECT: not profitable.`,
+    `- Grade A: the 95% range (match-cluster bootstrap) is above zero at 3 s and 6 s, and both halves of the train window made money. B: profitable at both, not A. WATCH: fewer than ${R.MIN_PER_MONTH} entries a month, ${R.MIN_RESOLVED} resolved or ${R.MIN_MATCHES} matches. REJECT: not profitable.`,
+    `- Gates and the letter are fit on days ${DAYS}–${R.REVIEW_RULE.holdoutDays + 1}; the last ${R.REVIEW_RULE.holdoutDays} days are held out. ADD needs the holdout week profitable at the same gates, and shows a shrunk ROI toward the fleet prior (${(R.REVIEW_RULE.shrinkPrior * 100).toFixed(0)}% ± ${(R.REVIEW_RULE.shrinkTau * 100).toFixed(0)} pts).`,
     `- Paper is judged against the grade's 95% range once it has ${R.REVIEW_RULE.minJudged} closed trades; a paper bot is proposed for retirement below that range only with ${R.REVIEW_RULE.minRetire}+ closed and a loss. A losing week alone proposes nothing.`,
     `- A re-gate is proposed only when the current gates earn under ${R.REVIEW_RULE.regateMargin * 100}% of the 90%-rule gates, because the best cap moves between overlapping windows.`,
     `- PROMOTE also needs the paper bar (≥${PROMOTION_RULE.minDays} days, ≥${PROMOTION_RULE.minClosed} closed, profitable overall and over the last ${PROMOTION_RULE.recentDays} days).`,

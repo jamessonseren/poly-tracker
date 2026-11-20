@@ -19,6 +19,7 @@ import {
 import { logger } from '../logger.js';
 import { takerFee, type MarketState } from '../polymarket.js';
 import { expectedEndMs } from '../market-end.js';
+import { formatMarketFilter, inMarketFilter } from '../market-filter.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
 import {
@@ -716,6 +717,15 @@ export class Copier {
         latencyMs,
       };
     }
+    // 0 = off. Paper rule B/C: a floor on entry price (PROJECT-REVIEW Step 3).
+    if (gates.minBuyPrice > 0 && signal.price < gates.minBuyPrice) {
+      return {
+        action: 'skipped',
+        reason: `their price ${cents(signal.price)} is below MIN_BUY_PRICE ${cents(gates.minBuyPrice)}`,
+        signal,
+        latencyMs,
+      };
+    }
 
     // Only mirror trades the wallet actually committed to. Measured on the
     // running total of their fills over MIN_COPY_WINDOW_MS, not on this one,
@@ -761,9 +771,26 @@ export class Copier {
         latencyMs,
       };
     }
+    // Paper rule A: skip in-play once kickoff is known (analyze-targets --pregame).
+    // Use the fill's block time when the feed has it; else when we saw it.
+    const fillAt = signal.blockTimeMs ?? signal.seenAt;
+    if (this.bot.pregameOnly && market.gameStartMs > 0 && fillAt >= market.gameStartMs) {
+      return {
+        action: 'skipped',
+        reason: 'in-play (PREGAME_ONLY) — kickoff has passed',
+        signal,
+        latencyMs,
+      };
+    }
     // Inside the bot's scope, a target can be narrowed to what it was graded on.
     if (gates.scope && !inCopyScope(gates.scope, market)) {
       return { action: 'skipped', reason: `outside this target's scope:${formatTargetScope(gates.scope)}`, signal, latencyMs };
+    }
+    // ...and to the market types it is copied on (market-filter.ts). Buys only:
+    // a sell or flip exit of a position already held still follows the target.
+    if (gates.markets && !inMarketFilter(gates.markets, market)) {
+      const kind = market.sportsMarketType ? `${market.sportsMarketType} ${market.outcome}`.trim() : 'no market type';
+      return { action: 'skipped', reason: `${kind} is outside markets:${formatMarketFilter(gates.markets)}`, signal, latencyMs };
     }
     // An unknown end is skipped, not waved through: of 55,541 markets the
     // screener cached by 2026-10-28, the 108 with no Gamma endDate were all
@@ -1262,6 +1289,15 @@ export class Copier {
       return {
         action: 'skipped',
         reason: `book price ${cents(quote.avgPrice)} is above MAX_BUY_PRICE`,
+        signal,
+        fillPrice: quote.avgPrice,
+        latencyMs,
+      };
+    }
+    if (gates.minBuyPrice > 0 && quote.avgPrice < gates.minBuyPrice) {
+      return {
+        action: 'skipped',
+        reason: `book price ${cents(quote.avgPrice)} is below MIN_BUY_PRICE`,
         signal,
         fillPrice: quote.avgPrice,
         latencyMs,
