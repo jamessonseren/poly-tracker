@@ -98,6 +98,9 @@ function GateChips({ g, d }: { g: Gates; d: LiveBot["defaults"] }) {
   // Its market filter (e.g. spreads+totals.under); else the bot's, if it has one.
   const markets = marketsText(g.markets) || d.markets || "";
   if (markets) chips.push(["markets", markets]);
+  // When it buys relative to kickoff; else the bot's, when that is not "any time".
+  const timing = g.timing ?? d.timing;
+  if (timing && timing !== "any") chips.push(["timing", timing === "inplay" ? "in-play" : "pre-game"]);
   if (g.dailySpendLimitUsd !== undefined)
     chips.push(["daily", `$${g.dailySpendLimitUsd}`]);
   return (
@@ -659,6 +662,7 @@ export default async function PipelinePage({
                                         botMode={selectedLive.defaults.sizeMode}
                                         botExit={selectedLive.defaults.exitMode}
                                         botMarkets={selectedLive.defaults.markets}
+                                        botTiming={selectedLive.defaults.timing}
                                         own={t.gates}
                                         category={t.category}
                                         scope={t.gates.scope?.join("+") ?? ""}
@@ -886,6 +890,8 @@ export default async function PipelinePage({
                               belowBar={c.gaps}
                               twinMarkets={c.markets ?? null}
                               botMarkets={proposeInto!.defaults.markets}
+                              twinTiming={c.timing}
+                              botTiming={proposeInto!.defaults.timing}
                             />
                           )}
                         </td>
@@ -934,6 +940,8 @@ export default async function PipelinePage({
                                 belowBar={c.gaps}
                                 twinMarkets={c.markets ?? null}
                                 botMarkets={proposeInto.defaults.markets}
+                                twinTiming={c.timing}
+                                botTiming={proposeInto.defaults.timing}
                               />
                             )}
                           </td>

@@ -2,9 +2,10 @@
 
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
-import { marketsText } from '@/lib/markets';
+import { marketsSummary, marketsText, TIMINGS, timingName } from '@/lib/markets';
 import type { Gates } from '@/lib/registry';
 import { MARKETS_RE } from './markets-form';
+import { MarketsPicker } from './markets-picker';
 
 /**
  * The category a target is copied on - exactly one. A live target is a
@@ -101,6 +102,8 @@ export function LiveTargetForm({
   into,
   twinMarkets,
   botMarkets,
+  twinTiming,
+  botTiming,
   children,
 }: {
   bot: number;
@@ -148,6 +151,10 @@ export function LiveTargetForm({
   twinMarkets?: string | null;
   /** The live bot's COPY<N>_MARKETS, shown as the blank choice; '' = every market. */
   botMarkets?: string;
+  /** The paper twin's entry timing (any / pregame / inplay), the start for a new portfolio. */
+  twinTiming?: string;
+  /** The live bot's entry timing (PREGAME_ONLY / INPLAY_ONLY, else any), shown as the blank choice. */
+  botTiming?: string;
   /** More buttons for the same target (Pause, Remove), on the action row. */
   children?: ReactNode;
 }) {
@@ -179,6 +186,9 @@ export function LiveTargetForm({
   const ownExit = own?.exitMode ?? '';
   // Market filter (`markets:`, e.g. spreads+totals.under); blank = the bot's, else every market (2026-11-19).
   const ownMarkets = own ? marketsText(own.markets) : (twinMarkets ?? '');
+  // Entry timing (`timing:`, entry-timing.ts); blank = the bot's (2026-11-20). A new
+  // portfolio starts from its twin's, as the markets do: Confirm copies it back.
+  const ownTiming = own ? (own.timing ?? '') : twinTiming && twinTiming !== 'any' ? twinTiming : '';
   const [gate, setGate] = useState({
     min: String(min),
     slip: String(slip),
@@ -187,6 +197,7 @@ export function LiveTargetForm({
     mode: ownMode,
     exit: ownExit,
     markets: ownMarkets,
+    timing: ownTiming,
     cat: start,
   });
   const mk = gate.markets.trim().toLowerCase();
@@ -200,7 +211,7 @@ export function LiveTargetForm({
   // The bot refuses a change to the gates a target already has; say so here
   // instead of letting the request travel to Telegram and back. A legacy target
   // (no category) can always be sent: naming one is a change.
-  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy && gate.mode === ownMode && gate.exit === ownExit && mk === marketsText(own?.markets);
+  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy && gate.mode === ownMode && gate.exit === ownExit && mk === marketsText(own?.markets) && gate.timing === ownTiming;
 
   function pickDest(next: number) {
     const d = destinations.find((x) => x.bot === next);
@@ -242,6 +253,8 @@ export function LiveTargetForm({
     if (gate.exit) gates.exit = gate.exit;
     // Blank leaves it out, so the portfolio copies the bot's markets (usually every one).
     if (mk) gates.markets = mk;
+    // Blank leaves it out, so the portfolio follows the bot's timing (usually any time).
+    if (gate.timing) gates.timing = gate.timing;
     // The portfolio's one category, and its scope: the bot refuses a mismatch.
     gates.scope = gate.cat;
     const warning = belowBar.length > 0 ? `\n\nBELOW THE PAPER BAR: ${belowBar.join(', ')}` : '';
@@ -256,8 +269,10 @@ export function LiveTargetForm({
           ? ', held to resolution'
           : `, sell mode ${exit}`;
     const kinds = mk || botMarkets || '';
-    const where = kinds ? `on ${gate.cat} markets of type ${kinds} only` : `on ${gate.cat} markets only`;
-    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / ${how}${cap}${sells}, ${where} - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
+    const where = kinds ? `on ${gate.cat} markets of type ${marketsSummary(kinds)} only` : `on ${gate.cat} markets only`;
+    const when = gate.timing || botTiming || 'any';
+    const timed = when === 'inplay' ? ', in-play buys only (their fill after kickoff)' : when === 'pregame' ? ', pre-game buys only' : '';
+    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / ${how}${cap}${sells}${timed}, ${where} - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
     if (!window.confirm(ask)) return;
     setState({ busy: true, note: null, error: false });
     try {
@@ -352,18 +367,32 @@ export function LiveTargetForm({
             </select>
           </span>
         </label>
-        <label
+        <div
           className="gate-field"
-          title="Market types copied from this portfolio: Gamma's sportsMarketType names joined by +, with .under / .over for one side of a type (spreads+totals.under = spreads, and the Under of totals). Blank = the bot's, usually every market. The paper twin takes the same filter on Confirm."
+          title="Market types copied from this portfolio, ticked from the list (Under / Over picks one side of a total). None ticked = the bot's, usually every market. The paper twin takes the same filter on Confirm."
         >
           <span className="gate-name">Markets</span>
-          <span className="gate-box">
-            <input
-              value={gate.markets}
-              placeholder={botMarkets ? `bot (${botMarkets})` : 'all'}
-              onChange={(e) => setGate({ ...gate, markets: e.target.value })}
-              aria-label="market types copied, blank for the bot's"
-            />
+          <MarketsPicker
+            value={gate.markets}
+            onChange={(markets) => setGate({ ...gate, markets })}
+            emptyLabel={botMarkets ? `bot (${marketsSummary(botMarkets)})` : 'All markets'}
+            ariaLabel="market types copied from this portfolio"
+          />
+        </div>
+        <label
+          className="gate-field"
+          title="When its buys are copied, judged by the target's fill: any time, only before kickoff, or only once the game is under way (in-play also skips markets with no kickoff). The paper twin takes the same timing on Confirm."
+        >
+          <span className="gate-name">Timing</span>
+          <span className="gate-box gate-select">
+            <select aria-label="entry timing for this portfolio" value={gate.timing} onChange={(e) => setGate({ ...gate, timing: e.target.value })}>
+              <option value="">bot ({timingName(botTiming)})</option>
+              {TIMINGS.map((x) => (
+                <option key={x.value} value={x.value}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
           </span>
         </label>
         <div

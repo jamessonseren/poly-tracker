@@ -1,3 +1,4 @@
+import { marketsSummary } from '@/lib/markets';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -42,8 +43,8 @@ import { buildPeriodStats, emptyPeriodStats, filterDailyByRange } from '@/lib/pe
 import { markedLabel } from '@/lib/portfolio-meta';
 import { keyOf, portfolioResolver, portfoliosPerWallet, PORTFOLIO_SHORT, asPortfolioCategory } from '@/lib/portfolio-key';
 import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay } from '@/lib/range';
-import { FeedBadge, ModeBadge } from '../../live-badge';
 import { isRuleCohort } from '@/lib/rule-cohort';
+import { FeedBadge, ModeBadge } from '../../live-badge';
 import { PnlChartSection, type ChartSim } from '../../pnl-chart-section';
 import { MarkBadge } from '../../portfolio-meta';
 import { RangeFilter } from '../../range-filter';
@@ -632,7 +633,9 @@ function gatesText(g: TargetRow['gates']): string | null {
     g.dailyLimitUsd > 0 ? `${g.dailyLimitUsd}/day` : null,
     g.scope ?? null,
     g.exitMode === 'sell999' ? 'sells at 99.9¢' : g.exitMode && g.exitMode !== 'manual' ? `exit ${g.exitMode}` : null,
-    g.markets ? `markets ${g.markets}` : null,
+    // Readable ("Spread, Total (Under)") rather than the markets: spelling.
+    g.markets ? `markets: ${marketsSummary(g.markets)}` : null,
+    g.timing === 'inplay' ? 'in-play only' : g.timing === 'pregame' ? 'pre-game only' : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -655,10 +658,10 @@ function Tile({ k, v, vSmall, s, t }: { k: string; v: string; vSmall?: string; s
  * Each target's paper bot, for the portfolio's links: the paper twin the bot
  * reports for the target (the one the promotion bar reads), else a paper bot
  * that follows the wallet (a retired target has no twin in the registry).
+ * Rule-test cohorts share wallets but are not the twin (lib/rule-cohort.ts).
  */
 async function twinBots(self: number, targets: TargetRow[]): Promise<Record<string, TwinLink>> {
   const [registry, bots] = await Promise.all([getRegistry().catch(() => null), getBots().catch(() => [])]);
- * Rule-test cohorts share wallets but are not the twin (lib/rule-cohort.ts).
   // Keyed by portfolio: a wallet's esports portfolio links to its E- bot, its sports one to its S- bot.
   const out: Record<string, TwinLink> = {};
   for (const t of registry?.live?.find((l) => l.bot === self)?.targets ?? []) {

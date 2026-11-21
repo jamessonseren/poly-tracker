@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { setLogLevel } from './logger.js';
 import { DEFAULT_TIMEZONE, configureTimezone, isValidTimeZone } from './time.js';
 import { type MarketFilter, parseMarketFilter } from './market-filter.js';
+import { ENTRY_TIMINGS, type EntryTiming, parseEntryTiming } from './entry-timing.js';
 
 /**
  * How a bot decides a signal is worth copying.
@@ -141,6 +142,13 @@ export interface TargetSettings {
    * market-filter.ts); unset = the bot's COPY<N>_MARKETS, else every market.
    */
   markets?: MarketFilter;
+  /**
+   * When its buys are copied relative to kickoff (`timing:any|pregame|inplay`,
+   * entry-timing.ts); unset = the bot's (PREGAME_ONLY / INPLAY_ONLY, else any).
+   * Per portfolio since 2026-11-20 (user): 101's NBA portfolios lost 32% on
+   * pre-tip-off buys and made 12% in-play, while soccer ran the other way.
+   */
+  timing?: EntryTiming;
 }
 
 /**
@@ -247,6 +255,8 @@ export function gatesFor(
   exitMode: ExitMode;
   /** The market types copied: its own `markets:`, else the bot's; undefined = every market. */
   markets: MarketFilter | undefined;
+  /** When buys are copied relative to kickoff: its own `timing:`, else the bot's. */
+  timing: EntryTiming;
 } {
   const t = targetSettings(bot, target) ?? {};
   return {
@@ -261,7 +271,13 @@ export function gatesFor(
     sizeMode: t.sizeMode ?? bot.sizeMode,
     exitMode: t.exitMode ?? bot.exitMode,
     markets: t.markets ?? bot.markets,
+    timing: t.timing ?? botTiming(bot),
   };
+}
+
+/** The bot's own entry timing: COPY<N>_PREGAME_ONLY / INPLAY_ONLY (loadConfig refuses both), else any. */
+export function botTiming(bot: Pick<CopyBotConfig, 'pregameOnly' | 'inplayOnly'>): EntryTiming {
+  return bot.pregameOnly ? 'pregame' : bot.inplayOnly ? 'inplay' : 'any';
 }
 
 /** The category of the portfolio `target` names (a key, or a wallet with one keyed portfolio). */
@@ -363,6 +379,12 @@ export interface CopyBotConfig {
    * until the bot grew it back for the Step 3 paper tests.
    */
   pregameOnly: boolean;
+  /**
+   * The mirror image: skip any buy whose target fill came before kickoff, and
+   * markets with no kickoff (entry-timing.ts). A portfolio's own `timing:`
+   * overrides either flag.
+   */
+  inplayOnly: boolean;
   /**
    * The Polygon endpoint this bot's wallets are watched on. Unset = POLYGON_RPC_URL.
    *
@@ -922,6 +944,8 @@ export interface AutoBotSpec {
   minBuyPrice?: number | null;
   /** Skip in-play buys; null / absent = the shared COPY_PREGAME_ONLY. DB stores 0/1. */
   pregameOnly?: boolean | number | null;
+  /** Skip pre-game buys and markets with no kickoff; null / absent = the shared COPY_INPLAY_ONLY. DB stores 0/1. */
+  inplayOnly?: boolean | number | null;
   /** Its own market filter (`spreads+totals.under`, set_markets); null / absent = every market. */
   markets?: string | null;
   status: string;
@@ -961,6 +985,10 @@ export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
     maxBuyPrice: spec.maxBuyPrice ?? pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
     minBuyPrice: spec.minBuyPrice ?? pnum('MIN_BUY_PRICE', 0, 0, 1),
     pregameOnly: spec.pregameOnly == null ? pflag('PREGAME_ONLY', false) : Boolean(spec.pregameOnly),
+    // Its own in-play-only flag (a twin synced from a live timing:inplay
+    // portfolio, or a rule cohort), else the shared one. Its own pregame flag
+    // wins over a shared in-play one, so a bot never carries both.
+    inplayOnly: spec.inplayOnly == null ? !spec.pregameOnly && pflag('INPLAY_ONLY', false) : Boolean(spec.inplayOnly) && !spec.pregameOnly,
     // Never the shared COPY_MARKETS: a filter is chosen for one wallet's trades.
     markets: spec.markets ? autoMarkets(spec.id, spec.markets) : undefined,
     rpcUrl: range.rpcKey === 'POLYGON_RPC_URL' ? undefined : raw(range.rpcKey),
@@ -1044,8 +1072,8 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  */
 const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
 
-/** The numeric gates. `scope`, `mode`, `exit` and `markets` are the ones that are not numbers (parseTargetScope, parseTargetSizeMode, parseTargetExitMode, parseMarketFilter). */
-export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope' | 'sizeMode' | 'exitMode' | 'markets'>; min: number; max: number }> = {
+/** The numeric gates. `scope`, `mode`, `exit`, `markets` and `timing` are the ones that are not numbers (parseTargetScope, parseTargetSizeMode, parseTargetExitMode, parseMarketFilter, parseEntryTiming). */
+export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope' | 'sizeMode' | 'exitMode' | 'markets' | 'timing'>; min: number; max: number }> = {
   min: { key: 'minCopyUsd', min: 0, max: 1_000_000 },
   slip: { key: 'maxSlippageCents', min: 0, max: 100 },
   size: { key: 'sizeUsd', min: 0.1, max: 100_000 },
@@ -1055,7 +1083,7 @@ export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 
 };
 
 /**
- * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports,mode:share,exit:sell999,markets:spreads+totals.under`,
+ * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports,mode:share,exit:sell999,markets:spreads+totals.under,timing:inplay`,
  * or `COPY<N>_TARGET_<wallet>_SPORTS=...` for a wallet's second portfolio.
  *
  * The address in the key must be one of the bot's wallets: an override for a
@@ -1105,9 +1133,15 @@ export function parseTargets(id: number, wallets: string[]): Map<string, TargetS
         settings.markets = markets;
         continue;
       }
+      if ((name ?? '').toLowerCase() === 'timing') {
+        const timing = parseEntryTiming(raw ?? '');
+        if (!timing) throw new ConfigError(`${key}: timing must be ${ENTRY_TIMINGS.join(', ')}, got "${raw ?? ''}"`);
+        settings.timing = timing;
+        continue;
+      }
       const field = TARGET_FIELDS[(name ?? '').toLowerCase()];
       const n = Number(raw);
-      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets`);
+      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets, timing`);
       if (!Number.isFinite(n) || n < field.min || n > field.max) {
         throw new ConfigError(`${key}: ${name} must be between ${field.min} and ${field.max}, got "${raw}"`);
       }
@@ -1264,6 +1298,11 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
   }
 
   const targets = prefix ? parseTargets(id, wallets) : new Map<string, TargetSettings>();
+  const pregameOnly = pflag('PREGAME_ONLY', false);
+  const inplayOnly = pflag('INPLAY_ONLY', false);
+  if (pregameOnly && inplayOnly) {
+    throw new ConfigError(`${prefix || 'COPY_'}PREGAME_ONLY and INPLAY_ONLY are both on - together they copy nothing; keep one`);
+  }
   const paperRaw = pchoice('PAPER', 'true', ['true', 'false', '1', '0', 'yes', 'no', 'on', 'off']);
   // Only 'false' makes a bot live, as below - real money is never a fallback.
   if (paperRaw === 'false' && !isLiveSlot(id)) {
@@ -1280,7 +1319,8 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     markets: readMarkets(prefix, pick('MARKETS')),
     maxBuyPrice: pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
     minBuyPrice: pnum('MIN_BUY_PRICE', 0, 0, 1),
-    pregameOnly: pflag('PREGAME_ONLY', false),
+    pregameOnly,
+    inplayOnly,
     rpcUrl,
     targets,
     maxUsdPerOutcome: pnum('MAX_USD_PER_OUTCOME', 0, 0, 1_000_000),

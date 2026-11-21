@@ -5,6 +5,7 @@ import { mapLimit, trimOldest } from '../concurrency.js';
 import { shouldCopyNotify, copyNotifyBotKey } from '../copy-notify.js';
 import {
   autoBotConfig,
+  botTiming,
   autoRange,
   type Config,
   type CopyBotConfig,
@@ -994,6 +995,14 @@ export class CopyRunner {
         const show = (f: CopyBotConfig['markets']) => (f ? formatMarketFilter(f) : 'all');
         log.info(`[${c.label}] markets ${show(c.markets)} → ${show(fresh.markets)} (registry)`);
         c.markets = fresh.markets;
+      }
+      // Its own entry timing (entry-timing.ts; synced from a live timing:
+      // portfolio). Until 2026-11-20 pregame_only was read only when a bot was
+      // first loaded, so a change waited for a restart.
+      if (c.pregameOnly !== fresh.pregameOnly || c.inplayOnly !== fresh.inplayOnly) {
+        log.info(`[${c.label}] timing ${botTiming(c)} → ${botTiming(fresh)} (registry)`);
+        c.pregameOnly = fresh.pregameOnly;
+        c.inplayOnly = fresh.inplayOnly;
       }
       c.enabled = row.status === 'active';
     }

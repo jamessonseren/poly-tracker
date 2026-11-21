@@ -66,6 +66,11 @@ const EXIT = /^(manual|auto|flip|sell999)$/;
  * Empty = every market. The bot parses it again.
  */
 const MARKETS = /^[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?(?:\+[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?)*$/;
+/**
+ * The portfolio's entry timing (`timing:`, the bot's entry-timing.ts): any
+ * time, pre-game only, or in-play only - judged by the target's fill.
+ */
+const TIMING = /^(any|pregame|inplay)$/;
 /** What a review run grades - one category per run. */
 const REVIEW_CATEGORIES = ['esports', 'sports'];
 /** Open commands at once - a stuck bot should not collect an unbounded backlog. */
@@ -234,6 +239,13 @@ export async function POST(req: Request): Promise<NextResponse> {
             return bad('markets must be market types joined by + (e.g. spreads+totals.under)');
           }
           gates.markets = v.trim().toLowerCase();
+          continue;
+        }
+        if (k === 'timing') {
+          // Left out or empty = the bot's timing (usually any time).
+          if (v === null || v === '') continue;
+          if (typeof v !== 'string' || !TIMING.test(v)) return bad('timing must be any, pregame or inplay');
+          gates.timing = v;
           continue;
         }
         if (!GATES.includes(k)) return bad(`unknown gate "${k}"`);

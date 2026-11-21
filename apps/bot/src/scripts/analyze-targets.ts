@@ -22,6 +22,8 @@
  * Optional:
  *   4. --pregame           mirrors COPY_PREGAME_ONLY: a buy at or after kickoff
  *                          is skipped, after the size gate
+ *   4a. --inplay           mirrors timing:inplay / COPY_INPLAY_ONLY: a buy before
+ *                          kickoff, or on a market with no kickoff, is skipped
  *   4b. --min-price=       mirrors COPY_MIN_BUY_PRICE (0 = off)
  *   5. --defer=<ms>        mirrors COPY_DEFER_UNTIL_START_MS: an earlier entry is
  *                          bought <ms> before kickoff at the price then, cancelled
@@ -56,6 +58,7 @@ import { EXIT_RULES, exitProfit, theirSells, type ExitRule, type TheirSell } fro
 import { isStaleSnipe } from '../stale-snipe.js';
 import { expectedEndMs } from '../market-end.js';
 import { formatMarketFilter, inMarketFilter, type MarketFilter, parseMarketFilter } from '../market-filter.js';
+import { type EntryTiming, entryTimingSkip } from '../entry-timing.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   freshHistory,
@@ -87,6 +90,10 @@ const MIN_WINDOW_MS = Number(flag('window') ?? 900_000);
 const MEASURE_DRIFT = argv.includes('--drift');
 /** Mirrors COPY_PREGAME_ONLY: a buy at or after kickoff is skipped. */
 const PREGAME_ONLY = argv.includes('--pregame');
+/** Mirrors timing:inplay (entry-timing.ts): a buy before kickoff, or with no kickoff, is skipped. */
+const INPLAY_ONLY = argv.includes('--inplay');
+if (PREGAME_ONLY && INPLAY_ONLY) throw new Error('--pregame and --inplay together copy nothing - pick one');
+const TIMING: EntryTiming = PREGAME_ONLY ? 'pregame' : INPLAY_ONLY ? 'inplay' : 'any';
 /** Mirrors COPY_DEFER_UNTIL_START_MS: early entries are bought this long before kickoff, at that price. */
 const DEFER_MS = Number(flag('defer') ?? 0);
 /** Mirrors MAX_SLIPPAGE_CENTS, applied to a deferred entry's move away from their price. */
@@ -689,7 +696,8 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     // token is one market type and outcome, so every fill on it is out together.
     if (MARKETS && !inMarketFilter(MARKETS, { sportsMarketType: market?.sportsMarketType, outcome: fill.outcome })) continue;
     const startMs = market?.gameStartMs ?? 0;
-    if (PREGAME_ONLY && startMs > 0 && fill.at >= startMs) continue;
+    // Judged by their fill, as the copier does (entry-timing.ts).
+    if (entryTimingSkip(TIMING, fill.at, startMs)) continue;
     // When the copier would buy: at kickoff minus the defer for a fill before
     // that window, else at once.
     const deferAt = DEFER_MS > 0 && startMs > 0 && fill.at < startMs - DEFER_MS ? startMs - DEFER_MS : 0;
@@ -1569,6 +1577,7 @@ async function main(): Promise<void> {
       (COPY_SLIP ? ` · copy latency ${LATENCY_S}s` : '') +
       (COPY_SLIP && DROP_STALE_SNIPES ? ' · unmeasured in-play entries dropped (stale snipes)' : '') +
       (PREGAME_ONLY ? ' · PREGAME_ONLY' : '') +
+      (INPLAY_ONLY ? ' · in-play only' : '') +
       (DEFER_MS > 0 ? ` · defer to ${DEFER_MS / 60_000}m before kickoff (max slip ${MAX_SLIP_CENTS}¢)` : '') +
       '\n',
   );
@@ -1641,6 +1650,7 @@ async function main(): Promise<void> {
     slipCents: SLIP_CENTS,
     maxBuyPrice: MAX_BUY_PRICE,
     pregameOnly: PREGAME_ONLY,
+    inplayOnly: INPLAY_ONLY,
     deferMs: DEFER_MS,
     maxSlipCents: MAX_SLIP_CENTS,
     fee: FEE_PER_MARKET ? 'market' : FEE_RATE,

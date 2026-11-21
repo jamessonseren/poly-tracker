@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
+import { MarketsPicker } from './markets-picker';
 
 /** Gamma sportsMarketType names joined by +, each optionally .under / .over (the bot's market-filter.ts). */
 export const MARKETS_RE = /^[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?(?:\+[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?)*$/;
@@ -12,7 +13,8 @@ export const MARKETS_RE = /^[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?(?:\+[a-z][
  * portfolio's filter (luckycat8888's NBA spreads + Unders on 101) can be
  * measured on its paper twin. A confirmed live_set copies its filter onto the
  * twin by itself; this is for setting or clearing one by hand. Paper only,
- * applied by the bot within seconds.
+ * applied by the bot within seconds. Ticked from a list since 2026-11-20
+ * (user): typed filters were easy to get wrong.
  */
 export function MarketsForm({ bot, own }: { bot: number; own: string | null }) {
   const router = useRouter();
@@ -44,12 +46,10 @@ export function MarketsForm({ bot, own }: { bot: number; own: string | null }) {
 
   return (
     <span className="cmd">
-      <label className="gate-field" title="Market types this bot copies (Gamma sportsMarketType, + between, .under/.over for one side); blank = every market">
+      <div className="gate-field" title="Market types this bot copies, ticked from the list; none ticked = every market">
         <span className="gate-name">Markets</span>
-        <span className="gate-box">
-          <input value={value} placeholder="all" onChange={(e) => setValue(e.target.value)} aria-label="market filter, blank for every market" />
-        </span>
-      </label>
+        <MarketsPicker value={value} onChange={setValue} emptyLabel="All markets" ariaLabel="market types this paper bot copies" />
+      </div>
       <button type="button" className="btn" disabled={state.busy || v === start} onClick={send}>
         {state.busy ? '…' : v ? 'Set' : 'All markets'}
       </button>

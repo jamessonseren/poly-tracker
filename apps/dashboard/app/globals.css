@@ -4587,3 +4587,101 @@ tr.line-top.line-profit > td {
   justify-content: flex-end;
   gap: 6px;
 }
+
+/* Market filter picker (markets-picker.tsx): checkboxes per Gamma market type
+   instead of typed `spreads+totals.under` (user, 2026-11-20). */
+.mkt-picker {
+  position: relative;
+  display: inline-block;
+}
+.mkt-picker-button {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ink);
+  cursor: pointer;
+  min-width: 140px;
+  max-width: 260px;
+  padding: 0 8px;
+  gap: 6px;
+  justify-content: space-between;
+}
+.mkt-picker-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mkt-picker-caret {
+  color: var(--faint);
+  font-size: 11px;
+}
+.mkt-picker-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(460px, 70vh);
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+}
+.mkt-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.mkt-picker-group {
+  border: 0;
+  margin: 0;
+  padding: 6px 0 2px;
+  border-top: 1px solid var(--rule-soft);
+}
+.mkt-picker-group legend {
+  padding: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+.mkt-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.mkt-picker-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink);
+  cursor: pointer;
+}
+.mkt-picker-check input {
+  accent-color: var(--accent);
+}
+.mkt-picker-sides {
+  display: inline-flex;
+  height: 22px;
+  padding: 1px;
+  gap: 1px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-sm);
+}
+.mkt-picker-sides .gate-cat {
+  font-size: 11px;
+  padding: 0 7px;
+}
+.mkt-picker-note {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+}

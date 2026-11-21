@@ -167,6 +167,8 @@ export interface DashboardTarget extends Omit<TargetResult, 'category'> {
     exitMode: string;
     /** The market types it copies (`spreads+totals.under`): its own markets:, else the bot's; null = every market (since 2026-11-19). */
     markets: string | null;
+    /** any / pregame / inplay: its own timing:, else the bot's (entry-timing.ts, since 2026-11-21). */
+    timing: string;
     /** True when a COPY<N>_TARGET_ line overrides the bot's defaults. */
     custom: boolean;
   } | null;
@@ -246,6 +248,7 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
           sizeMode: g.sizeMode,
           exitMode: g.exitMode,
           markets: g.markets ? formatMarketFilter(g.markets) : null,
+          timing: g.timing,
           custom: bot.targets.has(key),
         },
         paused: isTargetPaused(bot, key),

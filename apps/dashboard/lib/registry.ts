@@ -83,6 +83,8 @@ export interface Gates {
   exitMode?: string;
   /** The market types copied (the bot's market-filter.ts rules); absent = the bot's (defaults.markets), else every market. */
   markets?: ReadonlyArray<{ type: string; side?: string }>;
+  /** Its entry timing (any / pregame / inplay, the bot's entry-timing.ts); absent = the bot's (defaults.timing). */
+  timing?: string;
 }
 
 // Lives in lib/markets.ts so browser components can use it without this module's database code.
@@ -102,6 +104,8 @@ export interface LiveBot {
     exitMode?: string;
     /** COPY<N>_MARKETS (`spreads+totals.under`); '' or absent = every market. */
     markets?: string;
+    /** COPY<N>_PREGAME_ONLY / INPLAY_ONLY as a timing; absent from bots older than 2026-11-20 (= any). */
+    timing?: string;
     /** The categories the bot copies (its SCOPE, else MARKET_SCOPE); absent from bots older than 2026-11-04. */
     scope?: string[];
   };
@@ -145,6 +149,8 @@ export interface Candidate {
   maxSlippageCents: number;
   /** The twin's market filter (`spreads+totals.under`); ''/absent = every market. From 2026-11-19. */
   markets?: string;
+  /** The twin's entry timing (any / pregame / inplay); absent = any. From 2026-11-20. */
+  timing?: string;
   twin: PaperRecord;
   gaps: string[];
   /** Set when the review's grade pass, not the paper record, clears the bar; absent from bots older than 2026-11-19. */

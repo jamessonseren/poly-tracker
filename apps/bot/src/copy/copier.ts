@@ -20,6 +20,7 @@ import { logger } from '../logger.js';
 import { takerFee, type MarketState } from '../polymarket.js';
 import { expectedEndMs } from '../market-end.js';
 import { formatMarketFilter, inMarketFilter } from '../market-filter.js';
+import { entryTimingSkip } from '../entry-timing.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
 import {
@@ -771,17 +772,13 @@ export class Copier {
         latencyMs,
       };
     }
-    // Paper rule A: skip in-play once kickoff is known (analyze-targets --pregame).
-    // Use the fill's block time when the feed has it; else when we saw it.
+    // The portfolio's entry timing (entry-timing.ts): `pregame` is paper rule A
+    // (analyze-targets --pregame), `inplay` its mirror (--inplay). Judged by the
+    // TARGET's fill - block time when the feed has it, else when we saw it - so
+    // a pre-game fill is skipped before it is ever deferred to kickoff.
     const fillAt = signal.blockTimeMs ?? signal.seenAt;
-    if (this.bot.pregameOnly && market.gameStartMs > 0 && fillAt >= market.gameStartMs) {
-      return {
-        action: 'skipped',
-        reason: 'in-play (PREGAME_ONLY) — kickoff has passed',
-        signal,
-        latencyMs,
-      };
-    }
+    const offTiming = entryTimingSkip(gates.timing, fillAt, market.gameStartMs);
+    if (offTiming) return { action: 'skipped', reason: offTiming, signal, latencyMs };
     // Inside the bot's scope, a target can be narrowed to what it was graded on.
     if (gates.scope && !inCopyScope(gates.scope, market)) {
       return { action: 'skipped', reason: `outside this target's scope:${formatTargetScope(gates.scope)}`, signal, latencyMs };

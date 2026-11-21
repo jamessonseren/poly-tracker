@@ -79,6 +79,8 @@ export interface AutoBotRow {
   minBuyPrice: number | null;
   /** Skip in-play; null = the shared COPY_PREGAME_ONLY. */
   pregameOnly: number | null;
+  /** Skip pre-game buys (entry-timing.ts timing:inplay); null = the shared COPY_INPLAY_ONLY. */
+  inplayOnly: number | null;
   /** Its own market filter (`spreads+totals.under`, market-filter.ts); null = every market. */
   markets: string | null;
   status: string;
@@ -718,6 +720,8 @@ export class Store {
     if (cols.length === 0) return;
     if (!cols.some((c) => c.name === 'min_buy_price')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN min_buy_price REAL');
     if (!cols.some((c) => c.name === 'pregame_only')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN pregame_only INTEGER');
+    // 2026-11-20: a twin of a live timing:inplay portfolio copies in-play only too.
+    if (!cols.some((c) => c.name === 'inplay_only')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN inplay_only INTEGER');
   }
 
   /**
@@ -1066,7 +1070,7 @@ export class Store {
       .prepare(
         `SELECT id, category, wallet, label, min_copy_usd AS minCopyUsd, max_slippage_cents AS maxSlippageCents,
                 max_buy_price AS maxBuyPrice, min_buy_price AS minBuyPrice, pregame_only AS pregameOnly,
-                markets, status, reason, created_at AS createdAt, updated_at AS updatedAt
+                inplay_only AS inplayOnly, markets, status, reason, created_at AS createdAt, updated_at AS updatedAt
            FROM auto_bots ORDER BY id`,
       )
       .all() as AutoBotRow[];
@@ -1078,7 +1082,7 @@ export class Store {
    * Null when the block is full.
    */
   insertAutoBot(
-    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt' | 'maxBuyPrice' | 'minBuyPrice' | 'pregameOnly' | 'markets'>,
+    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt' | 'maxBuyPrice' | 'minBuyPrice' | 'pregameOnly' | 'inplayOnly' | 'markets'>,
     block: { first: number; last: number },
     now = Date.now(),
   ): number | null {
@@ -1123,6 +1127,17 @@ export class Store {
     this.db
       .prepare('UPDATE auto_bots SET pregame_only = ?, updated_at = ? WHERE id = ?')
       .run(pregameOnly === null ? null : pregameOnly ? 1 : 0, now, id);
+  }
+
+  /**
+   * Set an automatic bot's own entry timing (entry-timing.ts) through its two
+   * flags. `any` stores both as 0, so a shared COPY_PREGAME_ONLY / INPLAY_ONLY
+   * cannot reach it; null clears both back to the shared ones.
+   */
+  setAutoBotTiming(id: number, timing: 'any' | 'pregame' | 'inplay' | null, now = Date.now()): void {
+    const pre = timing === null ? null : timing === 'pregame' ? 1 : 0;
+    const inplay = timing === null ? null : timing === 'inplay' ? 1 : 0;
+    this.db.prepare('UPDATE auto_bots SET pregame_only = ?, inplay_only = ?, updated_at = ? WHERE id = ?').run(pre, inplay, now, id);
   }
 
   /** Set an automatic bot's own market filter (checked by the caller), or clear it (null) back to every market. */

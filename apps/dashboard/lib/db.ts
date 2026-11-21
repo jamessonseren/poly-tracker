@@ -253,6 +253,8 @@ export interface TargetRow {
     exitMode?: string;
     /** The market types copied (`spreads+totals.under`); null or absent = every market (since 2026-11-19). */
     markets?: string | null;
+    /** any / pregame / inplay (the bot's entry-timing.ts); absent from bots older than 2026-11-21 (= any). */
+    timing?: string;
     /** Set by a COPY<N>_TARGET_ line rather than inherited from the bot. */
     custom: boolean;
   } | null;

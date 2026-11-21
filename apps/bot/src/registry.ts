@@ -34,6 +34,7 @@ import {
   AUTO_RANGES,
   autoBlock,
   autoRange,
+  botTiming,
   type Config,
   type CopyBotConfig,
   type CopySizeMode,
@@ -61,6 +62,7 @@ import {
 } from './config.js';
 import { isRuleCohort, liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
 import { formatMarketFilter, type MarketFilter, parseMarketFilter, sameMarketFilter } from './market-filter.js';
+import { ENTRY_TIMINGS, type EntryTiming, entryTimingLabel, parseEntryTiming } from './entry-timing.js';
 import { botRef, categoryName, type Notice, noticeCents, noticeUsd, portfolioRef, requestFooter } from './notice.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
 import { type DiscoveryFunnel, type HoldoutSim, labelFor, type ReviewCategory, type ReviewProgress, runPrefix, type SimTrade } from './review.js';
@@ -120,6 +122,8 @@ export interface LiveBotView {
     exitMode: ExitMode;
     /** The bot's COPY<N>_MARKETS (`spreads+totals.under`); '' = every market. */
     markets: string;
+    /** The bot's entry timing (PREGAME_ONLY / INPLAY_ONLY, else any): a portfolio's blank choice. */
+    timing: EntryTiming;
   };
   /**
    * Every mark/fav row for this bot, including removed wallets (marks never
@@ -143,6 +147,8 @@ export interface CandidateView {
   maxSlippageCents: number;
   /** The twin's market filter (`spreads+totals.under`), the start for its live portfolio; '' = every market. */
   markets: string;
+  /** The twin's entry timing (entry-timing.ts), the start for its live portfolio. */
+  timing: EntryTiming;
   twin: PaperRecord;
   gaps: string[];
   /** Set when the review's grade pass, not the paper record, clears the bar. */
@@ -454,6 +460,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         sizeMode: b.sizeMode,
         exitMode: b.exitMode,
         markets: b.markets ? formatMarketFilter(b.markets) : '',
+        timing: botTiming(b),
         scope: copyCategories(b, host?.marketScope ?? 'both'),
       },
       targets,
@@ -466,6 +473,9 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
   const candidates: CandidateView[] = [];
   for (const b of bots) {
     if (!b.paper || isLiveSlot(b.id) || b.mode !== 'mirror' || b.wallets.length !== 1 || !enabled(b)) continue;
+    // Rule-test cohorts share wallets with real twins; listing them as promote
+    // candidates made Pipeline / live tables look like the rule bot was the target.
+    if (isRuleCohort(b.label)) continue;
     const wallet = b.wallets[0]!;
     const category = twinCategory(b);
     if (followed.has(`${wallet}:${category}`) || candidates.some((c) => c.wallet === wallet && c.category === category)) continue;
@@ -473,15 +483,13 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
     if (!twin) continue;
     candidates.push({
       bot: b.id,
-    // Rule-test cohorts share wallets with real twins; listing them as promote
-    // candidates made Pipeline / live tables look like the rule bot was the target.
-    if (isRuleCohort(b.label)) continue;
       label: b.label,
       wallet,
       category,
       minCopyUsd: b.minCopyUsd,
       maxSlippageCents: b.maxSlippageCents,
       markets: b.markets ? formatMarketFilter(b.markets) : '',
+      timing: botTiming(b),
       twin,
       gaps,
       clearedBy: clearedBy ?? null,
@@ -699,6 +707,12 @@ function gateChanges(before: TargetSettings | undefined, after: TargetSettings, 
     const m = (g?: TargetSettings) =>
       g?.markets ? formatMarketFilter(g.markets) : defaults.markets ? `${formatMarketFilter(defaults.markets)} (bot)` : 'all';
     out.push({ label: 'Markets', from: before ? m(before) : '', to: m(after) });
+  }
+  // When it buys relative to kickoff (entry-timing.ts); shown only when it is not "any time" throughout.
+  const botWhen = botTiming(defaults);
+  if (before?.timing || after.timing || botWhen !== 'any') {
+    const w = (g?: TargetSettings) => (g?.timing ? entryTimingLabel(g.timing) : `${entryTimingLabel(botWhen)} (bot)`);
+    out.push({ label: 'Timing', from: before ? w(before) : '', to: w(after) });
   }
   if (before?.dailySpendLimitUsd !== undefined || after.dailySpendLimitUsd !== undefined) {
     const d = (g?: TargetSettings) => (g?.dailySpendLimitUsd === undefined ? 'none' : noticeUsd(g.dailySpendLimitUsd));
@@ -1263,7 +1277,15 @@ export function parseTargetGates(raw: unknown): TargetSettings | string {
       out.markets = markets;
       continue;
     }
-    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets`;
+    if (name.toLowerCase() === 'timing') {
+      // Empty / null = the bot's timing, so the dashboard can clear one.
+      if (value === null || value === undefined || str(value).trim() === '') continue;
+      const timing = parseEntryTiming(str(value));
+      if (!timing) return `timing must be ${ENTRY_TIMINGS.join(', ')}`;
+      out.timing = timing;
+      continue;
+    }
+    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets, timing`;
     const n = num(value);
     if (n === null || n < field.min || n > field.max) return `${name} must be between ${field.min} and ${field.max}`;
     out[field.key] = n;
@@ -1282,6 +1304,7 @@ export function gatesByName(g: TargetSettings): Record<string, number | string> 
   if (g.sizeMode) out.mode = g.sizeMode;
   if (g.exitMode) out.exit = g.exitMode;
   if (g.markets?.length) out.markets = formatMarketFilter(g.markets);
+  if (g.timing) out.timing = g.timing;
   return out;
 }
 
@@ -1296,7 +1319,8 @@ const sameGates = (a: TargetSettings, b: TargetSettings): boolean =>
   formatTargetScope(a.scope ?? []) === formatTargetScope(b.scope ?? []) &&
   a.sizeMode === b.sizeMode &&
   a.exitMode === b.exitMode &&
-  sameMarketFilter(a.markets, b.markets);
+  sameMarketFilter(a.markets, b.markets) &&
+  a.timing === b.timing;
 
 function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCheck | string {
   const bot = liveBot(host, p.bot);
@@ -1543,8 +1567,8 @@ export function decideApproval(
     },
     now,
   );
-  // The twin takes the filter the live portfolio actually runs: its own, else its bot's.
-  const effective = { ...check.gates, markets: check.gates.markets ?? check.bot.markets };
+  // The twin takes the filter and timing the live portfolio actually runs: its own, else its bot's.
+  const effective = { ...check.gates, markets: check.gates.markets ?? check.bot.markets, timing: check.gates.timing ?? botTiming(check.bot) };
   const twinNote = syncPaperTwinGates(store, host, check.wallet, effective, actor, now, [check.category]);
   const result =
     `bot ${check.bot.id}: ${kept || check.wallet} (${check.category}) ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
@@ -1638,7 +1662,12 @@ export function syncPaperTwinGates(
   // copying Overs its live portfolio skips would judge it on bets it never makes.
   const gatesChange = bot.minCopyUsd !== min || bot.maxSlippageCents !== cap;
   const marketsChange = !sameMarketFilter(bot.markets, gates.markets);
-  if (!gatesChange && !marketsChange) return null;
+  // Timing too (entry-timing.ts): a twin copying the pre-game buys its live
+  // portfolio skips would grade it on bets it never makes. Only when the caller
+  // names one, so a caller that predates timing never clears it.
+  const twinTiming = botTiming(bot);
+  const timingChange = gates.timing !== undefined && gates.timing !== twinTiming;
+  if (!gatesChange && !marketsChange && !timingChange) return null;
 
   const auto = store.listAutoBots().find((b) => b.id === twin.bot);
   if (auto?.status === 'retired') {
@@ -1647,21 +1676,27 @@ export function syncPaperTwinGates(
   const parts: Array<{ before: string; after: string }> = [];
   if (gatesChange) parts.push({ before: `min ${bot.minCopyUsd} / ${bot.maxSlippageCents}¢`, after: `min ${min} / ${cap}¢` });
   if (marketsChange) parts.push({ before: `markets ${showMarkets(bot.markets)}`, after: `markets ${showMarkets(gates.markets)}` });
+  if (timingChange) parts.push({ before: `timing ${twinTiming}`, after: `timing ${gates.timing}` });
   const before = parts.map((p) => p.before).join(', ');
   const after = parts.map((p) => p.after).join(', ');
   if (auto) {
     if (gatesChange) store.updateAutoBot(twin.bot, { minCopyUsd: min, maxSlippageCents: cap }, now);
     if (marketsChange) store.setAutoBotMarkets(twin.bot, gates.markets ? formatMarketFilter(gates.markets) : null, now);
+    if (timingChange) store.setAutoBotTiming(twin.bot, gates.timing!, now);
   }
   // The running copier reads these fields on every signal; do not wait for the
   // next loadAutoBots tick (and .env twins have no such tick).
-  const mutable = bot as { minCopyUsd: number; maxSlippageCents: number; markets?: MarketFilter };
+  const mutable = bot as { minCopyUsd: number; maxSlippageCents: number; markets?: MarketFilter; pregameOnly: boolean; inplayOnly: boolean };
   mutable.minCopyUsd = min;
   mutable.maxSlippageCents = cap;
   mutable.markets = gates.markets;
+  if (timingChange) {
+    mutable.pregameOnly = gates.timing === 'pregame';
+    mutable.inplayOnly = gates.timing === 'inplay';
+  }
   const detail = auto
     ? `${before} → ${after} · synced from live`
-    : `${before} → ${after} · synced from live (in memory - set COPY${twin.bot}_MIN_COPY_USD / MAX_SLIPPAGE_CENTS / MARKETS in .env for next start)`;
+    : `${before} → ${after} · synced from live (in memory - set COPY${twin.bot}_MIN_COPY_USD / MAX_SLIPPAGE_CENTS / MARKETS / PREGAME_ONLY / INPLAY_ONLY in .env for next start)`;
   store.addRegistryEvent({ bot: twin.bot, wallet, action: 'regated', detail, actor }, now);
   return auto ? `paper ${slotCode(twin.bot)} ${before} → ${after}` : `paper ${twin.bot} ${before} → ${after} (update .env)`;
 }

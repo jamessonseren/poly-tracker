@@ -20,6 +20,7 @@ import { shouldCopyNotify } from '../copy-notify.js';
 import { blocksGap, copyAsk, deferFate, nextCommitted, parseBotList, slipRejects } from '../copy/gap-replay.js';
 import {
   autoBotConfig,
+  botTiming,
   type Config,
   gatesFor,
   isLiveSlot,
@@ -166,6 +167,7 @@ function testBot(over: Partial<import('../config.js').CopyBotConfig> = {}): impo
     maxBuyPrice: 0.95,
     minBuyPrice: 0,
     pregameOnly: false,
+    inplayOnly: false,
     targets: new Map(),
     maxUsdPerOutcome: 0,
     maxDaysToEnd: 0,
@@ -1307,7 +1309,7 @@ console.log('\nTAKER_ONLY / DEFER_UNTIL_START / MARKET_SCOPE gates');
         sig({ blockTimeMs: Date.now(), seenAt: Date.now() }),
         0,
       );
-      check('PREGAME_ONLY skips an in-play fill', blocked(inPlay, 'PREGAME_ONLY'), inPlay.reason);
+      check('PREGAME_ONLY skips an in-play fill', blocked(inPlay, '(timing:pregame)'), inPlay.reason);
       const pre = await build({ pregameOnly: true }, {}, { gameStartMs: Date.now() + 3_600_000 }).handle(
         sig({ blockTimeMs: Date.now(), seenAt: Date.now() }),
         0,
@@ -3680,6 +3682,23 @@ console.log('\nmarket filter');
   );
 }
 
+// ── Entry timing (timing:, entry-timing.ts) ─────────────────────────────
+console.log('\nentry timing');
+{
+  const { parseEntryTiming, entryTimingSkip } = await import('../entry-timing.js');
+  const { botTiming } = await import('../config.js');
+  const kick = 1_000_000_000;
+  check('timing names parse, in either spelling', parseEntryTiming('inplay') === 'inplay' && parseEntryTiming('In-Play') === 'inplay' && parseEntryTiming('pre') === 'pregame' && parseEntryTiming('ANY') === 'any');
+  check('an unknown timing is refused', parseEntryTiming('halftime') === null && parseEntryTiming('') === null);
+  // 101's NBA portfolios (2026-11-20): pre-tip-off fills lost 32%, in-play made 12%.
+  check('in-play only skips a fill before kickoff, saying how early', (entryTimingSkip('inplay', kick - 3 * 3_600_000, kick) ?? '').includes('3.0h before kickoff'));
+  check('and copies one at or after kickoff', entryTimingSkip('inplay', kick, kick) === null && entryTimingSkip('inplay', kick + 60_000, kick) === null);
+  check('and skips a market with no kickoff (never in play)', (entryTimingSkip('inplay', kick, 0) ?? '').startsWith('no kickoff'));
+  check('pre-game only is the old PREGAME_ONLY: skips after kickoff, copies before and with no kickoff', !!entryTimingSkip('pregame', kick, kick) && entryTimingSkip('pregame', kick - 1, kick) === null && entryTimingSkip('pregame', kick, 0) === null);
+  check('any copies everything', entryTimingSkip('any', kick - 1, kick) === null && entryTimingSkip('any', kick, 0) === null);
+  check("a bot's flags read as its timing", botTiming({ pregameOnly: false, inplayOnly: true }) === 'inplay' && botTiming({ pregameOnly: true, inplayOnly: false }) === 'pregame' && botTiming({ pregameOnly: false, inplayOnly: false }) === 'any');
+}
+
 // ── Copy decisions for the dashboard's target cards ──────────────────────
 console.log('\ncopy decisions');
 {
@@ -3695,6 +3714,7 @@ console.log('\ncopy decisions');
   check('an ignored sell reads as sell-ignored', skip('sell ignored (COPY_EXIT_MODE=manual)') === 'sell-ignored');
   check("a target's scope reads as scope", skip("outside this target's scope:esports") === 'scope');
   check('a market type outside its filter reads as scope', skip('totals Over is outside markets:spreads+totals.under') === 'scope');
+  check('a buy outside its timing reads as scope', skip('pre-game - their fill was 3.0h before kickoff (timing:inplay)') === 'scope' && skip('in-play - kickoff has passed (timing:pregame)') === 'scope');
   check(
     'a far market end reads as days-to-end',
     skip('market ends 4.0 days after the copy would be bought, beyond its MAX_DAYS_TO_END (3)') === 'days-to-end',
@@ -4016,6 +4036,16 @@ console.log('\npromotion: live targets vs their paper twins');
     const passSports: GradeLookup = (w, cat) => (w === WALLET_B && cat === 'sports' ? pass : undefined);
     check("a pass in the other category does not clear an E- twin", twinOf(bots, s, WALLET_B, now, undefined, passSports).gaps.length > 0);
     check('without a lookup hit nothing changes', twinOf(bots, s, WALLET_B, now, undefined, noGradeLookup).clearedBy === undefined);
+
+    // Rule-test cohorts share the wallet; the real twin is the promotion one
+    // (sports review 2026-11-19: live REGATE was labelled rule-c-… on the dashboard).
+    trips(4067, 50, true); // more closed than twin-a, but a rule- label
+    s.setRunStartedAt(4067, true, now - 10 * 86_400_000);
+    const ruleTwin = testBot({ id: 4067, label: 'rule-c-nba-luckycat8888-0b5e', wallets: [WALLET_A] });
+    const withRule = twinOf([live, testBot({ id: 3, label: 'twin-a', wallets: [WALLET_A] }), ruleTwin], s, WALLET_A, now);
+    check('a rule- cohort does not become the paper twin when a real twin exists', withRule.twin?.bot === 3, JSON.stringify(withRule.twin));
+    const onlyRule = twinOf([live, ruleTwin], s, WALLET_A, now);
+    check('a rule- bot is the twin only when nothing else mirrors the wallet', onlyRule.twin?.bot === 4067);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -4036,16 +4066,6 @@ console.log('\nweekly review rules');
   // Clearly worse than the train window: its 95% upper end is below zero.
   const holdBad: ReviewCapRow = { ...holdOk, roi: -0.15, ci: [-0.3, -0.02], monthlyProfit: -3 };
   // 1e52 on 2026-10-28: +24.4% (+8..+42) at 100/1¢, but the month's halves +18% then −2%.
-
-    // Rule-test cohorts share the wallet; the real twin is the promotion one
-    // (sports review 2026-11-19: live REGATE was labelled rule-c-… on the dashboard).
-    trips(4067, 50, true); // more closed than twin-a, but a rule- label
-    s.setRunStartedAt(4067, true, now - 10 * 86_400_000);
-    const ruleTwin = testBot({ id: 4067, label: 'rule-c-nba-luckycat8888-0b5e', wallets: [WALLET_A] });
-    const withRule = twinOf([live, testBot({ id: 3, label: 'twin-a', wallets: [WALLET_A] }), ruleTwin], s, WALLET_A, now);
-    check('a rule- cohort does not become the paper twin when a real twin exists', withRule.twin?.bot === 3, JSON.stringify(withRule.twin));
-    const onlyRule = twinOf([live, ruleTwin], s, WALLET_A, now);
-    check('a rule- bot is the twin only when nothing else mirrors the wallet', onlyRule.twin?.bot === 4067);
   const g: ReviewGrade = {
     sweeps: {
       '0': [row(1, 0.1, -0.05, 0.25, 200, 20), row(5, 0.05, -0.05, 0.15, 300, 15)],
@@ -4982,6 +5002,24 @@ console.log('\nper-category portfolios');
       badMarkets = String(err);
     }
     check('a bad markets: is refused at startup', badMarkets.includes('a side must be'), badMarkets);
+    // Each portfolio its own entry timing; one without takes the bot's.
+    process.env[envKeys[0]!] = 'min:0,slip:1,scope:esports';
+    process.env[envKeys[1]!] = 'min:0,slip:1,timing:inplay';
+    const timed = parseTargets(110, [WALLET_A]);
+    const timedBot = testBot({ wallets: [WALLET_A, WALLET_B], targets: timed, pregameOnly: true });
+    check(
+      "timing: on a target line sets that portfolio's timing, others keep the bot's",
+      gatesFor(timedBot, `${WALLET_A}:sports`).timing === 'inplay' && gatesFor(timedBot, `${WALLET_A}:esports`).timing === 'pregame' && gatesFor(timedBot, WALLET_B).timing === 'pregame',
+    );
+    check('a bot with neither flag copies any time', gatesFor(testBot({ wallets: [WALLET_B] }), WALLET_B).timing === 'any');
+    process.env[envKeys[1]!] = 'min:0,slip:1,timing:halftime';
+    let badTiming = '';
+    try {
+      parseTargets(110, [WALLET_A]);
+    } catch (err) {
+      badTiming = String(err);
+    }
+    check('a bad timing: is refused at startup', badTiming.includes('timing must be'), badTiming);
   } finally {
     for (const k of envKeys) delete process.env[k];
   }
@@ -5117,6 +5155,29 @@ console.log('\nper-category portfolios');
     const overSell = await ck.handle({ ...sig('spk1', 200), side: 'SELL' }, 400);
     check('a sell is not judged by the filter', !overSell.reason.includes('outside markets:'), overSell.reason);
 
+    // A portfolio's entry timing (2026-11-20): an in-play-only NBA portfolio
+    // skips a fill made before tip-off and copies one made after it.
+    const kickOf: Record<string, number> = {
+      spt1: Date.now() + 3 * 3_600_000, // their fill 3h before kickoff
+      spt2: Date.now() - 20 * 60_000, // their fill 20m into the game
+      spt3: 0, // no kickoff (an outright)
+    };
+    const metaTimed = async (tokenId: string) => ({ ...(await metaOf(tokenId)), gameStartMs: kickOf[tokenId] ?? 0 });
+    const inplay = testBot({
+      id: 64, wallets: [WALLET_A], dailySpendLimitUsd: 1000,
+      targets: new Map([[`${WALLET_A}:sports`, { minCopyUsd: 0, maxSlippageCents: 2, scope: ['sports'] as const, timing: 'inplay' as const }]]),
+    });
+    const ct = new Copier({ ...cfg, marketScope: 'all' }, inplay, s, new PaperLedger(s, inplay.id, 1000, true), metaTimed, async () => ({ ok: true, detail: 'ok' }));
+    const pre = await ct.handle(sig('spt1', 200), 0);
+    const live = await ct.handle(sig('spt2', 200), 0);
+    const noKick = await ct.handle(sig('spt3', 200), 0);
+    check('an in-play-only portfolio skips a pre-game fill, saying why', pre.action === 'skipped' && pre.reason.includes('before kickoff (timing:inplay)'), pre.reason);
+    check('copies an in-play one', live.action === 'filled', live.reason);
+    check('and skips a market with no kickoff', noKick.action === 'skipped' && noKick.reason.startsWith('no kickoff'), noKick.reason);
+    // The bot page shows it (2026-11-21): the push carries each portfolio's timing.
+    const timedRow = portfolioTargets(cfg, inplay, s.targetBreakdown(64, true)).find((t) => t.key === `${WALLET_A}:sports`);
+    check("the dashboard push carries the portfolio's timing", timedRow?.gates?.timing === 'inplay', JSON.stringify(timedRow?.gates));
+
     // Paper: an E- bot does not stop an S- bot on the same wallet; a second S- one does.
     const host = { bots: () => [] as import('../config.js').CopyBotConfig[], setEnabled: () => undefined };
     const addP = (id: number, category: string) =>
@@ -5159,6 +5220,26 @@ console.log('\nper-category portfolios');
     check('a live slot is refused (its filter is live_set)', setMk(19, 101, 'spreads').status === 'rejected');
     check('null returns it to every market', setMk(23, eBot.id, null).status === 'applied' && s.listAutoBots().find((b) => b.id === eBot.id)?.markets === null);
     check('the dashboard may send set_markets', (DASHBOARD_KINDS as readonly string[]).includes('set_markets'));
+
+    // An automatic bot's own entry timing (a twin synced from a live
+    // timing:inplay portfolio): stored as its two flags, run by its config.
+    check('an automatic bot starts on the shared timing', eBot.inplayOnly === null && autoBotConfig(eBot).inplayOnly === false);
+    s.setAutoBotTiming(eBot.id, 'inplay');
+    const inplayRow = s.listAutoBots().find((b) => b.id === eBot.id)!;
+    check('setAutoBotTiming(inplay) makes it in-play only', inplayRow.inplayOnly === 1 && inplayRow.pregameOnly === 0 && botTiming(autoBotConfig(inplayRow)) === 'inplay');
+    s.setAutoBotTiming(eBot.id, 'pregame');
+    check('and pregame flips both flags', botTiming(autoBotConfig(s.listAutoBots().find((b) => b.id === eBot.id)!)) === 'pregame');
+    s.setAutoBotTiming(eBot.id, null);
+    check('null returns it to the shared timing', s.listAutoBots().find((b) => b.id === eBot.id)?.inplayOnly === null);
+    // live_set carries it: parsed, and round-tripped through live_targets (gatesByName → parseTargetGates).
+    const timedGates = parseTargetGates({ min: 0, slip: 1, timing: 'inplay', markets: 'spreads' });
+    check('live_set gates take a timing', typeof timedGates !== 'string' && timedGates.timing === 'inplay', String(timedGates));
+    if (typeof timedGates !== 'string') {
+      const back = parseTargetGates(gatesByName(timedGates));
+      check('and it survives the round trip through live_targets', typeof back !== 'string' && back.timing === 'inplay' && gatesByName(timedGates).timing === 'inplay');
+    }
+    check('a bad timing in live_set is refused', typeof parseTargetGates({ min: 0, slip: 1, timing: 'later' }) === 'string');
+    check('an empty timing leaves it to the bot', (() => { const g = parseTargetGates({ min: 0, slip: 1, timing: '' }); return typeof g !== 'string' && g.timing === undefined; })());
 
     // Telegram messages (notice.ts): the bot, before → after, who asked. Until
     // 2026-11-17 the channel got the raw log line of each registry change.

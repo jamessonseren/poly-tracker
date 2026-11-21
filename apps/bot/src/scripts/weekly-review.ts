@@ -43,6 +43,7 @@ import { join } from 'node:path';
 import {
   autoBotConfig,
   autoRange,
+  botTiming,
   copyCategories,
   type CopyBotConfig,
   gatesFor,
@@ -63,6 +64,7 @@ import { actorName, botRef, categoryName, renderNotice } from '../notice.js';
 import { readProgress } from '../progress.js';
 import * as R from '../review.js';
 import { formatMarketFilter, type MarketFilter } from '../market-filter.js';
+import type { EntryTiming } from '../entry-timing.js';
 import { applyLiveOverlay, clearReviewLock, reviewLock, setReviewLock, setReviewProgress } from '../registry.js';
 import { Store } from '../store.js';
 import { TelegramNotifier } from '../telegram.js';
@@ -191,7 +193,7 @@ function lastCandidateCount(): number {
 // ── grading profiles ───────────────────────────────────────────────────────
 
 /** The analyzer flags that mirror one bot's filters, so the grade is of what it runs. */
-function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: number, markets?: MarketFilter): string[] {
+function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: number, markets?: MarketFilter, timing: EntryTiming = 'any'): string[] {
   return [
     '--copy-slip', '--max-slip=99', `--days=${DAYS}`, `--defer=${deferMs}`, `--max-price=${maxPrice}`,
     ...(maxDaysToEnd > 0 ? [`--max-days-to-end=${maxDaysToEnd}`] : []),
@@ -199,6 +201,9 @@ function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: 
     // A market filter (markets:, market-filter.ts) is graded on the buys it lets
     // through: luckycat8888's spreads + Unders, not its Overs and moneylines.
     ...(markets?.length ? [`--markets=${formatMarketFilter(markets)}`] : []),
+    // ...and its entry timing (timing:, entry-timing.ts): an in-play-only NBA
+    // portfolio is graded on its in-play buys, not the pre-tip-off ones it skips.
+    ...(timing === 'pregame' ? ['--pregame'] : timing === 'inplay' ? ['--inplay'] : []),
     // No credit for an in-play entry no one traded after, at any price, in any
     // category (since 2026-11-18; sports only before); sports also pays each
     // market's own fee (R.gradeFlags, src/stale-snipe.ts).
@@ -463,17 +468,17 @@ async function main(): Promise<void> {
   for (const b of cfg.copyBots.filter((b) => b.paper && !isLiveSlot(b.id))) {
     const cat = slotRange(b.id).category;
     if (cat === 'weather') skipped.push(`${b.id} ${b.label}: weather is graded by its own model, not this review`);
+    else if (isRuleCohort(b.label)) skipped.push(`${b.id} ${b.label}: rule-test cohort - fixed gates, not graded by the review`);
     else if (runOf(b, cfg.marketScope) !== CATEGORY) otherRun++;
     else if (!b.enabled) skipped.push(`${b.id} ${b.label}: disabled`);
     else if (b.mode !== 'mirror' || b.wallets.length !== 1) skipped.push(`${b.id} ${b.label}: not a single-wallet mirror`);
     else {
       subjects.push({
-    else if (isRuleCohort(b.label)) skipped.push(`${b.id} ${b.label}: rule-test cohort - fixed gates, not graded by the review`);
         kind: 'paper',
         wallet: b.wallets[0]!,
         bot: b,
         gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-        args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets),
+        args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets, botTiming(b)),
       });
     }
   }
@@ -494,20 +499,20 @@ async function main(): Promise<void> {
     }
     // In the config either way: promotion and live-target checks look up twins there.
     cfg.copyBots.push(b);
+    if (isRuleCohort(b.label)) {
+      skipped.push(`${b.id} ${b.label}: rule-test cohort - fixed gates, not graded by the review`);
+      continue;
+    }
     if (runOf(b, cfg.marketScope) !== CATEGORY) {
       otherRun++;
       continue;
     }
     subjects.push({
-    if (isRuleCohort(b.label)) {
-      skipped.push(`${b.id} ${b.label}: rule-test cohort - fixed gates, not graded by the review`);
-      continue;
-    }
       kind: 'paper',
       wallet: b.wallets[0]!,
       bot: b,
       gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-      args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets),
+      args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets, botTiming(b)),
     });
   }
   if (otherRun) skipped.push(`${otherRun} paper bot(s) of the ${CATEGORY === 'esports' ? 'sports' : 'esports'} blocks: graded by the ${CATEGORY === 'esports' ? 'sports' : 'esports'} run`);
@@ -533,7 +538,7 @@ async function main(): Promise<void> {
         bot: live,
         gates: { minUsd: g.minCopyUsd, cap: g.maxSlippageCents },
         // A target's own scope: gate narrows what it is graded on, as it narrows what is copied.
-        args: profile(scope, live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd, g.markets),
+        args: profile(scope, live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd, g.markets, g.timing),
       });
     }
   }
