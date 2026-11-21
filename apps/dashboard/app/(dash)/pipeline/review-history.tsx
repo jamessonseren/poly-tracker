@@ -23,6 +23,7 @@ import {
   weekOf,
 } from "@/lib/reviews";
 import { CommandButton } from "../command-button";
+import { isRuleCohort } from "@/lib/rule-cohort";
 import { SlotLabel } from "../slot-label";
 
 /**
@@ -150,11 +151,22 @@ export function ReviewHistory({
       current.asked.set(`${c.payload.wallet.toLowerCase()}:${categoryOfRun({ id: c.payload.review })}`, c);
     }
   }
-  // Lowest slot first, so an automatic bot (1000+) wins a wallet a .env bot also follows.
-  for (const b of [...bots].sort((x, y) => x.bot - y.bot)) {
+  // Lowest slot first, so an automatic bot (1000+) wins a wallet a .env bot also
+  // follows. Rule-test cohorts share the same wallets but are not the promotion
+  // twin: put them in only when no other paper bot has the wallet, else a live
+  // REGATE / Live targets row shows as "rule-c-…" (sports review 2026-11-19).
+  const sortedBots = [...bots].sort((x, y) => x.bot - y.bot);
+  for (const b of sortedBots) {
     current.bySlot.set(b.bot, b.label);
     const cat = categoryOf(b.bot);
-    if (b.wallets.length === 1 && cat) current.byWallet.set(`${b.wallets[0]!.toLowerCase()}:${cat}`, { bot: b.bot, label: b.label });
+    if (b.wallets.length !== 1 || !cat || isRuleCohort(b.label)) continue;
+    current.byWallet.set(`${b.wallets[0]!.toLowerCase()}:${cat}`, { bot: b.bot, label: b.label });
+  }
+  for (const b of sortedBots) {
+    const cat = categoryOf(b.bot);
+    if (b.wallets.length !== 1 || !cat || !isRuleCohort(b.label)) continue;
+    const key = `${b.wallets[0]!.toLowerCase()}:${cat}`;
+    if (!current.byWallet.has(key)) current.byWallet.set(key, { bot: b.bot, label: b.label });
   }
   const weeks = new Map<string, ReviewListItem[]>();
   for (const r of list) {

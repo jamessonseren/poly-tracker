@@ -290,3 +290,24 @@ booked by the bot: paper, $1 a copy, net of the taker fee.
 Both wallets were removed from `TARGET_WALLETS` and `WALLET_ALIASES` (neither was in `ALERT_MUTED_WALLETS`, neither is a
 live target). Configs parked in `apps/bot/saved-bots.md`. Database backed up to `data/backup-2026-11-04-retire-74-75`,
 then slots 74 and 75 were cleaned with `slot-admin clean` and are free for their block.
+
+## Added live slot 103 2026-11-20 (weekend-bot)
+
+Same Polymarket account as retired slots 100/102 (`funder 0xB2b6…8e17`). Empty
+`COPY103_WALLETS` — targets via Pipeline / `live_targets`. Keep 100/102 out of
+`.env` while 103 runs. Label `weekend-bot`.
+
+## Removed from live 2026-11-20 (slots 100 and 102)
+
+User asked both slots removed. Live buying stopped via `live_stop`; every `live_targets`
+row for bots 100 and 102 marked `removed`; pauses cleared. Later the same day they were
+taken out of `.env` entirely so they leave the bot / dashboard list (ingest prunes their
+dashboard trades; SQLite books stay, not `slot-admin clean`). Slot 101 is the only live
+bot in `.env`. Prior config + keys parked in `apps/bot/saved-bots.md`.
+
+| Slot | Label | Funder | Active targets cleared | Open book (approx) | Notes |
+|---|---|---|---|---|---|
+| 100 | live-esports-portfolio | `0xB2b6…8e17` | 15 (esports + sports) | 6 lots · ~$10 | Already `ENABLED=false`; was the original live portfolio, then read-only while 102 used the same account |
+| 102 | live-portfolio-102 | same as 100 | 7 (m11/m12 wallets) | 2 lots · ~$2 | Was `ENABLED=true`; same key/funder as 100 |
+
+Paper twins and `TARGET_WALLETS` unchanged. Do not re-enable 100 or 102 beside each other (or beside another bot) on this funder.

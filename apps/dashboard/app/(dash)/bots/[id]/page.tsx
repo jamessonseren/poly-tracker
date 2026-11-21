@@ -43,6 +43,7 @@ import { markedLabel } from '@/lib/portfolio-meta';
 import { keyOf, portfolioResolver, portfoliosPerWallet, PORTFOLIO_SHORT, asPortfolioCategory } from '@/lib/portfolio-key';
 import { DEFAULT_PNL_RANGE, parseRange, rangeLabel, rangeStartDay } from '@/lib/range';
 import { FeedBadge, ModeBadge } from '../../live-badge';
+import { isRuleCohort } from '@/lib/rule-cohort';
 import { PnlChartSection, type ChartSim } from '../../pnl-chart-section';
 import { MarkBadge } from '../../portfolio-meta';
 import { RangeFilter } from '../../range-filter';
@@ -657,15 +658,22 @@ function Tile({ k, v, vSmall, s, t }: { k: string; v: string; vSmall?: string; s
  */
 async function twinBots(self: number, targets: TargetRow[]): Promise<Record<string, TwinLink>> {
   const [registry, bots] = await Promise.all([getRegistry().catch(() => null), getBots().catch(() => [])]);
+ * Rule-test cohorts share wallets but are not the twin (lib/rule-cohort.ts).
   // Keyed by portfolio: a wallet's esports portfolio links to its E- bot, its sports one to its S- bot.
   const out: Record<string, TwinLink> = {};
   for (const t of registry?.live?.find((l) => l.bot === self)?.targets ?? []) {
-    if (t.twin) out[keyOf(t)] = { bot: t.twin.bot, label: t.twin.label };
+    if (t.twin && !isRuleCohort(t.twin.label)) out[keyOf(t)] = { bot: t.twin.bot, label: t.twin.label };
   }
-  // A single-wallet paper mirror first, an enabled one before a stopped one.
+  // A single-wallet paper mirror first, an enabled one before a stopped one;
+  // real twins before rule- cohorts.
   const paper = bots
     .filter((b) => b.paper && b.bot !== self)
-    .sort((a, b) => a.wallets.length - b.wallets.length || Number(b.enabled) - Number(a.enabled));
+    .sort(
+      (a, b) =>
+        Number(isRuleCohort(a.label)) - Number(isRuleCohort(b.label)) ||
+        a.wallets.length - b.wallets.length ||
+        Number(b.enabled) - Number(a.enabled),
+    );
   for (const t of targets) {
     const k = keyOf(t);
     if (out[k]) continue;

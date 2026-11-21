@@ -4036,6 +4036,16 @@ console.log('\nweekly review rules');
   // Clearly worse than the train window: its 95% upper end is below zero.
   const holdBad: ReviewCapRow = { ...holdOk, roi: -0.15, ci: [-0.3, -0.02], monthlyProfit: -3 };
   // 1e52 on 2026-10-28: +24.4% (+8..+42) at 100/1¢, but the month's halves +18% then −2%.
+
+    // Rule-test cohorts share the wallet; the real twin is the promotion one
+    // (sports review 2026-11-19: live REGATE was labelled rule-c-… on the dashboard).
+    trips(4067, 50, true); // more closed than twin-a, but a rule- label
+    s.setRunStartedAt(4067, true, now - 10 * 86_400_000);
+    const ruleTwin = testBot({ id: 4067, label: 'rule-c-nba-luckycat8888-0b5e', wallets: [WALLET_A] });
+    const withRule = twinOf([live, testBot({ id: 3, label: 'twin-a', wallets: [WALLET_A] }), ruleTwin], s, WALLET_A, now);
+    check('a rule- cohort does not become the paper twin when a real twin exists', withRule.twin?.bot === 3, JSON.stringify(withRule.twin));
+    const onlyRule = twinOf([live, ruleTwin], s, WALLET_A, now);
+    check('a rule- bot is the twin only when nothing else mirrors the wallet', onlyRule.twin?.bot === 4067);
   const g: ReviewGrade = {
     sweeps: {
       '0': [row(1, 0.1, -0.05, 0.25, 200, 20), row(5, 0.05, -0.05, 0.15, 300, 15)],

@@ -4,7 +4,7 @@ Parked **2026-09-23** and **2026-10-11**. These are **not** loaded by the bot.
 
 **Restore a bot:** copy its `COPYN_*` block into `.env` (use a free slot number), add its wallet to `TARGET_WALLETS` + `WALLET_ALIASES`, then `pm2 restart poly-bot --update-env`.
 
-**Active slots in `.env`:** live 100–101 only. Manual paper bots were migrated into
+**Active slots in `.env`:** live 101 only. Slots 100 and 102 removed from `.env` on 2026-11-20. Manual paper bots were migrated into
 `auto_bots` on 2026-11-12 (see `docs/SLOT-HISTORY.md`).
 
 ---
@@ -514,4 +514,66 @@ COPY5_MAX_OPEN_POSITIONS=15
 COPY5_MAX_SLIPPAGE_CENTS=4
 COPY5_PAPER_START_BALANCE=100
 COPY5_ENABLED=true
+```
+
+---
+
+## COPY100 / COPY102 — removed from live 2026-11-20
+
+Stopped buying; every portfolio in `live_targets` marked removed. Then taken out
+of `.env` entirely (off the bot / dashboard list). Bot DB books kept; dashboard
+trades for these slots are pruned on the next ingest. Funder now used by **COPY103** (weekend-bot) as of 2026-11-20. Do not put 100/102 back in .env while 103 runs. Do not re-enable 100/102 beside 103 on funder `0xB2b6…8e17`.
+
+### Slot 100 (live-esports-portfolio) — last .env gates before removal
+
+```env
+COPY100_LABEL=live-esports-portfolio
+COPY100_WALLETS=0x6918ea182d963b1fb7888860b8a8b8bcfba5782b,0xaaad37f3bbb45af95818e20e554f8b21371f29e0,0x061c6b3bc0e58928b6280087ab064e39fa982df8,0xc49fe658479db29e1a2fefebf0735f657dca9e05,0x7d3b7ff761d046f5dc1d972e8a755dc1eccf55b8
+COPY100_MODE=mirror
+COPY100_PAPER=false
+COPY100_SIZE_USD=1
+COPY100_MIN_COPY_USD=100
+COPY100_MAX_SLIPPAGE_CENTS=1
+COPY100_TARGET_0x6918ea182d963b1fb7888860b8a8b8bcfba5782b=min:250,slip:5
+COPY100_TARGET_0xaaad37f3bbb45af95818e20e554f8b21371f29e0=min:0,slip:10
+COPY100_TARGET_0x061c6b3bc0e58928b6280087ab064e39fa982df8=min:100,slip:2,size:5
+COPY100_TARGET_0xc49fe658479db29e1a2fefebf0735f657dca9e05=min:1000,slip:2
+COPY100_TARGET_0x7d3b7ff761d046f5dc1d972e8a755dc1eccf55b8=min:250,slip:1
+COPY100_MAX_OPEN_POSITIONS=30
+COPY100_DAILY_SPEND_LIMIT_USD=400
+COPY100_MAX_DAYS_TO_END=3
+COPY100_MAX_LOSS_USD=0
+COPY100_BELOW_BAR_ACTION=alert
+COPY100_EXIT_MODE=manual
+COPY100_ENABLED=false
+COPY100_PRIVATE_KEY=0x1fbadd48dd7f0da8a38ee03324f231e41d9b5a34b891c7d9d61984cf533dc07d
+COPY100_FUNDER=0xB2b6d840Cb4f0EA9d61395F09361356e644a8e17
+COPY100_SIGNATURE_TYPE=3
+```
+
+DB also held approved overlays (sizes larger than .env) that were marked removed
+the same day — see `live_targets` history / dashboard Pipeline.
+
+### Slot 102 (live-portfolio-102) — last .env shell before removal
+
+```env
+COPY102_LABEL=live-portfolio-102
+COPY102_WALLETS=
+COPY102_MODE=mirror
+COPY102_PAPER=false
+COPY102_SIZE_USD=1
+COPY102_SIZE_MODE=usd
+COPY102_MIN_COPY_USD=100
+COPY102_MAX_SLIPPAGE_CENTS=1
+COPY102_MAX_OPEN_POSITIONS=100
+COPY102_DAILY_SPEND_LIMIT_USD=1000
+COPY102_MAX_DAYS_TO_END=3
+COPY102_MAX_LOSS_USD=0
+COPY102_BELOW_BAR_ACTION=alert
+COPY102_EXIT_MODE=manual
+COPY102_ENABLED=true
+COPY102_PRIVATE_KEY=0x1fbadd48dd7f0da8a38ee03324f231e41d9b5a34b891c7d9d61984cf533dc07d
+COPY102_FUNDER=0xB2b6d840Cb4f0EA9d61395F09361356e644a8e17
+COPY102_SIGNATURE_TYPE=3
+# Same funder as slot 100. Targets were DB-only (m11/m12 wallets).
 ```

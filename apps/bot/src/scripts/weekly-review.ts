@@ -55,7 +55,7 @@ import {
   slotRange,
   SLOT_RANGES,
 } from '../config.js';
-import { checkLivePromotion, paperRecord, PROMOTION_RULE, promotionVerdict, twinCategory, type PaperRecord } from '../copy/promotion.js';
+import { checkLivePromotion, isRuleCohort, paperRecord, PROMOTION_RULE, promotionVerdict, twinCategory, type PaperRecord } from '../copy/promotion.js';
 import { reportGradeLookup } from '../grade-pass.js';
 import { DORMANCY_RULE, howItWent, isDormant, readWalletFunds, storedDormant } from '../copy/dormancy.js';
 import { escapeHtml, walletLabel } from '../format.js';
@@ -468,6 +468,7 @@ async function main(): Promise<void> {
     else if (b.mode !== 'mirror' || b.wallets.length !== 1) skipped.push(`${b.id} ${b.label}: not a single-wallet mirror`);
     else {
       subjects.push({
+    else if (isRuleCohort(b.label)) skipped.push(`${b.id} ${b.label}: rule-test cohort - fixed gates, not graded by the review`);
         kind: 'paper',
         wallet: b.wallets[0]!,
         bot: b,
@@ -498,6 +499,10 @@ async function main(): Promise<void> {
       continue;
     }
     subjects.push({
+    if (isRuleCohort(b.label)) {
+      skipped.push(`${b.id} ${b.label}: rule-test cohort - fixed gates, not graded by the review`);
+      continue;
+    }
       kind: 'paper',
       wallet: b.wallets[0]!,
       bot: b,

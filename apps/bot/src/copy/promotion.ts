@@ -39,6 +39,17 @@ export const PROMOTION_RULE = {
   recentDays: 7,
 } as const;
 
+/**
+ * Paper rule-test cohorts (paper-rule-tests.ts: rule-a / rule-b40 / rule-b60 /
+ * rule-c). They mirror the same wallets as real twins under fixed gates and must
+ * not be the promotion twin, a review subject, or a Pipeline candidate - or the
+ * live tables and REGATE prompts show them instead of the real target
+ * (sports review 2026-11-19).
+ */
+export function isRuleCohort(label: string): boolean {
+  return label.startsWith('rule-');
+}
+
 export interface PaperRecord {
   bot: number;
   label: string;
@@ -204,7 +215,12 @@ export function twinOf(
   const own = scope ? all.filter((b) => scope.includes(twinCategory(b))) : [];
   const twins = own.length ? own : all;
   const solo = twins.filter((b) => b.wallets.length === 1);
-  const records = (solo.length > 0 ? solo : twins).map((b) => paperRecord(store, b, now, PROMOTION_RULE, scope));
+  // Rule-test cohorts (rule-b40 / rule-b60 / rule-c) share the wallet but are
+  // not the promotion twin: a live_set must not sync gates onto them, and the
+  // bar is judged on the real twin. Prefer them only when nothing else mirrors.
+  const preferred = (solo.length > 0 ? solo : twins).filter((b) => !isRuleCohort(b.label));
+  const pool = preferred.length > 0 ? preferred : solo.length > 0 ? solo : twins;
+  const records = pool.map((b) => paperRecord(store, b, now, PROMOTION_RULE, scope));
   const twin = records.sort((a, b) => b.closed - a.closed)[0];
   if (!twin) return { gaps: ['no paper twin mirrors this wallet'] };
   // The verdict for the twin's own category: an E- twin's pass is the esports grade.

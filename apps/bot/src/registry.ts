@@ -59,7 +59,7 @@ import {
   type TargetSettings,
   walletPortfolios,
 } from './config.js';
-import { liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
+import { isRuleCohort, liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
 import { formatMarketFilter, type MarketFilter, parseMarketFilter, sameMarketFilter } from './market-filter.js';
 import { botRef, categoryName, type Notice, noticeCents, noticeUsd, portfolioRef, requestFooter } from './notice.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
@@ -473,6 +473,9 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
     if (!twin) continue;
     candidates.push({
       bot: b.id,
+    // Rule-test cohorts share wallets with real twins; listing them as promote
+    // candidates made Pipeline / live tables look like the rule bot was the target.
+    if (isRuleCohort(b.label)) continue;
       label: b.label,
       wallet,
       category,
