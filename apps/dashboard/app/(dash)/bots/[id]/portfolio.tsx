@@ -204,7 +204,7 @@ function ActiveTable({
             </th>
             <th
               className="r"
-              title="X(Y): X = volume-weighted avg buy (usd ÷ shares); Y = mean of buy prices (sum ÷ buys)"
+              title="X(Y): X = fill VWAP (price × shares ÷ shares); Y = mean of buy prices (sum ÷ buys)"
             >
               Buy
             </th>
@@ -336,7 +336,7 @@ function RetiredTable({
             </th>
             <th
               className="r"
-              title="X(Y): X = volume-weighted avg buy (usd ÷ shares); Y = mean of buy prices (sum ÷ buys)"
+              title="X(Y): X = fill VWAP (price × shares ÷ shares); Y = mean of buy prices (sum ÷ buys)"
             >
               Buy
             </th>

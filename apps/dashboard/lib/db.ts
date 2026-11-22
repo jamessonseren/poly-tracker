@@ -232,8 +232,8 @@ export interface TargetRow {
   realized: number;
   open: number;
   /**
-   * Buy cell `X(Y)`: X = volume-weighted avg fill (usd÷shares), Y = unweighted
-   * mean of fill prices (sum÷buys). Absent from bots older than 2026-11-18.
+   * Buy cell `X(Y)`: X = fill VWAP (price×shares÷shares), Y = unweighted
+   * mean of fill prices (sum÷buys). Not usd÷shares — live usd includes fee. Absent from bots older than 2026-11-18.
    */
   avgBuy?: number;
   avgBuyMean?: number;
@@ -255,6 +255,8 @@ export interface TargetRow {
     markets?: string | null;
     /** any / pregame / inplay (the bot's entry-timing.ts); absent from bots older than 2026-11-21 (= any). */
     timing?: string;
+    /** The leagues copied (`itf+wta`, the bot's league-filter.ts); null or absent = every league (since 2026-11-21). */
+    leagues?: string | null;
     /** Set by a COPY<N>_TARGET_ line rather than inherited from the bot. */
     custom: boolean;
   } | null;
@@ -567,9 +569,10 @@ export interface TargetDailyRow {
 export type AvgBuyRow = { avgBuy: number; avgBuyMean: number; buys: number };
 
 /**
- * Volume-weighted (usd÷shares) and unweighted (sum of prices ÷ buys) average
+ * Fill VWAP (price×shares÷shares) and unweighted (sum of prices ÷ buys) average
  * buy fill per portfolio key. Used for the Portfolio Buy column so the cell
- * fills from history even when a bot push has not yet sent avgBuy.
+ * fills from history even when a bot push has not yet sent avgBuy. Not
+ * usd÷shares: live usd includes the taker fee on top of the fill.
  */
 export async function getBotAvgBuys(
   bot: number,
@@ -582,8 +585,8 @@ export async function getBotAvgBuys(
     SELECT lower(t.source_wallet) AS wallet,
            t.category,
            COUNT(*)::int AS buys,
-           COALESCE(SUM(t.usd), 0)::float AS usd,
            COALESCE(SUM(t.shares), 0)::float AS shares,
+           COALESCE(SUM(t.price * t.shares), 0)::float AS fill_notional,
            COALESCE(SUM(t.price), 0)::float AS price_sum
       FROM trades t
       JOIN bot_state b ON b.bot = t.bot AND b.paper = t.paper
@@ -596,17 +599,17 @@ export async function getBotAvgBuys(
     wallet: string;
     category: string;
     buys: number;
-    usd: number;
     shares: number;
+    fill_notional: number;
     price_sum: number;
   }>;
-  const out: Record<string, { usd: number; shares: number; priceSum: number; buys: number }> = {};
+  const out: Record<string, { shares: number; fillNotional: number; priceSum: number; buys: number }> = {};
   for (const r of rows) {
     const key = resolve(r.wallet, r.category || null);
     if (!key) continue;
-    const cur = out[key] ?? { usd: 0, shares: 0, priceSum: 0, buys: 0 };
-    cur.usd += Number(r.usd) || 0;
+    const cur = out[key] ?? { shares: 0, fillNotional: 0, priceSum: 0, buys: 0 };
     cur.shares += Number(r.shares) || 0;
+    cur.fillNotional += Number(r.fill_notional) || 0;
     cur.priceSum += Number(r.price_sum) || 0;
     cur.buys += Number(r.buys) || 0;
     out[key] = cur;
@@ -615,7 +618,7 @@ export async function getBotAvgBuys(
   for (const [key, v] of Object.entries(out)) {
     if (!(v.buys > 0) || !(v.shares > 0)) continue;
     result[key] = {
-      avgBuy: v.usd / v.shares,
+      avgBuy: v.fillNotional / v.shares,
       avgBuyMean: v.priceSum / v.buys,
       buys: v.buys,
     };

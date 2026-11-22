@@ -64,6 +64,7 @@ import { actorName, botRef, categoryName, renderNotice } from '../notice.js';
 import { readProgress } from '../progress.js';
 import * as R from '../review.js';
 import { formatMarketFilter, type MarketFilter } from '../market-filter.js';
+import { formatLeagueFilter, type LeagueFilter } from '../league-filter.js';
 import type { EntryTiming } from '../entry-timing.js';
 import { applyLiveOverlay, clearReviewLock, reviewLock, setReviewLock, setReviewProgress } from '../registry.js';
 import { Store } from '../store.js';
@@ -193,7 +194,15 @@ function lastCandidateCount(): number {
 // ── grading profiles ───────────────────────────────────────────────────────
 
 /** The analyzer flags that mirror one bot's filters, so the grade is of what it runs. */
-function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: number, markets?: MarketFilter, timing: EntryTiming = 'any'): string[] {
+function profile(
+  scope: Scope,
+  deferMs: number,
+  maxPrice: number,
+  maxDaysToEnd: number,
+  markets?: MarketFilter,
+  timing: EntryTiming = 'any',
+  leagues?: LeagueFilter,
+): string[] {
   return [
     '--copy-slip', '--max-slip=99', `--days=${DAYS}`, `--defer=${deferMs}`, `--max-price=${maxPrice}`,
     ...(maxDaysToEnd > 0 ? [`--max-days-to-end=${maxDaysToEnd}`] : []),
@@ -201,6 +210,8 @@ function profile(scope: Scope, deferMs: number, maxPrice: number, maxDaysToEnd: 
     // A market filter (markets:, market-filter.ts) is graded on the buys it lets
     // through: luckycat8888's spreads + Unders, not its Overs and moneylines.
     ...(markets?.length ? [`--markets=${formatMarketFilter(markets)}`] : []),
+    // ...and a league filter (leagues:, league-filter.ts) likewise: eFMBS on its ITF buys.
+    ...(leagues?.length ? [`--leagues=${formatLeagueFilter(leagues)}`] : []),
     // ...and its entry timing (timing:, entry-timing.ts): an in-play-only NBA
     // portfolio is graded on its in-play buys, not the pre-tip-off ones it skips.
     ...(timing === 'pregame' ? ['--pregame'] : timing === 'inplay' ? ['--inplay'] : []),
@@ -478,7 +489,7 @@ async function main(): Promise<void> {
         wallet: b.wallets[0]!,
         bot: b,
         gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-        args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets, botTiming(b)),
+        args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets, botTiming(b), b.leagues),
       });
     }
   }
@@ -512,7 +523,7 @@ async function main(): Promise<void> {
       wallet: b.wallets[0]!,
       bot: b,
       gates: { minUsd: b.minCopyUsd, cap: b.maxSlippageCents },
-      args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets, botTiming(b)),
+      args: profile(scopeOf(b, cfg.marketScope), b.deferUntilStartMs, b.maxBuyPrice, b.maxDaysToEnd, b.markets, botTiming(b), b.leagues),
     });
   }
   if (otherRun) skipped.push(`${otherRun} paper bot(s) of the ${CATEGORY === 'esports' ? 'sports' : 'esports'} blocks: graded by the ${CATEGORY === 'esports' ? 'sports' : 'esports'} run`);
@@ -538,7 +549,7 @@ async function main(): Promise<void> {
         bot: live,
         gates: { minUsd: g.minCopyUsd, cap: g.maxSlippageCents },
         // A target's own scope: gate narrows what it is graded on, as it narrows what is copied.
-        args: profile(scope, live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd, g.markets, g.timing),
+        args: profile(scope, live.deferUntilStartMs, g.maxBuyPrice, live.maxDaysToEnd, g.markets, g.timing, g.leagues),
       });
     }
   }

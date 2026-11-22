@@ -250,7 +250,7 @@ export function PnlChartSection({
         {sim && sim.days.length > 0 && !comparing && (
           <label
             className="compare-toggle"
-            title="The weekly review's backtest of the held-out week at this bot's gates, $1 a copy. Simulated, not real trades."
+            title="The weekly review's backtest of the held-out week at this bot's gates, $1 a copy. Drawn as dotted bars; hidden on any day that already has real or paper settlements."
           >
             <input type="checkbox" checked={showSim} onChange={(e) => setShowSim(e.target.checked)} />
             Review sim

@@ -636,6 +636,7 @@ function gatesText(g: TargetRow['gates']): string | null {
     // Readable ("Spread, Total (Under)") rather than the markets: spelling.
     g.markets ? `markets: ${marketsSummary(g.markets)}` : null,
     g.timing === 'inplay' ? 'in-play only' : g.timing === 'pregame' ? 'pre-game only' : null,
+    g.leagues ? `leagues: ${g.leagues.toUpperCase().split('+').join(', ')}` : null,
   ]
     .filter(Boolean)
     .join(' · ');

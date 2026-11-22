@@ -83,6 +83,8 @@ export interface AutoBotRow {
   inplayOnly: number | null;
   /** Its own market filter (`spreads+totals.under`, market-filter.ts); null = every market. */
   markets: string | null;
+  /** Its own league filter (`itf+wta`, league-filter.ts); null = every league. */
+  leagues: string | null;
   status: string;
   reason: string;
   createdAt: number;
@@ -220,7 +222,11 @@ const BOOK_POSITION_SQL = `
   SELECT token_id AS tokenId, condition_id AS conditionId, outcome, title, event_slug AS eventSlug,
          buy_shares - sell_shares AS shares,
          buy_usd * (buy_shares - sell_shares) / buy_shares AS cost,
-         buy_usd / buy_shares AS entryPrice
+         -- Fill VWAP (not buy_usd/shares): live usd includes the taker fee on
+         -- top, so cost÷shares showed 60.2¢ when the exchange fill was 59¢
+         -- (103 luckycat POR/NYK 2026-11-21). Paper takes the fee out of
+         -- shares, so both land on the booked fill_price.
+         buy_fill / buy_shares AS entryPrice
     FROM copy_book
    WHERE bot = ? AND paper = ?
      AND buy_shares > 0 AND buy_shares - sell_shares > ${OPEN_DUST_SHARES}`;
@@ -239,10 +245,11 @@ const NET_POSITION_SQL = `
   SELECT b.token_id AS tokenId, b.conditionId, b.outcome, b.title, b.eventSlug,
          b.shares - COALESCE(s.sold, 0) AS shares,
          b.cost * (b.shares - COALESCE(s.sold, 0)) / b.shares AS cost,
-         b.cost / b.shares AS entryPrice
+         b.fill / b.shares AS entryPrice
     FROM (SELECT token_id, MIN(condition_id) AS conditionId, MIN(outcome) AS outcome,
                  MIN(title) AS title, MIN(event_slug) AS eventSlug,
-                 SUM(shares) AS shares, SUM(usd) AS cost
+                 SUM(shares) AS shares, SUM(usd) AS cost,
+                 SUM(fill_price * shares) AS fill
             FROM copy_positions
            WHERE status = 'filled' AND side = 'BUY' AND bot = ? AND paper = ?
            GROUP BY token_id) b
@@ -492,6 +499,8 @@ export class Store {
         event_slug   TEXT    NOT NULL DEFAULT '',
         buy_shares   REAL    NOT NULL DEFAULT 0,
         buy_usd      REAL    NOT NULL DEFAULT 0,
+        -- SUM(fill_price × shares) on buys: entryPrice without the live fee in usd.
+        buy_fill     REAL    NOT NULL DEFAULT 0,
         sell_shares  REAL    NOT NULL DEFAULT 0,
         sell_usd     REAL    NOT NULL DEFAULT 0,
         PRIMARY KEY (bot, paper, token_id)
@@ -676,6 +685,40 @@ export class Store {
     this.migrateAutoBotMarkets();
     this.migrateAutoBotPaperRules();
     this.migrateDecisionSeenAt();
+    this.migrateBookBuyFill();
+  }
+
+  /**
+   * buy_fill on copy_book: SUM(fill_price × shares) so entryPrice is the
+   * exchange fill VWAP, not cost÷shares (live usd includes the taker fee).
+   */
+  private migrateBookBuyFill(): void {
+    const cols = this.db.prepare('PRAGMA table_info(copy_book)').all() as Array<{ name: string }>;
+    if (cols.length === 0) return;
+    const added = !cols.some((c) => c.name === 'buy_fill');
+    if (added) {
+      this.db.exec('ALTER TABLE copy_book ADD COLUMN buy_fill REAL NOT NULL DEFAULT 0');
+    }
+    // Fresh column is all zeros; also repair a book written before applyToBook
+    // maintained buy_fill (priced buys exist but the roll-up still reads 0).
+    const stale =
+      (
+        this.db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM copy_book b
+              WHERE b.buy_shares > 0 AND b.buy_fill = 0
+                AND EXISTS (
+                  SELECT 1 FROM copy_positions p
+                   WHERE p.bot = b.bot AND p.paper = b.paper AND p.token_id = b.token_id
+                     AND p.status = 'filled' AND p.side <> 'SELL' AND p.fill_price > 0
+                )`,
+          )
+          .get() as { n: number }
+      ).n > 0;
+    if (!stale) return;
+    const started = Date.now();
+    this.rebuildBook();
+    log.info(`restated copy_book buy_fill in ${Date.now() - started}ms`);
   }
 
   /** Server-clock signal time beside block `at` (review 2026-11-19 §4.4 #8). */
@@ -722,6 +765,8 @@ export class Store {
     if (!cols.some((c) => c.name === 'pregame_only')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN pregame_only INTEGER');
     // 2026-11-20: a twin of a live timing:inplay portfolio copies in-play only too.
     if (!cols.some((c) => c.name === 'inplay_only')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN inplay_only INTEGER');
+    // 2026-11-21: a twin of a live leagues: portfolio (league-filter.ts) copies those leagues only too.
+    if (!cols.some((c) => c.name === 'leagues')) this.db.exec('ALTER TABLE auto_bots ADD COLUMN leagues TEXT');
   }
 
   /**
@@ -1070,7 +1115,7 @@ export class Store {
       .prepare(
         `SELECT id, category, wallet, label, min_copy_usd AS minCopyUsd, max_slippage_cents AS maxSlippageCents,
                 max_buy_price AS maxBuyPrice, min_buy_price AS minBuyPrice, pregame_only AS pregameOnly,
-                inplay_only AS inplayOnly, markets, status, reason, created_at AS createdAt, updated_at AS updatedAt
+                inplay_only AS inplayOnly, markets, leagues, status, reason, created_at AS createdAt, updated_at AS updatedAt
            FROM auto_bots ORDER BY id`,
       )
       .all() as AutoBotRow[];
@@ -1082,7 +1127,7 @@ export class Store {
    * Null when the block is full.
    */
   insertAutoBot(
-    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt' | 'maxBuyPrice' | 'minBuyPrice' | 'pregameOnly' | 'inplayOnly' | 'markets'>,
+    row: Omit<AutoBotRow, 'id' | 'createdAt' | 'updatedAt' | 'maxBuyPrice' | 'minBuyPrice' | 'pregameOnly' | 'inplayOnly' | 'markets' | 'leagues'>,
     block: { first: number; last: number },
     now = Date.now(),
   ): number | null {
@@ -1143,6 +1188,11 @@ export class Store {
   /** Set an automatic bot's own market filter (checked by the caller), or clear it (null) back to every market. */
   setAutoBotMarkets(id: number, markets: string | null, now = Date.now()): void {
     this.db.prepare('UPDATE auto_bots SET markets = ?, updated_at = ? WHERE id = ?').run(markets, now, id);
+  }
+
+  /** Set an automatic bot's own league filter (checked by the caller), or clear it (null) back to every league. */
+  setAutoBotLeagues(id: number, leagues: string | null, now = Date.now()): void {
+    this.db.prepare('UPDATE auto_bots SET leagues = ?, updated_at = ? WHERE id = ?').run(leagues, now, id);
   }
 
   addRegistryEvent(e: { bot?: number; wallet?: string; action: string; detail?: string; actor: string }, now = Date.now()): void {
@@ -1431,8 +1481,10 @@ export class Store {
     category: string;
     entries: number;
     staked: number;
-    /** Filled BUY shares — with staked, the volume-weighted average buy price. */
+    /** Filled BUY shares — with fillNotional, the volume-weighted fill price. */
     shares: number;
+    /** SUM(fill_price × shares) — VWAP numerator (not staked: live usd includes fee). */
+    fillNotional: number;
     /** Sum of fill_price over BUY fills — with entries, the unweighted mean buy price. */
     priceSum: number;
     closed: number;
@@ -1451,6 +1503,7 @@ export class Store {
                 COUNT(*) AS entries,
                 COALESCE(SUM(b.usd), 0) AS staked,
                 COALESCE(SUM(b.shares), 0) AS shares,
+                COALESCE(SUM(b.fill_price * b.shares), 0) AS fillNotional,
                 COALESCE(SUM(b.fill_price), 0) AS priceSum,
                 COALESCE(SUM(CASE WHEN s.closed = 1 THEN 1 ELSE 0 END), 0) AS closed,
                 COALESCE(SUM(CASE WHEN s.closed = 1 AND b.shares * s.price > b.usd THEN 1 ELSE 0 END), 0) AS wins,
@@ -1655,16 +1708,19 @@ export class Store {
     side: string;
     usd: number;
     shares: number;
+    fillPrice?: number;
   }): void {
     const buy = row.side !== 'SELL';
+    const fill = buy ? (row.fillPrice ?? 0) * row.shares : 0;
     this.db
       .prepare(
         `INSERT INTO copy_book (bot, paper, token_id, condition_id, outcome, title, event_slug,
-                                buy_shares, buy_usd, sell_shares, sell_usd)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                buy_shares, buy_usd, buy_fill, sell_shares, sell_usd)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (bot, paper, token_id) DO UPDATE SET
            buy_shares  = copy_book.buy_shares  + excluded.buy_shares,
            buy_usd     = copy_book.buy_usd     + excluded.buy_usd,
+           buy_fill    = copy_book.buy_fill    + excluded.buy_fill,
            sell_shares = copy_book.sell_shares + excluded.sell_shares,
            sell_usd    = copy_book.sell_usd    + excluded.sell_usd,
            condition_id = CASE WHEN excluded.buy_shares > 0 OR excluded.buy_usd > 0
@@ -1690,6 +1746,7 @@ export class Store {
         row.eventSlug,
         buy ? row.shares : 0,
         buy ? row.usd : 0,
+        fill,
         buy ? 0 : row.shares,
         buy ? 0 : row.usd,
       );
@@ -1713,7 +1770,7 @@ export class Store {
       this.db
         .prepare(
           `INSERT INTO copy_book (bot, paper, token_id, condition_id, outcome, title, event_slug,
-                                  buy_shares, buy_usd, sell_shares, sell_usd)
+                                  buy_shares, buy_usd, buy_fill, sell_shares, sell_usd)
            SELECT bot, paper, token_id,
                   COALESCE(MIN(CASE WHEN side <> 'SELL' THEN condition_id END), ''),
                   COALESCE(MIN(CASE WHEN side <> 'SELL' THEN outcome      END), ''),
@@ -1721,6 +1778,7 @@ export class Store {
                   COALESCE(MIN(CASE WHEN side <> 'SELL' THEN event_slug   END), ''),
                   COALESCE(SUM(CASE WHEN side <> 'SELL' THEN shares END), 0),
                   COALESCE(SUM(CASE WHEN side <> 'SELL' THEN usd    END), 0),
+                  COALESCE(SUM(CASE WHEN side <> 'SELL' THEN fill_price * shares END), 0),
                   COALESCE(SUM(CASE WHEN side  = 'SELL' THEN shares END), 0),
                   COALESCE(SUM(CASE WHEN side  = 'SELL' THEN usd    END), 0)
              FROM copy_positions
@@ -1922,6 +1980,7 @@ export class Store {
         side: row.side,
         usd: fill.usd,
         shares: fill.shares,
+        fillPrice: fill.fillPrice,
       });
       return true;
     })();
@@ -2162,7 +2221,7 @@ export class Store {
                 p.source_wallet AS sourceWallet,
                 MIN(SUM(CASE WHEN p.side = 'BUY' THEN p.shares ELSE -p.shares END), b.buy_shares - b.sell_shares) AS shares,
                 SUM(CASE WHEN p.side = 'BUY' THEN p.usd ELSE 0 END) AS cost,
-                b.buy_usd / b.buy_shares AS entryPrice
+                b.buy_fill / b.buy_shares AS entryPrice
            FROM copy_positions p
            JOIN copy_book b ON b.bot = p.bot AND b.paper = p.paper AND b.token_id = p.token_id
           WHERE p.bot = ? AND p.paper = 0 AND p.status = 'filled' AND p.source_wallet LIKE '0x%'

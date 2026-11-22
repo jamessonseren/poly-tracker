@@ -41,6 +41,11 @@ export interface ActivityRow {
   bet: number;
   amount: number;
   fee: number;
+  /**
+   * Share-weighted fill price (bet − buy fees) ÷ shares. Live bet includes the
+   * taker fee on top of the fill, so bet÷shares would read high (60.2¢ vs 59¢).
+   */
+  avg_buy: number;
   first_entry: string;
   final_exit: string | null;
   sources: string[];
@@ -104,6 +109,11 @@ function isRedeem(source: string, detail: string): boolean {
 
 function posKey(fill: ActivityFill): string {
   return `${fill.event_slug}\0${fill.title}\0${fill.outcome}`;
+}
+
+/** Fill VWAP: (dollars spent − buy fee) ÷ shares. Live bet includes fee on top. */
+function avgBuy(shares: number, bet: number, buyFee: number): number {
+  return shares > 0 ? (bet - buyFee) / shares : 0;
 }
 
 /**
@@ -193,15 +203,19 @@ export function buildActivityRows(fills: ActivityFill[]): ActivityRow[] {
         anyFlip = true;
         const buyRatio = foldDust || lot.buyShares <= 0 ? 1 : taken / lot.buyShares;
         const sellRatio = flip.shares > 0 ? taken / flip.shares : 0;
+        const flipShares = foldDust ? lot.buyShares : taken;
+        const flipBet = lot.buyUsd * buyRatio;
+        const flipBuyFee = lot.buyFee * buyRatio;
         rows.push({
           title: lot.title,
           outcome: lot.outcome,
           event_slug: lot.event_slug,
-          buy_shares: foldDust ? lot.buyShares : taken,
+          buy_shares: flipShares,
           sell_shares: flip.shares * sellRatio,
-          bet: lot.buyUsd * buyRatio,
+          bet: flipBet,
           amount: flip.usd * sellRatio,
-          fee: lot.buyFee * buyRatio + flip.fee * sellRatio,
+          fee: flipBuyFee + flip.fee * sellRatio,
+          avg_buy: avgBuy(flipShares, flipBet, flipBuyFee),
           first_entry: iso(lot.firstEntry),
           final_exit: iso(flip.at),
           sources: lot.wallet ? [lot.wallet] : [],
@@ -232,6 +246,7 @@ export function buildActivityRows(fills: ActivityFill[]): ActivityRow[] {
         bet: holdBet,
         amount: other?.usd ?? 0,
         fee: holdFee + (other?.fee ?? 0),
+        avg_buy: avgBuy(holdShares, holdBet, holdFee),
         first_entry: iso(holdFirst),
         final_exit: sold > 0 && other ? iso(other.at) : null,
         sources: holdSources.sort(),

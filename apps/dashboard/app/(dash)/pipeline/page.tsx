@@ -101,6 +101,9 @@ function GateChips({ g, d }: { g: Gates; d: LiveBot["defaults"] }) {
   // When it buys relative to kickoff; else the bot's, when that is not "any time".
   const timing = g.timing ?? d.timing;
   if (timing && timing !== "any") chips.push(["timing", timing === "inplay" ? "in-play" : "pre-game"]);
+  // Its league filter (e.g. itf); else the bot's, if it has one.
+  const leagues = g.leagues?.join("+") || d.leagues || "";
+  if (leagues) chips.push(["leagues", leagues]);
   if (g.dailySpendLimitUsd !== undefined)
     chips.push(["daily", `$${g.dailySpendLimitUsd}`]);
   return (
@@ -663,6 +666,7 @@ export default async function PipelinePage({
                                         botExit={selectedLive.defaults.exitMode}
                                         botMarkets={selectedLive.defaults.markets}
                                         botTiming={selectedLive.defaults.timing}
+                                        botLeagues={selectedLive.defaults.leagues}
                                         own={t.gates}
                                         category={t.category}
                                         scope={t.gates.scope?.join("+") ?? ""}
@@ -892,6 +896,8 @@ export default async function PipelinePage({
                               botMarkets={proposeInto!.defaults.markets}
                               twinTiming={c.timing}
                               botTiming={proposeInto!.defaults.timing}
+                              twinLeagues={c.leagues}
+                              botLeagues={proposeInto!.defaults.leagues}
                             />
                           )}
                         </td>
@@ -942,6 +948,8 @@ export default async function PipelinePage({
                                 botMarkets={proposeInto.defaults.markets}
                                 twinTiming={c.timing}
                                 botTiming={proposeInto.defaults.timing}
+                                twinLeagues={c.leagues}
+                                botLeagues={proposeInto.defaults.leagues}
                               />
                             )}
                           </td>

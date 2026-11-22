@@ -26,6 +26,7 @@ import {
 } from './config.js';
 import { walletLabel } from './format.js';
 import { formatMarketFilter } from './market-filter.js';
+import { formatLeagueFilter } from './league-filter.js';
 import { mapLimit } from './concurrency.js';
 import { logger } from './logger.js';
 import type { DecisionRow, Store, TargetPnlDay } from './store.js';
@@ -169,6 +170,8 @@ export interface DashboardTarget extends Omit<TargetResult, 'category'> {
     markets: string | null;
     /** any / pregame / inplay: its own timing:, else the bot's (entry-timing.ts, since 2026-11-21). */
     timing: string;
+    /** The leagues it copies (`itf+wta`): its own leagues:, else the bot's; null = every league (league-filter.ts, since 2026-11-21). */
+    leagues: string | null;
     /** True when a COPY<N>_TARGET_ line overrides the bot's defaults. */
     custom: boolean;
   } | null;
@@ -182,21 +185,23 @@ export interface DashboardTarget extends Omit<TargetResult, 'category'> {
  * the settings the copier actually trades with, not the bot's defaults.
  */
 export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: TargetResult[]): DashboardTarget[] {
-  const empty = { entries: 0, staked: 0, shares: 0, priceSum: 0, closed: 0, wins: 0, realized: 0, open: 0 };
+  const empty = { entries: 0, staked: 0, shares: 0, fillNotional: 0, priceSum: 0, closed: 0, wins: 0, realized: 0, open: 0 };
   const add = (a: typeof empty, b: typeof empty): typeof empty => ({
     entries: a.entries + b.entries,
     staked: a.staked + b.staked,
     shares: a.shares + b.shares,
+    fillNotional: a.fillNotional + b.fillNotional,
     priceSum: a.priceSum + b.priceSum,
     closed: a.closed + b.closed,
     wins: a.wins + b.wins,
     realized: a.realized + b.realized,
     open: a.open + b.open,
   });
-  // X = volume-weighted (usd ÷ shares); Y = unweighted mean (sum of prices ÷ buys).
+  // X = fill VWAP (fill_price × shares ÷ shares); Y = unweighted mean of fills.
+  // Not staked÷shares: live usd includes the taker fee on top of the fill.
   const withAvg = <T extends typeof empty>(sum: T): T & { avgBuy: number; avgBuyMean: number } => ({
     ...sum,
-    avgBuy: sum.shares > 0 ? sum.staked / sum.shares : 0,
+    avgBuy: sum.shares > 0 ? sum.fillNotional / sum.shares : 0,
     avgBuyMean: sum.entries > 0 ? sum.priceSum / sum.entries : 0,
   });
   // Each result row (wallet, market category) goes to one portfolio: the
@@ -209,11 +214,12 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
     const category = (r.category || null) as MarketCategory | null;
     const followed = bot.wallets.some((w) => w.toLowerCase() === wallet);
     const key = followed ? portfolioFor(bot, wallet, category) : undefined;
-    const { entries, staked, shares, priceSum, closed, wins, realized, open } = r;
+    const { entries, staked, shares, fillNotional, priceSum, closed, wins, realized, open } = r;
     const row = {
       entries,
       staked,
       shares: Number(shares) || 0,
+      fillNotional: Number(fillNotional) || 0,
       priceSum: Number(priceSum) || 0,
       closed,
       wins,
@@ -249,6 +255,7 @@ export function portfolioTargets(cfg: Config, bot: CopyBotConfig, results: Targe
           exitMode: g.exitMode,
           markets: g.markets ? formatMarketFilter(g.markets) : null,
           timing: g.timing,
+          leagues: g.leagues ? formatLeagueFilter(g.leagues) : null,
           custom: bot.targets.has(key),
         },
         paused: isTargetPaused(bot, key),

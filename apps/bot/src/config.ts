@@ -3,6 +3,7 @@ import { setLogLevel } from './logger.js';
 import { DEFAULT_TIMEZONE, configureTimezone, isValidTimeZone } from './time.js';
 import { type MarketFilter, parseMarketFilter } from './market-filter.js';
 import { ENTRY_TIMINGS, type EntryTiming, parseEntryTiming } from './entry-timing.js';
+import { type LeagueFilter, parseLeagueFilter } from './league-filter.js';
 
 /**
  * How a bot decides a signal is worth copying.
@@ -149,6 +150,12 @@ export interface TargetSettings {
    * pre-tip-off buys and made 12% in-play, while soccer ran the other way.
    */
   timing?: EntryTiming;
+  /**
+   * The leagues copied from this target (`leagues:itf+wta`, league-filter.ts:
+   * the event slug's first part); unset = the bot's COPY<N>_LEAGUES, else every
+   * league. Since 2026-11-21 (user): eFMBS's edge is ITF, not ATP.
+   */
+  leagues?: LeagueFilter;
 }
 
 /**
@@ -257,6 +264,8 @@ export function gatesFor(
   markets: MarketFilter | undefined;
   /** When buys are copied relative to kickoff: its own `timing:`, else the bot's. */
   timing: EntryTiming;
+  /** The leagues copied: its own `leagues:`, else the bot's; undefined = every league. */
+  leagues: LeagueFilter | undefined;
 } {
   const t = targetSettings(bot, target) ?? {};
   return {
@@ -272,6 +281,7 @@ export function gatesFor(
     exitMode: t.exitMode ?? bot.exitMode,
     markets: t.markets ?? bot.markets,
     timing: t.timing ?? botTiming(bot),
+    leagues: t.leagues ?? bot.leagues,
   };
 }
 
@@ -364,6 +374,12 @@ export interface CopyBotConfig {
    * `markets:` overrides it.
    */
   markets?: MarketFilter;
+  /**
+   * Which leagues it copies (COPY<N>_LEAGUES, or a twin synced from a live
+   * `leagues:` portfolio; league-filter.ts). Unset = every league. A target's
+   * own `leagues:` overrides it.
+   */
+  leagues?: LeagueFilter;
   /** Skip buys above this price. Falls back to MAX_BUY_PRICE. */
   maxBuyPrice: number;
   /**
@@ -948,6 +964,8 @@ export interface AutoBotSpec {
   inplayOnly?: boolean | number | null;
   /** Its own market filter (`spreads+totals.under`, set_markets); null / absent = every market. */
   markets?: string | null;
+  /** Its own league filter (`itf+wta`, synced from a live portfolio); null / absent = every league. */
+  leagues?: string | null;
   status: string;
 }
 
@@ -960,6 +978,13 @@ export interface AutoBotSpec {
 /** A stored filter was checked when set_markets wrote it; a bad one is a hand edit of the database. */
 function autoMarkets(id: number, value: string): MarketFilter {
   const f = parseMarketFilter(value);
+  if (typeof f === 'string') throw new ConfigError(`bot ${id}: ${f}`);
+  return f;
+}
+
+/** A stored league filter was checked when the twin sync wrote it; a bad one is a hand edit of the database. */
+function autoLeagues(id: number, value: string): LeagueFilter {
+  const f = parseLeagueFilter(value);
   if (typeof f === 'string') throw new ConfigError(`bot ${id}: ${f}`);
   return f;
 }
@@ -991,6 +1016,8 @@ export function autoBotConfig(spec: AutoBotSpec): CopyBotConfig {
     inplayOnly: spec.inplayOnly == null ? !spec.pregameOnly && pflag('INPLAY_ONLY', false) : Boolean(spec.inplayOnly) && !spec.pregameOnly,
     // Never the shared COPY_MARKETS: a filter is chosen for one wallet's trades.
     markets: spec.markets ? autoMarkets(spec.id, spec.markets) : undefined,
+    // Likewise never a shared COPY_LEAGUES.
+    leagues: spec.leagues ? autoLeagues(spec.id, spec.leagues) : undefined,
     rpcUrl: range.rpcKey === 'POLYGON_RPC_URL' ? undefined : raw(range.rpcKey),
     targets: new Map(),
     maxUsdPerOutcome: 0,
@@ -1072,8 +1099,8 @@ function parseCopyBots(tracked: string[]): CopyBotConfig[] {
  */
 const LEGACY_SHARED_KEYS = new Set(['MIN_COPY_USD', 'MIN_COPY_WINDOW_MS', 'PAPER_START_BALANCE', 'MAX_BUY_PRICE']);
 
-/** The numeric gates. `scope`, `mode`, `exit`, `markets` and `timing` are the ones that are not numbers (parseTargetScope, parseTargetSizeMode, parseTargetExitMode, parseMarketFilter, parseEntryTiming). */
-export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope' | 'sizeMode' | 'exitMode' | 'markets' | 'timing'>; min: number; max: number }> = {
+/** The numeric gates. `scope`, `mode`, `exit`, `markets`, `timing` and `leagues` are the ones that are not numbers (parseTargetScope, parseTargetSizeMode, parseTargetExitMode, parseMarketFilter, parseEntryTiming, parseLeagueFilter). */
+export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 'scope' | 'sizeMode' | 'exitMode' | 'markets' | 'timing' | 'leagues'>; min: number; max: number }> = {
   min: { key: 'minCopyUsd', min: 0, max: 1_000_000 },
   slip: { key: 'maxSlippageCents', min: 0, max: 100 },
   size: { key: 'sizeUsd', min: 0.1, max: 100_000 },
@@ -1083,7 +1110,7 @@ export const TARGET_FIELDS: Record<string, { key: Exclude<keyof TargetSettings, 
 };
 
 /**
- * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports,mode:share,exit:sell999,markets:spreads+totals.under,timing:inplay`,
+ * `COPY<N>_TARGET_<wallet>=min:100,slip:1,size:1,daily:10,maxbuy:0.9,scope:esports,mode:share,exit:sell999,markets:spreads+totals.under,timing:inplay,leagues:itf`,
  * or `COPY<N>_TARGET_<wallet>_SPORTS=...` for a wallet's second portfolio.
  *
  * The address in the key must be one of the bot's wallets: an override for a
@@ -1139,9 +1166,15 @@ export function parseTargets(id: number, wallets: string[]): Map<string, TargetS
         settings.timing = timing;
         continue;
       }
+      if ((name ?? '').toLowerCase() === 'leagues') {
+        const leagues = parseLeagueFilter(raw ?? '');
+        if (typeof leagues === 'string') throw new ConfigError(`${key}: ${leagues}`);
+        settings.leagues = leagues;
+        continue;
+      }
       const field = TARGET_FIELDS[(name ?? '').toLowerCase()];
       const n = Number(raw);
-      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets, timing`);
+      if (!field) throw new ConfigError(`${key}: unknown setting "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets, timing, leagues`);
       if (!Number.isFinite(n) || n < field.min || n > field.max) {
         throw new ConfigError(`${key}: ${name} must be between ${field.min} and ${field.max}, got "${raw}"`);
       }
@@ -1170,6 +1203,13 @@ function readMarkets(prefix: string, value: string | undefined): MarketFilter | 
   if (value === undefined || value.trim() === '') return undefined;
   const f = parseMarketFilter(value.split('#')[0] ?? '');
   if (typeof f === 'string') throw new ConfigError(`${prefix || 'COPY_'}MARKETS: ${f}`);
+  return f;
+}
+
+function readLeagues(prefix: string, value: string | undefined): LeagueFilter | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const f = parseLeagueFilter(value.split('#')[0] ?? '');
+  if (typeof f === 'string') throw new ConfigError(`${prefix || 'COPY_'}LEAGUES: ${f}`);
   return f;
 }
 
@@ -1317,6 +1357,7 @@ function readBot(id: number, prefix: string, tracked: string[]): CopyBotConfig {
     wallets,
     scope,
     markets: readMarkets(prefix, pick('MARKETS')),
+    leagues: readLeagues(prefix, pick('LEAGUES')),
     maxBuyPrice: pnum('MAX_BUY_PRICE', 0.95, 0.01, 1),
     minBuyPrice: pnum('MIN_BUY_PRICE', 0, 0, 1),
     pregameOnly,

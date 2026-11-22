@@ -231,10 +231,15 @@ function ActivityTable({
             // A flip row's unsold dust (under 0.01 sh) is not a second position.
             const closed = r.sell_shares >= r.buy_shares - (r.exit_kind ? 0.01 : 1e-6);
             const partial = !closed && r.sell_shares > 1e-9;
-            const avgBuy = r.buy_shares > 0 ? r.bet / r.buy_shares : 0;
+            // avg_buy is fill VWAP (bet − buy fee)÷shares — not bet÷shares,
+            // which for live includes the taker fee and read ~1¢ high.
+            const avgBuy = r.avg_buy;
             const avgSell = r.sell_shares > 0 ? r.amount / r.sell_shares : null;
-            const pnl = r.amount - r.bet;
-            const pct = r.bet > 0 ? (pnl / r.bet) * 100 : 0;
+            // Closed: full round-trip. Partial (e.g. sell999 at 99.9¢): P&L on
+            // the shares already sold, against their share of the bet.
+            const soldCost = partial && r.buy_shares > 0 ? r.bet * (r.sell_shares / r.buy_shares) : r.bet;
+            const pnl = r.amount - (partial ? soldCost : r.bet);
+            const pct = (partial ? soldCost : r.bet) > 0 ? (pnl / (partial ? soldCost : r.bet)) * 100 : 0;
             // event_slug is in the key: prop titles repeat across matches.
             // exit_kind and source too: a flip and a redeem of the same outcome are two rows.
             return (
@@ -262,9 +267,9 @@ function ActivityTable({
                   {cents(avgBuy)} <span className="faint">→</span> {avgSell === null ? <span className="faint">open</span> : cents(avgSell)}
                 </td>
                 <td className="n">{money(r.bet)}</td>
-                <td className={`n ${closed ? tone(pnl) : ''}`}>{r.sell_shares > 0 ? money(r.amount) : '—'}</td>
+                <td className={`n ${closed || partial ? tone(pnl) : ''}`}>{r.sell_shares > 0 ? money(r.amount) : '—'}</td>
                 <td className="n faint">{r.fee > 0 ? `$${r.fee.toFixed(3)}` : '—'}</td>
-                <td className={`n ${closed ? tone(pnl) : 'faint'}`}>
+                <td className={`n ${closed || partial ? tone(pnl) : 'faint'}`}>
                   {closed ? (
                     <>
                       {`${signed(pnl)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`}
@@ -275,7 +280,12 @@ function ActivityTable({
                       ) : null}
                     </>
                   ) : partial ? (
-                    'partly sold'
+                    <>
+                      {`${signed(pnl)} (${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%)`}
+                      <div className="faint" style={{ fontSize: '0.85em' }} title="Sold some shares (e.g. 99.9¢); the rest is still open">
+                        partly sold
+                      </div>
+                    </>
                   ) : (
                     'open'
                   )}

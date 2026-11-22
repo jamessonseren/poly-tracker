@@ -60,6 +60,8 @@ assert.deepEqual(flip.sources, [eight]);
 assert.deepEqual(redeem.sources, [other]);
 assert.ok(Math.abs(flip.buy_shares - 18.519) < 1e-9, 'dust stays on the flip');
 assert.ok(Math.abs(flip.bet - 10.23) < 1e-9);
+// Live bet includes fee: avg_buy is (bet − fee)÷shares = fill, not bet÷shares.
+assert.ok(Math.abs(flip.avg_buy - (10.23 - 0.23) / 18.519) < 1e-9, `avg_buy ${flip.avg_buy}`);
 assert.ok(Math.abs(flip.amount - 0.882) < 1e-9);
 assert.equal(flip.sell_shares >= flip.buy_shares - 0.01, true);
 assert.ok(Math.abs(redeem.buy_shares - 20) < 1e-9);

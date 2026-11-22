@@ -21,6 +21,7 @@ import {
 } from '../config.js';
 import { MarketClassifier } from '../markets.js';
 import { formatMarketFilter, sameMarketFilter } from '../market-filter.js';
+import { formatLeagueFilter, sameLeagueFilter } from '../league-filter.js';
 import { botName, escapeHtml, eventUrl, shortAddress, walletLabel } from '../format.js';
 import { formatPortfolioTag } from '../portfolio-meta.js';
 import { logger } from '../logger.js';
@@ -1003,6 +1004,12 @@ export class CopyRunner {
         log.info(`[${c.label}] timing ${botTiming(c)} → ${botTiming(fresh)} (registry)`);
         c.pregameOnly = fresh.pregameOnly;
         c.inplayOnly = fresh.inplayOnly;
+      }
+      // Its own league filter (league-filter.ts; synced from a live leagues: portfolio).
+      if (!sameLeagueFilter(c.leagues, fresh.leagues)) {
+        const show = (f: CopyBotConfig['leagues']) => (f ? formatLeagueFilter(f) : 'all');
+        log.info(`[${c.label}] leagues ${show(c.leagues)} → ${show(fresh.leagues)} (registry)`);
+        c.leagues = fresh.leagues;
       }
       c.enabled = row.status === 'active';
     }

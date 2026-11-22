@@ -63,6 +63,7 @@ import {
 import { isRuleCohort, liveTargetScope, type PaperRecord, twinCategory, twinOf } from './copy/promotion.js';
 import { formatMarketFilter, type MarketFilter, parseMarketFilter, sameMarketFilter } from './market-filter.js';
 import { ENTRY_TIMINGS, type EntryTiming, entryTimingLabel, parseEntryTiming } from './entry-timing.js';
+import { formatLeagueFilter, type LeagueFilter, parseLeagueFilter, sameLeagueFilter } from './league-filter.js';
 import { botRef, categoryName, type Notice, noticeCents, noticeUsd, portfolioRef, requestFooter } from './notice.js';
 import { clampFav, formatMark } from './portfolio-meta.js';
 import { type DiscoveryFunnel, type HoldoutSim, labelFor, type ReviewCategory, type ReviewProgress, runPrefix, type SimTrade } from './review.js';
@@ -124,6 +125,8 @@ export interface LiveBotView {
     markets: string;
     /** The bot's entry timing (PREGAME_ONLY / INPLAY_ONLY, else any): a portfolio's blank choice. */
     timing: EntryTiming;
+    /** The bot's COPY<N>_LEAGUES (`itf+wta`); '' = every league. */
+    leagues: string;
   };
   /**
    * Every mark/fav row for this bot, including removed wallets (marks never
@@ -149,6 +152,8 @@ export interface CandidateView {
   markets: string;
   /** The twin's entry timing (entry-timing.ts), the start for its live portfolio. */
   timing: EntryTiming;
+  /** The twin's league filter (`itf`), the start for its live portfolio; '' = every league. */
+  leagues: string;
   twin: PaperRecord;
   gaps: string[];
   /** Set when the review's grade pass, not the paper record, clears the bar. */
@@ -461,6 +466,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
         exitMode: b.exitMode,
         markets: b.markets ? formatMarketFilter(b.markets) : '',
         timing: botTiming(b),
+        leagues: b.leagues ? formatLeagueFilter(b.leagues) : '',
         scope: copyCategories(b, host?.marketScope ?? 'both'),
       },
       targets,
@@ -490,6 +496,7 @@ export function registrySnapshot(store: Store, host?: Pick<RegistryHost, 'bots' 
       maxSlippageCents: b.maxSlippageCents,
       markets: b.markets ? formatMarketFilter(b.markets) : '',
       timing: botTiming(b),
+      leagues: b.leagues ? formatLeagueFilter(b.leagues) : '',
       twin,
       gaps,
       clearedBy: clearedBy ?? null,
@@ -713,6 +720,12 @@ function gateChanges(before: TargetSettings | undefined, after: TargetSettings, 
   if (before?.timing || after.timing || botWhen !== 'any') {
     const w = (g?: TargetSettings) => (g?.timing ? entryTimingLabel(g.timing) : `${entryTimingLabel(botWhen)} (bot)`);
     out.push({ label: 'Timing', from: before ? w(before) : '', to: w(after) });
+  }
+  // Which leagues it copies (league-filter.ts); shown only when one side has a filter.
+  if (before?.leagues || after.leagues || defaults.leagues) {
+    const l = (g?: TargetSettings) =>
+      g?.leagues ? formatLeagueFilter(g.leagues) : defaults.leagues ? `${formatLeagueFilter(defaults.leagues)} (bot)` : 'all';
+    out.push({ label: 'Leagues', from: before ? l(before) : '', to: l(after) });
   }
   if (before?.dailySpendLimitUsd !== undefined || after.dailySpendLimitUsd !== undefined) {
     const d = (g?: TargetSettings) => (g?.dailySpendLimitUsd === undefined ? 'none' : noticeUsd(g.dailySpendLimitUsd));
@@ -1285,7 +1298,15 @@ export function parseTargetGates(raw: unknown): TargetSettings | string {
       out.timing = timing;
       continue;
     }
-    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets, timing`;
+    if (name.toLowerCase() === 'leagues') {
+      // Empty / null = every league, so the dashboard can clear a filter.
+      if (value === null || value === undefined || str(value).trim() === '') continue;
+      const leagues = parseLeagueFilter(str(value));
+      if (typeof leagues === 'string') return leagues;
+      out.leagues = leagues;
+      continue;
+    }
+    if (!field) return `unknown gate "${name}" - use ${Object.keys(TARGET_FIELDS).join(', ')}, scope, mode, exit, markets, timing, leagues`;
     const n = num(value);
     if (n === null || n < field.min || n > field.max) return `${name} must be between ${field.min} and ${field.max}`;
     out[field.key] = n;
@@ -1305,6 +1326,7 @@ export function gatesByName(g: TargetSettings): Record<string, number | string> 
   if (g.exitMode) out.exit = g.exitMode;
   if (g.markets?.length) out.markets = formatMarketFilter(g.markets);
   if (g.timing) out.timing = g.timing;
+  if (g.leagues?.length) out.leagues = formatLeagueFilter(g.leagues);
   return out;
 }
 
@@ -1320,7 +1342,8 @@ const sameGates = (a: TargetSettings, b: TargetSettings): boolean =>
   a.sizeMode === b.sizeMode &&
   a.exitMode === b.exitMode &&
   sameMarketFilter(a.markets, b.markets) &&
-  a.timing === b.timing;
+  a.timing === b.timing &&
+  sameLeagueFilter(a.leagues, b.leagues);
 
 function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCheck | string {
   const bot = liveBot(host, p.bot);
@@ -1568,7 +1591,12 @@ export function decideApproval(
     now,
   );
   // The twin takes the filter and timing the live portfolio actually runs: its own, else its bot's.
-  const effective = { ...check.gates, markets: check.gates.markets ?? check.bot.markets, timing: check.gates.timing ?? botTiming(check.bot) };
+  const effective: TargetSettings = {
+    ...check.gates,
+    markets: check.gates.markets ?? check.bot.markets,
+    timing: check.gates.timing ?? botTiming(check.bot),
+    leagues: check.gates.leagues ?? check.bot.leagues,
+  };
   const twinNote = syncPaperTwinGates(store, host, check.wallet, effective, actor, now, [check.category]);
   const result =
     `bot ${check.bot.id}: ${kept || check.wallet} (${check.category}) ${what} - ${formatGates(check.gates)} (confirmed by ${who})` +
@@ -1667,7 +1695,10 @@ export function syncPaperTwinGates(
   // names one, so a caller that predates timing never clears it.
   const twinTiming = botTiming(bot);
   const timingChange = gates.timing !== undefined && gates.timing !== twinTiming;
-  if (!gatesChange && !marketsChange && !timingChange) return null;
+  // Leagues too (league-filter.ts), cleared when live has none - but only when
+  // the caller carries the key, so a caller that predates leagues never clears one.
+  const leaguesChange = 'leagues' in gates && !sameLeagueFilter(bot.leagues, gates.leagues);
+  if (!gatesChange && !marketsChange && !timingChange && !leaguesChange) return null;
 
   const auto = store.listAutoBots().find((b) => b.id === twin.bot);
   if (auto?.status === 'retired') {
@@ -1677,31 +1708,42 @@ export function syncPaperTwinGates(
   if (gatesChange) parts.push({ before: `min ${bot.minCopyUsd} / ${bot.maxSlippageCents}¢`, after: `min ${min} / ${cap}¢` });
   if (marketsChange) parts.push({ before: `markets ${showMarkets(bot.markets)}`, after: `markets ${showMarkets(gates.markets)}` });
   if (timingChange) parts.push({ before: `timing ${twinTiming}`, after: `timing ${gates.timing}` });
+  if (leaguesChange) parts.push({ before: `leagues ${showLeagues(bot.leagues)}`, after: `leagues ${showLeagues(gates.leagues)}` });
   const before = parts.map((p) => p.before).join(', ');
   const after = parts.map((p) => p.after).join(', ');
   if (auto) {
     if (gatesChange) store.updateAutoBot(twin.bot, { minCopyUsd: min, maxSlippageCents: cap }, now);
     if (marketsChange) store.setAutoBotMarkets(twin.bot, gates.markets ? formatMarketFilter(gates.markets) : null, now);
     if (timingChange) store.setAutoBotTiming(twin.bot, gates.timing!, now);
+    if (leaguesChange) store.setAutoBotLeagues(twin.bot, gates.leagues ? formatLeagueFilter(gates.leagues) : null, now);
   }
   // The running copier reads these fields on every signal; do not wait for the
   // next loadAutoBots tick (and .env twins have no such tick).
-  const mutable = bot as { minCopyUsd: number; maxSlippageCents: number; markets?: MarketFilter; pregameOnly: boolean; inplayOnly: boolean };
+  const mutable = bot as {
+    minCopyUsd: number;
+    maxSlippageCents: number;
+    markets?: MarketFilter;
+    leagues?: LeagueFilter;
+    pregameOnly: boolean;
+    inplayOnly: boolean;
+  };
   mutable.minCopyUsd = min;
   mutable.maxSlippageCents = cap;
   mutable.markets = gates.markets;
+  if (leaguesChange) mutable.leagues = gates.leagues;
   if (timingChange) {
     mutable.pregameOnly = gates.timing === 'pregame';
     mutable.inplayOnly = gates.timing === 'inplay';
   }
   const detail = auto
     ? `${before} → ${after} · synced from live`
-    : `${before} → ${after} · synced from live (in memory - set COPY${twin.bot}_MIN_COPY_USD / MAX_SLIPPAGE_CENTS / MARKETS / PREGAME_ONLY / INPLAY_ONLY in .env for next start)`;
+    : `${before} → ${after} · synced from live (in memory - set COPY${twin.bot}_MIN_COPY_USD / MAX_SLIPPAGE_CENTS / MARKETS / PREGAME_ONLY / INPLAY_ONLY / LEAGUES in .env for next start)`;
   store.addRegistryEvent({ bot: twin.bot, wallet, action: 'regated', detail, actor }, now);
   return auto ? `paper ${slotCode(twin.bot)} ${before} → ${after}` : `paper ${twin.bot} ${before} → ${after} (update .env)`;
 }
 
 const showMarkets = (f: MarketFilter | undefined): string => (f ? formatMarketFilter(f) : 'all');
+const showLeagues = (f: LeagueFilter | undefined): string => (f ? formatLeagueFilter(f) : 'all');
 
 /**
  * Another live request on the same bot and portfolio still waiting for its

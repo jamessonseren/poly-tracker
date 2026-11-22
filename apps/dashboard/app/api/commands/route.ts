@@ -71,6 +71,11 @@ const MARKETS = /^[a-z][a-z0-9_]{1,40}(?:\.(?:under|over))?(?:\+[a-z][a-z0-9_]{1
  * time, pre-game only, or in-play only - judged by the target's fill.
  */
 const TIMING = /^(any|pregame|inplay)$/;
+/**
+ * The portfolio's league filter (`leagues:`, the bot's league-filter.ts): event
+ * slug prefixes joined by +, e.g. itf or itf+wta. Empty = every league.
+ */
+const LEAGUES = /^[a-z][a-z0-9]{1,15}(?:\+[a-z][a-z0-9]{1,15})*$/;
 /** What a review run grades - one category per run. */
 const REVIEW_CATEGORIES = ['esports', 'sports'];
 /** Open commands at once - a stuck bot should not collect an unbounded backlog. */
@@ -246,6 +251,14 @@ export async function POST(req: Request): Promise<NextResponse> {
           if (v === null || v === '') continue;
           if (typeof v !== 'string' || !TIMING.test(v)) return bad('timing must be any, pregame or inplay');
           gates.timing = v;
+          continue;
+        }
+        if (k === 'leagues') {
+          // Left out or empty = every league: live_set sends the whole gate set.
+          if (v === null || v === '') continue;
+          const lg = typeof v === 'string' ? v.replace(/\s+/g, '').toLowerCase() : '';
+          if (!LEAGUES.test(lg)) return bad('leagues must be event slug prefixes joined by + (e.g. itf or itf+wta)');
+          gates.leagues = lg;
           continue;
         }
         if (!GATES.includes(k)) return bad(`unknown gate "${k}"`);

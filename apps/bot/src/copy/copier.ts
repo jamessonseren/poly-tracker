@@ -21,6 +21,7 @@ import { takerFee, type MarketState } from '../polymarket.js';
 import { expectedEndMs } from '../market-end.js';
 import { formatMarketFilter, inMarketFilter } from '../market-filter.js';
 import { entryTimingSkip } from '../entry-timing.js';
+import { formatLeagueFilter, inLeagueFilter, leagueOfSlug } from '../league-filter.js';
 import type { Store } from '../store.js';
 import type { CopySignal } from './onchain.js';
 import {
@@ -788,6 +789,12 @@ export class Copier {
     if (gates.markets && !inMarketFilter(gates.markets, market)) {
       const kind = market.sportsMarketType ? `${market.sportsMarketType} ${market.outcome}`.trim() : 'no market type';
       return { action: 'skipped', reason: `${kind} is outside markets:${formatMarketFilter(gates.markets)}`, signal, latencyMs };
+    }
+    // ...and to the leagues it is copied on (league-filter.ts), by the event
+    // slug's first part. Buys only, like markets:.
+    if (gates.leagues && !inLeagueFilter(gates.leagues, market.eventSlug)) {
+      const league = leagueOfSlug(market.eventSlug) || 'no league';
+      return { action: 'skipped', reason: `${league} is outside leagues:${formatLeagueFilter(gates.leagues)}`, signal, latencyMs };
     }
     // An unknown end is skipped, not waved through: of 55,541 markets the
     // screener cached by 2026-10-28, the 108 with no Gamma endDate were all

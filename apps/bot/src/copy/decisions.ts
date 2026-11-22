@@ -44,6 +44,8 @@ const SKIPS: Array<[RegExp, DecisionKind]> = [
   [/^outside (its SCOPE|this target's scope)/, 'scope'],
   // A market type its markets: filter leaves out (market-filter.ts) - a narrower scope.
   [/ is outside markets:/, 'scope'],
+  // A league its leagues: filter leaves out (league-filter.ts) - likewise.
+  [/ is outside leagues:/, 'scope'],
   // A buy outside its timing: (entry-timing.ts) - pre-game under inplay, in-play under pregame.
   [/\(timing:(inplay|pregame)\)$/, 'scope'],
   [/MAX_DAYS_TO_END/, 'days-to-end'],

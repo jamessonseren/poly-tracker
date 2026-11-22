@@ -45,6 +45,7 @@ import { exitProfit, theirSells, type TheirSell } from '../exit-sim.js';
 import { isStaleSnipe } from '../stale-snipe.js';
 import { expectedEndMs } from '../market-end.js';
 import { formatMarketFilter, inMarketFilter, parseMarketFilter, sameMarketFilter } from '../market-filter.js';
+import { formatLeagueFilter, inLeagueFilter, leagueOfSlug, parseLeagueFilter, sameLeagueFilter } from '../league-filter.js';
 import {
   addDays as wxAddDays,
   bucketHolds,
@@ -1557,15 +1558,16 @@ console.log('\nportfolio bots and the feed race');
   // followed target even before its first copy, and a dropped target's results.
   const rowsShown = portfolioTargets(cfg, pbot, [
     // 1 sh @ 0.2 + 9 sh @ 0.8 → VWAP 7.4/10=0.74, mean (0.2+0.8)/2=0.5.
-    { wallet: WALLET_A, category: 'esports', entries: 2, staked: 7.4, shares: 10, priceSum: 1.0, closed: 2, wins: 1, realized: 0.4, open: 0 },
-    { wallet: WALLET_C, category: 'esports', entries: 5, staked: 5, shares: 10, priceSum: 2.5, closed: 5, wins: 2, realized: -1, open: 0 },
+    // fillNotional is the VWAP numerator (not staked: live usd can include fee).
+    { wallet: WALLET_A, category: 'esports', entries: 2, staked: 7.4, shares: 10, fillNotional: 7.4, priceSum: 1.0, closed: 2, wins: 1, realized: 0.4, open: 0 },
+    { wallet: WALLET_C, category: 'esports', entries: 5, staked: 5, shares: 10, fillNotional: 5, priceSum: 2.5, closed: 5, wins: 2, realized: -1, open: 0 },
   ]);
   const shownA = rowsShown.find((r) => r.wallet === WALLET_A);
   const shownB = rowsShown.find((r) => r.wallet === WALLET_B);
   const shownC = rowsShown.find((r) => r.wallet === WALLET_C);
   check('a target line shows its own gates', shownA?.gates?.minCopyUsd === 100 && shownA.gates.maxSlippageCents === 1 && shownA.gates.dailyLimitUsd === 2 && shownA.gates.custom === true);
   check("a target's results ride with its gates", shownA?.entries === 2 && shownA.name === 'Whale-A');
-  check("a target's VWAP buy is staked ÷ shares", Math.abs((shownA?.avgBuy ?? 0) - 0.74) < 1e-9 && shownC?.avgBuy === 0.5);
+  check("a target's VWAP buy is fillNotional ÷ shares", Math.abs((shownA?.avgBuy ?? 0) - 0.74) < 1e-9 && shownC?.avgBuy === 0.5);
   check("and its mean buy is sum(prices) ÷ buys", shownA?.avgBuyMean === 0.5 && shownC?.avgBuyMean === 0.5);
   check('a target not yet traded is still listed, on the bot defaults', shownB?.entries === 0 && shownB.gates?.minCopyUsd === 50 && shownB.gates.custom === false && shownB.avgBuy === 0 && shownB.avgBuyMean === 0);
   check('a former target keeps its results, without gates', shownC?.gates === null && shownC.realized === -1);
@@ -2376,6 +2378,35 @@ console.log('\npartial exits keep the remainder');
     check('the round trip is one closed trade', done.length === 1, `got ${done.length}`);
     check('P&L spans both exits', Math.abs((done[0]?.pnl ?? 0) - 5) < 1e-9, `got ${done[0]?.pnl}`);
     check('cost counts buys only', Math.abs((done[0]?.cost ?? 0) - 50) < 1e-9, `got ${done[0]?.cost}`);
+  } finally {
+    s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+console.log('\nlive entry price is the fill, not cost÷shares');
+{
+  // Live usd = price×shares + fee. entryPrice must stay on the exchange fill
+  // (59¢), not inflate to ~60.2¢ the way cost÷shares did on 103's POR/NYK copy.
+  const dir = mkdtempSync(join(tmpdir(), 'polybot-live-entry-'));
+  const s = new Store(join(dir, 'n.db'));
+  try {
+    const shares = 16.95;
+    const fillPrice = 0.59;
+    const fee = 0.205;
+    const usd = fillPrice * shares + fee;
+    s.recordCopy({
+      bot: 103,
+      tokenId: 'tok-live', conditionId: '0xc', outcome: 'Under', title: 'O/U 217.5', eventSlug: 'nba-por-nyk',
+      sourceWallet: WALLET_A, side: 'BUY', sourcePrice: 0.58, fillPrice,
+      usd, shares, paper: false, status: 'filled', fee,
+    });
+    const open = s.openPositions(103, false);
+    const held = open[0];
+    check('one live position', open.length === 1);
+    check('entry is the fill price', Math.abs((held?.entryPrice ?? 0) - fillPrice) < 1e-9, `got ${held?.entryPrice}`);
+    check('cost still includes the fee', Math.abs((held?.cost ?? 0) - usd) < 1e-9, `got ${held?.cost}`);
+    check('book and row definitions agree', Math.abs((s.openPositionsFromRows(103, false)[0]?.entryPrice ?? 0) - fillPrice) < 1e-9);
   } finally {
     s.close();
     rmSync(dir, { recursive: true, force: true });
@@ -3682,6 +3713,28 @@ console.log('\nmarket filter');
   );
 }
 
+// ── League filter (leagues:, league-filter.ts) ───────────────────────────
+console.log('\nleague filter');
+{
+  const f = parseLeagueFilter('itf');
+  const ok = typeof f !== 'string';
+  check('itf parses', ok, String(f));
+  if (ok) {
+    check('an ITF match is in it', inLeagueFilter(f, 'itf-gorgodze-pigossi-2026-11-21'));
+    check('an ATP or WTA one is not', !inLeagueFilter(f, 'atp-sinner-alcaraz-2026-11-21') && !inLeagueFilter(f, 'wta-gorgodz-pigossi-2026-09-21'));
+    check('nor an event with no slug', !inLeagueFilter(f, ''));
+    check("the slug's case does not matter", inLeagueFilter(f, 'ITF-x-y-2026-11-21'));
+  }
+  check('the league is the slug\'s first part', leagueOfSlug('dota2-pckcp-z10-2026-11-13') === 'dota2' && leagueOfSlug('') === '');
+  check('two spellings of one filter are the same filter', sameLeagueFilter(parseLeagueFilter('wta+itf') as never, parseLeagueFilter(' ITF + wta + itf') as never));
+  check('it formats sorted', formatLeagueFilter(parseLeagueFilter('wta+itf') as never) === 'itf+wta');
+  check('no filter equals only no filter', sameLeagueFilter(undefined, undefined) && !sameLeagueFilter(undefined, parseLeagueFilter('itf') as never));
+  check(
+    'an empty filter or a bad name is refused',
+    typeof parseLeagueFilter('') === 'string' && typeof parseLeagueFilter('itf.25k') === 'string' && typeof parseLeagueFilter('9ers') === 'string',
+  );
+}
+
 // ── Entry timing (timing:, entry-timing.ts) ─────────────────────────────
 console.log('\nentry timing');
 {
@@ -3714,6 +3767,7 @@ console.log('\ncopy decisions');
   check('an ignored sell reads as sell-ignored', skip('sell ignored (COPY_EXIT_MODE=manual)') === 'sell-ignored');
   check("a target's scope reads as scope", skip("outside this target's scope:esports") === 'scope');
   check('a market type outside its filter reads as scope', skip('totals Over is outside markets:spreads+totals.under') === 'scope');
+  check('a league outside its filter reads as scope', skip('atp is outside leagues:itf') === 'scope');
   check('a buy outside its timing reads as scope', skip('pre-game - their fill was 3.0h before kickoff (timing:inplay)') === 'scope' && skip('in-play - kickoff has passed (timing:pregame)') === 'scope');
   check(
     'a far market end reads as days-to-end',
@@ -4737,6 +4791,26 @@ console.log('\nlive approval');
       ctl(36).result,
     );
 
+    // A league filter rides the same way (2026-11-21): eFMBS copied on ITF only.
+    const itf = send(37, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 250, slip: 3, scope: 'esports', leagues: 'itf' } });
+    check('a leagues change is a change (not "already copies")', itf.status === 'awaiting', itf.result);
+    await runner.decideLive(itf.id, s.getApproval(itf.id)!.nonce, true, 'admin @boss');
+    const itfRow = s.listLiveTargets().find((r) => r.bot === 100 && r.wallet === WALLET_C && r.status === 'active');
+    const itfBack = itfRow ? parseTargetGates(gatesByName(itfRow.gates as never)) : 'missing';
+    check(
+      'Confirm gives the live portfolio its leagues, stored to read back at the next start',
+      ctl(37).status === 'applied' && targetSettings(live, WALLET_C)?.leagues?.join('+') === 'itf' && typeof itfBack !== 'string' && itfBack.leagues?.join('+') === 'itf',
+      `${ctl(37).result} · ${JSON.stringify(itfRow?.gates)}`,
+    );
+    check('and the paper twin takes them', twin.leagues?.join('+') === 'itf' && ctl(37).result.includes('leagues all → leagues itf'), ctl(37).result);
+    send(38, 'live_set', { bot: 100, wallet: WALLET_C, gates: { min: 250, slip: 3, scope: 'esports' } });
+    await runner.decideLive(ctl(38).id, s.getApproval(ctl(38).id)!.nonce, true, 'admin @boss');
+    check(
+      'a live_set without leagues clears them, on live and on the twin',
+      ctl(38).status === 'applied' && targetSettings(live, WALLET_C)?.leagues === undefined && twin.leagues === undefined,
+      ctl(38).result,
+    );
+
     check('removing a target applies at once', send(7, 'live_remove', { bot: 100, wallet: WALLET_A }).status === 'applied' && !live.wallets.includes(WALLET_A) && !runner.find(100)!.wallets.has(WALLET_A));
     send(8, 'live_remove', { bot: 100, wallet: WALLET_B });
     check("a bot's last-but-one target can go", !live.wallets.includes(WALLET_B));
@@ -5020,6 +5094,23 @@ console.log('\nper-category portfolios');
       badTiming = String(err);
     }
     check('a bad timing: is refused at startup', badTiming.includes('timing must be'), badTiming);
+    // Each portfolio its own leagues; one without takes the bot's.
+    process.env[envKeys[1]!] = 'min:0,slip:1,leagues:itf';
+    const leagued = parseTargets(110, [WALLET_A]);
+    const leaguedBot = testBot({ wallets: [WALLET_A, WALLET_B], targets: leagued, leagues: ['nba'] });
+    check(
+      "leagues: on a target line sets that portfolio's leagues, others keep the bot's",
+      gatesFor(leaguedBot, `${WALLET_A}:sports`).leagues?.join('+') === 'itf' && gatesFor(leaguedBot, WALLET_B).leagues?.join('+') === 'nba',
+    );
+    check('a bot with no league filter copies every league', gatesFor(testBot({ wallets: [WALLET_B] }), WALLET_B).leagues === undefined);
+    process.env[envKeys[1]!] = 'min:0,slip:1,leagues:itf 25k';
+    let badLeagues = '';
+    try {
+      parseTargets(110, [WALLET_A]);
+    } catch (err) {
+      badLeagues = String(err);
+    }
+    check('a bad leagues: is refused at startup', badLeagues.includes('is not a league'), badLeagues);
   } finally {
     for (const k of envKeys) delete process.env[k];
   }
@@ -5178,6 +5269,23 @@ console.log('\nper-category portfolios');
     const timedRow = portfolioTargets(cfg, inplay, s.targetBreakdown(64, true)).find((t) => t.key === `${WALLET_A}:sports`);
     check("the dashboard push carries the portfolio's timing", timedRow?.gates?.timing === 'inplay', JSON.stringify(timedRow?.gates));
 
+    // A portfolio's leagues (2026-11-21): eFMBS's ITF buys copied, its ATP ones not.
+    const slugOf: Record<string, string> = { spl1: 'itf-smith-jones-2026-11-21', spl2: 'atp-sinner-alcaraz-2026-11-21', spl3: 'will-sinner-win-2026' };
+    const metaLeague = async (tokenId: string) => ({ ...(await metaOf(tokenId)), eventSlug: slugOf[tokenId] ?? '' });
+    const itfOnly = testBot({
+      id: 65, wallets: [WALLET_A], dailySpendLimitUsd: 1000,
+      targets: new Map([[`${WALLET_A}:sports`, { minCopyUsd: 0, maxSlippageCents: 2, scope: ['sports'] as const, leagues: ['itf'] }]]),
+    });
+    const cl = new Copier({ ...cfg, marketScope: 'all' }, itfOnly, s, new PaperLedger(s, itfOnly.id, 1000, true), metaLeague, async () => ({ ok: true, detail: 'ok' }));
+    const itfBuy = await cl.handle(sig('spl1', 200), 0);
+    const atpBuy = await cl.handle(sig('spl2', 200), 0);
+    const outrightBuy = await cl.handle(sig('spl3', 200), 0);
+    check('a leagues:itf portfolio copies an ITF match', itfBuy.action === 'filled', itfBuy.reason);
+    check('skips an ATP one, saying why', atpBuy.action === 'skipped' && atpBuy.reason === 'atp is outside leagues:itf', atpBuy.reason);
+    check('and an event whose slug names another league', outrightBuy.action === 'skipped' && outrightBuy.reason.includes('outside leagues:itf'), outrightBuy.reason);
+    const leagueRow = portfolioTargets(cfg, itfOnly, s.targetBreakdown(65, true)).find((t) => t.key === `${WALLET_A}:sports`);
+    check("the dashboard push carries the portfolio's leagues", leagueRow?.gates?.leagues === 'itf', JSON.stringify(leagueRow?.gates));
+
     // Paper: an E- bot does not stop an S- bot on the same wallet; a second S- one does.
     const host = { bots: () => [] as import('../config.js').CopyBotConfig[], setEnabled: () => undefined };
     const addP = (id: number, category: string) =>
@@ -5240,6 +5348,16 @@ console.log('\nper-category portfolios');
     }
     check('a bad timing in live_set is refused', typeof parseTargetGates({ min: 0, slip: 1, timing: 'later' }) === 'string');
     check('an empty timing leaves it to the bot', (() => { const g = parseTargetGates({ min: 0, slip: 1, timing: '' }); return typeof g !== 'string' && g.timing === undefined; })());
+
+    // An automatic bot's own league filter (a twin synced from a live leagues: portfolio).
+    check('an automatic bot starts on every league', eBot.leagues === null && autoBotConfig(eBot).leagues === undefined);
+    s.setAutoBotLeagues(eBot.id, 'itf');
+    check('setAutoBotLeagues gives it its own, which its config runs', autoBotConfig(s.listAutoBots().find((b) => b.id === eBot.id)!).leagues?.join('+') === 'itf');
+    s.setAutoBotLeagues(eBot.id, null);
+    check('null returns it to every league', s.listAutoBots().find((b) => b.id === eBot.id)?.leagues === null);
+    check('live_set gates take leagues, in one spelling', (() => { const g = parseTargetGates({ min: 0, slip: 1, leagues: 'WTA+itf' }); return typeof g !== 'string' && gatesByName(g).leagues === 'itf+wta'; })());
+    check('a bad league in live_set is refused', typeof parseTargetGates({ min: 0, slip: 1, leagues: 'itf-25k' }) === 'string');
+    check('empty leagues leave every league', (() => { const g = parseTargetGates({ min: 0, slip: 1, leagues: '' }); return typeof g !== 'string' && g.leagues === undefined; })());
 
     // Telegram messages (notice.ts): the bot, before → after, who asked. Until
     // 2026-11-17 the channel got the raw log line of each registry change.

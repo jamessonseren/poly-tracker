@@ -22,6 +22,9 @@ const CATS = [
 ];
 const isCat = (v: string | null | undefined): v is string => !!v && CATS.some((c) => c.value === v);
 
+/** A league filter (`leagues:`, the bot's league-filter.ts): event slug prefixes joined by +. */
+const LEAGUES_RE = /^[a-z][a-z0-9]{1,15}(?:\+[a-z][a-z0-9]{1,15})*$/;
+
 /**
  * A portfolio's order type (`mode:` on its line): `usd` buys Size in dollars
  * with a market order; `share` posts a limit order for at least the market's
@@ -104,6 +107,8 @@ export function LiveTargetForm({
   botMarkets,
   twinTiming,
   botTiming,
+  twinLeagues,
+  botLeagues,
   children,
 }: {
   bot: number;
@@ -155,6 +160,10 @@ export function LiveTargetForm({
   twinTiming?: string;
   /** The live bot's entry timing (PREGAME_ONLY / INPLAY_ONLY, else any), shown as the blank choice. */
   botTiming?: string;
+  /** The paper twin's league filter (`itf`), the start for a new portfolio; ''/unset = every league. */
+  twinLeagues?: string;
+  /** The live bot's COPY<N>_LEAGUES, shown as the blank choice; ''/unset = every league. */
+  botLeagues?: string;
   /** More buttons for the same target (Pause, Remove), on the action row. */
   children?: ReactNode;
 }) {
@@ -189,6 +198,9 @@ export function LiveTargetForm({
   // Entry timing (`timing:`, entry-timing.ts); blank = the bot's (2026-11-20). A new
   // portfolio starts from its twin's, as the markets do: Confirm copies it back.
   const ownTiming = own ? (own.timing ?? '') : twinTiming && twinTiming !== 'any' ? twinTiming : '';
+  // League filter (`leagues:`, league-filter.ts: event slug prefixes, e.g. itf); blank = the
+  // bot's, else every league (2026-11-21). A new portfolio starts from its twin's.
+  const ownLeagues = own ? (own.leagues?.join('+') ?? '') : (twinLeagues ?? '');
   const [gate, setGate] = useState({
     min: String(min),
     slip: String(slip),
@@ -198,9 +210,16 @@ export function LiveTargetForm({
     exit: ownExit,
     markets: ownMarkets,
     timing: ownTiming,
+    leagues: ownLeagues,
     cat: start,
   });
   const mk = gate.markets.trim().toLowerCase();
+  // Spaces and commas read as +, so "itf, wta" works; the bot sorts and checks it again.
+  const lg = gate.leagues
+    .toLowerCase()
+    .split(/[\s,+]+/)
+    .filter(Boolean)
+    .join('+');
   const destMode = dest.sizeMode ?? 'usd';
   const destExit = dest.exitMode ?? 'manual';
   const [state, setState] = useState<{ busy: boolean; note: string | null; error: boolean }>({ busy: false, note: null, error: false });
@@ -211,7 +230,7 @@ export function LiveTargetForm({
   // The bot refuses a change to the gates a target already has; say so here
   // instead of letting the request travel to Telegram and back. A legacy target
   // (no category) can always be sent: naming one is a change.
-  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy && gate.mode === ownMode && gate.exit === ownExit && mk === marketsText(own?.markets) && gate.timing === ownTiming;
+  const unchanged = own !== undefined && locked && m === min && s === slip && z === size && gate.maxbuy.trim() === ownMaxBuy && gate.mode === ownMode && gate.exit === ownExit && mk === marketsText(own?.markets) && gate.timing === ownTiming && lg === ownLeagues;
 
   function pickDest(next: number) {
     const d = destinations.find((x) => x.bot === next);
@@ -239,6 +258,10 @@ export function LiveTargetForm({
       setState({ busy: false, note: "markets: market types joined by +, e.g. spreads+totals.under - or blank for the bot's", error: true });
       return;
     }
+    if (lg && !LEAGUES_RE.test(lg)) {
+      setState({ busy: false, note: "leagues: event slug prefixes, e.g. itf or itf+wta - or blank for the bot's", error: true });
+      return;
+    }
     // The approved gates replace the target's whole COPY<N>_TARGET_ line, so
     // its other own fields ride along. Size is sent when the target has its
     // own or it changes; otherwise the target keeps following the bot's size.
@@ -255,6 +278,8 @@ export function LiveTargetForm({
     if (mk) gates.markets = mk;
     // Blank leaves it out, so the portfolio follows the bot's timing (usually any time).
     if (gate.timing) gates.timing = gate.timing;
+    // Blank leaves it out, so the portfolio copies the bot's leagues (usually every one).
+    if (lg) gates.leagues = lg;
     // The portfolio's one category, and its scope: the bot refuses a mismatch.
     gates.scope = gate.cat;
     const warning = belowBar.length > 0 ? `\n\nBELOW THE PAPER BAR: ${belowBar.join(', ')}` : '';
@@ -272,7 +297,9 @@ export function LiveTargetForm({
     const where = kinds ? `on ${gate.cat} markets of type ${marketsSummary(kinds)} only` : `on ${gate.cat} markets only`;
     const when = gate.timing || botTiming || 'any';
     const timed = when === 'inplay' ? ', in-play buys only (their fill after kickoff)' : when === 'pregame' ? ', pre-game buys only' : '';
-    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / ${how}${cap}${sells}${timed}, ${where} - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
+    const leagues = lg || botLeagues || '';
+    const inLeagues = leagues ? `, ${leagues.toUpperCase().split('+').join(' / ')} events only` : '';
+    const ask = `${action}: bot ${dest.bot} (${dest.label}) copies ${label || wallet} as its ${gate.cat} portfolio with min $${m} / slip ${s}¢ / ${how}${cap}${sells}${timed}, ${where}${inLeagues} - real money.${warning}\n\nAn admin then confirms it in Telegram. Send the request?`;
     if (!window.confirm(ask)) return;
     setState({ busy: true, note: null, error: false });
     try {
@@ -393,6 +420,20 @@ export function LiveTargetForm({
                 </option>
               ))}
             </select>
+          </span>
+        </label>
+        <label
+          className="gate-field"
+          title="Leagues copied from this portfolio, by the event's slug prefix: itf, atp, wta, nba, cs2, dota2, ... joined by + (e.g. itf+wta). Blank = the bot's, usually every league. The paper twin takes the same leagues on Confirm."
+        >
+          <span className="gate-name">Leagues</span>
+          <span className="gate-box">
+            <input
+              value={gate.leagues}
+              placeholder={botLeagues ? `bot (${botLeagues})` : 'all'}
+              onChange={(e) => setGate({ ...gate, leagues: e.target.value })}
+              aria-label="leagues copied from this portfolio, e.g. itf"
+            />
           </span>
         </label>
         <div

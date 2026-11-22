@@ -25,6 +25,7 @@
  *   4a. --inplay           mirrors timing:inplay / COPY_INPLAY_ONLY: a buy before
  *                          kickoff, or on a market with no kickoff, is skipped
  *   4b. --min-price=       mirrors COPY_MIN_BUY_PRICE (0 = off)
+ *   4c. --markets= / --leagues=  mirror a portfolio's markets: / leagues: filters
  *   5. --defer=<ms>        mirrors COPY_DEFER_UNTIL_START_MS: an earlier entry is
  *                          bought <ms> before kickoff at the price then, cancelled
  *                          if they exited or it moved more than --max-slip cents
@@ -59,6 +60,7 @@ import { isStaleSnipe } from '../stale-snipe.js';
 import { expectedEndMs } from '../market-end.js';
 import { formatMarketFilter, inMarketFilter, type MarketFilter, parseMarketFilter } from '../market-filter.js';
 import { type EntryTiming, entryTimingSkip } from '../entry-timing.js';
+import { formatLeagueFilter, inLeagueFilter, type LeagueFilter, parseLeagueFilter } from '../league-filter.js';
 import { fromV2Trade, v2Walk, type V2Trade } from '../dataapi.js';
 import {
   freshHistory,
@@ -132,6 +134,21 @@ const MARKETS_ARG = flag('markets');
 const MARKETS: MarketFilter | undefined = (() => {
   if (MARKETS_ARG === undefined || MARKETS_ARG.trim() === '') return undefined;
   const f = parseMarketFilter(MARKETS_ARG);
+  if (typeof f === 'string') {
+    console.error(`--${f}`);
+    process.exit(1);
+  }
+  return f;
+})();
+/**
+ * Mirrors a portfolio's `leagues:` (COPY<N>_LEAGUES, league-filter.ts): only buys
+ * on events whose slug starts with one of these leagues are replayed, e.g.
+ * --leagues=itf. eFMBS is graded on its ITF buys, not its ATP ones.
+ */
+const LEAGUE_FILTER_ARG = flag('leagues');
+const LEAGUE_FILTER: LeagueFilter | undefined = (() => {
+  if (LEAGUE_FILTER_ARG === undefined || LEAGUE_FILTER_ARG.trim() === '') return undefined;
+  const f = parseLeagueFilter(LEAGUE_FILTER_ARG);
   if (typeof f === 'string') {
     console.error(`--${f}`);
     process.exit(1);
@@ -632,7 +649,7 @@ function toMarket(row: Record<string, unknown>): Market | null {
 const LEAGUES = new Set([
   'mlb', 'nba', 'nfl', 'nhl', 'ncaab', 'ncaaf', 'cfb', 'wnba', 'ufc', 'mma', 'boxing',
   'epl', 'lal', 'laliga', 'ucl', 'uel', 'seriea', 'bundesliga', 'ligue1', 'mls', 'fifa',
-  'atp', 'wta', 'tennis', 'golf', 'pga', 'f1', 'nascar', 'cricket', 'ipl', 'rugby',
+  'atp', 'wta', 'itf', 'tennis', 'golf', 'pga', 'f1', 'nascar', 'cricket', 'ipl', 'rugby',
   'lol', 'cs2', 'csgo', 'dota2', 'valorant', 'kabaddi', 'afl', 'nrl', 'chess',
 ]);
 
@@ -695,6 +712,8 @@ function simulate(fills: Fill[], minUsd: number, markets: Map<string, Market>): 
     // A market type outside the filter is never copied (copier: markets:). One
     // token is one market type and outcome, so every fill on it is out together.
     if (MARKETS && !inMarketFilter(MARKETS, { sportsMarketType: market?.sportsMarketType, outcome: fill.outcome })) continue;
+    // Likewise a league outside leagues: (copier: by the event slug's first part).
+    if (LEAGUE_FILTER && !inLeagueFilter(LEAGUE_FILTER, market?.eventSlug ?? '')) continue;
     const startMs = market?.gameStartMs ?? 0;
     // Judged by their fill, as the copier does (entry-timing.ts).
     if (entryTimingSkip(TIMING, fill.at, startMs)) continue;
@@ -1573,6 +1592,7 @@ async function main(): Promise<void> {
       (FEE_PER_MARKET ? 'taker fee per market' : `taker fee ${FEE_RATE * 100}%`) +
       (SCOPE ? ` · scope ${SCOPE.join('+')}` : '') +
       (MARKETS ? ` · markets ${formatMarketFilter(MARKETS)}` : '') +
+      (LEAGUE_FILTER ? ` · leagues ${formatLeagueFilter(LEAGUE_FILTER)}` : '') +
       (MAX_DAYS_TO_END > 0 ? ` · MAX_DAYS_TO_END=${MAX_DAYS_TO_END}` : '') +
       (COPY_SLIP ? ` · copy latency ${LATENCY_S}s` : '') +
       (COPY_SLIP && DROP_STALE_SNIPES ? ' · unmeasured in-play entries dropped (stale snipes)' : '') +
@@ -1656,6 +1676,7 @@ async function main(): Promise<void> {
     fee: FEE_PER_MARKET ? 'market' : FEE_RATE,
     scope: SCOPE?.join('+') ?? 'all',
     markets: MARKETS ? formatMarketFilter(MARKETS) : 'all',
+    leagues: LEAGUE_FILTER ? formatLeagueFilter(LEAGUE_FILTER) : 'all',
     dropStaleSnipes: DROP_STALE_SNIPES,
     maxDaysToEnd: MAX_DAYS_TO_END,
     latencyS: COPY_SLIP ? LATENCY_S : null,

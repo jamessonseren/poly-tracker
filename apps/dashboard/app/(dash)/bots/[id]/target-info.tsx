@@ -19,10 +19,10 @@ import { TargetSlider } from './target-slider';
 import { PortfolioCat } from '../../slot-label';
 
 /**
- * Target trades shown per card. The list fills the right column (figures +
- * calendar/chart tall); the counts above cover the rest of DECISION_KEEP_DAYS.
+ * Target trades shown per card (scrolls in the right column). Counts above
+ * still cover the rest of DECISION_KEEP_DAYS.
  */
-const RECENT_TRADES = 12;
+const RECENT_TRADES = 100;
 
 /** One target card: a portfolio (a wallet in one category, or a legacy wallet with none). */
 export interface TargetCardSpec {
@@ -176,92 +176,95 @@ function TargetCard({
         </span>
       </div>
       <div className="target-body">
-        <div className="target-main">
-          <div className="target-id">
-            <div className="target-avatar" aria-hidden="true">
-              {name.replace(/^0x/, '').charAt(0).toUpperCase()}
-            </div>
-            <div className="target-id-text">
-              <a className="target-name" href={url} target="_blank" rel="noreferrer">
-                {name} <span className="ext">↗</span>
-              </a>
-              <div className="target-meta">
-                {ageDays !== null && <span>Wallet age {ageDays}d</span>}
-                <span className="target-addr">
-                  <a href={url} target="_blank" rel="noreferrer" className="mono">
-                    {shortAddress(address)}
-                  </a>
-                  <CopyAddress address={address} />
-                </span>
-                <a href={`https://polymarket.com/profile/${address}`} target="_blank" rel="noreferrer">
-                  Polymarket ↗
+        {/* Left column sets the card height; Recent trades matches it and scrolls. */}
+        <div className="target-left">
+          <div className="target-main">
+            <div className="target-id">
+              <div className="target-avatar" aria-hidden="true">
+                {name.replace(/^0x/, '').charAt(0).toUpperCase()}
+              </div>
+              <div className="target-id-text">
+                <a className="target-name" href={url} target="_blank" rel="noreferrer">
+                  {name} <span className="ext">↗</span>
                 </a>
+                <div className="target-meta">
+                  {ageDays !== null && <span>Wallet age {ageDays}d</span>}
+                  <span className="target-addr">
+                    <a href={url} target="_blank" rel="noreferrer" className="mono">
+                      {shortAddress(address)}
+                    </a>
+                    <CopyAddress address={address} />
+                  </span>
+                  <a href={`https://polymarket.com/profile/${address}`} target="_blank" rel="noreferrer">
+                    Polymarket ↗
+                  </a>
+                </div>
+                <div className="target-badges">
+                  {s?.takerTier && <span className="tgt-badge">{s.takerTier} tier</span>}
+                  {periods?.month?.rank && (
+                    <span className="tgt-badge">{`30D${category ? ` ${category}` : ''} rank #${periods.month.rank.toLocaleString()}`}</span>
+                  )}
+                  {all?.rank && <span className="tgt-badge">{`All-time${category ? ` ${category}` : ''} rank #${all.rank.toLocaleString()}`}</span>}
+                </div>
               </div>
-              <div className="target-badges">
-                {s?.takerTier && <span className="tgt-badge">{s.takerTier} tier</span>}
-                {periods?.month?.rank && (
-                  <span className="tgt-badge">{`30D${category ? ` ${category}` : ''} rank #${periods.month.rank.toLocaleString()}`}</span>
-                )}
-                {all?.rank && <span className="tgt-badge">{`All-time${category ? ` ${category}` : ''} rank #${all.rank.toLocaleString()}`}</span>}
-              </div>
+            </div>
+
+            <div className="target-stats">
+              <Stat
+                k="Total value"
+                v={s?.value !== null && s?.value !== undefined ? compactUsd(s.value) : '—'}
+                sub={
+                  s
+                    ? `positions ${s.positionsValue === null ? '—' : compactUsd(s.positionsValue)} + cash ${s.cash === null ? '—' : compactUsd(s.cash)}`
+                    : undefined
+                }
+              />
+              <Stat
+                k="Cash bal (pUSD)"
+                v={s?.cash !== null && s?.cash !== undefined ? compactUsd(s.cash) : '—'}
+                sub={
+                  s?.rewards
+                    ? `30D rewards ${compactUsd(s.rewards.last30)} · today ${compactUsd(s.rewards.today)}`
+                    : 'read on-chain'
+                }
+              />
+              <Stat
+                k="Win rate"
+                v={win && win.sample > 0 ? `${Math.round((100 * win.wins) / win.sample)}%` : '—'}
+                sub={win ? `${win.wins}W / ${win.losses}L · ${win.note}` : undefined}
+              />
+              <Stat
+                k="Last active"
+                v={s?.lastActiveMs ? ago(s.lastActiveMs) : '—'}
+                t={s?.lastActiveMs && Date.now() - s.lastActiveMs > 24 * 3_600_000 ? 'down' : 'flat'}
+                sub={s?.lastActiveMs ? new Date(s.lastActiveMs).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : undefined}
+              />
+              {(
+                [
+                  ['1D PnL', periods?.day],
+                  ['7D PnL', periods?.week],
+                  ['30D PnL', periods?.month],
+                  ['All PnL', periods?.all],
+                ] as const
+              ).map(([label, p]) => (
+                <Stat
+                  key={label}
+                  k={label}
+                  v={p ? compactUsd(p.pnl, true) : '—'}
+                  t={p ? tone(p.pnl) : 'flat'}
+                  sub={p ? volumeText(p) : 'no data'}
+                />
+              ))}
             </div>
           </div>
 
-          <div className="target-stats">
-            <Stat
-              k="Total value"
-              v={s?.value !== null && s?.value !== undefined ? compactUsd(s.value) : '—'}
-              sub={
-                s
-                  ? `positions ${s.positionsValue === null ? '—' : compactUsd(s.positionsValue)} + cash ${s.cash === null ? '—' : compactUsd(s.cash)}`
-                  : undefined
-              }
-            />
-            <Stat
-              k="Cash bal (pUSD)"
-              v={s?.cash !== null && s?.cash !== undefined ? compactUsd(s.cash) : '—'}
-              sub={
-                s?.rewards
-                  ? `30D rewards ${compactUsd(s.rewards.last30)} · today ${compactUsd(s.rewards.today)}`
-                  : 'read on-chain'
-              }
-            />
-            <Stat
-              k="Win rate"
-              v={win && win.sample > 0 ? `${Math.round((100 * win.wins) / win.sample)}%` : '—'}
-              sub={win ? `${win.wins}W / ${win.losses}L · ${win.note}` : undefined}
-            />
-            <Stat
-              k="Last active"
-              v={s?.lastActiveMs ? ago(s.lastActiveMs) : '—'}
-              t={s?.lastActiveMs && Date.now() - s.lastActiveMs > 24 * 3_600_000 ? 'down' : 'flat'}
-              sub={s?.lastActiveMs ? new Date(s.lastActiveMs).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : undefined}
-            />
-            {(
-              [
-                ['1D PnL', periods?.day],
-                ['7D PnL', periods?.week],
-                ['30D PnL', periods?.month],
-                ['All PnL', periods?.all],
-              ] as const
-            ).map(([label, p]) => (
-              <Stat
-                key={label}
-                k={label}
-                v={p ? compactUsd(p.pnl, true) : '—'}
-                t={p ? tone(p.pnl) : 'flat'}
-                sub={p ? volumeText(p) : 'no data'}
-              />
-            ))}
+          <div className="target-side">
+            <TargetCalendar days={days} today={today} />
           </div>
-        </div>
 
-        <div className="target-side">
-          <TargetCalendar days={days} today={today} />
-        </div>
-
-        <div className="target-graph">
-          <TargetChart days={days} today={today} />
+          <div className="target-graph">
+            <TargetChart days={days} today={today} />
+          </div>
         </div>
 
         <RecentTrades trades={trades} gates={gates} />
@@ -281,43 +284,45 @@ function RecentTrades({ trades, gates }: { trades: TargetDecisions; gates: strin
   const todayJst = calendarDay();
   return (
     <div className="target-trades">
-      <div className="tt-head">
-        <h3>Recent trades</h3>
-        {gates && <span className="tt-gates">copied under {gates}</span>}
-        <span className="spacer" />
-        {total > 0 && (
-          <span className="tt-counts" title={`Every trade of this target the bot saw in the last ${DECISION_KEEP_DAYS} days, by what it did`}>
-            {DECISION_KEEP_DAYS}d · {total.toLocaleString()} seen:{' '}
-            {counts.map(([kind, n], i) => (
-              <span key={kind} className={`tt-count ${decisionLabel(kind).tone}`}>
-                {i > 0 ? ' · ' : ''}
-                {n.toLocaleString()} {decisionWord(kind)}
-              </span>
-            ))}
-          </span>
+      <div className="target-trades-fill">
+        <div className="tt-head">
+          <h3>Recent trades</h3>
+          {gates && <span className="tt-gates">copied under {gates}</span>}
+          <span className="spacer" />
+          {total > 0 && (
+            <span className="tt-counts" title={`Every trade of this target the bot saw in the last ${DECISION_KEEP_DAYS} days, by what it did`}>
+              {DECISION_KEEP_DAYS}d · {total.toLocaleString()} seen:{' '}
+              {counts.map(([kind, n], i) => (
+                <span key={kind} className={`tt-count ${decisionLabel(kind).tone}`}>
+                  {i > 0 ? ' · ' : ''}
+                  {n.toLocaleString()} {decisionWord(kind)}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+        {trades.recent.length === 0 ? (
+          <div className="empty-inline">No trades from this target in the last {DECISION_KEEP_DAYS} days.</div>
+        ) : (
+          <div className="tt-scroll scroll">
+            <table className="tt-table">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Market</th>
+                  <th className="r">Target</th>
+                  <th>Bot</th>
+                </tr>
+              </thead>
+              <tbody>
+                {trades.recent.map((d) => (
+                  <TradeLine key={d.key} d={d} todayJst={todayJst} />
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
-      {trades.recent.length === 0 ? (
-        <div className="empty-inline">No trades from this target in the last {DECISION_KEEP_DAYS} days.</div>
-      ) : (
-        <div className="tt-scroll scroll">
-          <table className="tt-table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Market</th>
-                <th className="r">Target</th>
-                <th>Bot</th>
-              </tr>
-            </thead>
-            <tbody>
-              {trades.recent.map((d) => (
-                <TradeLine key={d.key} d={d} todayJst={todayJst} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </div>
   );
 }
@@ -328,6 +333,8 @@ function TradeLine({ d, todayJst }: { d: DecisionRow; todayJst: string }) {
   const when = calendarDay(ms) === todayJst ? stamp.slice(11, 16) : stamp.slice(5, 16);
   const { label, tone: t } = decisionLabel(d.kind);
   const href = eventUrl(d.event_slug);
+  const market = `${d.outcome} · ${d.title}`;
+  const theirs = `${d.side} ${compactUsd(Number(d.source_usd))} @ ${cents(Number(d.source_price))}`;
   const ours =
     (d.kind === 'copied' || d.kind === 'sold') && d.usd !== null
       ? `${money(Number(d.usd))}${d.price !== null ? ` @ ${cents(Number(d.price))}` : ''}`
@@ -337,8 +344,8 @@ function TradeLine({ d, todayJst }: { d: DecisionRow; todayJst: string }) {
       <td className="tt-time" title={stamp}>
         {when}
       </td>
-      <td className="tt-market">
-        <span className="tt-outcome">{d.outcome}</span>{' '}
+      <td className="tt-market" title={market}>
+        <span className="tt-outcome">{d.outcome}</span>
         {href ? (
           <a href={href} target="_blank" rel="noreferrer" className="tt-title">
             {d.title}
@@ -347,11 +354,11 @@ function TradeLine({ d, todayJst }: { d: DecisionRow; todayJst: string }) {
           <span className="tt-title">{d.title}</span>
         )}
       </td>
-      <td className="r tt-theirs">
+      <td className="r tt-theirs" title={theirs}>
         <span className={`tt-side ${d.side === 'SELL' ? 'sell' : 'buy'}`}>{d.side}</span> {compactUsd(Number(d.source_usd))} @{' '}
         {cents(Number(d.source_price))}
       </td>
-      <td className="tt-bot" title={d.reason}>
+      <td className="tt-bot" title={ours || d.reason}>
         <span className={`tt-pill ${t}`}>{label}</span>
         <span className="tt-why">{ours}</span>
       </td>

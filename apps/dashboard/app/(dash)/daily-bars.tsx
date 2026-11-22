@@ -80,9 +80,25 @@ export function DailyBars({
 
   const points = useMemo(() => buildPoints(series), [series]);
   const multi = series.length > 1;
+  // More than one real (non-sim) series: keep each series' colour on gains so
+  // portfolios stay distinguishable; losses are always red. A lone real series
+  // (even with the review sim beside it) uses the usual up / down fills.
+  const multiReal = series.filter((s) => !s.simulated).length > 1;
   const isBar = style === 'bar';
   const valueAt = (p: Point, s: number) => (variant === 'cumulative' ? p.rows[s]!.cumPnl : p.values[s]!);
   const label = `${variant === 'cumulative' ? 'Cumulative' : 'Daily'} ${measure}${multi ? ` by ${seriesNoun}` : ''}`;
+  /** Real / paper activity that day — review-sim must not draw beside it. */
+  const dayHasTrades = (p: Point) =>
+    series.some(
+      (s, si) =>
+        !s.simulated &&
+        (p.rows[si]!.entries > 0 || p.rows[si]!.spent > 0 || Math.abs(p.rows[si]!.realized) > 1e-9),
+    );
+  /** Series drawn on this day (sim yields to real trades). */
+  const visibleOn = (p: Point) =>
+    series
+      .map((s, si) => ({ s, si }))
+      .filter(({ s }) => inSpan(s, p.day) && !(s.simulated && dayHasTrades(p)));
 
   useEffect(() => {
     if (points.length === 0) return;
@@ -112,7 +128,7 @@ export function DailyBars({
   const innerW = w - pad.l - pad.r;
   const innerH = h - pad.t - pad.b;
 
-  const values = points.flatMap((p) => series.flatMap((ser, s) => (inSpan(ser, p.day) ? [valueAt(p, s)] : [])));
+  const values = points.flatMap((p) => visibleOn(p).map(({ si }) => valueAt(p, si)));
   const minV = Math.min(0, ...values);
   const maxV = Math.max(0, ...values);
   const span = Math.max(maxV - minV, 0.01);
@@ -126,22 +142,16 @@ export function DailyBars({
     pad.l + (points.length === 1 ? innerW / 2 : (i / (points.length - 1)) * innerW);
   const barSlot = innerW / points.length;
   const xBarAt = (i: number) => pad.l + barSlot * (i + 0.5);
-  const clusterW = barSlot * (multi ? 0.84 : 0.72);
-  const oneBarW = multi ? Math.max(2, clusterW / series.length) : Math.max(4, clusterW);
-  const barX = (i: number, si: number) => {
-    if (!multi) return xBarAt(i);
-    return xBarAt(i) - clusterW / 2 + oneBarW * (si + 0.5);
-  };
   const yAt = (v: number) => pad.t + innerH - ((v - yMin) / ySpan) * innerH;
   const zeroY = yAt(0);
-  const xFor = (i: number, si = primary) => (isBar ? barX(i, si) : xAt(i));
 
   const paths = series.map((ser, s) => {
     let d = '';
     let pen = false;
     points.forEach((p, i) => {
       // Outside its span the pen lifts: a simulated week draws only its own days.
-      if (!inSpan(ser, p.day)) {
+      // On a day that already has real / paper trades, skip the sim mark too.
+      if (!inSpan(ser, p.day) || (ser.simulated && dayHasTrades(p))) {
         pen = false;
         return;
       }
@@ -184,7 +194,7 @@ export function DailyBars({
   }
 
   const hi = hover ?? points.length - 1;
-  const tipX = xFor(hi, primary);
+  const tipX = isBar ? xBarAt(hi) : xAt(hi);
   const tipY = yAt(valueAt(points[hi]!, primary));
   const tipAlign = tooltipAlign(tipX, w);
   const tipFlip = tipY / h < 0.38 ? 'below' : 'above';
@@ -271,35 +281,51 @@ export function DailyBars({
           })}
 
           {isBar
-            ? points.map((p, i) =>
-                series.map((s, si) => {
-                  if (!inSpan(s, p.day)) return null;
+            ? points.map((p, i) => {
+                const visible = visibleOn(p);
+                const n = visible.length;
+                const dayCluster = barSlot * (n > 1 ? 0.84 : 0.72);
+                const dayBarW = n > 1 ? Math.max(2, dayCluster / n) : Math.max(4, dayCluster);
+                return visible.map(({ s, si }, vi) => {
                   const v = valueAt(p, si);
-                  const x = barX(i, si);
+                  const x =
+                    n === 1
+                      ? xBarAt(i)
+                      : xBarAt(i) - dayCluster / 2 + dayBarW * (vi + 0.5);
                   const y = yAt(v);
                   const top = Math.min(y, zeroY);
                   const height = Math.max(Math.abs(y - zeroY), v === 0 ? 1.5 : 0);
+                  const loss = v < 0;
                   return (
                     <rect
                       key={`${p.day}-${s.id}`}
-                      x={x - oneBarW / 2}
+                      x={x - dayBarW / 2}
                       y={top}
-                      width={Math.max(oneBarW - (multi ? 1 : 0), 1.5)}
+                      width={Math.max(dayBarW - (n > 1 ? 1 : 0), 1.5)}
                       height={height}
                       rx={2}
-                      className={`pnl-bar${hover === i ? ' is-hover' : ''}${multi ? '' : v >= 0 ? ' up' : ' down'}`}
-                      // Simulated: an outline only, so it never reads as a real day.
+                      className={`pnl-bar${hover === i ? ' is-hover' : ''}${
+                        s.simulated || multiReal ? '' : loss ? ' down' : ' up'
+                      }`}
+                      // Simulated: dashed outline only (review holdout, not real trades).
+                      // Multi-portfolio: series colour on gains, always red on losses.
                       style={
                         s.simulated
-                          ? { fill: 'none', stroke: s.color, strokeWidth: 1.4, strokeDasharray: '3 2', vectorEffect: 'non-scaling-stroke' }
-                          : multi
-                            ? { fill: s.color, opacity: 0.9 }
+                          ? {
+                              fill: 'none',
+                              stroke: s.color,
+                              strokeWidth: 1.4,
+                              strokeDasharray: '3 2',
+                              vectorEffect: 'non-scaling-stroke',
+                            }
+                          : multiReal
+                            ? { fill: loss ? 'var(--down)' : s.color, opacity: 0.9 }
                             : undefined
                       }
                     />
                   );
-                }),
-              )
+                });
+              })
             : multi
               ? series.map((s, si) => (
                   <path
@@ -329,16 +355,23 @@ export function DailyBars({
 
           {/* Numbers for every day — P&L / ROI / Entries when their toggles are on. */}
           {showAnyLabel &&
-            points.map((p, i) =>
-              series.map((s, si) => {
-                if (!inSpan(s, p.day)) return null;
+            points.map((p, i) => {
+              const visible = visibleOn(p);
+              const n = visible.length;
+              const dayCluster = barSlot * (n > 1 ? 0.84 : 0.72);
+              const dayBarW = n > 1 ? Math.max(2, dayCluster / n) : Math.max(4, dayCluster);
+              return visible.map(({ s, si }, vi) => {
                 const row = p.rows[si]!;
                 const pnl = variant === 'cumulative' ? row.cumPnl : row.realized;
                 const v = valueAt(p, si);
-                const x = xFor(i, si);
+                const x = isBar
+                  ? n === 1
+                    ? xBarAt(i)
+                    : xBarAt(i) - dayCluster / 2 + dayBarW * (vi + 0.5)
+                  : xAt(i);
                 const y = yAt(v);
                 const anchorY = isBar ? Math.min(y, zeroY) - 4 : y - 6;
-                const fill = multi ? s.color : v >= 0 ? 'var(--up)' : 'var(--down)';
+                const fill = multiReal ? s.color : v >= 0 ? 'var(--up)' : 'var(--down)';
                 const lines: Array<{ key: string; text: string; fill: string }> = [];
                 if (showPnl) lines.push({ key: 'pnl', text: shortMoney(pnl), fill });
                 if (showRoi) {
@@ -350,8 +383,8 @@ export function DailyBars({
                   });
                 }
                 if (showEntries) {
-                  const n = variant === 'cumulative' ? row.cumEntries : row.entries;
-                  lines.push({ key: 'ent', text: `${n}`, fill: 'var(--muted)' });
+                  const nEnt = variant === 'cumulative' ? row.cumEntries : row.entries;
+                  lines.push({ key: 'ent', text: `${nEnt}`, fill: 'var(--muted)' });
                 }
                 if (lines.length === 0) return null;
                 return (
@@ -370,21 +403,21 @@ export function DailyBars({
                     ))}
                   </g>
                 );
-              }),
-            )}
+              });
+            })}
 
           {hover !== null && (
             <>
               <line x1={tipX} x2={tipX} y1={pad.t} y2={h - pad.b} className="pnl-chart-cross" />
               {!isBar &&
-                series.map((s, si) => !inSpan(s, points[hi]!.day) ? null : (
+                visibleOn(points[hi]!).map(({ s, si }) => (
                   <circle
                     key={s.id}
                     cx={xAt(hi)}
                     cy={yAt(valueAt(points[hi]!, si))}
                     r={multi ? 4 : 5}
                     className="pnl-chart-dot"
-                    stroke={multi ? s.color : valueAt(points[hi]!, si) >= 0 ? 'var(--up)' : 'var(--down)'}
+                    stroke={multiReal ? s.color : valueAt(points[hi]!, si) >= 0 ? 'var(--up)' : 'var(--down)'}
                   />
                 ))}
             </>
@@ -409,8 +442,7 @@ export function DailyBars({
             }}
           >
             <div className="pnl-chart-tooltip-date">{formatDay(active.day)}</div>
-            {series.map((s, si) => {
-              if (!inSpan(s, active.day)) return null;
+            {visibleOn(active).map(({ s, si }) => {
               const row = active.rows[si]!;
               const pnl = variant === 'cumulative' ? row.cumPnl : row.realized;
               const roi = variant === 'cumulative' ? row.totalRoi : row.dailyRoi;
@@ -419,7 +451,14 @@ export function DailyBars({
                 <div key={s.id} className="pnl-chart-tooltip-series">
                   {multi && (
                     <div className="pnl-chart-tooltip-name">
-                      <span className="pnl-chart-swatch" style={{ background: s.color }} />
+                      <span
+                        className="pnl-chart-swatch"
+                        style={
+                          s.simulated
+                            ? { background: 'transparent', border: `1.5px dashed ${s.color}` }
+                            : { background: s.color }
+                        }
+                      />
                       {s.label}
                     </div>
                   )}

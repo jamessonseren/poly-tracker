@@ -181,6 +181,8 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               botMarkets={liveInto.defaults.markets}
               twinTiming={candidate.timing}
               botTiming={liveInto.defaults.timing}
+              twinLeagues={candidate.leagues}
+              botLeagues={liveInto.defaults.leagues}
             />
           ) : (
             <LiveTargetForm
@@ -200,6 +202,8 @@ export async function BotControls({ bot }: { bot: { bot: number; label: string; 
               botMarkets={liveInto.defaults.markets}
               twinTiming={candidate.timing}
               botTiming={liveInto.defaults.timing}
+              twinLeagues={candidate.leagues}
+              botLeagues={liveInto.defaults.leagues}
             />
           )}
         </div>

@@ -56,6 +56,17 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/*
+ * Native <select> listboxes on Windows often paint a light system popup while
+ * options inherit this page's light ink (--ink ≈ white). Force dark text on
+ * that popup so Scope / Mode / Sell / Timing stay readable (2026-11-21).
+ */
+select option,
+select optgroup {
+  background-color: #ffffff;
+  color: #18181b;
+}
+
 a {
   color: var(--link);
   text-decoration: none;
@@ -1501,23 +1512,28 @@ h1 .slot-badge {
 
 /* ── target info (bot page): the copied wallet, live from Polymarket ──── */
 /*
- * The wallet and its figures on the left half; on the right, the calendar and
- * the P&L chart a quarter each, the recent trades under both:
+ * Left column alone sets the card height. Recent trades is position:relative
+ * with an absolute fill child so its table never grows the grid row; the
+ * fill matches the left height and .tt-scroll scrolls inside.
  *   | figures              | recent trades |
- *   | calendar | chart     | recent trades |
- * Narrower windows stack the figures above the rest, then everything.
+ *   | calendar | chart     | (scroll)      |
  */
 .target-body {
   padding: 16px 17px 18px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.35fr);
-  grid-template-rows: auto 1fr;
-  grid-template-areas:
-    'main main trades'
-    'cal chart trades';
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.35fr);
   gap: 18px 20px;
-  /* Stretch so recent trades fills the full right column height. */
   align-items: stretch;
+}
+
+.target-left {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    'main main'
+    'cal chart';
+  gap: 18px 20px;
+  min-width: 0;
 }
 
 .target-main {
@@ -1533,36 +1549,50 @@ h1 .slot-badge {
   min-width: 0;
 }
 
+/* Absolute kids → 0 intrinsic height; stretch to the left column's row. */
 .target-trades {
-  grid-area: trades;
+  position: relative;
   min-width: 0;
   min-height: 0;
-  height: 100%;
+  align-self: stretch;
+}
+
+.target-trades-fill {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+.target-trades .tt-head {
+  flex: 0 0 auto;
 }
 
 .target-trades .tt-scroll {
-  flex: 1;
+  flex: 1 1 0;
   min-height: 0;
   overflow: auto;
 }
 
 @media (max-width: 1200px) {
   .target-body {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto;
-    grid-template-areas:
-      'main main'
-      'trades trades'
-      'cal chart';
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .target-trades {
+    position: static;
+    max-height: min(420px, 55vh);
+  }
+  .target-trades-fill {
+    position: static;
+    max-height: inherit;
   }
 }
 
 @media (max-width: 700px) {
-  .target-body {
+  .target-left {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: 'main' 'cal' 'chart' 'trades';
+    grid-template-areas: 'main' 'cal' 'chart';
   }
 }
 
@@ -1987,19 +2017,27 @@ h1 .slot-badge {
 .tt-table {
   width: 100%;
   table-layout: fixed;
+  font-size: 12.5px;
 }
 
-/* Half the card wide: the market name gives way first, then the bot's reason. */
+/* Compact two-line Market; other cells one line with ellipsis. Full text on
+   the cell title (hover label). List holds up to 100 rows and scrolls. */
 .tt-table th:nth-child(1) {
-  width: 80px;
+  width: 72px;
 }
 
 .tt-table th:nth-child(3) {
-  width: 128px;
+  width: 140px;
 }
 
 .tt-table th:nth-child(4) {
-  width: 38%;
+  width: 34%;
+}
+
+.tt-table th,
+.tt-table td {
+  padding: 3px 8px;
+  vertical-align: top;
 }
 
 .tt-table td {
@@ -2008,17 +2046,31 @@ h1 .slot-badge {
   white-space: nowrap;
 }
 
+.tt-table td.tt-market {
+  white-space: normal;
+  line-height: 1.2;
+}
+
 .tt-time {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .tt-outcome {
+  display: block;
   font-weight: 600;
+  font-size: 12px;
+  line-height: 1.2;
 }
 
 .tt-title {
+  display: block;
   color: var(--muted);
+  font-size: 11px;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 a.tt-title:hover {
