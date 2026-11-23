@@ -193,6 +193,10 @@ export interface PositionRow {
   cost: number;
   entryPrice: number;
   mark: number | null;
+  /** Best bid; absent from bots older than 2026-11-23. */
+  bid?: number | null;
+  /** Best ask; absent from bots older than 2026-11-23. */
+  ask?: number | null;
   unrealized: number;
   /** Unix ms kickoff; 0 / missing when unknown. */
   gameStartMs?: number;

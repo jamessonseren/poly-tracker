@@ -96,6 +96,10 @@ export interface DashboardBot {
     cost: number;
     entryPrice: number;
     mark: number | null;
+    /** Best bid; null when unmarked. */
+    bid: number | null;
+    /** Best ask; null when unmarked or nobody asks. */
+    ask: number | null;
     unrealized: number;
     /** Unix ms kickoff; 0 / omitted when unknown. */
     gameStartMs?: number;
@@ -419,6 +423,8 @@ export class DashboardReporter {
           cost: p.cost,
           entryPrice: p.entryPrice,
           mark: p.mark,
+          bid: p.bid,
+          ask: p.ask,
           unrealized: p.unrealized,
           gameStartMs: kickoffs[i] ?? 0,
           sources: sources.get(p.tokenId) ?? [],

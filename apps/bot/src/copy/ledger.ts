@@ -1,7 +1,7 @@
 import { mapLimit } from '../concurrency.js';
 import { logger } from '../logger.js';
 import type { Store } from '../store.js';
-import { fetchMarkPrice } from './clob.js';
+import { fetchMarkQuote } from './clob.js';
 import type { CollateralReader } from './collateral.js';
 
 const log = logger('ledger');
@@ -29,7 +29,7 @@ export interface LedgerSnapshot {
   startBalance: number;
 }
 
-/** One open position, valued at the live bid. */
+/** One open position, valued at the live mark (mid when both sides exist). */
 export interface MarkedPosition {
   tokenId: string;
   outcome: string;
@@ -38,8 +38,16 @@ export interface MarkedPosition {
   shares: number;
   cost: number;
   entryPrice: number;
-  /** Live bid, or null when the book could not be read. */
+  /**
+   * Mid (or bid alone), 0 when ask-only (unsellable → worthless), or null when
+   * the book is empty on both sides / could not be read. null is flat at cost;
+   * 0 is a real marked loss.
+   */
   mark: number | null;
+  /** Best bid; null when nobody bids. */
+  bid: number | null;
+  /** Best ask; null when nobody asks. */
+  ask: number | null;
   /** shares x mark, falling back to cost when unmarked. */
   value: number;
   unrealized: number;
@@ -254,7 +262,7 @@ export class PaperLedger {
   }
 
   /**
-   * Open positions valued at the live bid.
+   * Open positions valued at the live mark (mid when both sides exist).
    *
    * This used to walk the book one position at a time, to be gentle on the
    * exchange. That was affordable when it only rendered a balance command, but
@@ -272,11 +280,14 @@ export class PaperLedger {
     const open = this.store.openPositions(this.bot, this.paper);
 
     return mapLimit(open, MARK_CONCURRENCY, async (pos) => {
-      const mark = await fetchMarkPrice(pos.tokenId);
-      // A failed lookup falls back to cost, so a flaky request shows as flat
-      // rather than as a fabricated loss.
+      const quote = await fetchMarkQuote(pos.tokenId);
+      // A failed lookup or fully empty book falls back to cost (flat). Ask-only
+      // marks at 0, so a dead side shows as a real loss, not "no bid".
+      const mark = quote?.mark ?? null;
+      const bid = quote?.bid ?? null;
+      const ask = quote?.ask ?? null;
       const value = mark === null ? pos.cost : pos.shares * mark;
-      return { ...pos, mark, value, unrealized: value - pos.cost };
+      return { ...pos, mark, bid, ask, value, unrealized: value - pos.cost };
     });
   }
 

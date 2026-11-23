@@ -90,7 +90,7 @@ import {
 } from '../review.js';
 import { Copier, floorToTick, limitNote, planEntry } from '../copy/copier.js';
 import { breakerTrips, lossWindow, noteResume, watchChanges } from '../copy/guards.js';
-import { OrderPlacer, interpretGeoblock, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
+import { OrderPlacer, interpretGeoblock, markFromSides, parseFill, priceForMinSize, readOrderResult } from '../copy/clob.js';
 import { type CopySignal, OnChainWatcher, replayRanges, toSignal } from '../copy/onchain.js';
 import { decisionTiming, formatDuration, settleFromAccountTrades, settleGroupFromAccountTrades } from '../copy/runner.js';
 import { FeedRace, PolynodeWatcher, fromPolynodeFill, type PolynodeSocket } from '../copy/polynode.js';
@@ -6633,6 +6633,19 @@ console.log('\ntarget P&L history');
     s.close();
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+// Open-position mark (2026-11-23): empty book and wide spread must not read as
+// a realised wipeout; ask-only (no bid, often 0.1¢ after a lost match) is a
+// real marked loss at 0¢ — Madrid / Hradec on eFMBS.
+{
+  console.log('\nOpen-position mark (mid / empty book)');
+  check('empty book → unmarked (not a fabricated loss)', markFromSides(null, null) === null);
+  check('ask only → mark 0 (unsellable / dead side)', markFromSides(null, 0.001) === 0);
+  check('ask only at a higher ask is still mark 0', markFromSides(null, 0.8) === 0);
+  check('bid alone uses the bid', markFromSides(0.42, null) === 0.42);
+  check('both sides use the mid (wide spread is liquidity, not P&L)', markFromSides(0.2, 0.8) === 0.5);
+  check('tight book mid is halfway', Math.abs(markFromSides(0.49, 0.51)! - 0.5) < 1e-12);
 }
 
 console.log(failures === 0 ? '\nAll checks passed.\n' : `\n${failures} check(s) FAILED.\n`);

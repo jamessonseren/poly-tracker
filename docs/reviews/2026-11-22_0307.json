@@ -1,0 +1,83 @@
+{
+  "generatedAt": "2026-11-22T03:07:48.904Z",
+  "run": {
+    "id": "2026-11-22_0307",
+    "kind": "manual",
+    "actor": "cursor",
+    "startedAt": "2026-11-22T03:07:48.904Z",
+    "category": "esports"
+  },
+  "days": 97,
+  "holdoutDays": 7,
+  "latencies": [
+    3
+  ],
+  "profiles": [
+    "--copy-slip --max-slip=99 --days=97 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=esports --markets=child_moneyline+moneyline --inplay --drop-stale-snipes --holdout-days=7 --latency=3"
+  ],
+  "subjects": [
+    {
+      "kind": "live",
+      "wallet": "0x3231d2d67053e5dc3715f6429124741e52866e75",
+      "slot": 103,
+      "label": "weekend-bot · m05-dota-dotabotrebor-3231 (esports)",
+      "gates": {
+        "minUsd": 100,
+        "cap": 6
+      },
+      "args": "--copy-slip --max-slip=99 --days=97 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=esports --markets=child_moneyline+moneyline --inplay --drop-stale-snipes --holdout-days=7 --latency=3",
+      "letter": "A",
+      "r3": {
+        "cap": 6,
+        "filled": 357,
+        "perMonth": 124.89697061941423,
+        "resolved": 357,
+        "matches": 275,
+        "roi": 0.11791240197862408,
+        "ci": [
+          0.030740022924968597,
+          0.2050676191348533
+        ],
+        "monthlyProfit": 14.726901805588772,
+        "winRate": 0.6414565826330533
+      },
+      "r6": null,
+      "suggested": {
+        "minUsd": 100,
+        "cap": 6,
+        "row": {
+          "cap": 6,
+          "filled": 357,
+          "perMonth": 124.89697061941423,
+          "resolved": 357,
+          "matches": 275,
+          "roi": 0.11791240197862408,
+          "ci": [
+            0.030740022924968597,
+            0.2050676191348533
+          ],
+          "monthlyProfit": 14.726901805588772,
+          "winRate": 0.6414565826330533
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 87,
+        "staked": 87,
+        "pnl": 20.674030343422967,
+        "recentClosed": 87,
+        "recentPnl": 20.674030343422967,
+        "days": 14.65453619212963
+      },
+      "gaps": [],
+      "daysSinceFill": null,
+      "leagueMix": "dota2 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "manual grade at live gates for Expected profit (103 #002)"
+        ]
+      }
+    }
+  ]
+}

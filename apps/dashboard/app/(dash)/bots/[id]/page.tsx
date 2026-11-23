@@ -391,7 +391,12 @@ export default async function BotPage({
                   <th>Starts</th>
                   <th className="r">Shares</th>
                   <th className="r">Entry</th>
-                  <th className="r">Mark</th>
+                  <th className="r" title="Best bid — what you could sell into now">
+                    Sell
+                  </th>
+                  <th className="r" title="Best ask — what it costs to buy now">
+                    Buy
+                  </th>
                   <th className="r">Cost</th>
                   <th className="r">Unrealised</th>
                   {multiTarget && <th>Source</th>}
@@ -399,10 +404,28 @@ export default async function BotPage({
               </thead>
               <tbody>
                 {[...bot.positions]
-                  .sort((a, b) => b.unrealized - a.unrealized)
+                  .sort((a, b) => {
+                    // Empty books (mark null) sort as flat; mark 0 is a real loss.
+                    const ua = a.mark == null ? 0 : a.unrealized;
+                    const ub = b.mark == null ? 0 : b.unrealized;
+                    return ub - ua;
+                  })
                   .map((p) => {
                     const url = eventUrl(p.eventSlug);
                     const starts = untilKickoff(p.gameStartMs);
+                    const bid = p.bid != null && p.bid > 0 ? p.bid : null;
+                    const ask = p.ask != null && p.ask > 0 ? p.ask : null;
+                    const emptyBook = bid === null && ask === null;
+                    // No bid but an ask (often 0.1¢ after a lost match): sell is 0¢.
+                    const sell = bid ?? (emptyBook ? null : 0);
+                    const unrealLabel = emptyBook ? 'empty' : null;
+                    const unrealTitle = emptyBook
+                      ? 'Order book empty — held to resolution; not a realised loss'
+                      : p.mark != null
+                        ? p.mark === 0
+                          ? 'No bid — marked at 0¢ (unsellable)'
+                          : `mid ${cents(p.mark)}`
+                        : undefined;
                     return (
                       <tr key={p.tokenId}>
                         <td>{p.outcome}</td>
@@ -423,9 +446,31 @@ export default async function BotPage({
                         </td>
                         <td className="n">{p.shares.toFixed(2)}</td>
                         <td className="n">{cents(p.entryPrice)}</td>
-                        <td className="n">{p.mark === null ? '—' : cents(p.mark)}</td>
+                        <td
+                          className={`n ${sell === null ? 'faint' : tone(sell - p.entryPrice)}`}
+                          title={
+                            sell === null
+                              ? 'Order book empty'
+                              : bid === null
+                                ? 'No bid — sell marked at 0¢'
+                                : 'Best bid vs entry'
+                          }
+                        >
+                          {sell === null ? 'empty' : cents(sell)}
+                        </td>
+                        <td
+                          className={`n ${ask === null ? 'faint' : tone(ask - p.entryPrice)}`}
+                          title={ask === null ? (emptyBook ? 'Order book empty' : 'No ask') : 'Best ask vs entry'}
+                        >
+                          {ask === null ? (emptyBook ? 'empty' : 'no ask') : cents(ask)}
+                        </td>
                         <td className="n">{money(p.cost)}</td>
-                        <td className={`n ${tone(p.unrealized)}`}>{signed(p.unrealized)}</td>
+                        <td
+                          className={`n ${unrealLabel ? 'faint' : tone(p.unrealized)}`}
+                          title={unrealTitle}
+                        >
+                          {unrealLabel ?? signed(p.unrealized)}
+                        </td>
                         {multiTarget && (
                           <td className="source source-stack">
                             {(p.sources ?? []).length > 0

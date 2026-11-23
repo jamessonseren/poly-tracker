@@ -2435,14 +2435,17 @@ export class CopyRunner {
             .slice()
             .sort((a, b) => b.value - a.value)
             .map((p) => {
-              // A null mark means the book could not be read; showing "?" beats
-              // showing a flat position that is really just unpriced.
-              const move = p.mark === null ? '   ?' : `${(p.mark * 100).toFixed(0)}¢`.padStart(4);
-              const pct = p.cost > 0 ? (p.unrealized / p.cost) * 100 : 0;
+              // null / no bid: unpriced (held to resolution), not a −100% loss.
+              const unmarked = p.mark === null;
+              const move = unmarked ? '   ?' : `${(p.mark! * 100).toFixed(0)}¢`.padStart(4);
+              const pnl = unmarked ? '      —' : signedMoney(p.unrealized).padStart(7);
+              const pct = unmarked
+                ? '     —'
+                : signedPctText(p.cost > 0 ? (p.unrealized / p.cost) * 100 : 0).padStart(8);
               return (
                 `${escapeHtml(truncate(p.outcome, 18)).padEnd(18)} ` +
                 `${`${(p.entryPrice * 100).toFixed(0)}¢`.padStart(4)}→${move} ` +
-                `${signedMoney(p.unrealized).padStart(7)} ${signedPctText(pct).padStart(8)}`
+                `${pnl} ${pct}`
               );
             }),
         ),

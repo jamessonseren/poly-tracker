@@ -3,7 +3,7 @@
  * (manual sells on Polymarket). Pure helpers live here so they can be tested
  * without an exchange.
  */
-import { fetchMarkPrice } from './clob.js';
+import { fetchMarkQuote } from './clob.js';
 import { fetchPositions, fetchRedeems, fetchTrades, type RawRedeem } from '../polymarket.js';
 import type { RawTrade } from '../types.js';
 
@@ -124,7 +124,8 @@ export async function estimateManualExitPrice(
   }
   if (sold > HOLDINGS_DUST) return { price: notional / sold, source: 'trade' };
 
-  const mark = await fetchMarkPrice(tokenId);
-  if (mark !== null && mark > 0) return { price: mark, source: 'mark' };
+  // Exit estimate uses the bid alone: a sale can only hit bids, not the mid.
+  const quote = await fetchMarkQuote(tokenId);
+  if (quote && quote.bid !== null && quote.bid > 0) return { price: quote.bid, source: 'mark' };
   return null;
 }

@@ -225,22 +225,61 @@ export async function fetchExitQuote(tokenId: string, shares: number): Promise<E
 }
 
 /**
- * What a position is currently worth per share, for marking P&L.
+ * Best bid / ask and the mark used for open P&L.
  *
- * Uses the best BID, not the mid or the ask: a long position can only be
- * realised by selling into a bid, so anything higher overstates the paper
- * result - exactly the flattery a paper run is supposed to avoid.
+ * Until 2026-11-23 the mark was the best bid alone, and an empty book returned
+ * 0: thin ITF markets (e.g. Sharm ElSheikh with no bids, or a 20¢/80¢ spread)
+ * painted every open lot as a near-total loss even though the bots hold to
+ * resolution. A fully empty book is still unmarked (null). But no bid with an
+ * ask still there (often 0.1¢ after a lost match) means the long is unsellable
+ * and effectively worthless — mark 0, not "no bid" flat (2026-11-23, Madrid /
+ * Hradec lots on eFMBS).
  */
-export async function fetchMarkPrice(tokenId: string): Promise<number | null> {
+export interface MarkQuote {
+  /** Best bid, or null when nobody bids. */
+  bid: number | null;
+  /** Best ask, or null when nobody asks. */
+  ask: number | null;
+  /**
+   * Open-position mark: mid when both sides exist, bid alone when only the
+   * bid side is there, 0 when there is an ask but no bid (unsellable →
+   * worthless), null only when the book is empty on both sides.
+   */
+  mark: number | null;
+}
+
+/**
+ * Pure mark from the top of each side. Kept free of I/O so selftest can pin
+ * the empty-book and wide-spread cases without hitting the CLOB.
+ */
+export function markFromSides(bid: number | null, ask: number | null): number | null {
+  if (bid === null) return ask === null ? null : 0;
+  if (ask === null) return bid;
+  return (bid + ask) / 2;
+}
+
+/** Live bid / ask / mark for one token. null when the book could not be read. */
+export async function fetchMarkQuote(tokenId: string): Promise<MarkQuote | null> {
   try {
     const book = await fetchBook(tokenId);
     if (!book) return null;
     const bids = levels(book.bids).map((l) => l.price);
-    if (bids.length === 0) return 0; // nothing bid: the position is unsellable
-    return Math.max(...bids);
+    const asks = levels(book.asks).map((l) => l.price);
+    const bid = bids.length ? Math.max(...bids) : null;
+    const ask = asks.length ? Math.min(...asks) : null;
+    return { bid, ask, mark: markFromSides(bid, ask) };
   } catch {
     return null;
   }
+}
+
+/**
+ * What a position is currently worth per share, for marking P&L.
+ * Prefer {@link fetchMarkQuote} when the caller also wants bid / ask.
+ */
+export async function fetchMarkPrice(tokenId: string): Promise<number | null> {
+  const q = await fetchMarkQuote(tokenId);
+  return q ? q.mark : null;
 }
 
 /** A token's book as it is now: its CURRENT tick, minimum and best prices. */

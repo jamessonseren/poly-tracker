@@ -1,0 +1,83 @@
+{
+  "generatedAt": "2026-11-22T03:07:48.904Z",
+  "run": {
+    "id": "2026-11-22_0307_sports",
+    "kind": "manual",
+    "actor": "cursor",
+    "startedAt": "2026-11-22T03:07:48.904Z",
+    "category": "sports"
+  },
+  "days": 97,
+  "holdoutDays": 7,
+  "latencies": [
+    3
+  ],
+  "profiles": [
+    "--copy-slip --max-slip=99 --days=97 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --leagues=itf --pregame --drop-stale-snipes --holdout-days=7 --latency=3"
+  ],
+  "subjects": [
+    {
+      "kind": "live",
+      "wallet": "0x6a86dc13222b01e29650035b2ce9c8930c1db39e",
+      "slot": 103,
+      "label": "weekend-bot · m12-atp-efmbs-6a86 (sports)",
+      "gates": {
+        "minUsd": 0,
+        "cap": 4
+      },
+      "args": "--copy-slip --max-slip=99 --days=97 --defer=900000 --max-price=0.9 --max-days-to-end=3 --scope=sports --fee=market --leagues=itf --pregame --drop-stale-snipes --holdout-days=7 --latency=3",
+      "letter": "A",
+      "r3": {
+        "cap": 4,
+        "filled": 1580,
+        "perMonth": 879.7304938634152,
+        "resolved": 1580,
+        "matches": 1580,
+        "roi": 0.13200343416505023,
+        "ci": [
+          0.06591501784423062,
+          0.2033022709172388
+        ],
+        "monthlyProfit": 116.12744632968645,
+        "winRate": 0.5594936708860759
+      },
+      "r6": null,
+      "suggested": {
+        "minUsd": 0,
+        "cap": 4,
+        "row": {
+          "cap": 4,
+          "filled": 1580,
+          "perMonth": 879.7304938634152,
+          "resolved": 1580,
+          "matches": 1580,
+          "roi": 0.13200343416505023,
+          "ci": [
+            0.06591501784423062,
+            0.2033022709172388
+          ],
+          "monthlyProfit": 116.12744632968645,
+          "winRate": 0.5594936708860759
+        }
+      },
+      "suggestedLetter": "A",
+      "paper": {
+        "closed": 133,
+        "staked": 133,
+        "pnl": 17.60036547010523,
+        "recentClosed": 133,
+        "recentPnl": 17.60036547010523,
+        "days": 3.4325027430555557
+      },
+      "gaps": [],
+      "daysSinceFill": null,
+      "leagueMix": "itf 100%",
+      "proposal": {
+        "action": "KEEP",
+        "reasons": [
+          "manual grade at live gates for Expected profit (103 #004)"
+        ]
+      }
+    }
+  ]
+}

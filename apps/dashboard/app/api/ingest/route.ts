@@ -20,6 +20,8 @@ export const dynamic = 'force-dynamic';
 interface IncomingPosition {
   tokenId: string; outcome: string; title: string; eventSlug: string;
   shares: number; cost: number; entryPrice: number; mark: number | null; unrealized: number;
+  /** Best bid / ask; absent from bots older than 2026-11-23. */
+  bid?: number | null; ask?: number | null;
   gameStartMs?: number;
 }
 interface IncomingBot {
