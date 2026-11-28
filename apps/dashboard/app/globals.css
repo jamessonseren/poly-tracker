@@ -1497,6 +1497,12 @@ tbody tr.wa-row-a td:first-child {
   border-color: rgba(34, 211, 238, 0.3);
 }
 
+.cat-crypto {
+  color: #86efac;
+  background: rgba(74, 222, 128, 0.14);
+  border-color: rgba(74, 222, 128, 0.3);
+}
+
 h1 .cat-badge {
   height: 22px;
   font-size: 12px;
@@ -4301,8 +4307,11 @@ tr.line-top.line-profit > td {
     margin-left: 0;
   }
 }
-/* Live target scope: one toggle per category, any combination of the three. */
+/* Live portfolio: one category (esports, sports, weather, crypto). */
 .gate-cats {
+  height: auto;
+  min-height: 30px;
+  flex-wrap: wrap;
   padding: 2px;
   gap: 2px;
 }

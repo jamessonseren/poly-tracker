@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useMemo, useState } from 'react';
 import { marketsSummary, marketsText, TIMINGS, timingName } from '@/lib/markets';
+import { asPortfolioCategory, PORTFOLIO_CATEGORIES, type PortfolioCategory } from '@/lib/portfolio-key';
 import type { Gates } from '@/lib/registry';
 import { MARKETS_RE } from './markets-form';
 import { MarketsPicker } from './markets-picker';
@@ -12,15 +13,17 @@ import { MarketsPicker } from './markets-picker';
  * portfolio: one wallet in one category, with its own gates and paper twin, so
  * a wallet strong at esports and sports is two portfolios rather than one
  * target on both (the user's decision, 2026-11-16). Never "the bot's scope":
- * that follows MARKET_SCOPE, whose `all` also copies politics and crypto, which
- * no grade measures.
+ * that follows MARKET_SCOPE, whose `all` also copies politics, which no grade
+ * measures. Crypto is its own category (live slots 104 and 105).
  */
-const CATS = [
-  { value: 'esports', label: 'Esports' },
-  { value: 'sports', label: 'Sports' },
-  { value: 'weather', label: 'Weather' },
-];
-const isCat = (v: string | null | undefined): v is string => !!v && CATS.some((c) => c.value === v);
+const CAT_LABEL: Record<PortfolioCategory, string> = {
+  esports: 'Esports',
+  sports: 'Sports',
+  weather: 'Weather',
+  crypto: 'Crypto',
+};
+const CATS = PORTFOLIO_CATEGORIES.map((value) => ({ value, label: CAT_LABEL[value] }));
+const isCat = (v: string | null | undefined): v is PortfolioCategory => asPortfolioCategory(v) !== null;
 
 /** A league filter (`leagues:`, the bot's league-filter.ts): event slug prefixes joined by +. */
 const LEAGUES_RE = /^[a-z][a-z0-9]{1,15}(?:\+[a-z][a-z0-9]{1,15})*$/;
@@ -480,9 +483,11 @@ export function LiveTargetForm({
           title={
             destWaiting
               ? `request #${destWaiting.id} is still ${destWaiting.status} - confirm or reject it in Telegram first`
-              : unchanged
-                ? 'these are the gates it has now - change one first'
-                : undefined
+              : !isCat(gate.cat)
+                ? 'pick a category this bot copies'
+                : unchanged
+                  ? 'these are the gates it has now - change one first'
+                  : undefined
           }
           onClick={send}
         >

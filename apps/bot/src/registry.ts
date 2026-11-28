@@ -735,7 +735,7 @@ function gateChanges(before: TargetSettings | undefined, after: TargetSettings, 
 }
 type NoticeChangeRow = { label: string; from: string; to: string };
 
-/** E-1000, S-4000, W-6000 for automatic bots; the bare number otherwise. */
+/** E-1000, S-4000, W-6000, C-7000 for automatic bots; the bare number otherwise. */
 export function slotCode(id: number): string {
   const r = autoRange(id);
   return r ? `${r.letter}-${id}` : String(id);
@@ -1368,7 +1368,7 @@ function checkLiveSet(host: RegistryHost, p: Record<string, unknown>): LiveSetCh
   // ... or, on a bot that copies one category, that one.
   const only = host.marketScope ? copyCategories(bot, host.marketScope) : [];
   const category = (named ?? gates.scope?.[0] ?? (only.length === 1 ? only[0] : undefined)) as MarketCategory | undefined;
-  if (!category) return 'name the category of this portfolio (esports, sports or weather)';
+  if (!category) return `name the category of this portfolio (${MARKET_CATEGORIES.join(', ')})`;
   if (gates.scope && gates.scope[0] !== category) return `scope ${formatTargetScope(gates.scope)} contradicts category ${category}`;
   gates.scope = [category];
   // A portfolio only narrows the bot's scope (the copier checks the bot's

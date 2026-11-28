@@ -19,8 +19,8 @@
  *                one paused target) buys again          }
  *   live_fav     set a live portfolio's favourite rate (0..13) - at once
  *
- * A live target is a portfolio: one wallet in one category (esports, sports or
- * weather), so one wallet can be two targets of the same bot. Every live_*
+ * A live target is a portfolio: one wallet in one category (esports, sports,
+ * weather or crypto), so one wallet can be two targets of the same bot. Every live_*
  * request about a target names its `category` - required on live_set, whose
  * scope is that one category; optional on the others for a legacy target that
  * has none.
@@ -37,7 +37,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { SESSION_COOKIE, mustChangePassword, readSessionToken } from '@/lib/auth';
 import { getCommands, pendingLive, queueCommand } from '@/lib/commands';
-import { asPortfolioCategory } from '@/lib/portfolio-key';
+import { asPortfolioCategory, PORTFOLIO_CATEGORIES, type PortfolioCategory } from '@/lib/portfolio-key';
 import { patchLiveFav } from '@/lib/registry';
 import { decisionFor, recordDecision, REVIEW_ID as DECISION_REVIEW, SUBJECT_KEY } from '@/lib/review-decisions';
 
@@ -55,7 +55,8 @@ const GATES = ['min', 'slip', 'size', 'maxbuy', 'daily'];
  * only since 2026-11-16 - a wallet strong at two categories is two portfolios,
  * each graded and gated apart (the user's decision).
  */
-const SCOPE = /^(esports|sports|weather)$/;
+const SCOPE = new RegExp(`^(${PORTFOLIO_CATEGORIES.join('|')})$`);
+const CATEGORY_LIST = PORTFOLIO_CATEGORIES.join(', ');
 /** The portfolio's order type (`mode:`): dollars at market, or a limit order in shares. */
 const MODE = /^(usd|share)$/;
 /** The portfolio's sell mode (`exit:`): hold, mirror sells, flip, or rest a 99.9c sell. */
@@ -104,7 +105,7 @@ type Body = {
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 /** A live portfolio's category: the value, null when none was sent, false when it is not one. */
-function targetCategory(v: unknown): 'esports' | 'sports' | 'weather' | null | false {
+function targetCategory(v: unknown): PortfolioCategory | null | false {
   if (v === undefined || v === null || v === '') return null;
   return asPortfolioCategory(v) ?? false;
 }
@@ -192,7 +193,7 @@ export async function POST(req: Request): Promise<NextResponse> {
         return bad(`fav must be an integer 0-${FAV_MAX} (0…5 stars, then big★1–3)`);
       }
       const category = targetCategory(body.category);
-      if (category === false) return bad('category must be esports, sports or weather');
+      if (category === false) return bad(`category must be one of ${CATEGORY_LIST}`);
       payload = category ? { bot, wallet, category, fav, reason } : { bot, wallet, fav, reason };
       break;
     }
@@ -208,14 +209,14 @@ export async function POST(req: Request): Promise<NextResponse> {
       const wallet = typeof body.wallet === 'string' ? body.wallet.toLowerCase() : '';
       if (!ADDRESS.test(wallet)) return bad('wallet must be a 0x address');
       const category = targetCategory(body.category);
-      if (category === false) return bad('category must be esports, sports or weather');
+      if (category === false) return bad(`category must be one of ${CATEGORY_LIST}`);
       if (body.kind === 'live_remove' || body.kind === 'live_pause' || body.kind === 'live_resume') {
         // No category = a legacy target (one per wallet); the bot refuses it where the wallet has two.
         payload = category ? { bot, wallet, category, reason } : { bot, wallet, reason };
         break;
       }
       // live_set: which portfolio it adds or changes - always named.
-      if (!category) return bad('category required: the portfolio (esports, sports or weather) this target is copied on');
+      if (!category) return bad(`category required: the portfolio (${CATEGORY_LIST}) this target is copied on`);
       const label = typeof body.label === 'string' ? body.label.toLowerCase() : '';
       if (label && !LABEL.test(label)) return bad('label must be 3-48 of a-z, 0-9 and -');
       const raw = body.gates && typeof body.gates === 'object' && !Array.isArray(body.gates) ? (body.gates as Record<string, unknown>) : null;
@@ -223,7 +224,7 @@ export async function POST(req: Request): Promise<NextResponse> {
       const gates: Record<string, number | string> = {};
       for (const [k, v] of Object.entries(raw)) {
         if (k === 'scope') {
-          if (typeof v !== 'string' || !SCOPE.test(v)) return bad('scope must be one category: esports, sports or weather');
+          if (typeof v !== 'string' || !SCOPE.test(v)) return bad(`scope must be one category: ${CATEGORY_LIST}`);
           gates.scope = v;
           continue;
         }
@@ -267,8 +268,8 @@ export async function POST(req: Request): Promise<NextResponse> {
       }
       if (gates.min === undefined || gates.slip === undefined) return bad('gates need at least min and slip');
       // Always named: a target left on the bot's scope follows MARKET_SCOPE,
-      // and `all` there would copy politics and crypto no grade measured. It
-      // is the portfolio's category - the bot refuses any other.
+      // and `all` there also copies politics, which no grade measures. The
+      // named category is the portfolio's - the bot refuses any other.
       if (gates.scope === undefined) gates.scope = category;
       if (gates.scope !== category) return bad(`scope ${String(gates.scope)} is not this portfolio's category (${category})`);
       payload = { bot, wallet, category, label, gates, reason };

@@ -2,7 +2,7 @@ import { CATEGORY_SHORT, categoryOf, slotCode } from '@/lib/category';
 import { asPortfolioCategory, PORTFOLIO_SHORT } from '@/lib/portfolio-key';
 
 /**
- * A live portfolio's category (ES / SP / WE), in the bots' badge style. One
+ * A live portfolio's category (ES / SP / WE / CR), in the bots' badge style. One
  * wallet can be an esports and a sports portfolio of the same live bot; without
  * this the two rows read the same. Nothing for a legacy portfolio (no category).
  */

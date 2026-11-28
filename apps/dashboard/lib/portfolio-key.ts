@@ -4,19 +4,21 @@
  * Since 2026-11-16 one wallet can be two portfolios in the same live bot - its
  * esports trades and its sports trades, each with its own gates, pause, mark,
  * results and paper twin (an E- and an S- bot), because a wallet strong at both
- * is graded apart in each review. The bot sends `key` = `<wallet>:<category>`;
+ * is graded apart in each review. Crypto is a category too (live slots 104/105,
+ * since 2026-11-27): the same one-wallet-one-category key. The bot sends
+ * `key` = `<wallet>:<category>`;
  * a target from before then (or a .env line with no category) is keyed by the
  * bare wallet and has no category. Mirrors targetKey in apps/bot/src/config.ts.
  *
  * Plain functions, no React: shared by server pages and client components.
  */
 
-export type PortfolioCategory = 'esports' | 'sports' | 'weather';
+export type PortfolioCategory = 'esports' | 'sports' | 'weather' | 'crypto';
 
 /** The bot's order (MARKET_CATEGORIES), so a choice lists the same way everywhere. */
-export const PORTFOLIO_CATEGORIES: PortfolioCategory[] = ['esports', 'sports', 'weather'];
+export const PORTFOLIO_CATEGORIES: PortfolioCategory[] = ['esports', 'sports', 'weather', 'crypto'];
 
-export const PORTFOLIO_SHORT: Record<PortfolioCategory, string> = { esports: 'ES', sports: 'SP', weather: 'WE' };
+export const PORTFOLIO_SHORT: Record<PortfolioCategory, string> = { esports: 'ES', sports: 'SP', weather: 'WE', crypto: 'CR' };
 
 export function asPortfolioCategory(v: unknown): PortfolioCategory | null {
   return typeof v === 'string' && (PORTFOLIO_CATEGORIES as string[]).includes(v) ? (v as PortfolioCategory) : null;

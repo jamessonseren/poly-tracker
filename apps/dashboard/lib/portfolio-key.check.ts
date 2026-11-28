@@ -13,6 +13,7 @@ const other = '0x061c6b3bc0e58928b6280087ab064e39fa982df8';
 assert.equal(portfolioKey(w.toUpperCase().replace('0X', '0x'), 'sports'), `${w}:sports`);
 assert.equal(portfolioKey(w, null), w);
 assert.equal(portfolioKey(w, 'politics'), w, 'not a portfolio category: the legacy key');
+assert.equal(portfolioKey(w, 'crypto'), `${w}:crypto`, 'crypto is a portfolio category (live 104/105)');
 assert.equal(keyOf({ wallet: w, key: `${w}:esports` }), `${w}:esports`);
 assert.equal(keyOf({ wallet: w, category: 'sports' }), `${w}:sports`, 'an older snapshot row without key');
 

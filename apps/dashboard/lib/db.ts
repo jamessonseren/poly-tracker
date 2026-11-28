@@ -12,7 +12,7 @@
 import { buildActivityRows, type ActivityFill, type ActivityRow } from './activity';
 import { sql, type Sql } from './sql';
 import { categoryRanges, type CategoryFilter } from './category';
-import { portfolioResolver, walletOfKey } from './portfolio-key';
+import { portfolioResolver, walletOfKey, type PortfolioCategory } from './portfolio-key';
 import type { BotMode } from './mode';
 
 export type { ActivityRow };
@@ -225,8 +225,8 @@ export interface TargetRow {
    * (lib/portfolio-key.ts). One wallet can appear twice, once per category.
    */
   key?: string;
-  /** esports / sports / weather; null (or absent) = a legacy target that copies the bot's scope. */
-  category?: 'esports' | 'sports' | 'weather' | null;
+  /** esports / sports / weather / crypto; null (or absent) = a legacy target that copies the bot's scope. */
+  category?: PortfolioCategory | null;
   /** Alias or short address; absent from bots older than 2026-10-22. */
   name?: string;
   entries: number;
